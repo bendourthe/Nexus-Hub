@@ -119,3 +119,4 @@ This skill is tagged against the OWASP Top 10 for Agentic Applications (2026) in
 - `solution-knowledge-base` -- captures one solved problem as a reusable write-up
 - `multi-agent-coordinator` -- carries the same subagent write-exclusion line
 - `egress-redaction` -- redacts memory content before any shared artifact
+- [references/scoped-decisions.md](references/scoped-decisions.md) -- worked example of reusing a remembered owner preference without turning it into permission
