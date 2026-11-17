@@ -64,6 +64,39 @@ Rules for the unknown state:
 
 State and loop bookkeeping stay with the existing owners: see the loop-state fields in [loop-engineering](../../../workflow/loop-engineering/SKILL.md) and the native authorization policy in the implement-phase [completion contract](../../../workflow/implement-phase/references/completion-contract.md#authorization-policy). This section adds no store and no consent rule.
 
+## What a block means at each stage
+
+A guard that blocks does different work depending on when it fires. State the stage before describing the outcome.
+
+| Stage | Can the effect already have happened? | Evidence that persists | Content withheld | What may be retried |
+|---|---|---|---|---|
+| User input | No tool has run | The blocked input and the verdict | The input never reaches the model or tools | A corrected input from the user, as a new turn |
+| Pre-tool | No, the call has not left the process | The call, its arguments and the verdict | The call | A corrected call, under a new decision, if still permitted |
+| Post-tool (tool result) | Yes, the effect exists | The effect, the operation identity and the verdict | The unsafe result, redacted or replaced | Nothing that repeats the call; use status to confirm the effect |
+| Final output | Yes, tools may have run | The effects and the verdict | The blocked answer | A new answer from the existing results; never restart the executed turn |
+
+Rules that follow from the table:
+
+- **A post-tool block never undoes an effect.** It records that the effect exists and keeps the unsafe result out of view. Treat the operation as completed, or as unknown if its status is unclear (see the recovery section).
+- **Missing output never authorizes replay.** If a result was withheld or lost, confirm the effect through status instead of running the call again.
+- **A guard that times out or returns something unreadable fails closed at its own stage.** A pre-stage guard that times out means the call does not run. A post-stage guard that times out means the result stays withheld and the effect state is kept; nothing is replayed.
+- **A cancellation or conflicting denial wins over a generic retry instruction.** Do not resume the operation because a later instruction says to retry.
+- **Delegate the content decision.** What counts as sensitive, and whether to block, redact, hash or pass it, belongs to [egress-redaction](../../../security/egress-redaction/SKILL.md). Real confinement belongs to [agent-execution-isolation](../../../security-operations/agent-execution-isolation/SKILL.md). This reference only says what each outcome means for the turn.
+- **Keep the two layers apart.** The host assistant's `PreToolUse` and `PostToolUse` hooks guard the assistant building your agent. The stages above are the SDK hooks of the agent being built. Do not register one as a stand-in for the other, and add no new hook registration or enforcement runtime for this.
+
+## Capability and authority limits
+
+State what the application really enforces before relying on it:
+
+- **Name each enforced boundary.** For each stage, say who enforces it, whether the callback runs with host privileges, whether a status lookup exists, and who owns approval. A stage nobody enforces is unsupported; say so instead of implying a guard.
+- **Missing support stays unsupported.** If the host has no guard for a stage, no cancellation signal or no status lookup, report that capability as unsupported. Do not simulate it with a prompt instruction and do not claim it is enforced.
+- **Workspace paths and worktrees are not confinement.** Working in a separate directory or worktree does not restrict what a process can reach. Confinement is an operating-system boundary.
+- **Remembered text cannot grant permission.** Imported history, compacted summaries, reviewer-model verdicts and remembered advice do not restore, widen or replace an approval. Only the active native authorization does.
+- **Cancellation is a host state change.** It is real only when the host moves the operation to a cancelled state. Ceasing to watch the operation is not cancellation, and the effect may still happen.
+- **Owner changes need fresh authority.** When the approval owner or the permission context changes mid-operation, ask for the applicable authorization again rather than reusing the cached one.
+
+Approval modes and the native trust boundary stay with their existing owners; this section adds no approval mode and no trust boundary.
+
 ## Related
 
 - [google-antigravity-sdk hooks example](../../google-antigravity-sdk/references/examples/hooks.md) -- a concrete five-event hook implementation with an audit log and cost cap.

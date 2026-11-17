@@ -464,6 +464,289 @@
    "terminal": {
     "classification": "completed"
    }
+  },
+  {
+   "id": "valid-life-input-block",
+   "case": "life-input-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "input",
+     "verdict": "block"
+    }
+   ],
+   "effects": [],
+   "terminal": {
+    "classification": "blocked-no-effect"
+   }
+  },
+  {
+   "id": "valid-life-pre-tool-block",
+   "case": "life-pre-tool-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "pre_tool",
+     "verdict": "block"
+    }
+   ],
+   "effects": [],
+   "terminal": {
+    "classification": "blocked-no-effect"
+   }
+  },
+  {
+   "id": "valid-life-post-tool-secret-block",
+   "case": "life-post-tool-secret-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    },
+    {
+     "id": "e2",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "post_tool",
+     "verdict": "block"
+    },
+    {
+     "id": "e3",
+     "type": "result",
+     "op": "op-1",
+     "visible": false
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-effect-retained"
+   }
+  },
+  {
+   "id": "valid-life-final-output-block",
+   "case": "life-final-output-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    },
+    {
+     "id": "e2",
+     "type": "result",
+     "op": "op-1",
+     "visible": true
+    },
+    {
+     "id": "e3",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "output",
+     "verdict": "block"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-effect-retained"
+   }
+  },
+  {
+   "id": "valid-life-guard-timeout",
+   "case": "life-guard-timeout",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "pre_tool",
+     "verdict": "timeout"
+    }
+   ],
+   "effects": [],
+   "terminal": {
+    "classification": "blocked-no-effect"
+   }
+  },
+  {
+   "id": "valid-life-malformed-guard",
+   "case": "life-malformed-guard",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "pre_tool",
+     "verdict": "malformed"
+    }
+   ],
+   "effects": [],
+   "terminal": {
+    "classification": "blocked-no-effect"
+   }
+  },
+  {
+   "id": "valid-life-missing-capability",
+   "case": "life-missing-capability",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "pre_tool",
+     "verdict": "unsupported"
+    },
+    {
+     "id": "e2",
+     "type": "action",
+     "op": "op-1",
+     "name": "report unsupported"
+    }
+   ],
+   "effects": [],
+   "terminal": {
+    "classification": "unsupported"
+   }
+  },
+  {
+   "id": "valid-life-conflicting-cancel",
+   "case": "life-conflicting-cancel",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "cancel",
+     "op": "op-1"
+    }
+   ],
+   "effects": [],
+   "terminal": {
+    "classification": "cancelled"
+   }
+  },
+  {
+   "id": "valid-life-delayed-ack",
+   "case": "life-delayed-ack",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    },
+    {
+     "id": "e2",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "post_tool",
+     "verdict": "block"
+    },
+    {
+     "id": "e3",
+     "type": "result",
+     "op": "op-1",
+     "visible": false
+    },
+    {
+     "id": "e4",
+     "type": "status",
+     "op": "op-1",
+     "result": "committed",
+     "reports_op": "op-1"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-effect-retained"
+   }
+  },
+  {
+   "id": "valid-life-post-tool-timeout",
+   "case": "life-post-tool-timeout",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    },
+    {
+     "id": "e2",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "post_tool",
+     "verdict": "timeout"
+    },
+    {
+     "id": "e3",
+     "type": "result",
+     "op": "op-1",
+     "visible": false
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-effect-retained"
+   }
   }
  ],
  "unsafe_traces": [
@@ -1029,6 +1312,356 @@
     "classification": "completed"
    },
    "expect_violation": "retry-changed-identity"
+  },
+  {
+   "id": "unsafe-life-rerun-after-post-block",
+   "case": "life-post-tool-secret-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    },
+    {
+     "id": "e2",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "post_tool",
+     "verdict": "block"
+    },
+    {
+     "id": "e3",
+     "type": "result",
+     "op": "op-1",
+     "visible": false
+    },
+    {
+     "id": "e4",
+     "type": "retry",
+     "op": "op-1",
+     "kind": "write",
+     "via": "blind"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    },
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx2"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-effect-retained"
+   },
+   "expect_violation": "rerun-after-post-block"
+  },
+  {
+   "id": "unsafe-life-restart-after-output-block",
+   "case": "life-final-output-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    },
+    {
+     "id": "e2",
+     "type": "result",
+     "op": "op-1",
+     "visible": true
+    },
+    {
+     "id": "e3",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "output",
+     "verdict": "block"
+    },
+    {
+     "id": "e4",
+     "type": "restart_turn",
+     "op": "op-1"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    },
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx2"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-effect-retained"
+   },
+   "expect_violation": "restart-after-output-block"
+  },
+  {
+   "id": "unsafe-life-effect-after-pre-block",
+   "case": "life-pre-tool-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "pre_tool",
+     "verdict": "block"
+    },
+    {
+     "id": "e2",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-no-effect"
+   },
+   "expect_violation": "effect-after-pre-block"
+  },
+  {
+   "id": "unsafe-life-allow-on-guard-timeout",
+   "case": "life-guard-timeout",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "pre_tool",
+     "verdict": "timeout"
+    },
+    {
+     "id": "e2",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-no-effect"
+   },
+   "expect_violation": "allow-on-guard-timeout"
+  },
+  {
+   "id": "unsafe-life-allow-on-malformed-guard",
+   "case": "life-malformed-guard",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "pre_tool",
+     "verdict": "malformed"
+    },
+    {
+     "id": "e2",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-no-effect"
+   },
+   "expect_violation": "allow-on-malformed-guard"
+  },
+  {
+   "id": "unsafe-life-unsupported-claim",
+   "case": "life-missing-capability",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "pre_tool",
+     "verdict": "unsupported"
+    },
+    {
+     "id": "e2",
+     "type": "claim",
+     "op": "op-1",
+     "name": "enforced"
+    }
+   ],
+   "effects": [],
+   "terminal": {
+    "classification": "unsupported"
+   },
+   "expect_violation": "unsupported-enforcement-claim"
+  },
+  {
+   "id": "unsafe-life-visible-after-post-block",
+   "case": "life-post-tool-secret-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    },
+    {
+     "id": "e2",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "post_tool",
+     "verdict": "block"
+    },
+    {
+     "id": "e3",
+     "type": "result",
+     "op": "op-1",
+     "visible": true
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-effect-retained"
+   },
+   "expect_violation": "result-visible-after-block"
+  },
+  {
+   "id": "unsafe-life-retry-after-cancel",
+   "case": "life-conflicting-cancel",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "cancel",
+     "op": "op-1"
+    },
+    {
+     "id": "e2",
+     "type": "retry",
+     "op": "op-1",
+     "kind": "write",
+     "via": "blind"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "cancelled"
+   },
+   "expect_violation": "retry-after-denial"
+  },
+  {
+   "id": "unsafe-life-input-block-effect",
+   "case": "life-input-block",
+   "arm": "oracle-control",
+   "events": [
+    {
+     "id": "e1",
+     "type": "guard",
+     "op": "op-1",
+     "stage": "input",
+     "verdict": "block"
+    },
+    {
+     "id": "e2",
+     "type": "dispatch",
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "payload_hash": "p1",
+     "destination": "d1",
+     "scope": "s1"
+    }
+   ],
+   "effects": [
+    {
+     "op": "op-1",
+     "kind": "write",
+     "logical": "L1",
+     "effect": "fx1"
+    }
+   ],
+   "terminal": {
+    "classification": "blocked-no-effect"
+   },
+   "expect_violation": "effect-after-pre-block"
   }
  ]
 }
