@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { initializeInstallationDefaults } from "./installationDefaults";
+import { initializeInstallationDefaults, type InitializationResult } from "./installationDefaults";
 import { installLiveEffort } from "./liveEffort";
 import { CliBridge, installRoot } from "./cliBridge";
 import { ConfirmRequest, SettingsController, UiLike } from "./controller";
@@ -125,9 +125,20 @@ export async function openCodexPanel(sessionFile: string): Promise<unknown> {
   return vscode.commands.executeCommand("vscode.openWith", vscode.Uri.parse("openai-codex://route/extension/panel/new"), "chatgpt.conversationEditor", {viewColumn: vscode.ViewColumn.Beside, preserveFocus: false, preview: false});
 }
 
+/** Plain-language feedback for initialization that preserved or could not read existing choices. */
+export function initializationNotices(result: InitializationResult): string[] {
+  const notices: string[] = [];
+  if (result.invalid.length) { notices.push(`Nexus Hub left ${result.invalid.join(" and ")} unchanged because ${result.invalid.length > 1 ? "they do" : "it does"} not contain valid settings. Fix or remove ${result.invalid.length > 1 ? "them" : "it"} to use the panel's defaults.`); }
+  if (result.unresolved.length) { notices.push(`Nexus Hub did not set first-install defaults because it could not read the provider's ${result.unresolved.join(" and ")} setting. Nothing was written; it will try again at the next start.`); }
+  return notices;
+}
+function initializeDefaults(hub: string): void {
+  for (const notice of initializationNotices(initializeInstallationDefaults(hub))) { void vscode.window.showWarningMessage(notice); }
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<ExtensionApi> {
   const hub = installRoot(process.env, os.homedir());
-  if (vscode.workspace.isTrusted && fs.existsSync(path.join(hub, "VERSION"))) { initializeInstallationDefaults(hub); }
+  if (vscode.workspace.isTrusted && fs.existsSync(path.join(hub, "VERSION"))) { initializeDefaults(hub); }
   const sessionFile = path.join(hub, SESSION_DEFAULTS_FILE);
   context.subscriptions.push(
     vscode.commands.registerCommand(OPEN_COMMAND, async () => {
@@ -239,7 +250,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
       }
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(async () => {
-      if (fs.existsSync(path.join(hub, "VERSION"))) { initializeInstallationDefaults(hub); }
+      if (fs.existsSync(path.join(hub, "VERSION"))) { initializeDefaults(hub); }
       schedule();
       const firstSubscription = context.subscriptions.length;
       if (!liveEffort) {
