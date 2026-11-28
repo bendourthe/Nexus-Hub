@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.12] - 2026-11-27
+
+### Added
+
+- **A recovery contract for uncertain writes.** `ai-agent-development/references/lifecycle-hooks.md` gains "Recovery after an uncertain write". Every mutating call is classed as failed before dispatch, confirmed effect, or unknown outcome. An unknown outcome (timeout, lost acknowledgment, crash after dispatch) is reconciled against the service's own status before any retry, keeps its original operation identity across restarts and model or provider changes, and is never replayed after a denial or cancellation. A service-side idempotency key counts only while the key, destination, scope, payload and retention window all match. Reads and confirmed idempotent calls stay retryable with a stated attempt limit. The section adds no store and no consent rule.
+- **What a block means at each stage, and what the application really enforces.** The same file gains a table for user input, pre-tool, post-tool and final-output blocks (can the effect already have happened, what persists, what is withheld, what may be retried) and a "Capability and authority limits" list. A post-tool block never undoes an effect, missing output never authorizes a replay, a workspace or worktree is not confinement, remembered text cannot grant permission, and cancellation is real only when the host moves the operation to a cancelled state. No hook registration or enforcement runtime was added.
+- **An optional maintenance-jobs recipe.** `loop-engineering/references/maintenance-jobs.md` describes job identity, an owner, bounded review capacity, one active fix writer by default, reopening with a reason, and untrusted input handling for a scheduled maintenance loop. The Scheduled-Triage Recipe links to it once. It adds no loop field and no schema change.
+- **A note on reusing owner preferences.** `agent-memory/references/scoped-decisions.md` says how to reuse a remembered owner decision with a scope and a staleness check without turning it into permission for a destructive or irreversible action.
+- **A maintenance outcome table.** `product-pulse/references/maintenance-outcomes.md` defines separate job-disposition and pull-request-outcome vocabularies, the populations and exclusions, review time versus code-edit time, and a worked hand calculation on synthetic rows. Unknown values stay unknown, and no-change jobs never enter a pull request denominator.
+- **Frozen cases and a trace oracle.** `tests/fixtures/harness_safety/v4.15.12/cases.json` and `oracle.json`, with `tests/skills/test_harness_safety_protocol.py` (117 tests), check valid and unsafe action traces for recovery, lifecycle, maintenance, decision and outcome scenarios. All data is synthetic. This is oracle and fixture evidence only.
+- **Records for the work.** `v4.15.12-last-phase-evidence.md`, `v4.15.12-coordinator-deltas.md`, `v4.15.12-platform-verification.md` and the `v4.15.12/` folder (admission, phase evidence, phase history, pilot protocol) under `docs/releases/v4/v4.15/development/`. The live paired behavioral pilot was deferred by maintainer decision and recorded as DF-86 and DF-87, so this release makes no claim about real agent behavior.
+
+### Changed
+
+- **Three parent skills link their new references.** `agent-memory`, `product-pulse` and `loop-engineering` each gain one link line to the reference above. No frontmatter line changed in any `SKILL.md`.
+
+### Fixed
+
+- **A blocker added to a completed minor record can be answered from any session (BG-15).** `record answer` and `record resolve` used to require the owning session, so once that session was gone a blocker added after completion could never be closed. The answer page stays bound to the session it was rendered for; owner, completion, approvals and signature are unchanged, and a live record still refuses.
+
+### Capability usage
+
+No opt-in capability, installer flag, managed skill, hook registration or host surface was added or changed in this release. The new references are Markdown guidance that the existing recursive skill copy delivers; nothing is activated by the installer, and nothing needs a disable or rollback step beyond not following the recipe. The guidance grants no authority: it adds no approval mode, no consent rule and no permission, and it sends nothing anywhere.
+
 ## [4.15.11] - 2026-11-27
 
 ### Added
