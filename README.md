@@ -2,21 +2,21 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.7 -->
+<!-- nexus-hub-version: 4.15.11 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
-**Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 40 registered hooks, and 23 agents.
+**Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 41 registered hooks, and 24 agents.
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.7
+## What's New in v4.15.11
 
-- A read-only CI latency audit in `cicd-architect` (`ci_latency_audit.py`) shows where a GitHub Actions pipeline spends its time (queue, setup or work) and names the job that sets the finish time. It uses your own `gh` login and changes nothing.
-- `CONTRIBUTING.md` describes an optional pre-push check that runs the fast validation profile before a push. The matching stage is not yet enabled in the repository's pre-commit configuration, so run the fast profile by hand until it is.
-- The CI contract now says dependency caches may be seeded only after a merge to `develop`, and the `cicd-architect` skill follows the same rule.
+- A new `claude-fable-5-2` prompting profile records 15 sourced claims from the vendor's Claude Fable 5.2 guide, and `writing-editing` gains a clarity reference (a point-first check and three clarity faults) that loads at the start of any non-code writing task. `anti-slop-editing` now reports clarity faults separately from cliche patterns.
+- A written procedure says to test an edit to an instruction file against a failing baseline in isolated sessions before it lands. Three case sets ship with it, but the shared evaluator cannot run them live yet, so no instruction template changed.
+- An optional ownership snippet, for a repository you own, asks the agent to consolidate duplicated code and list every change. Paste it into your own `CLAUDE.md` or `AGENTS.md` to turn it on and delete it to turn it off; no template contains it.
 
-[Release details and earlier versions](CHANGELOG.md#4157---2026-11-27)
+[Release details and earlier versions](CHANGELOG.md#41511---2026-11-27)
 
 ## Installation
 

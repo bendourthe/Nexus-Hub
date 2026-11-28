@@ -9,6 +9,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.11] - 2026-11-27
+
+### Added
+
+- **A `claude-fable-5-2` prompting profile.** `model-prompting-research/references/models/claude-fable-5-2.md` records 15 claims from the vendor's Claude Fable 5.2 prompting guide, each with its source URL, and the profiles index now lists 71 profiled models. `tests/skills/test_prompting_profile_claude_fable_5_2.py` checks the claims, their sources and the mirror against the index.
+- **A procedure for testing an instruction-file edit before it lands.** `skill-eval-loop/references/instruction-file-evals.md` says to test a behavioral edit to a template, `CLAUDE.md` or `AGENTS.md` against a failing baseline in isolated sessions, to make no edit without a failing positive baseline case, and to compare results case by case. `references/schemas.md` gains the `case_kind` and `instruction_section` fields. `AGENTS.md` now points to the procedure from the template step.
+- **Three case sets for template rules, not yet runnable.** `tests/verification/fixtures/instruction-templates/` holds the clarity, self-coined-terms and obstacles sets (8 cases each) with evaluator manifests and workloads. The shared evaluator has no proven live isolation backend, so each manifest stops at preflight with `isolation-backend-unavailable` (known gap DF-76). No instruction template changed in this release.
+- **A clarity reference for writers.** `writing-editing/references/clarity-faults.md` adds a point-first check, three clarity faults, an overcorrection guard, a repair rule and an annotation procedure for judging real closing summaries. `anti-slop-editing` Detect output now reports "Cliche signatures" and "Clarity faults" as two separate sections.
+- **An opt-in codebase ownership snippet.** `minimal-construction/references/codebase-ownership-mode.md` gives a two-paragraph snippet for a maintainer who wants the agent to consolidate duplicated code and fix related bugs, with the scope exception it needs, the vendor-measured costs, a one-session check, and what it does not grant. It is in no template.
+- **Records for the work.** A decision record, `docs/decisions/implemented/policy/2026-11-17-instruction-file-evals-isolated-first-and-ownership-opt-in.md`, and `v4.15.11-baseline.md`, `v4.15.11-session-history.md`, `v4.15.11-last-phase-evidence.md` and `v4.15.11-coordinator-deltas.md` under `docs/releases/v4/v4.15/development/`. Ten deferred items are recorded as DF-76 to DF-85.
+
+### Changed
+
+- **Eval guidance scores the tool-call path where the process matters.** `ai-output-evaluation` now prefers narrow pass or fail judge questions to a 0.0 to 1.0 score, asks for rewritten variants of each case in other user styles, and scores the tool-call path when safety, cost or a forbidden action is at stake. `skill-eval-loop` states an eval cadence: deterministic checks on every pull request, live-model or judge evals before a release or on a schedule.
+- **A decision put to the user is a compact table, or a native question box, with option A the recommendation.** The `Action needed` bullet in all 14 substantive instruction templates now says: ask a decision through the host's native question or selection tool when one exists (option A labeled Recommended, plain words, background work keeps running, no further user-facing action until answered); otherwise show a bold title, a one- or two-sentence plain issue and an `Option | What happens | Trade-off` table of 2 to 4 rows with A labeled recommended and no jargon, then the reply instruction; repeat a still-unanswered decision in full in every later message. The `action-restatement-guard` Stop hook now also blocks a lettered decision in the `Action needed` section when the options are not table rows, the recommendation is not on A, the title and issue run over 60 words, or a table cell holds inline code or a commit hash. It now runs on Codex as well as Claude Code (Codex documents `last_assistant_message` on `Stop`); Cursor, Copilot, Gemini CLI, Qwen Code, Kimi and Antigravity give the hook no readable final message and stay rule-only. The five lockstep template ceilings in `docs/policy/doc-budgets.json` rose by the measured 110 words, with a justification entry. Per-platform coverage matrix: [`docs/decisions/implemented/tooling/2026-11-27-action-restatement-guard.md`](docs/decisions/implemented/tooling/2026-11-27-action-restatement-guard.md).
+
+### Fixed
+
+- **`writing-editing` loaded too late.** Its description now says to load at the start of any task whose deliverable is non-code text (a README, PR description, commit message, report or release note), before drafting, and it skips explicit requests to remove AI-slop patterns, which belong to `anti-slop-editing`. The trigger gate passes with 0 routing failures.
+
+### Capability usage
+
+#### Surface: opt-in codebase ownership snippet
+
+- Activation: paste the two paragraphs from `catalog/skills/code-cleanup/minimal-construction/references/codebase-ownership-mode.md` into the instruction file (for example `CLAUDE.md` or `AGENTS.md`) of a repository you own. The installer never adds them.
+- Validation: `python -B -m pytest -q tests/skills/test_clarity_and_eval_guidance.py` checks that the reference exists, is linked, and appears in no template. To check the behavior, run the reference's "One-Session Check" once in a throwaway project; the closing summary must list every changed file. That live check is not yet run (DF-77).
+- Rollback: remove the two pasted paragraphs from the instruction file. Nothing else was installed.
+- Authority: the snippet grants no destructive action, no push, no change to branches or releases, and no edit outside the repository, and it relaxes no verification, security or accessibility rule. It only widens scope inside the repository to consolidation and related bug fixes. It sends nothing anywhere.
+- Docs: [`codebase-ownership-mode.md`](catalog/skills/code-cleanup/minimal-construction/references/codebase-ownership-mode.md) and [the decision record](docs/decisions/implemented/policy/2026-11-17-instruction-file-evals-isolated-first-and-ownership-opt-in.md).
+
+No other opt-in surface, installer flag, managed skill or host surface was added or changed in this release.
+
+## [4.15.9] - 2026-11-27
+
+### Added
+
+- **A required `## Action needed` section whenever something waits on the user, enforced by a Stop hook.** The Communication Contract in all 14 substantive instruction templates now says that when a command, approval, decision, or piece of information is pending, the message carries a `## Action needed` heading and restates the numbered steps (where to run, exact commands, expected output) or the complete decision with its lettered options and recommendation, even if the previous message had the same text, and never writes "from earlier", "above", "previous message", "as before", "the steps I listed", or "scroll up". The older "write each user action in full" clause was merged into it. The new `action-restatement-guard` hook (`.sh` and `.ps1` wrappers over `catalog/hooks/_action_restatement.py`, registered on `Stop`) blocks a final message that asks the user to act and contains one of those back-references, and asks the agent to rewrite it under the heading. It ignores code spans, fails open on any error, and is disabled with `NEXUS_DISABLED_HOOKS=action-restatement-guard` or `NEXUS_HOOK_PROFILE=minimal`. The worked example is in `catalog/style-guides/agent-communication.md` section 3.2 and the `agent-communication` skill. Decision record: `docs/decisions/implemented/tooling/2026-11-27-action-restatement-guard.md`. The registered hook count is now 41.
+- **`log-reader`, a read-only fast-tier agent.** `catalog/agents/log-reader.md` (tools `Read, Grep, Glob`, model `haiku`) reads test, build or command output and lists each failure with its file, test name and first error line. It never proposes a fix and cannot edit a file, so the main model keeps the diagnosis and the fix while a cheaper model does the reading. It is listed in `.claude-plugin/plugin.json` and in the living classification file `docs/reference/agent-classification.md`, which a validator now reads instead of the archived v4.14 rationale. The catalog now holds 24 agents.
+- **Five delegation disciplines, one owning skill each.** `model-routing` gains the effort escalation ladder, a note that switching models mid-session discards the prompt cache, and a table that names one owner per repeated-failure case; `context-optimization` gains the filter-first rule for bulk data; `context-degradation` gains the reset after two failed corrections; `loop-engineering` gains the pilot-run and throughput-countermeasure rules; `refactoring-expert` gains an implicit-state-machine pass that replaces a cluster of booleans and status strings with one named state. Each rule is stated once, in its owner.
+- **Records for the agent-cost work.** `v4.15.9-last-phase-evidence.md`, `v4.15.9-coordinator-deltas.md` and `v4.15.9-measured-effort-run.md` under `docs/releases/v4/v4.15/development/`. The measured effort run was not executed because it spends real usage and no budget was approved (QG-6), so this release makes no token-saving claim.
+- **A reviewed route to reconcile a merged member's unclaimed files.** `record supplement-scope` now also covers any already merged member of a minor run, including amended members, not only the v4.14.2 merge. The tool derives the exact literal file list from the merge against its integration parent, minus the paths the claim audit already treats as claimed, and the review page shows the member contribution and the coordinator contribution as two separate lists. Sensitive, non-regular and unaudited execution-registry files are refused, and the capture, nonce, session and replay rules are unchanged. The new read-only `record scope-gap --minor --member --merge` prints exactly what a supplement would ask the maintainer to approve and writes nothing. Activation: render and consume the round with `record render --action supplement-scope` then `record supplement-scope`. Validation: `record scope-gap`, then `python -B -m pytest tests/validators/test_merged_scope_supplement.py`. Rollback: none needed before use, because only a genuinely captured decision appends an entry and the preview writes nothing. Authority boundary: a supplement grants no future writes, release, archive, spending or retry allowance and does not admit finished work. Documentation: the "Historical scope supplement" section of the completion contract.
+
+### Changed
+
+- **Every opus-pinned catalog agent declares `effort: high`.** A subagent on the session's model otherwise runs at the session's effort, so a Claude session raised to `xhigh` or `max` spread that cost to every helper it spawned. To run one helper higher, ask for the level in that call (a per-invocation effort outranks the field) or set `CLAUDE_CODE_EFFORT_LEVEL`, which outranks both. `tests/validators/test_agent_effort_ceiling.py` fails when an opus agent omits the field or raises it above `high`.
+- **One list of Claude-only agent keys is withheld from every other platform.** `CLAUDE_ONLY_AGENT_KEYS` (`model`, `effort`) in `scripts/lib/integrations/_catalog_adapters.py` replaces four hand-written `model`-only strip tuples, so an agent delivered to Codex, Copilot, Cursor, Gemini, Gemini CLI, Nexus-AI, OpenCode, Qwen or Antigravity 2.0 carries neither key. Kimi drops `effort` and keeps its existing `model` line, which Kimi documents ignoring. A body line that begins `model:` or `effort:` is left alone.
+
+### Fixed
+
+- **Test runs no longer add their temporary `.nexus-hub\bin` folders to your Windows user PATH.** Tests that ran the real installer under a redirected `USERPROFILE` wrote their temporary bin directory into the account-wide user PATH, which grew past the 8,191-character `cmd.exe` limit and made `nexus-hub upgrade` fail with "Python 3 is required to run nexus-hub but was not found on PATH". `installer.ps1` now skips the user PATH change when `-NoModifyPath` or the new `NEXUS_HUB_NO_MODIFY_PATH=1` is set, and on its own whenever `USERPROFILE` is not the account's real profile folder; `installer.sh` honors `NEXUS_HUB_NO_MODIFY_PATH=1` like `--no-modify-path`. Both test roots (`tests/` and `catalog/hooks/tests/`) export the opt-out for the whole session and fail the run if `HKCU\Environment\Path` changed. Regression tests: `tests/installer/test_path_leak_guard.py`. Existing stray entries are not removed automatically; delete them under Settings > Edit environment variables for your account > Path.
+
+### Capability usage
+
+#### Surface: `action-restatement-guard` Stop hook
+
+- Activation: on by default. The installers register the hook (`catalog/hooks/action-restatement-guard.sh`, with a `.ps1` sibling) on the `Stop` event; a running session picks it up after a restart.
+- Validation: `python -B -m pytest -q catalog/hooks/tests/test_action_restatement_guard.py` runs the cases for both wrappers; in a session, end a message with "run the steps above" and the hook asks for a rewrite under `## Action needed`.
+- Rollback: `NEXUS_DISABLED_HOOKS=action-restatement-guard` turns it off, and `NEXUS_HOOK_PROFILE=minimal` skips every non-essential hook, including this one.
+- Authority: it only asks the agent to rewrite its own final message. It reads the message text locally, sends nothing anywhere, changes no file, fails open on any error, and grants no right to run a command or approve anything.
+- Docs: [`docs/decisions/implemented/tooling/2026-11-27-action-restatement-guard.md`](docs/decisions/implemented/tooling/2026-11-27-action-restatement-guard.md) and section 3.2 of [`catalog/style-guides/agent-communication.md`](catalog/style-guides/agent-communication.md).
+
+#### Surface: `NEXUS_HUB_NO_MODIFY_PATH` installer opt-out
+
+- Activation: set `NEXUS_HUB_NO_MODIFY_PATH=1` before running `installer.ps1` or `installer.sh` (the `-NoModifyPath` and `--no-modify-path` flags already existed). `installer.ps1` also skips the change on its own when `USERPROFILE` is not the account's real profile folder.
+- Validation: `python -B -m pytest -q tests/installer/test_path_leak_guard.py`; after an install with the variable set, the user PATH entry for `~/.nexus-hub/bin` is unchanged.
+- Rollback: unset the variable (or omit the flag) and run the installer again, which adds the entry as before.
+- Authority: it only prevents a change to your persistent user PATH. Skills, commands, hooks and rules are installed exactly as without it, and it grants nothing else. Add `~/.nexus-hub/bin` to PATH yourself if you want the `nexus-hub` command to resolve.
+- Docs: the Fixed entry above and [`tests/installer/test_path_leak_guard.py`](tests/installer/test_path_leak_guard.py).
+
+#### Surface: agent effort ceiling and `log-reader`
+
+- Activation: on by default. A normal install copies each agent file, and Claude Code reads `effort: high` and `model` from the file's frontmatter. `log-reader` is delegated to by the main model or named explicitly.
+- Validation: `python -B -m pytest -q tests/validators/test_agent_effort_ceiling.py tests/integrations/test_agent_model_delivery.py`; open `~/.claude/agents/code-reviewer.md` after install and confirm `effort: high`.
+- Rollback: set `CLAUDE_CODE_EFFORT_LEVEL` (it outranks the field), ask for a level in the call, or edit the installed agent file; the next installer run restores the catalog copy unless you own the change. Remove `~/.claude/agents/log-reader.md` to stop delegation to it.
+- Authority: `effort: high` lowers the effort of a helper that would have inherited a higher session level, and never raises it. `log-reader` cannot write, run a command or fetch anything. Neither sends data anywhere.
+- Docs: [`docs/reference/agent-classification.md`](docs/reference/agent-classification.md).
+
 ## [4.15.7] - 2026-11-27
 
 ### Added
