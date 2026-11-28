@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 149
+**Open items**: 150
 
 ## v4.15.0
 
@@ -4237,7 +4237,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
-| Quality-gate gaps (QG) | 0 | 0 |
+| Quality-gate gaps (QG) | 1 | 0 |
 
 ### Open Items
 
@@ -4262,6 +4262,16 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: the six-case workload manifest, tool-schema hash and fake-tool adapter fit depend on DF-86, and the read of `skill-eval-loop/references/schemas.md` after v4.15.11 merges is part of the same admission.
 
 **Suggested next step**: resolve together with DF-86; record the resolved command and hashes in `pilot-protocol.md` before the first trial.
+
+#### QG-13: v4.15.12 trace oracle accepts several invalid traces
+
+**Source phase**: v4.15.12 pre-publication review (2026-11-27)
+
+**Plan reference**: [v4.15.12 plan](plans/v4.15.12-adoption-harness-safety-and-maintenance.md), Phases 1 to 3 oracle and frozen cases
+
+**Reason**: an adversarial review mutated valid traces and found that the oracle in `tests/fixtures/harness_safety/v4.15.12/` accepts several it should reject: an empty terminal record, a retry under a new operation id, a re-dispatch after a blocked lifecycle step, unsigned or unbound job reopens, a silently applied conflicting decision, and double-counted or partial outcome rows. Some tests assert fixture labels only. Nothing ships to users (`tests/` is not distributed) and nothing uses the oracle until the deferred pilot (DF-86). The same review noted wording fixes in `maintenance-jobs.md`, `lifecycle-hooks.md` and `scoped-decisions.md`, a missing freshness rule for T011, and evidence for only 4 of 15 CI fields in T023.
+
+**Suggested next step**: before the DF-86 pilot runs, add one negative case per hole and tighten `evaluate()` so each fails, apply the wording fixes, and add the T011 freshness rule. Full findings: the v4.15.12 pre-publication review recorded in the release session.
 
 ### Resolved
 
