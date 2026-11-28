@@ -608,6 +608,7 @@ FULL_WINDOWS_VALIDATORS_DL_FILES = (
     "tests/validators/test_import_skills.py",
     "tests/validators/test_interpreter_resolution.py",
     "tests/validators/test_invocation_policy.py",
+    "tests/validators/test_legacy_blocker_resolution.py",
     "tests/validators/test_legacy_fingerprints.py",
     "tests/validators/test_legacy_gap_provenance.py",
     "tests/validators/test_legacy_instruction_block.py",
@@ -622,6 +623,7 @@ FULL_WINDOWS_VALIDATORS_E_FILES = (
 )
 FULL_WINDOWS_VALIDATORS_PR_FILES = (
     "tests/validators/test_patch_migration_identity.py",
+    "tests/validators/test_plan_amendment.py",
     "tests/validators/test_plan_carry_and_archive.py",
     "tests/validators/test_plan_renumber_references.py",
     "tests/validators/test_plan_status.py",
