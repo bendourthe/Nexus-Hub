@@ -231,13 +231,13 @@ def _run_with_stderr(
 # --------------------------------------------------------------------------- plan
 
 
-def plan_hash_text(text: str) -> str:
-    """sha256 of a plan with every checkbox and the header Status value normalized.
+def plan_normalized_text(text: str) -> str:
+    """A plan with every checkbox and the header Status value normalized.
 
     Ticks and the Status value change as the run progresses, so neither counts as an
     edit. Only the FIRST `**Status**:` line above the first `## ` heading is
     normalized, and only when its whole value is one known token (optionally in
-    backticks); any other text on it, and every other Status line, is hashed, so an
+    backticks); any other text on it, and every other Status line, is kept, so an
     instruction appended there is an edit like any other.
     """
     text = CHECKBOX_RE.sub(r"\1[ ]", text)
@@ -246,7 +246,12 @@ def plan_hash_text(text: str) -> str:
     status = STATUS_LINE_RE.search(text, 0, header_end)
     if status and STATUS_VALUE_RE.match(status.group(0)):
         text = text[: status.start()] + "**Status**:" + text[status.end() :]
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return text
+
+
+def plan_hash_text(text: str) -> str:
+    """sha256 of a plan under `plan_normalized_text`."""
+    return hashlib.sha256(plan_normalized_text(text).encode("utf-8")).hexdigest()
 
 
 def legacy_plan_hash_text(text: str) -> str:
@@ -356,6 +361,22 @@ def approved_plan_text(rctx: RepoContext, rel: str, frozen: object) -> str | Non
         rc, text = rctx.run([rctx.git, "-C", str(rctx.root), "show", f"{commit}:{rel}"])
         if rc == 0 and frozen in (plan_hash_text(text), legacy_plan_hash_text(text)):
             return text
+    return None
+
+
+def approved_plan_source(rctx: RepoContext, rels: list[str], frozen: object) -> tuple[str, str, str] | None:
+    """(commit, path, text) of the newest committed text at any of `rels` whose plan hash is `frozen`."""
+    for rel in dict.fromkeys(rels):
+        rc, out = rctx.run([rctx.git, "-C", str(rctx.root), "log", "--format=%H",
+                            f"-n{ARCHIVED_PLAN_HISTORY_LIMIT}", "--", rel])
+        if rc == -1:
+            raise _minor_module().ObservationUnavailable("plan.history")
+        if rc != 0:
+            continue
+        for commit in out.split():
+            rc, text = rctx.run([rctx.git, "-C", str(rctx.root), "show", f"{commit}:{rel}"])
+            if rc == 0 and frozen in (plan_hash_text(text), legacy_plan_hash_text(text)):
+                return commit, rel, text
     return None
 
 
@@ -537,6 +558,8 @@ _SIGNED_FIELDS = (
 _SIGNED_MINOR_FIELDS = ("schema", "scope", "minor", "members", "excluded", "completed")
 T027_DISPOSITION_PROTOCOL = 1
 CHECKPOINT_PROTOCOL = 1
+PLAN_AMENDMENT_PROTOCOL = 1
+PLAN_REPAIR_ACTIONS = ("amend-plan", "resolve-legacy-blocker")
 AUTHORITY_BRIDGE_PROTOCOL = 1
 AUTHORITY_BRIDGE_FIELDS = ("v415_authority_format", "v415_authority_receipts", "v415_publication_operations")
 
@@ -630,6 +653,12 @@ def _hmac_payload(record: dict) -> dict:
         raise MinorConflict('transcript-decision-provenance-invalid')
     if approval_binding.transcript_records_present(record):
         payload['transcript_approval_domain'] = 'nexus-native-transcript-approval-v1'
+    if "plan_amendments" in record:
+        if (record.get("schema") != SCHEMA or any(getattr(module, "PLAN_AMENDMENT_PROTOCOL", None) != PLAN_AMENDMENT_PROTOCOL
+                                                  for module in (_minor_module(), approval_binding, approval_page))):
+            raise MinorConflict("plan-amendment-consumer-incompatible")
+        payload["plan_amendment_domain"] = "nexus-native-plan-amendment-v1"
+        payload["plan_amendments"] = record["plan_amendments"]
     if "member_checkpoint_reconciliations" in record:
         payload["member_checkpoint_domain"] = "nexus-v4159-member-checkpoint-v1"
         payload["member_checkpoint_reconciliations"] = record["member_checkpoint_reconciliations"]
@@ -833,6 +862,7 @@ def _write_record(path: Path, record: dict) -> None:
                 previous = None
             approval_binding.check_continuation_write(_runs_dir(), previous or {}, record)
             _check_plan_owner_write(previous or {}, record, path)
+            _check_plan_amendment_write(previous or {}, record)
             if isinstance(previous, dict) and any(name in previous for name in MINOR_AMENDMENT_FIELDS):
                 raise MinorConflict("minor-amendment-history-removed")
             if isinstance(previous, dict) and any(name in previous for name in MINOR_EXECUTION_FIELDS):
@@ -1047,6 +1077,9 @@ def _load_schema1(
             str(record.get("approvals_hmac", "")), _sign(record, key, minor_protocol=MINOR_AMENDMENT_PROTOCOL, execution_protocol=MINOR_EXECUTION_PROTOCOL)
         )
     ):
+        state.forced = tampered
+        return state
+    if "plan_amendments" in record and not _minor_module().plan_amendments_valid(sys.modules[__name__], ctx, record):
         state.forced = tampered
         return state
     # No expiry: an approval holds until its run completes or the user retires it
@@ -3219,6 +3252,18 @@ def plan_owner_results(ctx: Context, record: dict, issued: list[dict]) -> list[d
                         and approval_binding.consumed_capture_valid(_runs_dir(), entry.get('capture'), pending['rendered_at'])):
                     evidence = entry
                     break
+        elif pending.get('action') in PLAN_REPAIR_ACTIONS:
+            history = (record.get('plan_amendments', []) if pending['action'] == 'amend-plan'
+                       else record.get('approvals', {}).get('resolutions', []))
+            for entry in history:
+                if not isinstance(entry, dict):
+                    continue
+                accepted = entry.get('accepted') if pending['action'] == 'amend-plan' else entry
+                capture = (accepted or {}).get('authorization_context' if pending['action'] == 'amend-plan' else 'capture')
+                if (entry.get('page') == page and (accepted or {}).get('round_nonce') == pending.get('nonce')
+                        and approval_binding.consumed_capture_valid(_runs_dir(), capture, pending['rendered_at'])):
+                    evidence = entry
+                    break
         elif pending.get('action') in {'answer', 'pause'}:
             for entry in record.get('approvals', {}).get('native_owner_results', []):
                 if (entry.get('page') != page or entry.get('round_nonce') != pending.get('nonce')
@@ -3280,6 +3325,15 @@ def _check_plan_owner_write(previous: dict, record: dict, path: Path) -> None:
     context = approval_binding.consumed_issued_request(_runs_dir(), path.stem, _secret(False) or b'', issued)
     if context != entry['capture']:
         raise ValueError('native plan owner result lacks its exact consumed round')
+
+
+def _check_plan_amendment_write(previous: dict, record: dict) -> None:
+    """Keep the signed plan amendment history an ordered prefix that only grows by one entry."""
+    old = previous.get("plan_amendments", [])
+    new = record.get("plan_amendments", [])
+    if (not isinstance(old, list) or not isinstance(new, list) or new[:len(old)] != old
+            or len(new) not in (len(old), len(old) + 1)):
+        raise MinorConflict("plan-amendment-history-removed")
 
 
 def _action_page(ctx: Context, record: dict, action: str, blocker: int | None) -> dict:
@@ -3437,6 +3491,10 @@ def _covering_minor(ctx: Context) -> int | None:
 
 def cmd_record_render(args: argparse.Namespace) -> int:
     mode = render_mode(args)  # a flag conflict is refused before any round opens
+    if (args.action in PLAN_REPAIR_ACTIONS or getattr(args, "evidence", None)) and _scoped(args):
+        raise Malformed("--action amend-plan, resolve-legacy-blocker and --evidence apply to one plan, not --minor")
+    if getattr(args, "evidence", None) and args.action != "resolve-legacy-blocker":
+        raise Malformed("--evidence requires --action resolve-legacy-blocker")
     if getattr(args, "conditional_outcome", None) and (args.action != "answer" or not _scoped(args) or not args.member):
         raise Malformed("--conditional-outcome requires a minor-member answer")
     if _scoped(args):
@@ -3483,13 +3541,18 @@ def cmd_record_render(args: argparse.Namespace) -> int:
         if page is None:
             print("no live run record to retire for this plan", file=sys.stderr)
             return EXIT_MALFORMED
+    elif args.action in PLAN_REPAIR_ACTIONS:
+        found = _minor_module().plan_repair_page(sys.modules[__name__], ctx, args)
+        if isinstance(found, int):
+            return found
+        page, display = found
     else:
         loaded = _load_for_update(args, allow_other_session=args.action == "resume")
         if isinstance(loaded, int):
             return loaded
         page = _action_page(ctx, loaded[1], args.action, args.blocker)
     session = None if args.session == "auto" else args.session
-    blocker = args.blocker if args.action == "answer" else None
+    blocker = args.blocker if args.action in ("answer", "resolve-legacy-blocker") else None
 
     def data_of(pending: dict) -> dict:
         return approval_page.render_data(pending, scope=ctx.version, blocker=blocker, display=display)
@@ -3509,7 +3572,8 @@ def cmd_record_render(args: argparse.Namespace) -> int:
             host_transcript=Path(args.host_transcript) if getattr(args, 'host_transcript', None) else None,
             allowed_cwds=_host_cwds(ctx),
             check=lambda pending: approval_page.render_page(data_of(pending)),
-            render_context={'descriptor': plan_owner_descriptor(ctx), 'display': display},
+            render_context={'descriptor': plan_owner_descriptor(ctx),
+                            'display': None if args.action in PLAN_REPAIR_ACTIONS else display},
             recovery_condition=approval_binding.resume_condition(loaded[1]) if args.action == 'resume' else None,
             deadline=ctx.budget.deadline,
         )
@@ -4211,7 +4275,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--summary",
         help="JSON file of the page's plain outcome bullets and parallel-plan check (create)",
     )
-    render.add_argument("--blocker", type=int, help="open blocker index (answer)")
+    render.add_argument("--blocker", type=int, help="open blocker index (answer, resolve-legacy-blocker)")
+    render.add_argument("--evidence", action="append", help="with resolve-legacy-blocker: one repository evidence file (repeatable)")
     render.add_argument("--class", dest="added_class", help="with --minor add-class: the class to add")
     render.add_argument("--member", help="with --minor: the member version for the selected member action")
     render.add_argument("--merge", help="with --minor supplement-scope: the exact reviewed merge")
@@ -4267,6 +4332,23 @@ def build_parser() -> argparse.ArgumentParser:
         action.add_argument("--session", required=True)
         action.add_argument("--text", help="when given, must equal the pasted line")
         action.set_defaults(func=func)
+    amend_plan = record.add_parser("amend-plan", help="re-bind a one-plan run record to the edited plan from a genuine decision")
+    amend_plan.add_argument("plan")
+    amend_plan.add_argument("--session", required=True)
+    amend_plan.add_argument("--text", help="when given, must equal the captured decision")
+    amend_plan.set_defaults(func=lambda args: _minor_module().cmd_record_amend_plan(sys.modules[__name__], args))
+    plan_diff = record.add_parser("plan-diff", help="read-only: show what amend-plan would ask to approve for one plan")
+    plan_diff.add_argument("plan")
+    plan_diff.add_argument("--session", required=True)
+    plan_diff.add_argument("--repo", help="a repository the plan path is relative to")
+    plan_diff.set_defaults(func=lambda args: _minor_module().cmd_record_plan_diff(sys.modules[__name__], args))
+    legacy = record.add_parser("resolve-legacy-blocker", help="close one saved technical blocker that has no recorded probe, on confirmed evidence")
+    legacy.add_argument("plan")
+    legacy.add_argument("--session", required=True)
+    legacy.add_argument("--blocker", type=int, required=True)
+    legacy.add_argument("--evidence", action="append", required=True, help="a repository evidence file (repeatable)")
+    legacy.add_argument("--text", help="when given, must equal the captured decision")
+    legacy.set_defaults(func=lambda args: _minor_module().cmd_record_resolve_legacy_blocker(sys.modules[__name__], args))
     add_class = record.add_parser(
         "add-class", help="add one class to a running minor record from the user's pasted line (minor runs)"
     )
@@ -4308,6 +4390,12 @@ def build_parser() -> argparse.ArgumentParser:
     supplement.add_argument("--merge", required=True)
     supplement.add_argument("--text", help="when given, must equal the captured decision")
     supplement.set_defaults(func=lambda args: _minor_module().cmd_record_supplement_scope(sys.modules[__name__], args))
+    gap = record.add_parser("scope-gap", help="read-only: list exactly what supplement-scope would ask to approve for one merged member")
+    gap.add_argument("--minor", required=True)
+    gap.add_argument("--repo", default=".")
+    gap.add_argument("--member", required=True)
+    gap.add_argument("--merge", required=True)
+    gap.set_defaults(func=lambda args: _minor_module().cmd_record_scope_gap(sys.modules[__name__], args))
     bridge = record.add_parser("supplement-v415-authority", help="capture one fixed v4.15 scope without changing original classes or global caps")
     bridge.add_argument("--minor", required=True, choices=("v4.15",))
     bridge.add_argument("--repo", default=".")

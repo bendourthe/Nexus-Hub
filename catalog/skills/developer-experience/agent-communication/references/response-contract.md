@@ -6,10 +6,11 @@ Tier-3 companion to the `agent-communication` skill. The canonical contract is [
 
 1. [Placeholder discipline: three cases](#placeholder-discipline-three-cases)
 2. [Error recovery: re-issuing the remaining sequence](#error-recovery-re-issuing-the-remaining-sequence)
-3. [Waiting-state interim update](#waiting-state-interim-update)
-4. [End-of-task report](#end-of-task-report)
-5. [Comparison handoff](#comparison-handoff)
-6. [Plain-language substitutions](#plain-language-substitutions)
+3. [Action needed: restating what waits on the user](#action-needed-restating-what-waits-on-the-user)
+4. [Waiting-state interim update](#waiting-state-interim-update)
+5. [End-of-task report](#end-of-task-report)
+6. [Comparison handoff](#comparison-handoff)
+7. [Plain-language substitutions](#plain-language-substitutions)
 
 ## Placeholder discipline: three cases
 
@@ -81,6 +82,59 @@ Every remaining step is present, renumbered from 1, with expected results. The u
 ### The renumbering rule
 
 Renumber from 1, not from N. A sequence labeled "4, 5, 6" invites the reader to hunt for steps 1 through 3, which is exactly the scrollback trip the rule exists to prevent. The new sequence is a complete instruction set, not a continuation.
+
+## Action needed: restating what waits on the user
+
+Setup: three approval steps were given earlier in a long session, and the agent now ends a status message while still waiting on them.
+
+### Wrong
+
+> Waiting on you: the 3 migration-approval steps from earlier. Reply "done" when step 3 prints approved.
+
+The reader must scroll through the session to find the steps. "From earlier" is a reference they cannot resolve cheaply.
+
+### Right
+
+> ## Action needed
+>
+> 1. On the staging host (SSH session), run `./migrate.sh --dry-run`. You should see: `plan ok`.
+> 2. Run `./migrate.sh --apply`. You should see: `applied 3 changes`.
+> 3. Run `./migrate.sh --status`. You should see: `approved`. Reply "done" when it does.
+
+The heading marks the message as waiting on the reader, and the steps are written out again in full even though the same steps were sent before. A pending decision follows the same shape: the heading, the complete question, the lettered options with the recommendation. The `action-restatement-guard` Stop hook blocks a final message that asks the user to act and points back to earlier text.
+
+### Decision
+
+Setup: a choice waits on the reader. Ask it through the host's native question or selection tool when one exists; keep background work running and start no further user-facing action until the answer arrives. Without such a tool, write the compact table and repeat it in every later message until it is answered.
+
+#### Wrong
+
+> ## Action needed
+>
+> **Decision 9**
+>
+> - **A.** Run `member-start` for each remaining plan and wait for the checks, then mark the minor MINOR COMPLETE.
+> - **B (recommended).** Skip v4.14.2 and v4.14.5 and close the minor with the other versions.
+
+The options are a dense list, the terms are internal, and the recommendation is not option A.
+
+#### Right
+
+> ## Action needed
+>
+> **Decision 9: how to finish v4.15**
+>
+> **The issue:** Two parts of the release are done and one is not. We must choose whether to wait for it or ship without it.
+>
+> | Option | What happens | Trade-off |
+> |---|---|---|
+> | **A (recommended)** | Wait for the last part, then ship everything together. | Ships a day later. |
+> | **B** | Ship now and add the last part in the next release. | Users get an incomplete release. |
+> | **C** | Cancel this release. | The finished work waits unused. |
+>
+> Reply with A, B or C.
+
+The issue is plain, option A is the recommendation, each cell says an outcome or a cost in plain words, and the reply instruction ends the message. The `action-restatement-guard` Stop hook blocks a decision that breaks this shape.
 
 ## Waiting-state interim update
 

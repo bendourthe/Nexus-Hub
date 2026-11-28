@@ -792,8 +792,27 @@ Local feature implementation and qualification are complete: all 47 Linux full-p
 
 ## Queued work - v4.15.9 agent cost levers and delegation discipline
 
-- [ ] Implement the [v4.15.9 plan](releases/v4/v4.15/plans/v4.15.9-adoption-agent-cost-and-delegation.md), seeded by the [agent cost comparison](releases/v4/v4.15/comparisons/v4.15.9-comparison-agent-cost-and-delegation.md). Every catalog agent pins `model: opus` with no `effort:`, so a raised session effort reaches every helper. Six phases: `effort: high` on every agent with one `CLAUDE_ONLY_AGENT_KEYS` list and a living `docs/reference/agent-classification.md`, a read-only fast-tier `log-reader`, delegation disciplines (escalation ladder and filter-first must-ship; reset, pilot, revert, and model-release audit deferrable), an implicit-state-machine pass, one measured before-and-after run (at most USD 10), then the final phase. Critiqued by five lenses and grilled on 2026-11-10 (four decisions); implementation is 0/6 phases and 0/38 tasks.
+- [x] Implement the [v4.15.9 plan](releases/v4/v4.15/plans/v4.15.9-adoption-agent-cost-and-delegation.md), seeded by the [agent cost comparison](releases/v4/v4.15/comparisons/v4.15.9-comparison-agent-cost-and-delegation.md). Every catalog agent pins `model: opus` with no `effort:`, so a raised session effort reaches every helper. Six phases: `effort: high` on every agent with one `CLAUDE_ONLY_AGENT_KEYS` list and a living `docs/reference/agent-classification.md`, a read-only fast-tier `log-reader`, delegation disciplines (escalation ladder and filter-first must-ship; reset, pilot, revert, and model-release audit deferrable), an implicit-state-machine pass, one measured before-and-after run (at most USD 10), then the final phase. Critiqued by five lenses and grilled on 2026-11-10 (four decisions); implementation is complete locally and ships in release v4.15.9; the blockers below stay open (known-gap IDs in `releases/v4/v4.15/known-gaps.md`, section v4.15.9).
+    - [ ] QG-6: approve the budget (bound USD 10, 6 subagent spawns) and run the measured effort run (T027); the release makes no token-saving claim until it runs.
+    - [ ] QG-7 and QG-8: exercise the `log-reader` delegation check and the implicit-state-machine fixture check in fresh live sessions.
+    - [ ] DF-72: run the post-model-release audit (3.4, T020) after v4.15.11 merges.
 - [ ] Hand the deep-module pass to the v4.18.2 de-slop repair plan under `code-simplification`, and the refactor-first template rule to a follow-up plan after v4.15.0 and v4.15.2.
+
+## Queued work - v4.15.12 harness safety and maintenance
+
+- [x] Implement the [v4.15.12 plan](releases/v4/v4.15/plans/v4.15.12-adoption-harness-safety-and-maintenance.md): the recovery contract for uncertain writes, lifecycle block stages and capability limits, the optional maintenance-jobs recipe, scoped decisions, the maintenance outcome table, and the frozen cases with a trace oracle (117 tests). 22 of 28 tasks are ticked in the frozen plan text. The non-live scope ships in release v4.15.12. The Phase 4 live pilot (T015 to T018) moved to known gaps by maintainer decision on 2026-11-22; IDs are in `releases/v4/v4.15/known-gaps.md`, section v4.15.12.
+    - [ ] DF-86: obtain a bounded enforced spend limit and a live-agent adapter with state reset, then run the six matched pilot cases.
+    - [ ] DF-87: write the pilot workload manifest and re-read `skill-eval-loop/references/schemas.md` with DF-86.
+    - [ ] T027: rerun the full local gate on a host with the `mcp` and `tree_sitter` modules installed and a quiet machine; the last run had 9 failures outside this plan's diff.
+
+## Queued work - v4.15.11 clarity, Fable 5.2 profile and eval-first template edits
+
+- [x] Implement the [v4.15.11 plan](releases/v4/v4.15/plans/v4.15.11-adoption-clarity-fable-and-eval-first.md): the `claude-fable-5-2` profile, the instruction-file eval procedure with three case sets, the clarity reference with the `anti-slop-editing` Detect split, four eval-guidance fixes, and the opt-in ownership snippet. 26 of 38 tasks are done (the plan text is frozen at 25 ticked; T008 was applied by the release commit). The non-live scope ships in release v4.15.11. The live-run work moved to known gaps by maintainer decision on 2026-11-22; IDs are in `releases/v4/v4.15/known-gaps.md`, section v4.15.11.
+    - [ ] DF-76: close the evaluator gaps (live isolation backend, throwaway configuration directory, canary concept, retained final text) and run the canary (T009).
+    - [ ] DF-77: run the ownership opt-in one-session check (T019, live half).
+    - [ ] DF-78 to DF-81: Phase 5 baselines, after runs and the three template rules (T022 to T028), each only on a failing positive baseline case.
+    - [ ] DF-82: the maintainer writes the clarity false-positive control paragraph so the clarity set can freeze.
+    - [ ] DF-83 to DF-85: the live sessions for Phases 1 and 3, the unscoped absolutes in `base-claude.md` (6 lines), and the A8b handoff to v4.21.2.
 
 ## Queued work - v4.15.10 approval modes
 
