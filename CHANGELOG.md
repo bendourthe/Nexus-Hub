@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.8] - 2026-11-28
+
+### Added
+
+- **First-install defaults apply only to a factory-clean profile.** Nexus Hub settings extension 0.8.10 treats a profile as factory-clean only when neither `preferences.json` nor `session-defaults.json` exists and no explicit provider Fast choice is set. A profile with either file is an upgrade or partial profile and is left unchanged. Malformed files and unreadable provider settings are reported instead of overwritten. A provider's own Fast mode is kept, and Hub never writes provider preferences during initialization.
+- **One lock for native UI adapter writes.** Native UI adapter installs and restores run under one lock per receipt directory and recheck the package manifest immediately before every write.
+
+### Changed
+
+- **Refresh Codex Tab acts on one tab.** It acts only on the focused Codex conversation tab and is hidden from the command palette otherwise. On a Codex build without the reviewed refresh adapter it says so and changes nothing; it no longer restarts Codex and refreshes every panel. The command title reads "Refresh Codex Tab (keeps the conversation; unsent text may be cleared)", and the unavailable message says Refresh works only on tested Codex versions. The removed fallback is the one behavior a user could notice: Restart Codex in the panel remains.
+- **Codex History labels name the local profile.** The picker title and placeholder state that the list comes from the local Codex profile, because index rows carry no account field.
+
+### Fixed
+
+- **Codex History shows titles literally.** Icon syntax in a title is escaped and control and invisible characters are removed. The history reader accepts only an absolute `CODEX_HOME` and refuses a linked index.
+
+### Capability usage
+
+No opt-in capability, installer flag, managed skill, hook registration or host surface was added or changed in this release. The extension is already built, packaged and force-installed by both installers; version 0.8.10 flows through its `package.json`. The behavior changes above are user-visible defaults and one removed fallback, and nothing is activated or disabled by a new switch. Known limits (Refresh on Codex build 26.1120.50957, unsent draft preservation, native host proof) are recorded in `docs/releases/v4/v4.15/known-gaps.md`.
+
 ## [4.15.12] - 2026-11-27
 
 ### Added

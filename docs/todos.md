@@ -798,6 +798,14 @@ Local feature implementation and qualification are complete: all 47 Linux full-p
     - [ ] DF-72: run the post-model-release audit (3.4, T020) after v4.15.11 merges.
 - [ ] Hand the deep-module pass to the v4.18.2 de-slop repair plan under `code-simplification`, and the refactor-first template rule to a follow-up plan after v4.15.0 and v4.15.2.
 
+## Queued work - v4.15.8 extension delivery
+
+- [ ] Implement the [v4.15.8 plan](releases/v4/v4.15/plans/v4.15.8-extension-delivery.md): phases 1 to 4 are complete locally (commits `2fbdd021d`, `06b7d886c`, `9b8671eb0`, `6cfec073c`) and the local release preparation (version surfaces, changelog, evidence, manifest) is committed on the branch. Tasks T001 to T019 are ticked in the plan (19 of 25); T020 to T025 are open.
+    - [ ] DF-88 to DF-91: Codex Refresh on build 26.1120.50957, unsent draft preservation, the History account boundary and the Codex Fast reader assumption.
+    - [ ] DF-92: run the native host proof of T022 on a real host (maintainer step).
+    - [ ] DF-93: installers still uninstall before force-install; unchanged by this plan.
+    - [ ] Full local gate rerun (T023): the full local profile had 9 failures on the base commit and on this branch (see `v4.15.8-last-phase-evidence.md`); rerun on a quiet host.
+
 ## Queued work - v4.15.12 harness safety and maintenance
 
 - [x] Implement the [v4.15.12 plan](releases/v4/v4.15/plans/v4.15.12-adoption-harness-safety-and-maintenance.md): the recovery contract for uncertain writes, lifecycle block stages and capability limits, the optional maintenance-jobs recipe, scoped decisions, the maintenance outcome table, and the frozen cases with a trace oracle (117 tests). 22 of 28 tasks are ticked in the frozen plan text. The non-live scope ships in release v4.15.12. The Phase 4 live pilot (T015 to T018) moved to known gaps by maintainer decision on 2026-11-22; IDs are in `releases/v4/v4.15/known-gaps.md`, section v4.15.12.
