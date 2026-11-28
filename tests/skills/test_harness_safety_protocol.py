@@ -286,7 +286,7 @@ def compute_outcomes(rows: list[dict]) -> dict:
     for r in kept:
         dispositions[r["disposition"]] = dispositions.get(r["disposition"], 0) + 1
     agent = [r for r in kept if r.get("pr") and r.get("authored") == "agent"]
-    terminal = [r for r in agent if r["pr_outcome"] != "pending"]
+    terminal = [r for r in agent if r["pr_outcome"] in _PR_OUTCOMES - {"pending"}]
     merged_clean = [r for r in terminal if r["pr_outcome"] in ("clean-merge", "automated-fix-merge")]
     unknown_cost = all(r.get("cost") is None for r in kept)
     return {
