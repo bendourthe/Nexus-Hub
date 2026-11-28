@@ -146,6 +146,13 @@ describe("process launches", () => {
     expect(launches).toBeGreaterThan(0);
   });
 
+  it("offers History and Refresh on a Codex conversation tab, and Refresh only there", () => {
+    const when = "activeCustomEditorId == chatgpt.conversationEditor";
+    const title = manifest.contributes.menus["editor/title"] as { command: string; when: string }[];
+    expect(title.filter((item) => item.when === when).map((item) => item.command)).toEqual(["nexusHubSettings.codexHistory", "nexusHubSettings.refreshCodexTab"]);
+    expect(manifest.contributes.menus.commandPalette).toEqual([{ command: "nexusHubSettings.refreshCodexTab", when }]);
+  });
+
   it("never reads the interpreter or the command line from PATH or a workspace", () => {
     const bridge = fs.readFileSync(path.join(ext, "src", "cliBridge.ts"), "utf8");
     expect(bridge).not.toMatch(/process\.env\.PATH|env\.PATH|which\(|workspaceFolders|process\.cwd\(/);

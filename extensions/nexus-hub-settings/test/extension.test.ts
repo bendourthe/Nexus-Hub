@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OPEN_COMMAND, announceStalledStart, refreshCodexTab, restartProvider, activate, deactivate, firstFolder, userPythonPath, providerDirectories, vscodeUi, watchedFiles } from "../src/extension";
-import { Uri, stub } from "./vscode-stub";
+import { TabInputCustom, TabInputWebview, Uri, stub } from "./vscode-stub";
 import { COMPACT_COMMAND, SET_EFFORT_COMMAND, SettingsStatusBar } from "../src/statusBar";
 import { SettingsController } from "../src/controller";
 import { SESSION_DEFAULTS_FILE, writeSessionDefault } from "../src/sessionDefaults";
@@ -287,13 +287,27 @@ it("registers the Codex toolbar before slow native adapter setup completes", asy
   } finally { release(undefined); ctx.subscriptions.forEach(item => item.dispose()); live.mockRestore(); native.mockRestore(); }
 });
 
-it("refreshes Codex tabs through its recovery adapter and explains every unavailable state", async () => {
-  stub.trusted = false; await refreshCodexTab(); expect(stub.warnings).toEqual([]);
+const focus = (input: unknown): void => { const tab = { input }; stub.tabGroups = [{ viewColumn: 1, isActive: true, tabs: [tab], activeTab: tab }]; };
+const codexTab = (): unknown => new TabInputCustom(Uri.file("/session"), "chatgpt.conversationEditor");
+
+it("refreshes only the focused Codex tab and explains every unavailable state", async () => {
+  stub.trusted = false; await refreshCodexTab(); expect(stub.warnings).toEqual([]); expect(stub.infos).toEqual([]);
   stub.trusted = true; await refreshCodexTab();
   expect(stub.warnings.at(-1)?.message).toContain("not installed");
   const refresh = vi.fn().mockResolvedValue(undefined); const activateCodex = vi.fn().mockResolvedValue({});
   stub.vendorExtensions.set("openai.chatgpt", {extensionPath: "", isActive: false, activate: activateCodex} as never);
-  await refreshCodexTab(); expect(activateCodex).toHaveBeenCalled(); expect(stub.warnings.at(-1)?.message).toContain("native recovery is not connected");
+  // No Codex editor in focus: a clear no-op that never reaches the provider, restarts it, or touches another editor.
+  for (const input of [undefined, new TabInputWebview("claude.chat"), new TabInputCustom(Uri.file("/other"), "someone.else.editor")]) {
+    stub.tabGroups = input ? [{ viewColumn: 1, isActive: true, tabs: [{ input }], activeTab: { input } }] : [];
+    await refreshCodexTab();
+  }
+  stub.tabGroups = [{ viewColumn: 1, isActive: false, tabs: [{ input: codexTab() }], activeTab: { input: codexTab() } }];
+  await refreshCodexTab();
+  expect(stub.infos).toHaveLength(4); expect(stub.infos.every(text => text.includes("No editor was changed"))).toBe(true);
+  expect(activateCodex).not.toHaveBeenCalled(); expect(stub.warnings).toHaveLength(1);
+  // A focused Codex tab on a build without the refresh adapter is reported, not answered with a provider restart.
+  focus(codexTab()); await refreshCodexTab();
+  expect(activateCodex).toHaveBeenCalled(); expect(stub.warnings.at(-1)?.message).toContain("Refresh is not available for this Codex build");
   expect(stub.executed).not.toContain("workbench.action.reloadWindow");
   stub.vendorExtensions.set("openai.chatgpt", {extensionPath: "", isActive: true, exports: {nexusRefreshTab: refresh}});
   const before = stub.warnings.length; await refreshCodexTab();

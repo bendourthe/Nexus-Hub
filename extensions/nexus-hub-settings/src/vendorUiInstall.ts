@@ -93,9 +93,42 @@ async function replaceChecked(file: string, before: string, after: string): Prom
   } finally { await fs.unlink(temporary).catch(() => undefined); }
 }
 
+/** Test seam: runs after validation and immediately before each write, so a test can model a concurrent update. */
+export interface AdapterHooks { beforeWrite?(file: string): Promise<void> | void }
+
+/**
+ * One adapter operation at a time per receipt directory. A lock older than a minute is a crashed
+ * operation and is removed; otherwise a waiting operation gives up without changing anything.
+ */
+async function withAdapterLock<T>(directory: string, work: () => Promise<T>): Promise<T> {
+  await fs.mkdir(directory, { recursive: true });
+  const lock = path.join(directory, "adapter.lock");
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try { await (await fs.open(lock, "wx")).close(); break; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") { throw error; }
+      const stat = await fs.stat(lock).catch(() => undefined);
+      if (stat && Date.now() - stat.mtimeMs > 60_000) { await fs.unlink(lock).catch(() => undefined); continue; }
+      if (Date.now() >= deadline) { throw new Error("Another native UI operation is in progress. Nothing was changed."); }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+  try { return await work(); } finally { await fs.unlink(lock).catch(() => undefined); }
+}
+
+/** The package identity validated at the start must still be the bytes on disk when a write is about to happen. */
+async function recheckIdentity(manifestPath: string, manifestText: string): Promise<void> {
+  if (await fs.readFile(manifestPath, "utf8") !== manifestText) { throw new Error("The native extension changed during the operation and was preserved."); }
+}
+
 /** Code adapters patch exact builds only. All targets are validated and backed up before the first replacement. */
-export async function installVendorUi(vendor: UiVendor, extension: string, storage: string): Promise<UiInstallResult> {
+export async function installVendorUi(vendor: UiVendor, extension: string, storage: string, hooks: AdapterHooks = {}): Promise<UiInstallResult> {
   const root = await fs.realpath(extension);
+  return withAdapterLock(path.join(storage, vendor + "-" + uiHash(root).slice(0, 20)), () => installVendorUiLocked(vendor, root, storage, hooks));
+}
+
+async function installVendorUiLocked(vendor: UiVendor, root: string, storage: string, hooks: AdapterHooks): Promise<UiInstallResult> {
   const manifestPath = path.join(root, "package.json");
   const manifestText = await fs.readFile(manifestPath, "utf8");
   const recipe = UI_RECIPES[vendor];
@@ -146,6 +179,8 @@ export async function installVendorUi(vendor: UiVendor, extension: string, stora
   try {
     for (const item of plan) {
       if (item.before === item.after) { continue; }
+      await hooks.beforeWrite?.(item.file);
+      await recheckIdentity(manifestPath, manifestText);
       await replaceChecked(item.file, item.before, item.after); written.push(item);
     }
     const receipt: Receipt = { schema: 1, vendor, version, root, files: plan.map(({ relative, original, written }) => ({ relative, original, written })) };
@@ -162,14 +197,20 @@ export async function installVendorUi(vendor: UiVendor, extension: string, stora
 }
 
 /** Restore only the exact adapter output, preserving any independent vendor or user update. */
-export async function restoreVendorUi(receiptPath: string): Promise<void> {
+export async function restoreVendorUi(receiptPath: string, hooks: AdapterHooks = {}): Promise<void> {
+  return withAdapterLock(path.dirname(receiptPath), () => restoreVendorUiLocked(receiptPath, hooks));
+}
+
+async function restoreVendorUiLocked(receiptPath: string, hooks: AdapterHooks): Promise<void> {
   const receipt = JSON.parse(await fs.readFile(receiptPath, "utf8")) as Receipt;
   if (receipt.schema !== 1 || !Object.hasOwn(UI_RECIPES, receipt.vendor) || !Array.isArray(receipt.files) || typeof receipt.root !== "string" || !path.isAbsolute(receipt.root)) { throw new Error("Invalid native UI receipt"); }
   const root = await fs.realpath(receipt.root);
   const directory = path.dirname(receiptPath);
   const recipe = UI_RECIPES[receipt.vendor];
   if (root !== receipt.root || path.basename(directory) !== receipt.vendor + "-" + uiHash(root).slice(0, 20)) { throw new Error("Invalid native UI receipt location"); }
-  const build = validateManifest(receipt.vendor, await fs.readFile(path.join(root, "package.json"), "utf8"));
+  const manifestPath = path.join(root, "package.json");
+  const manifestText = await fs.readFile(manifestPath, "utf8");
+  const build = validateManifest(receipt.vendor, manifestText);
   if (receipt.version !== (build.qualified ? recipe.version : build.version)) { throw new Error("Invalid native UI receipt location"); }
   const allowed = new Set([...(build.qualified ? Object.keys(recipe.files) : []), ...(receipt.vendor === "codex" ? ["package.json"] : receipt.vendor === "cursor" ? ["product.json"] : [])]);
   if (receipt.files.length !== allowed.size || new Set(receipt.files.map((file) => file.relative)).size !== allowed.size) { throw new Error("Incomplete native UI receipt"); }
@@ -188,7 +229,11 @@ export async function restoreVendorUi(receiptPath: string): Promise<void> {
   }
   const restored: typeof plan = [];
   try {
-    for (const entry of plan) { await replaceChecked(entry.file, entry.current, entry.original); restored.push(entry); }
+    for (const entry of plan) {
+      await hooks.beforeWrite?.(entry.file);
+      await recheckIdentity(manifestPath, manifestText);
+      await replaceChecked(entry.file, entry.current, entry.original); restored.push(entry);
+    }
   } catch (error) {
     for (const entry of restored.reverse()) {
       if (await fs.readFile(entry.file, "utf8") === entry.original) { await replaceChecked(entry.file, entry.original, entry.current); }
