@@ -46,3 +46,13 @@ The compiled recipes were applied in memory to the installed `out/extension.js`:
 ## Account boundary for History
 
 Index rows contain only `id`, `thread_name` and `updated_at` (key names checked; no titles read or recorded). No account field exists, so the index cannot prove which account a row belongs to. The implemented boundary is the supported local Codex profile (`CODEX_HOME` or `~/.codex`, absolute only, link-refusing read), which is the same store the vendor's own history reads. Decision D1: confirm that profile scope is the accepted boundary, or require the History command to be hidden until the vendor exposes an account-scoped list.
+
+## Maintainer decisions (2026-11-27)
+
+Captured by the coordinator through the question box and applied on 2026-11-28:
+
+1. **D1 History scope**: History shows every conversation in the local Codex profile and says so. Applied: the command title is "Codex History (this computer)", the picker title is "Codex History: conversations on this computer" and its placeholder says "local conversation".
+2. **D2 Refresh**: Refresh works only on qualified Codex builds. No qualification work for 26.1120.50957. Applied: on an unqualified build it shows "Refresh is not available yet for this Codex version, so no editor was changed. It works only on tested Codex versions."
+3. **D3 Unsent text**: Refresh keeps the conversation id; an unsent draft may be cleared. No new adapter. Applied: the Refresh command title, which is the button tooltip, reads "Refresh Codex Tab (keeps the conversation; unsent text may be cleared)".
+
+Tests: `package.test.ts` (titles), `codexHistory.test.ts` (picker title and placeholder), `extension.test.ts` (unavailable message).

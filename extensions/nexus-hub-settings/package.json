@@ -64,13 +64,13 @@
       },
       {
         "command": "nexusHubSettings.codexHistory",
-        "title": "Codex History",
+        "title": "Codex History (this computer)",
         "category": "Nexus Hub",
         "icon": "$(history)"
       },
       {
         "command": "nexusHubSettings.refreshCodexTab",
-        "title": "Refresh Codex Tab",
+        "title": "Refresh Codex Tab (keeps the conversation; unsent text may be cleared)",
         "category": "Nexus Hub",
         "icon": "$(refresh)"
       }

@@ -307,7 +307,7 @@ it("refreshes only the focused Codex tab and explains every unavailable state", 
   expect(activateCodex).not.toHaveBeenCalled(); expect(stub.warnings).toHaveLength(1);
   // A focused Codex tab on a build without the refresh adapter is reported, not answered with a provider restart.
   focus(codexTab()); await refreshCodexTab();
-  expect(activateCodex).toHaveBeenCalled(); expect(stub.warnings.at(-1)?.message).toContain("Refresh is not available for this Codex build");
+  expect(activateCodex).toHaveBeenCalled(); expect(stub.warnings.at(-1)?.message).toContain("Refresh is not available yet for this Codex version");
   expect(stub.executed).not.toContain("workbench.action.reloadWindow");
   stub.vendorExtensions.set("openai.chatgpt", {extensionPath: "", isActive: true, exports: {nexusRefreshTab: refresh}});
   const before = stub.warnings.length; await refreshCodexTab();

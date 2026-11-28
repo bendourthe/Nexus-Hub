@@ -39,6 +39,6 @@ export async function openCodexHistory(): Promise<void> {
     // The index of the intended profile only. A redirected or oversized file is treated as unavailable.
     entries = historyEntries(readRegularFileSync(path.join(profile, "session_index.jsonl"), { maxBytes: HISTORY_INDEX_MAX_BYTES, refuseSymlink: true, refusal: "History index is redirected or too large." }));
   } catch { await vscode.window.showInformationMessage("Codex history is unavailable. Open the Codex sidebar to browse all sessions."); return; }
-  const chosen = await vscode.window.showQuickPick(entries, { title: "Codex History", placeHolder: "Select a session to open in an editor tab", matchOnDescription: true });
+  const chosen = await vscode.window.showQuickPick(entries, { title: "Codex History: conversations on this computer", placeHolder: "Select a local conversation to open in an editor tab", matchOnDescription: true });
   if (chosen) { await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.from({ scheme: "openai-codex", authority: "route", path: "/local/" + chosen.id }), "chatgpt.conversationEditor", { preview: false }); }
 }

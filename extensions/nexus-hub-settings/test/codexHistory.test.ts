@@ -105,6 +105,7 @@ describe("profile boundary", () => {
     it("lists only the intended profile and never another profile's conversations", async () => {
       host.pick.mockResolvedValueOnce(undefined); await openCodexHistory();
       expect((host.pick.mock.calls[0]![0] as { id: string }[]).map(item => item.id)).toEqual([ID_A]);
+      expect((host.pick.mock.calls[0]![1] as { title: string; placeHolder: string })).toMatchObject({ title: expect.stringContaining("on this computer"), placeHolder: expect.stringContaining("local conversation") });
       process.env.CODEX_HOME = other; host.pick.mockResolvedValueOnce(undefined); await openCodexHistory();
       expect((host.pick.mock.calls[1]![0] as { id: string }[]).map(item => item.id)).toEqual([ID_B]);
     });

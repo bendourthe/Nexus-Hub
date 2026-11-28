@@ -98,7 +98,7 @@ export async function refreshCodexTab(): Promise<void> {
   if (!activeCodexEditor()) { await vscode.window.showInformationMessage("Refresh works on the focused Codex conversation tab. Select one and try again. No editor was changed."); return; }
   try {
     const api = await providerApi("codex");
-    if (typeof api.nexusRefreshTab !== "function") { await vscode.window.showWarningMessage("Refresh is not available for this Codex build, so no editor was changed. If the tab is stuck, use Restart Codex in the Nexus Hub panel."); return; }
+    if (typeof api.nexusRefreshTab !== "function") { await vscode.window.showWarningMessage("Refresh is not available yet for this Codex version, so no editor was changed. It works only on tested Codex versions. If the tab is stuck, use Restart Codex in the Nexus Hub panel."); return; }
     await api.nexusRefreshTab();
   } catch (error) { await vscode.window.showWarningMessage(error instanceof Error ? error.message : "Codex could not refresh. Other extensions were not restarted."); }
 }

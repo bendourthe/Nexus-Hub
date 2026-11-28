@@ -150,6 +150,9 @@ describe("process launches", () => {
     const when = "activeCustomEditorId == chatgpt.conversationEditor";
     const title = manifest.contributes.menus["editor/title"] as { command: string; when: string }[];
     expect(title.filter((item) => item.when === when).map((item) => item.command)).toEqual(["nexusHubSettings.codexHistory", "nexusHubSettings.refreshCodexTab"]);
+    const titles = Object.fromEntries((manifest.contributes.commands as { command: string; title: string }[]).map((item) => [item.command, item.title]));
+    expect(titles["nexusHubSettings.codexHistory"]).toContain("this computer");
+    expect(titles["nexusHubSettings.refreshCodexTab"]).toMatch(/keeps the conversation.*unsent text may be cleared/);
     expect(manifest.contributes.menus.commandPalette).toEqual([{ command: "nexusHubSettings.refreshCodexTab", when }]);
   });
 
