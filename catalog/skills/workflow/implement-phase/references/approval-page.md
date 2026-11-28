@@ -17,6 +17,10 @@ The page leads with what the run will accomplish, the concrete action and its ef
 - The page is rendered before the approval round is written, so a page that fails validation never replaces the user's previous valid round.
 - Every compatibility line comes from the validated native template and never contains the round nonce, a path, a script name, plan titles or plan text. Do not ask a user to construct a line or interpret its internal code. A failed validation renders nothing and reports why.
 
+## Standalone plan repair pages
+
+The `amend-plan` page shows what the tool derived, in this order: what the approval does, where the approved text was found, plan text changes, task list changes, the authority check, what approving records, what approving does not grant, and the full difference in a fenced block whose fence is longer than any backtick run inside it. The page refuses to render unless the shown difference hashes to the digest the round binds. The `resolve-legacy-blocker` page shows the blocker exactly as saved, each evidence file's path, size and sha256, and the same two statements about what approving records and does not grant. Matching helpers are required at every reader and writer boundary. Rules: the "Standalone plan amendment" and "Legacy technical blocker resolution" sections of the completion contract.
+
 ## The summary file
 
 `record render --summary <file>` passes what only the agent knows, as display data that never binds the approval:

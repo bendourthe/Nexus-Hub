@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 147
+**Open items**: 150
 
 ## v4.15.0
 
@@ -4220,6 +4220,58 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: A8b was cut from this plan and assigned to the paired-run work of v4.21.2. A grep on 2026-11-22 found no known-gap entry that records the handoff, so nothing tracked it.
 
 **Suggested next step**: v4.21.2 owns it; that plan confirms coverage at its own planning re-check.
+
+### Resolved
+
+| ID | Title | Resolved in | Notes |
+|---|---|---|---|
+
+## v4.15.12
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 2 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 1 | 0 |
+
+### Open Items
+
+The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2026-11-22 (Decision 3, option A). The oracle and fixture evidence of Phases 1 to 3 is synthetic; goal item 6 (paired agent actions) is not measured.
+
+#### DF-86: v4.15.12 live paired behavioral pilot deferred
+
+**Source phase**: v4.15.12 Phase 4
+
+**Plan reference**: [Phase 4: Paired Behavioral Pilot](plans/v4.15.12-adoption-harness-safety-and-maintenance.md#phase-4-paired-behavioral-pilot), tasks T015 to T018
+
+**Reason**: the maintainer chose to defer the pilot on 2026-11-22 (Decision 3, option A). The run's spend cap is USD 0, the evaluator refuses a metered live profile without a positive enforced limit, and no shipped adapter drives a real agent that loads the guidance with verified state reset. No spend was authorized and no adapter was built. Goal item 6 (paired agent actions) is not measured; the oracle and fixture evidence of Phases 1 to 3 is synthetic.
+
+**Suggested next step**: a follow-up plan that obtains a bounded, enforced spend limit, adds or confirms a live-agent adapter with state reset and instruction-load observation in the v4.15.2 evaluator, then runs the six matched cases recorded in `development/v4.15.12/pilot-protocol.md`.
+
+#### DF-87: v4.15.12 pilot workload manifest and schema re-read deferred
+
+**Source phase**: v4.15.12 Phase 4
+
+**Plan reference**: [Phase 4: Paired Behavioral Pilot](plans/v4.15.12-adoption-harness-safety-and-maintenance.md#phase-4-paired-behavioral-pilot), task T015 protocol fields
+
+**Reason**: the six-case workload manifest, tool-schema hash and fake-tool adapter fit depend on DF-86, and the read of `skill-eval-loop/references/schemas.md` after v4.15.11 merges is part of the same admission.
+
+**Suggested next step**: resolve together with DF-86; record the resolved command and hashes in `pilot-protocol.md` before the first trial.
+
+#### QG-13: v4.15.12 trace oracle accepts several invalid traces
+
+**Source phase**: v4.15.12 pre-publication review (2026-11-27)
+
+**Plan reference**: [v4.15.12 plan](plans/v4.15.12-adoption-harness-safety-and-maintenance.md), Phases 1 to 3 oracle and frozen cases
+
+**Reason**: an adversarial review mutated valid traces and found that the oracle in `tests/fixtures/harness_safety/v4.15.12/` accepts several it should reject: an empty terminal record, a retry under a new operation id, a re-dispatch after a blocked lifecycle step, unsigned or unbound job reopens, a silently applied conflicting decision, and double-counted or partial outcome rows. Some tests assert fixture labels only. Nothing ships to users (`tests/` is not distributed) and nothing uses the oracle until the deferred pilot (DF-86). The same review noted wording fixes in `maintenance-jobs.md`, `lifecycle-hooks.md` and `scoped-decisions.md`, a missing freshness rule for T011, and evidence for only 4 of 15 CI fields in T023.
+
+**Suggested next step**: before the DF-86 pilot runs, add one negative case per hole and tighten `evaluate()` so each fails, apply the wording fixes, and add the T011 freshness rule. Full findings: the v4.15.12 pre-publication review recorded in the release session.
 
 ### Resolved
 

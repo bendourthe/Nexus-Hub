@@ -306,7 +306,18 @@ VALIDATORS_SHARD_A_IGNORES = ("--ignore-glob=*/test_co*", "--ignore-glob=*/test_
 VALIDATORS_SHARD_B_IGNORES = ("--ignore-glob=*/test_[!c]*", "--ignore-glob=*/test_c[!o]*")
 VALIDATORS_SHARD_C_IGNORES = ("--ignore-glob=*/test_[!d-o]*",)
 VALIDATORS_SHARD_DL_IGNORES = ("--ignore-glob=*/test_[!d-l]*",)
-VALIDATORS_SHARD_M_IGNORES = ("--ignore-glob=*/test_[!m-o]*", "--ignore-glob=*/test_minor_e*")
+VALIDATORS_SHARD_M_IGNORES = ("--ignore-glob=*/test_[!m-o]*", "--ignore-glob=*/test_minor_*")
+# The rest of the test_minor_* family (amendment, entry, scope), moved out of
+# m-o into windows-validators-5; the minor-execution files keep their own job.
+VALIDATORS_SHARD_MINOR_REST_IGNORES = (
+    "--ignore-glob=*/test_[!m]*",
+    "--ignore-glob=*/test_m[!i]*",
+    "--ignore-glob=*/test_mi[!n]*",
+    "--ignore-glob=*/test_min[!o]*",
+    "--ignore-glob=*/test_mino[!r]*",
+    "--ignore-glob=*/test_minor[!_]*",
+    "--ignore-glob=*/test_minor_e*",
+)
 VALIDATORS_SHARD_E_IGNORES = (
     "--ignore-glob=*/test_[!m]*",
     "--ignore-glob=*/test_m[!i]*",
@@ -608,6 +619,7 @@ FULL_WINDOWS_VALIDATORS_DL_FILES = (
     "tests/validators/test_import_skills.py",
     "tests/validators/test_interpreter_resolution.py",
     "tests/validators/test_invocation_policy.py",
+    "tests/validators/test_legacy_blocker_resolution.py",
     "tests/validators/test_legacy_fingerprints.py",
     "tests/validators/test_legacy_gap_provenance.py",
     "tests/validators/test_legacy_instruction_block.py",
@@ -622,6 +634,7 @@ FULL_WINDOWS_VALIDATORS_E_FILES = (
 )
 FULL_WINDOWS_VALIDATORS_PR_FILES = (
     "tests/validators/test_patch_migration_identity.py",
+    "tests/validators/test_plan_amendment.py",
     "tests/validators/test_plan_carry_and_archive.py",
     "tests/validators/test_plan_renumber_references.py",
     "tests/validators/test_plan_status.py",
@@ -1074,7 +1087,10 @@ WINDOWS_VALIDATORS = Group(
 # locally) then sorted into p-z and raised it to 1161, 1196, 1474 and 1789 s, with
 # two timeouts at 1800 s (runs 46044926745 and 46056844908); d-l took ~890 s. They
 # now run as the test_v415* shard in windows-validators-5, which leaves p-z with
-# headroom under its bound.
+# headroom under its bound. m-o itself then reached the 1800 s bound (run
+# 46168868865, after the merged-scope and plan-amendment checker tests landed),
+# so its test_minor_* files other than minor-execution moved to
+# windows-validators-5, which ran in 13 to 16 minutes.
 WINDOWS_VALIDATORS_2 = Group(
     name="windows-validators-2",
     commands=(
@@ -1101,6 +1117,7 @@ WINDOWS_VALIDATORS_5 = Group(
     name="windows-validators-5",
     commands=(
         _validators_shard("validators v415 authority bridge (Windows)", VALIDATORS_SHARD_V415_IGNORES),
+        _validators_shard("validators minor amendment and scope (Windows)", VALIDATORS_SHARD_MINOR_REST_IGNORES),
     ),
 )
 
