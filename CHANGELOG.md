@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Three parent skills link their new references.** `agent-memory`, `product-pulse` and `loop-engineering` each gain one link line to the reference above. No frontmatter line changed in any `SKILL.md`.
 
+### Fixed
+
+- **A blocker added to a completed minor record can be answered from any session (BG-15).** `record answer` and `record resolve` used to require the owning session, so once that session was gone a blocker added after completion could never be closed. The answer page stays bound to the session it was rendered for; owner, completion, approvals and signature are unchanged, and a live record still refuses.
+
 ### Capability usage
 
 No opt-in capability, installer flag, managed skill, hook registration or host surface was added or changed in this release. The new references are Markdown guidance that the existing recursive skill copy delivers; nothing is activated by the installer, and nothing needs a disable or rollback step beyond not following the recipe. The guidance grants no authority: it adds no approval mode, no consent rule and no permission, and it sends nothing anywhere.
