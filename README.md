@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.11 -->
+<!-- nexus-hub-version: 4.15.12 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -10,13 +10,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.11
+## What's New in v4.15.12
 
-- A new `claude-fable-5-2` prompting profile records 15 sourced claims from the vendor's Claude Fable 5.2 guide, and `writing-editing` gains a clarity reference (a point-first check and three clarity faults) that loads at the start of any non-code writing task. `anti-slop-editing` now reports clarity faults separately from cliche patterns.
-- A written procedure says to test an edit to an instruction file against a failing baseline in isolated sessions before it lands. Three case sets ship with it, but the shared evaluator cannot run them live yet, so no instruction template changed.
-- An optional ownership snippet, for a repository you own, asks the agent to consolidate duplicated code and list every change. Paste it into your own `CLAUDE.md` or `AGENTS.md` to turn it on and delete it to turn it off; no template contains it.
+- Agent-building guidance now says what to do after a write whose result is unknown: check the service's own status before any retry, keep the same operation identity, and never replay after a denial or cancellation. It also explains what a guard block means at each stage (user input, before a tool, after a tool, final output) and what an application really enforces.
+- Three optional references ship: a maintenance-jobs recipe for scheduled loops (one job per problem, bounded review, untrusted input), a note on reusing a remembered owner preference without treating it as permission, and a table that reports job and pull request outcomes with separate denominators. Nothing is switched on by the installer.
+- A synthetic trace oracle with frozen cases (117 tests) checks the guidance. The paired pilot with a real agent was deferred, so no claim about live agent behavior is made.
 
-[Release details and earlier versions](CHANGELOG.md#41511---2026-11-27)
+[Release details and earlier versions](CHANGELOG.md#41512---2026-11-27)
 
 ## Installation
 
