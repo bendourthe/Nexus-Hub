@@ -46,7 +46,7 @@ def test_windows_workflow_has_no_second_native_test_list() -> None:
         ("windows-validators-2", "tests-windows-validators-2", "tests/validators", 2),
         ("windows-validators-3", "tests-windows-validators-3", "tests/validators", 1),
         ("windows-validators-4", "tests-windows-validators-4", "tests/validators", 1),
-        ("windows-validators-5", "tests-windows-validators-5", "tests/validators", 1),
+        ("windows-validators-5", "tests-windows-validators-5", "tests/validators", 2),
     ],
 )
 def test_windows_corpora_run_in_their_own_parallel_jobs(group_name: str, job: str, corpus: str, commands: int) -> None:
@@ -72,7 +72,7 @@ def test_windows_validator_shards_partition_every_test_file() -> None:
               if g.name in ("windows-validators", "windows-validators-2", "windows-validators-3",
                             "windows-validators-4", "windows-validators-5")]
     shards = [c for g in groups for c in g.commands if "tests/validators" in c.argv]
-    assert len(shards) == 7
+    assert len(shards) == 8
     assert all(c.timeout == 1800 for c in shards)
     assert all(c.env["NEXUS_TEST_POWERSHELL"] == "powershell" for c in shards)
     assert all(c.runs_on("windows") and not c.runs_on("linux") and not c.runs_on("macos") for c in shards)
@@ -86,7 +86,8 @@ def test_windows_validator_shards_partition_every_test_file() -> None:
     future_names += ["test_v4_future.py", "test_v41_future.py", "test_v415_future.py",
                      "test_v416_future.py", "test_v415authority_future.py", "test_v4159_future.py"]
     future_names += ["test_mi_future.py", "test_minor_future.py", "test_minor_e_future.py",
-                     "test_minor_execution_future.py", "test_minore_future.py", "test_minor_x_future.py"]
+                     "test_minor_execution_future.py", "test_minore_future.py", "test_minor_x_future.py",
+                     "test_minor_amendment_future.py", "test_minor_scope_future.py", "test_minor__future.py"]
     for path in files + [Path("future") / name for name in future_names]:
         # pytest matches --ignore-glob with fnmatch against the full path string.
         runs_in = [not any(fnmatch.fnmatch(str(path), g) for g in globs) for globs in ignores]

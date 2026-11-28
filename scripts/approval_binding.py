@@ -902,6 +902,7 @@ def _transcript_round_reusable(runs: Path, key: str, secret: bytes, pending: dic
 
 CHECKPOINT_PROTOCOL = 1
 AUTHORITY_BRIDGE_PROTOCOL = 1
+PLAN_AMENDMENT_PROTOCOL = 1
 
 
 def capture_context_valid(context: object, session: str | None = None, prompt_sha256: str | None = None) -> bool:

@@ -29,6 +29,7 @@ nothing: PageError is raised and the caller reports it.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -40,7 +41,8 @@ CODE_RE = re.compile(r"^[A-Z2-7]{8}\Z", re.ASCII)
 GAP_ID_RE = re.compile(r"^v\d+\.\d+(?:\.\d+)?#[A-Z]{2,4}-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\Z", re.ASCII)
 VENDOR_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z", re.ASCII)
 AUTHORITY_BRIDGE_PROTOCOL = 1
-ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor", "permit-member-execution-paths", "permit-member-paths", "correct-read", "withdraw-implementation", "defer-t027-unmeasured", "reconcile-member-checkpoint", "supplement-v415-authority")
+PLAN_AMENDMENT_PROTOCOL = 1
+ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor", "permit-member-execution-paths", "permit-member-paths", "correct-read", "withdraw-implementation", "defer-t027-unmeasured", "reconcile-member-checkpoint", "supplement-v415-authority", "amend-plan", "resolve-legacy-blocker")
 MAX_PASTE = 300
 # The goal names every step of the run, so it needs more room than an approval line.
 # Claude Code documents a 4,000-character /goal condition; no other platform in
@@ -148,6 +150,12 @@ def plain_line(action: str, scope: str, code: str, blocker: int | None = None) -
         if scope != "v4.15":
             raise PageError("the fixed authority supplement belongs only to v4.15")
         return _fits(f"Approve only the displayed v4.15 authority supplement (approval {code})")
+    if action == "amend-plan":
+        return _fits(f"Approve the displayed plan amendment for /implement {scope} (approval {code})")
+    if action == "resolve-legacy-blocker":
+        if not isinstance(blocker, int) or isinstance(blocker, bool) or blocker < 0:
+            raise PageError("a legacy blocker resolution names a non-negative blocker index")
+        return _fits(f"Confirm the displayed evidence closes blocker {blocker} in /implement {scope} (approval {code})")
     if action == "reconcile-member-checkpoint":
         if scope != "v4.15":
             raise PageError("checkpoint reconciliation belongs only to v4.15")
@@ -1013,6 +1021,129 @@ def _amendment_page(data: dict, paste: PasteSet) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
+
+
+def _fenced(text: str) -> list[str]:
+    """Untrusted multi-line text in a fence longer than any backtick run inside it, control characters inert."""
+    clean = "".join(ch if ch in "\n\t" or ord(ch) >= 32 else "?" for ch in text)
+    mark = "`" * max(3, max((len(run) for run in re.findall(r"`+", clean)), default=0) + 1)
+    return [mark + "text", clean.rstrip("\n") or "(empty)", mark]
+
+
+def _count_row(row: object, kinds: tuple[str, ...]) -> dict:
+    if (not isinstance(row, dict) or row.get("kind") not in kinds or not isinstance(row.get("heading"), str)
+            or any(type(row.get(name)) is not int or row[name] < 0 for name in ("added", "removed"))):
+        raise PageError("a plan section change must carry its kind, heading and line counts")
+    return row
+
+
+def _plan_amendment_page(data: dict, paste: PasteSet) -> str:
+    page = data.get("page") or {}
+    display = data.get("display") or {}
+    scope = data["scope"]
+    diff = display.get("plan_diff")
+    if (not isinstance(diff, str)
+            or any(not isinstance(page.get(name), str) or not _SHA256_RE.match(page[name])
+                   for name in ("old_sha256", "new_sha256", "diff_sha256"))
+            or hashlib.sha256(diff.encode("utf-8")).hexdigest() != page["diff_sha256"]):
+        raise PageError("the amendment page needs the exact difference its bound digest names")
+    commit, source = page.get("approved_commit"), page.get("approved_path")
+    sections, tasks = page.get("plan_changes"), page.get("task_changes")
+    if (not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit) or not isinstance(source, str)
+            or not isinstance(sections, list) or not isinstance(tasks, dict)
+            or any(not isinstance(tasks.get(name), list) for name in ("added", "removed", "reworded"))
+            or any(type(tasks.get(name)) is not int for name in ("ticked", "unticked"))):
+        raise PageError("the amendment page needs the approved text location and its derived changes")
+    kinds = {"added": "New section", "removed": "Removed section", "changed": "Changed section"}
+    plan_rows = []
+    for row in sections:
+        row = _count_row(row, tuple(kinds))
+        label = "Title and header fields" if row["heading"] == "(header)" else kinds[row["kind"]] + " " + quoted(row["heading"])
+        plan_rows.append(f"- {label}: {row['added']} lines added, {row['removed']} lines removed")
+    task_rows = []
+    for row in tasks["added"]:
+        task_rows.append(f"- Added task {quoted(row.get('id'))} ({'already ticked' if row.get('checked') else 'not ticked'}): {quoted(row.get('text'))}")
+    for row in tasks["removed"]:
+        task_rows.append(f"- Removed task {quoted(row.get('id'))}: {quoted(row.get('text'))}")
+    for row in tasks["reworded"]:
+        task_rows.append(f"- Reworded task {quoted(row.get('id'))}: was {quoted(row.get('old'))}, now {quoted(row.get('new'))}")
+    out = _section("What this will do", [
+        f"This re-binds the saved approval for /implement {scope} to the plan file as it is now.",
+        "The plan was edited after you approved it, so the completion check reports that the run record no longer matches.",
+        "Everything below is computed by the tool from the approved text kept in git history and the current plan file. Nothing here was typed in or summarized by an agent.",
+        "Decline leaves the run record unchanged and the check blocked.",
+    ])
+    out += _section("Approved text", [
+        "Found in commit " + quoted(commit) + " at " + quoted(source) + ".",
+        "Approved plan hash: " + quoted(page["old_sha256"]),
+        "Current plan hash: " + quoted(page["new_sha256"]),
+    ])
+    out += _section("Plan text changes", plan_rows or ["No section differs."])
+    out += _section("Task list changes", [*task_rows, f"Checkboxes: {tasks['ticked']} ticked and {tasks['unticked']} unticked since approval. Ticks are normal progress and are not part of the plan hash."])
+    out += _section("Authority check", [
+        "The tool compared approval classes, release scope, spend caps and exclusions between the approved text and the current file and found no difference.",
+        "A difference in any of them is refused instead of shown here. It needs a new run approval.",
+    ])
+    out += _section("What approving records", [
+        "The saved approval is bound to the current plan file in place of the approved text.",
+        "One history entry keeps the old and new plan hashes, the digest of the difference below, this approval and the time.",
+        "The history is checked again on every completion check: the approved text must still be in git history and each step must link to the next.",
+    ])
+    out += _section("What approving does not grant", [
+        "It adds no approval class, release or publication scope, spend cap, exclusion or permission.",
+        "The original approvals, saved blockers, retry counters and completed-run stamp rules stay exactly as saved.",
+        "It does not mark a task done, accept a test or evidence file, or clear a blocker. Every task and predicate still needs its normal evidence.",
+    ])
+    out += _section("Full difference", [*_fenced(diff), "", "Checkboxes and the header Status value are normalized before comparing, as the integrity check does."] if diff else ["No line differs after that normalization."])
+    out += _section("To approve, paste this line",
+                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _legacy_blocker_page(data: dict, paste: PasteSet) -> str:
+    page = data.get("page") or {}
+    scope = data["scope"]
+    blocker, files = page.get("blocker"), page.get("evidence_files")
+    saved = blocker.get("saved") if isinstance(blocker, dict) else None
+    if (not isinstance(blocker, dict) or type(blocker.get("index")) is not int or blocker["index"] < 0
+            or blocker.get("category") not in ("platform-unavailable", "unreproducible-red-check")
+            or not isinstance(saved, dict) or not isinstance(files, list) or not files
+            or any(not isinstance(row, dict) or not isinstance(row.get("path"), str) or type(row.get("size")) is not int
+                   or not isinstance(row.get("sha256"), str) or not _SHA256_RE.match(row["sha256"]) for row in files)):
+        raise PageError("the blocker page needs the saved blocker and each evidence file's path, size and hash")
+    index = blocker["index"]
+    out = _section("What this will do", [
+        f"This closes blocker {index} of /implement {scope} because you confirm that the evidence files listed below satisfy it.",
+        "An older version saved this blocker without a probe command, so there is nothing to re-run. This step invents no probe and runs nothing.",
+        "Decline leaves the blocker open and the run blocked.",
+    ])
+    out += _section("Blocker as saved", [
+        "Category: " + quoted(saved.get("category")),
+        "Saved at: " + quoted(saved.get("at")),
+        "Requested action: " + quoted(saved.get("purpose") or "none recorded"),
+        "Reason: " + quoted(saved.get("why") or "none recorded"),
+        "Request: " + quoted(json.dumps(saved.get("request") or {}, sort_keys=True)),
+        "Saved evidence text, exactly as stored:",
+        "",
+        *_fenced(str(saved.get("evidence") or "")),
+    ])
+    out += _section("Evidence files", [
+        "- " + quoted(row["path"]) + ": " + str(row["size"]) + " bytes, sha256 " + quoted(row["sha256"]) for row in files])
+    out += _section("What approving records", [
+        "Blocker " + str(index) + " is closed with the path, size and hash of each file above and this approval.",
+        "The record states that you confirmed the evidence, not that a check passed.",
+    ])
+    out += _section("What approving does not grant", [
+        "It changes no approval class, spend cap, retry limit or completion predicate, and closes no other blocker.",
+        "Every task, test, integration and release predicate still needs its normal evidence.",
+        "The files are read as they are now. If one changes before you approve, this page is stale and must be rendered again.",
+    ])
+    out += _section("To approve, paste this line",
+                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
+    return "\n".join(out).rstrip() + "\n"
+
+
 def _declared_member(plan_sha256: object, member: object) -> dict | None:
     """The declared rules of the original member a page names, or None.
 
@@ -1033,6 +1164,10 @@ def _action_page(data: dict, paste: PasteSet) -> str:
         return _amendment_page(data, paste)
     action = data["action"]
     scope = data["scope"]
+    if action == "amend-plan":
+        return _plan_amendment_page(data, paste)
+    if action == "resolve-legacy-blocker":
+        return _legacy_blocker_page(data, paste)
     if action == "reconcile-member-checkpoint":
         import completion_minor as declaration_owner
         page = data.get("page") or {}
@@ -1473,6 +1608,8 @@ def question_data(data: dict) -> dict:
         'pause': 'Pause this run until you choose to resume it',
         'resume': 'Resume this run in the current session',
         'retire': 'Retire this run record and its authority',
+        'amend-plan': 'Re-bind the saved run approval to the displayed plan changes without adding any authority',
+        'resolve-legacy-blocker': 'Close only the displayed saved blocker on your confirmation of the displayed evidence files',
         'supplement-scope': 'Acknowledge only the displayed exact files in the reviewed historical merge',
         'permit-manifest': 'Register only the displayed dormant member publication manifest duty',
         'permit-outputs': 'Permit only the displayed exact additional publication output files',
@@ -1509,7 +1646,7 @@ def question_data(data: dict) -> dict:
                         {'label': 'Decline', 'description': 'Leave the pending action unapproved.'}],
             'review_page': render_page(data).replace('To approve, paste this line', 'Compatibility paste option').replace('Paste this line as your whole message, with nothing added.', 'For the primary decision, reply Approve, Yes or Continue. Decline leaves the action unapproved.'),
             'action_scope': (conditional.get('request') if conditional is not None
-                             else data.get('page', {}) if action in ('supplement-scope', 'permit-manifest', 'permit-outputs', 'correct-ci-read', 'amend-minor', 'permit-member-execution-paths', 'permit-member-paths', 'correct-read', 'withdraw-implementation', 'defer-t027-unmeasured', 'reconcile-member-checkpoint', 'supplement-v415-authority')
+                             else data.get('page', {}) if action in ('amend-plan', 'resolve-legacy-blocker', 'supplement-scope', 'permit-manifest', 'permit-outputs', 'correct-ci-read', 'amend-minor', 'permit-member-execution-paths', 'permit-member-paths', 'correct-read', 'withdraw-implementation', 'defer-t027-unmeasured', 'reconcile-member-checkpoint', 'supplement-v415-authority')
                              else blocker.get('request') or {}),
             'purpose': blocker.get('purpose'), 'why': blocker.get('why'),
             'capture': {'direct_question_callback_supported': False,

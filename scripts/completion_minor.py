@@ -11854,3 +11854,857 @@ def _execution_registration_audit(ck, ctx, record, member, base, end=None):
     texts = [_execution_registration_text(ctx, revision) for revision in revisions]
     return all(left is not None and right is not None and execution_registration_delta(ck, record, member, left, right)
                for left, right in zip(texts, texts[1:]))
+# --------------------------------------------------------------------------- standalone plan repairs
+#
+# Two reviewed native repair routes for a schema-1 (one-plan) run record, built on the same
+# pattern as the derived supplement-scope round: the tool derives everything the page shows,
+# a genuine host-captured decision is consumed under the normal rules, and the signed record
+# keeps an append-only history that is verified again on every load. The rules are owned by
+# the completion contract, "Standalone plan amendment" and "Legacy technical blocker
+# resolution".
+
+PLAN_AMENDMENT_PROTOCOL = 1
+PLAN_DIFF_DISPLAY_CAP = 196608
+PLAN_AMENDMENT_MAX_ENTRIES = 32
+PLAN_AMENDMENT_ROW_CAP = 200
+PLAN_AMENDMENT_TEXT_CAP = 240
+LEGACY_EVIDENCE_MAX_FILES = 10
+LEGACY_EVIDENCE_MAX_BYTES = 8 * 1024 * 1024
+LEGACY_RESOLVABLE_CATEGORIES = ("platform-unavailable", "unreproducible-red-check")
+
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}\Z")
+_HEX40_RE = re.compile(r"^[0-9a-f]{40}\Z")
+_PLAN_HEADING_RE = re.compile(r"^#{2,6} ")
+_HEADER_FIELD_RE = re.compile(r"^\*\*([^*\n]+)\*\*:[ \t]*(.*)$", re.MULTILINE)
+_AUTHORITY_HEADER_KEYS = frozenset(
+    {
+        "version",
+        "branch",
+        "target",
+        "source",
+        "base",
+        "tag",
+        "release",
+        "repository",
+        "repo",
+        "remote",
+        "spend",
+        "budget",
+        "cap",
+    }
+)
+_AUTHORITY_HEADINGS_RE = re.compile(
+    r"\b(?:exclusions?|out of scope|non-goals?|approvals?|authori[sz](?:ation|ed)|spend(?:ing)?|budget|"
+    r"cost cap|ask[ -]first|release scope)\b",
+    re.IGNORECASE,
+)
+_AUTHORITY_CLASS_RE = re.compile(
+    r"\b(?:push-merge|release-notes|refactor-moves|repush|gap-migration|archive-minor|minor-close-pr|"
+    r"cleanup-merged|archive-member|ask-first:[a-z0-9-]+)\b"
+)
+_ASK_FIRST_RE = re.compile(r"\bask[ -]first\b", re.IGNORECASE)
+_SPEND_WORD_RE = re.compile(
+    r"\b(?:spend|spending|cap|budget|cost|usd|dollars?|price|pay|paid|billing|credits?)\b",
+    re.IGNORECASE,
+)
+_MONEY_RE = re.compile(
+    r"\$\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|dollars?)\b|\bUSD\s?\d[\d,]*(?:\.\d+)?",
+    re.IGNORECASE,
+)
+_LEGACY_SENSITIVE_NAME_RE = re.compile(
+    r"(?:\.pem|\.key|\.p12|\.pfx|\.jks|\.keystore|\.kdbx)\Z|^\.netrc\Z|^\.npmrc\Z|^\.pypirc\Z|"
+    r"(?:secret|token|password|passwd|credential|private)",
+    re.IGNORECASE,
+)
+_LEGACY_SENSITIVE_CONTENT_RE = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bghp_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\bAKIA[0-9A-Z]{16}\b|"
+    r"\bsk-[A-Za-z0-9_-]{24,}|\bxox[baprs]-[A-Za-z0-9-]{10,}"
+)
+
+
+class PlanRepairRefusal(Exception):
+    """A plan repair that must not proceed, reported as a fixed reason id."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class PlanRecordTampered(Exception):
+    """The record failed an integrity check that no repair route may excuse."""
+
+
+def _cap_text(value: object, limit: int = PLAN_AMENDMENT_TEXT_CAP) -> str:
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _record_state_sha256(record: dict) -> str:
+    body = {key: value for key, value in record.items() if key != "approvals_hmac"}
+    return hashlib.sha256(approval_binding.canonical(body)).hexdigest()
+
+
+def _plan_sections(text: str) -> dict[str, tuple[str, list[str]]]:
+    """Heading key -> (heading, body lines); a repeated heading is numbered."""
+    raw: list[tuple[str, list[str]]] = []
+    heading, body = "(header)", []
+    for line in text.splitlines():
+        if _PLAN_HEADING_RE.match(line):
+            raw.append((heading, body))
+            heading, body = " ".join(line.lstrip("#").split()), []
+        else:
+            body.append(line)
+    raw.append((heading, body))
+    keyed: dict[str, tuple[str, list[str]]] = {}
+    seen: dict[str, int] = {}
+    for name, lines in raw:
+        seen[name] = seen.get(name, 0) + 1
+        keyed[name if seen[name] == 1 else f"{name} #{seen[name]}"] = (name, lines)
+    return keyed
+
+
+def _section_changes(old: str, new: str) -> list[dict]:
+    import difflib
+
+    before, after = _plan_sections(old), _plan_sections(new)
+    rows = []
+    for key in [*before, *(key for key in after if key not in before)]:
+        left, right = before.get(key), after.get(key)
+        if left is None:
+            rows.append(
+                {
+                    "kind": "added",
+                    "heading": _cap_text(key),
+                    "added": len(right[1]),
+                    "removed": 0,
+                }
+            )
+        elif right is None:
+            rows.append(
+                {
+                    "kind": "removed",
+                    "heading": _cap_text(key),
+                    "added": 0,
+                    "removed": len(left[1]),
+                }
+            )
+        elif left[1] != right[1]:
+            delta = list(difflib.unified_diff(left[1], right[1], lineterm="", n=0))
+            rows.append(
+                {
+                    "kind": "changed",
+                    "heading": _cap_text(key),
+                    "added": sum(
+                        1
+                        for line in delta
+                        if line.startswith("+") and not line.startswith("+++")
+                    ),
+                    "removed": sum(
+                        1
+                        for line in delta
+                        if line.startswith("-") and not line.startswith("---")
+                    ),
+                }
+            )
+    return rows
+
+
+def _plan_tasks(ck: ModuleType, text: str) -> dict[str, tuple[bool, str]]:
+    rows: dict[str, tuple[bool, str]] = {}
+    for mark, tid, rest in ck.TASK_RE.findall(text):
+        rows.setdefault(tid, (mark.lower() == "x", " ".join(rest.split())))
+    return rows
+
+
+def _task_changes(ck: ModuleType, old: str, new: str) -> dict:
+    before, after = _plan_tasks(ck, old), _plan_tasks(ck, new)
+    return {
+        "added": [
+            {"id": tid, "checked": after[tid][0], "text": _cap_text(after[tid][1])}
+            for tid in after
+            if tid not in before
+        ],
+        "removed": [
+            {"id": tid, "checked": before[tid][0], "text": _cap_text(before[tid][1])}
+            for tid in before
+            if tid not in after
+        ],
+        "reworded": [
+            {
+                "id": tid,
+                "old": _cap_text(before[tid][1]),
+                "new": _cap_text(after[tid][1]),
+            }
+            for tid in after
+            if tid in before and before[tid][1] != after[tid][1]
+        ],
+        "ticked": sum(
+            1 for tid in after if tid in before and not before[tid][0] and after[tid][0]
+        ),
+        "unticked": sum(
+            1 for tid in after if tid in before and before[tid][0] and not after[tid][0]
+        ),
+    }
+
+
+def _header_fields(text: str) -> dict[str, str]:
+    first = re.search(r"^## ", text, re.MULTILINE)
+    head = text[: first.start()] if first else text
+    fields = {}
+    for key, value in _HEADER_FIELD_RE.findall(head):
+        name = key.strip().lower()
+        if name in _AUTHORITY_HEADER_KEYS:
+            fields[name] = " ".join(value.split())
+    return fields
+
+
+def _money_tokens(text: str) -> list[str]:
+    found = []
+    for line in text.splitlines():
+        if _SPEND_WORD_RE.search(line):
+            found.extend(
+                match.group(0).lower().replace(" ", "")
+                for match in _MONEY_RE.finditer(line)
+            )
+    return found
+
+
+def _authority_changes(old: str, new: str) -> list[dict]:
+    """What differs in approval classes, release scope, spend caps or exclusions; empty when nothing does.
+
+    Mentions never count: only a change in the multiset of authority tokens, in an authority
+    header field, or in the body of an authority-named section is reported.
+    """
+    from collections import Counter
+
+    findings: list[dict] = []
+    counters = (
+        ("spend", _money_tokens(old), _money_tokens(new)),
+        (
+            "approval-class",
+            _AUTHORITY_CLASS_RE.findall(old),
+            _AUTHORITY_CLASS_RE.findall(new),
+        ),
+        (
+            "ask-first",
+            [m.group(0).lower() for m in _ASK_FIRST_RE.finditer(old)],
+            [m.group(0).lower() for m in _ASK_FIRST_RE.finditer(new)],
+        ),
+    )
+    for label, before, after in counters:
+        left, right = Counter(before), Counter(after)
+        for token in sorted((right - left).elements()):
+            findings.append(
+                {"kind": label, "change": "added", "value": _cap_text(token, 80)}
+            )
+        for token in sorted((left - right).elements()):
+            findings.append(
+                {"kind": label, "change": "removed", "value": _cap_text(token, 80)}
+            )
+    fields_before, fields_after = _header_fields(old), _header_fields(new)
+    for key in sorted({*fields_before, *fields_after}):
+        if fields_before.get(key) != fields_after.get(key):
+            findings.append(
+                {
+                    "kind": "header",
+                    "change": "changed",
+                    "value": _cap_text(
+                        f"{key}: {fields_before.get(key)!r} -> {fields_after.get(key)!r}",
+                        200,
+                    ),
+                }
+            )
+    before, after = _plan_sections(old), _plan_sections(new)
+    for key in sorted({*before, *after}):
+        if (
+            _AUTHORITY_HEADINGS_RE.search(key)
+            and key != "(header)"
+            and (before.get(key) or (None, None))[1]
+            != (after.get(key) or (None, None))[1]
+        ):
+            findings.append(
+                {"kind": "section", "change": "changed", "value": _cap_text(key, 120)}
+            )
+    return findings[:50]
+
+
+def derive_plan_amendment(ck: ModuleType, ctx, record: dict) -> dict:
+    """Everything an amendment page shows, computed from git history, the plan file and the record."""
+    import difflib
+
+    frozen = record.get("plan_sha256")
+    rels = [ctx.rel, *ck.archived_plan_origins(ctx.rel)]
+    recorded = record.get("plan")
+    if isinstance(recorded, str) and ck.PLAN_REL_RE.match(recorded):
+        rels.append(recorded)
+    source = ck.approved_plan_source(ctx, rels, frozen)
+    derived: dict = {
+        "source": source,
+        "frozen": frozen,
+        "current": ctx.plan_hash(),
+        "diff_text": "",
+        "sections": [],
+        "tasks": {
+            "added": [],
+            "removed": [],
+            "reworded": [],
+            "ticked": 0,
+            "unticked": 0,
+        },
+        "authority": [],
+        "overflow": False,
+    }
+    if source is None:
+        return derived
+    old_normal, new_normal = ck.plan_normalized_text(
+        source[2]
+    ), ck.plan_normalized_text(ctx.text)
+    lines = list(
+        difflib.unified_diff(
+            old_normal.splitlines(),
+            new_normal.splitlines(),
+            "approved-plan-in-git",
+            "current-working-plan",
+            lineterm="",
+            n=3,
+        )
+    )
+    derived["diff_text"] = "\n".join(lines) + "\n" if lines else ""
+    derived["sections"] = _section_changes(old_normal, new_normal)
+    derived["tasks"] = _task_changes(ck, source[2], ctx.text)
+    derived["authority"] = _authority_changes(old_normal, new_normal)
+    tasks = derived["tasks"]
+    derived["overflow"] = len(derived["sections"]) > PLAN_AMENDMENT_ROW_CAP or any(
+        len(tasks[name]) > PLAN_AMENDMENT_ROW_CAP
+        for name in ("added", "removed", "reworded")
+    )
+    return derived
+
+
+def _amendment_page(ctx, record: dict, derived: dict) -> dict:
+    if derived["source"] is None:
+        raise PlanRepairRefusal("plan-amendment-approved-text-not-found")
+    if derived["authority"]:
+        raise PlanRepairRefusal("plan-amendment-changes-authority")
+    diff_text = derived["diff_text"]
+    if derived["overflow"] or len(diff_text.encode("utf-8")) > PLAN_DIFF_DISPLAY_CAP:
+        raise PlanRepairRefusal("plan-amendment-too-large")
+    commit, path, _text = derived["source"]
+    return {
+        "action": "amend-plan",
+        "scope": {"kind": "plan", "version": ctx.version, "plan": ctx.rel},
+        "record_nonce": str(record.get("nonce", "")),
+        "record_sha256": _record_state_sha256(record),
+        "amendment_index": len(record.get("plan_amendments", [])),
+        "old_sha256": derived["frozen"],
+        "new_sha256": derived["current"],
+        "approved_commit": commit,
+        "approved_path": path,
+        "diff_sha256": hashlib.sha256(diff_text.encode("utf-8")).hexdigest(),
+        "plan_changes": derived["sections"],
+        "task_changes": derived["tasks"],
+    }
+
+
+def _plan_repair_record(ck: ModuleType, ctx, session: str) -> dict:
+    """The verified, live schema-1 record a repair acts on; anything else raises."""
+    if session == "auto":
+        raise ck.Malformed("plan repairs need an explicit --session")
+    path = ctx.record_path()
+    if not path.is_file():
+        raise ck.Malformed("no run record for this plan and session")
+    record = ck.read_record(ctx, path)
+    if record is None:
+        raise PlanRecordTampered
+    if record.get("schema") != ck.SCHEMA:
+        raise PlanRepairRefusal("plan-repair-schema-unsupported")
+    if record.get("session_id") != session:
+        raise PlanRepairRefusal("session-mismatch")
+    key = ck._secret(create=False)
+    if key is None or not hmac.compare_digest(
+        str(record.get("approvals_hmac", "")),
+        ck._sign(
+            record,
+            key,
+            minor_protocol=ck.MINOR_AMENDMENT_PROTOCOL,
+            execution_protocol=ck.MINOR_EXECUTION_PROTOCOL,
+        ),
+    ):
+        raise PlanRecordTampered
+    if "completed" in record:
+        raise PlanRepairRefusal("plan-repair-plan-completed")
+    if "plan_amendments" in record and not plan_amendments_valid(ck, ctx, record):
+        raise PlanRecordTampered
+    return record
+
+
+def _amendment_text_found(ck: ModuleType, ctx, entry: dict) -> bool:
+    """The approved text of one amendment is still in history: at its recorded commit, else by its hash."""
+    old = entry["old_sha256"]
+    commit, path = entry["approved_commit"], entry["approved_path"]
+    if (
+        isinstance(commit, str)
+        and _HEX40_RE.match(commit)
+        and isinstance(path, str)
+        and ck.PLAN_REL_RE.match(path)
+    ):
+        rc, text = ctx.run([ctx.git, "-C", str(ctx.root), "show", f"{commit}:{path}"])
+        if rc == -1:
+            raise ObservationUnavailable("plan.amendment")
+        if rc == 0 and old in (ck.plan_hash_text(text), ck.legacy_plan_hash_text(text)):
+            return True
+    rels = [ctx.rel, *ck.archived_plan_origins(ctx.rel)]
+    if isinstance(path, str) and ck.PLAN_REL_RE.match(path):
+        rels.append(path)
+    return ck.approved_plan_source(ctx, rels, old) is not None
+
+
+_PLAN_AMENDMENT_ENTRY_FIELDS = {
+    "old_sha256",
+    "new_sha256",
+    "diff_sha256",
+    "approved_commit",
+    "approved_path",
+    "at",
+    "page",
+    "accepted",
+}
+_PLAN_AMENDMENT_PAGE_FIELDS = {
+    "action",
+    "scope",
+    "record_nonce",
+    "record_sha256",
+    "amendment_index",
+    "old_sha256",
+    "new_sha256",
+    "approved_commit",
+    "approved_path",
+    "diff_sha256",
+    "plan_changes",
+    "task_changes",
+}
+_PLAN_AMENDMENT_ACCEPTED_FIELDS = {
+    "at",
+    "page_sha256",
+    "round_nonce",
+    "code",
+    "rendered_at",
+    "text",
+    "allow_short_reply",
+    "authorization_context",
+}
+
+
+def plan_amendments_valid(ck: ModuleType, ctx, record: dict) -> bool:
+    """Re-verify the whole amendment chain: shape, hash links, bound pages and the approved text in history."""
+    entries = record.get("plan_amendments")
+    if (
+        not isinstance(entries, list)
+        or not entries
+        or len(entries) > PLAN_AMENDMENT_MAX_ENTRIES
+    ):
+        return False
+    previous_new = None
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict) or set(entry) != _PLAN_AMENDMENT_ENTRY_FIELDS:
+            return False
+        if (
+            any(
+                not isinstance(entry[name], str) or not _HEX64_RE.match(entry[name])
+                for name in ("old_sha256", "new_sha256", "diff_sha256")
+            )
+            or entry["old_sha256"] == entry["new_sha256"]
+        ):
+            return False
+        if previous_new is not None and entry["old_sha256"] != previous_new:
+            return False
+        page, accepted = entry["page"], entry["accepted"]
+        if (
+            not isinstance(page, dict)
+            or set(page) != _PLAN_AMENDMENT_PAGE_FIELDS
+            or page["action"] != "amend-plan"
+            or page["record_nonce"] != record.get("nonce")
+            or page["amendment_index"] != index
+            or any(
+                page[name] != entry[name]
+                for name in (
+                    "old_sha256",
+                    "new_sha256",
+                    "diff_sha256",
+                    "approved_commit",
+                    "approved_path",
+                )
+            )
+            or not isinstance(page["scope"], dict)
+            or page["scope"].get("kind") != "plan"
+        ):
+            return False
+        if (
+            not isinstance(accepted, dict)
+            or set(accepted) != _PLAN_AMENDMENT_ACCEPTED_FIELDS
+            or accepted["page_sha256"]
+            != hashlib.sha256(approval_binding.canonical(page)).hexdigest()
+        ):
+            return False
+        if not _amendment_text_found(ck, ctx, entry):
+            return False
+        previous_new = entry["new_sha256"]
+    return previous_new == record.get("plan_sha256")
+
+
+def plan_repair_page(
+    ck: ModuleType, ctx, args: argparse.Namespace
+) -> tuple[dict, dict | None] | int:
+    """The bound page (and display data) for one `record render` of a standalone plan repair."""
+    try:
+        record = _plan_repair_record(ck, ctx, args.session)
+        current = ctx.plan_hash_matches(record["plan_sha256"])
+        if args.action == "amend-plan":
+            if current:
+                raise PlanRepairRefusal("plan-amendment-nothing-to-amend")
+            derived = derive_plan_amendment(ck, ctx, record)
+            return _amendment_page(ctx, record, derived), {
+                "plan_diff": derived["diff_text"]
+            }
+        if not current:
+            raise PlanRecordTampered
+        return _legacy_blocker_page(ck, ctx, record, args.blocker, args.evidence), None
+    except PlanRepairRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+
+
+def cmd_record_amend_plan(ck: ModuleType, args: argparse.Namespace) -> int:
+    """Consume one genuine decision; re-bind the record to the amended plan and append the history entry."""
+    ctx = ck.Context(args.plan, ck.Budget(ck.BUDGET_SECONDS))
+    try:
+        record = _plan_repair_record(ck, ctx, args.session)
+        if ctx.plan_hash_matches(record["plan_sha256"]):
+            raise PlanRepairRefusal("plan-amendment-nothing-to-amend")
+        page = _amendment_page(ctx, record, derive_plan_amendment(ck, ctx, record))
+    except PlanRepairRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+    consumed = ck._consume(
+        ctx, "amend-plan", page, args.session, args.text, record["session_id"]
+    )
+    if isinstance(consumed, int):
+        return consumed
+    pending, _session = consumed
+    entry = {
+        "old_sha256": page["old_sha256"],
+        "new_sha256": page["new_sha256"],
+        "diff_sha256": page["diff_sha256"],
+        "approved_commit": page["approved_commit"],
+        "approved_path": page["approved_path"],
+        "at": ck._now(),
+        "page": page,
+        "accepted": {
+            "at": ck._now(),
+            "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
+            "round_nonce": pending["nonce"],
+            "code": pending["code"],
+            "rendered_at": pending["rendered_at"],
+            "text": approval_binding.pasted(pending),
+            "allow_short_reply": pending.get("allow_short_reply", False),
+            "authorization_context": pending.get("capture"),
+        },
+    }
+    record.setdefault("plan_amendments", []).append(entry)
+    record["plan_sha256"] = page["new_sha256"]
+    approval_binding.retain_transcript_decision(record, pending)
+    record["approvals_hmac"] = ck._sign(
+        record,
+        ck._secret(create=False) or b"",
+        minor_protocol=ck.MINOR_AMENDMENT_PROTOCOL,
+        execution_protocol=ck.MINOR_EXECUTION_PROTOCOL,
+    )
+    ck._write_record(ctx.record_path(), record)
+    state = ck.load_record(ctx, args.session)
+    if state.record is None or state.forced == ck.TAMPERED:
+        print("amendment written but the record does not verify", file=sys.stderr)
+        return ck._blocked("record-tampered")
+    print(
+        f"AMENDED plan {ctx.version} {page['old_sha256'][:12]} -> {page['new_sha256'][:12]}"
+    )
+    return 0
+
+
+def _printable(text: str) -> str:
+    return "".join(ch if ch in "\n\t" or ord(ch) >= 32 else "?" for ch in text)
+
+
+def cmd_record_plan_diff(ck: ModuleType, args: argparse.Namespace) -> int:
+    """Read-only: what `amend-plan` would ask to approve. It opens no signing secret and writes nothing."""
+    plan_arg = args.plan
+    if args.repo and not Path(plan_arg).is_absolute():
+        plan_arg = str(Path(args.repo) / plan_arg)
+    ctx = ck.Context(plan_arg, ck.Budget(ck.BUDGET_SECONDS))
+    path = ctx.record_path()
+    print(f"plan-diff {ctx.rel}")
+    record = ck.read_record(ctx, path) if path.is_file() else None
+    if record is None:
+        print("REFUSED plan-diff-no-readable-record")
+        return 1
+    reasons: list[str] = []
+    print(f"record {path.name} schema {record.get('schema')}")
+    print(
+        "session-match " + ("yes" if record.get("session_id") == args.session else "no")
+    )
+    print(
+        "signature not-verified (this read-only preview never opens the signing secret)"
+    )
+    if record.get("schema") != ck.SCHEMA:
+        reasons.append("plan-repair-schema-unsupported")
+    if record.get("session_id") != args.session:
+        reasons.append("session-mismatch")
+    if "completed" in record:
+        reasons.append("plan-repair-plan-completed")
+    print(f"record-plan-sha256 {record.get('plan_sha256')}")
+    print(f"current-plan-sha256 {ctx.plan_hash()}")
+    matches = ctx.plan_hash_matches(record.get("plan_sha256"))
+    print("matches-current " + ("yes" if matches else "no"))
+    amendments = record.get("plan_amendments") or []
+    print(f"amendments-recorded {len(amendments)}")
+    if amendments and not plan_amendments_valid(ck, ctx, record):
+        reasons.append("plan-amendment-chain-invalid")
+    if matches:
+        reasons.append("plan-amendment-nothing-to-amend")
+    derived = derive_plan_amendment(ck, ctx, record)
+    if derived["source"] is None:
+        print("approved-text NOT FOUND in the last 200 commits of the plan path")
+        reasons.append("plan-amendment-approved-text-not-found")
+    else:
+        print(
+            f"approved-text commit {derived['source'][0]} path {derived['source'][1]}"
+        )
+    print(f"authority-findings ({len(derived['authority'])})")
+    for finding in derived["authority"]:
+        print(f"  {finding['kind']} {finding['change']} {finding['value']}")
+    if derived["authority"]:
+        reasons.append("plan-amendment-changes-authority")
+    print(f"plan-sections-changed ({len(derived['sections'])})")
+    for row in derived["sections"]:
+        print(f"  {row['kind']} +{row['added']} -{row['removed']} {row['heading']}")
+    tasks = derived["tasks"]
+    print(
+        f"task-changes added {len(tasks['added'])} removed {len(tasks['removed'])} reworded {len(tasks['reworded'])}"
+        f" ticked {tasks['ticked']} unticked {tasks['unticked']}"
+    )
+    for row in tasks["added"]:
+        print(
+            f"  added {row['id']} {'checked' if row['checked'] else 'unchecked'} {row['text']}"
+        )
+    for row in tasks["removed"]:
+        print(
+            f"  removed {row['id']} {'checked' if row['checked'] else 'unchecked'} {row['text']}"
+        )
+    for row in tasks["reworded"]:
+        print(f"  reworded {row['id']} {row['old']} => {row['new']}")
+    too_large = (
+        derived["overflow"]
+        or len(derived["diff_text"].encode("utf-8")) > PLAN_DIFF_DISPLAY_CAP
+    )
+    if too_large:
+        reasons.append("plan-amendment-too-large")
+    verdict = (
+        "amendable" if not reasons else "refused " + " ".join(dict.fromkeys(reasons))
+    )
+    print(f"verdict {verdict}")
+    diff_text = derived["diff_text"]
+    print(
+        f"diff-lines {len(diff_text.splitlines())} diff-sha256 {hashlib.sha256(diff_text.encode('utf-8')).hexdigest()}"
+    )
+    print(
+        "--- unified diff (checkboxes and the header Status value are normalized, as the integrity check does)"
+    )
+    sys.stdout.write(
+        _printable(diff_text)
+        if diff_text
+        else "(no line differs after normalization)\n"
+    )
+    return 0 if not reasons else 1
+
+
+# ----------------------------------------------------------- legacy technical blocker resolution
+
+
+def _legacy_evidence(ck: ModuleType, ctx, values: object) -> list[dict]:
+    """Exact repository-relative path, size and sha256 of each confirmed evidence file, or a refusal."""
+    if not values:
+        raise ck.Malformed("resolve-legacy-blocker needs at least one --evidence file")
+    if len(values) > LEGACY_EVIDENCE_MAX_FILES:
+        raise PlanRepairRefusal("legacy-evidence-too-many-files")
+    rows: dict[str, dict] = {}
+    for value in values:
+        raw = Path(str(value))
+        candidate = raw if raw.is_absolute() else ctx.root / raw
+        try:
+            relative = candidate.relative_to(ctx.root)
+        except ValueError:
+            raise PlanRepairRefusal("legacy-evidence-outside-repository") from None
+        if (
+            not relative.parts
+            or ".." in relative.parts
+            or ".git" in {part.casefold() for part in relative.parts}
+        ):
+            raise PlanRepairRefusal("legacy-evidence-outside-repository")
+        current = ctx.root
+        info = None
+        for part in relative.parts:
+            current = current / part
+            try:
+                info = current.lstat()
+            except OSError:
+                raise PlanRepairRefusal("legacy-evidence-unreadable") from None
+            if (
+                stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & 0x400
+            ):
+                raise PlanRepairRefusal("legacy-evidence-not-regular")
+        if info is None or not stat.S_ISREG(info.st_mode):
+            raise PlanRepairRefusal("legacy-evidence-not-regular")
+        if info.st_size == 0 or info.st_size > LEGACY_EVIDENCE_MAX_BYTES:
+            raise PlanRepairRefusal("legacy-evidence-size")
+        rel = relative.as_posix()
+        if _sensitive_name(rel) or _LEGACY_SENSITIVE_NAME_RE.search(relative.name):
+            raise PlanRepairRefusal("legacy-evidence-sensitive")
+        if not rel.casefold().startswith("reports/"):
+            rc, _out = ctx.run(
+                [ctx.git, "-C", str(ctx.root), "ls-files", "--error-unmatch", "--", rel]
+            )
+            if rc == -1:
+                raise ObservationUnavailable("evidence.tracked")
+            if rc != 0:
+                raise PlanRepairRefusal("legacy-evidence-untracked")
+        try:
+            data = current.read_bytes()
+        except OSError:
+            raise PlanRepairRefusal("legacy-evidence-unreadable") from None
+        if _LEGACY_SENSITIVE_CONTENT_RE.search(data[:1048576].decode("latin-1")):
+            raise PlanRepairRefusal("legacy-evidence-sensitive")
+        rows[rel] = {
+            "path": rel,
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+    return [rows[name] for name in sorted(rows)]
+
+
+def _legacy_blocker_page(
+    ck: ModuleType, ctx, record: dict, index: object, evidence: object
+) -> dict:
+    blockers = record.get("blockers", [])
+    if (
+        type(index) is not int
+        or not 0 <= index < len(blockers)
+        or not isinstance(blockers[index], dict)
+    ):
+        raise ck.Malformed("no blocker at that index")
+    entry = blockers[index]
+    if not entry.get("open"):
+        raise PlanRepairRefusal("legacy-blocker-closed")
+    if entry.get("category") not in LEGACY_RESOLVABLE_CATEGORIES:
+        raise PlanRepairRefusal("legacy-blocker-category-not-technical")
+    request = entry.get("request")
+    bindings = [
+        binding
+        for binding in (record.get("approvals") or {}).get(
+            "condition_probe_bindings", []
+        )
+        if isinstance(binding, dict) and binding.get("blocker") == index
+    ]
+    if (
+        entry.get("verification")
+        or entry.get("verification_command")
+        or bindings
+        or (isinstance(request, dict) and request.get("verification"))
+    ):
+        raise PlanRepairRefusal("legacy-blocker-has-recorded-command")
+    if request:
+        raise PlanRepairRefusal("legacy-blocker-request-not-empty")
+    files = _legacy_evidence(ck, ctx, evidence)
+    saved = {
+        key: entry.get(key)
+        for key in (
+            "category",
+            "evidence",
+            "at",
+            "approval_class",
+            "request",
+            "purpose",
+            "why",
+            "version",
+        )
+    }
+    return {
+        "action": "resolve-legacy-blocker",
+        "scope": {"kind": "plan", "version": ctx.version, "plan": ctx.rel},
+        "record_nonce": str(record.get("nonce", "")),
+        "record_sha256": _record_state_sha256(record),
+        "blocker": {
+            "index": index,
+            "category": entry["category"],
+            "fingerprint": approval_binding.blocker_fingerprint(entry),
+            "saved": saved,
+        },
+        "evidence_files": files,
+    }
+
+
+def cmd_record_resolve_legacy_blocker(ck: ModuleType, args: argparse.Namespace) -> int:
+    """Consume one genuine decision confirming the shown evidence; close that one blocker."""
+    ctx = ck.Context(args.plan, ck.Budget(ck.BUDGET_SECONDS))
+    try:
+        record = _plan_repair_record(ck, ctx, args.session)
+        if not ctx.plan_hash_matches(record["plan_sha256"]):
+            raise PlanRecordTampered
+        page = _legacy_blocker_page(ck, ctx, record, args.blocker, args.evidence)
+    except PlanRepairRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+    consumed = ck._consume(
+        ctx,
+        "resolve-legacy-blocker",
+        page,
+        args.session,
+        args.text,
+        record["session_id"],
+    )
+    if isinstance(consumed, int):
+        return consumed
+    pending, _session = consumed
+    entry = record["blockers"][args.blocker]
+    result = {
+        "origin": "user-confirmed-legacy-evidence",
+        "fingerprint": page["blocker"]["fingerprint"],
+        "evidence": page["evidence_files"],
+        "round_nonce": pending["nonce"],
+        "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
+        "native_predicates_changed": False,
+        "technical_repair_claimed": False,
+    }
+    entry.update(open=False, answered=ck._now(), resolution=result)
+    record["approvals"].setdefault("resolutions", []).append(
+        {
+            "blocker": args.blocker,
+            **result,
+            "page": page,
+            "capture": pending.get("capture"),
+            "rendered_at": pending["rendered_at"],
+            "text": approval_binding.pasted(pending),
+        }
+    )
+    approval_binding.retain_transcript_decision(record, pending)
+    record["approvals_hmac"] = ck._sign(
+        record,
+        ck._secret(create=False) or b"",
+        minor_protocol=ck.MINOR_AMENDMENT_PROTOCOL,
+        execution_protocol=ck.MINOR_EXECUTION_PROTOCOL,
+    )
+    ck._write_record(ctx.record_path(), record)
+    print(f"RESOLVED blocker {args.blocker} (user-confirmed-legacy-evidence)")
+    return 0
