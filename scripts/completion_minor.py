@@ -11405,7 +11405,10 @@ def _read_correction_entry_valid(ck: ModuleType, record: dict, member: dict, ent
         if not isinstance(entry, dict) or set(entry) != {"page", "accepted"}:
             return False
         page, accepted = entry["page"], entry["accepted"]
-        fields = {"at", "page_sha256", "round_nonce", "code", "rendered_at", "text", "allow_short_reply", "authorization_context"}
+        mode_variant = isinstance(accepted, dict) and accepted.get("origin") == "mode-authorized"
+        fields = approval_binding.MODE_ENTRY_FIELDS if mode_variant else {
+            "at", "page_sha256", "round_nonce", "code", "rendered_at", "text", "allow_short_reply",
+            "authorization_context"}
         implementation = member.get("implementation")
         if (not isinstance(page, dict) or set(page) != _READ_CORRECTION_PAGE_FIELDS
                 or not isinstance(accepted, dict) or set(accepted) != fields or not isinstance(implementation, dict)):
@@ -11422,10 +11425,13 @@ def _read_correction_entry_valid(ck: ModuleType, record: dict, member: dict, ent
                 or not isinstance(page["owner_session"], str) or not page["owner_session"]
                 or not re.fullmatch(r"[0-9a-f]{64}", str(page["record_sha256"]))
                 or not isinstance(page["controller"], dict) or not page["controller"].get("repo_root")
-                or not isinstance(accepted["at"], str) or not accepted["at"] or type(accepted["allow_short_reply"]) is not bool
-                or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))):
+                or not isinstance(accepted["at"], str) or not accepted["at"]
+                or (not mode_variant and (type(accepted["allow_short_reply"]) is not bool
+                                          or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))))):
             return False
         key = ck._secret(create=False)
+        if mode_variant:
+            return approval_binding.mode_accepted_valid(key, record, _READ_CORRECTION_ACTION, page, accepted)
         if (key is None or accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"])
                 or accepted["page_sha256"] != hashlib.sha256(approval_binding.canonical(page)).hexdigest()):
             return False
@@ -11543,6 +11549,19 @@ def cmd_record_correct_read(ck: ModuleType, args: argparse.Namespace) -> int:
     if page is None:
         print(f"ALREADY corrected the read reservation of {args.member}")
         return 0
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> tuple[str, tuple[str, dict]]:
+        accepted = approval_binding.mode_accepted(
+            ck._secret(create=False) or b'', _READ_CORRECTION_ACTION, page, decision, mode, at)
+        entry = {'page': page, 'accepted': accepted}
+        next(m for m in ordered_members(rec) if m['version'] == args.member).setdefault(
+            _READ_CORRECTION_FIELD, []).append(entry)
+        grant = {'member': args.member, 'entry_sha256': hashlib.sha256(approval_binding.canonical(entry)).hexdigest(),
+                 'record_sha256': page['record_sha256']}
+        return (f'CORRECTED {args.member} read reservation for one exact file; ordinary reservation resumes at its publication start', ('read_correction_append', grant))
+
+    routed = _mode_route_minor(ck, rctx, args.minor, args, record, 'correct-read', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, args.minor, _READ_CORRECTION_ACTION, page, args.session, record["session_id"])
     if isinstance(consumed, int):
         return consumed
