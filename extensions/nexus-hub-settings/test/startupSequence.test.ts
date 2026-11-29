@@ -58,7 +58,7 @@ describe("one install followed by a reload", () => {
     await activate(first as never);
     const written = changedFiles(before, snapshot(scratch));
     // Both vendors' recovery layer, effort layer and the Codex menu are all in this one pass.
-    for (const expected of ["claude-code-9.9.9-win32-x64\\extension.js","claude-code-9.9.9-win32-x64\\webview\\index.js", "chatgpt-26.9999.1-win32-x64\\out\\extension.js", "chatgpt-26.9999.1-win32-x64\\webview\\assets\\app-initial-x.js", "chatgpt-26.9999.1-win32-x64\\package.json"]) {
+    for (const expected of [path.join("claude-code-9.9.9-win32-x64", "extension.js"), path.join("claude-code-9.9.9-win32-x64", "webview", "index.js"), path.join("chatgpt-26.9999.1-win32-x64", "out", "extension.js"), path.join("chatgpt-26.9999.1-win32-x64", "webview", "assets", "app-initial-x.js"), path.join("chatgpt-26.9999.1-win32-x64", "package.json")]) {
       expect(written.some((file) => file.endsWith(expected)), expected).toBe(true);
     }
     expect(stub.warnings.map((warning) => warning.message)).toEqual([WARNING]);
@@ -133,8 +133,8 @@ describe("the editor's manifest cache", () => {
     vendorsRunning();
     const subscriptions: { dispose(): unknown }[] = [];
     await installNativeUi({ subscriptions } as never);
-    expect(fs.statSync(index).mtimeMs).toBeGreaterThan(old.getTime() + 3_000_000);
     expect(fs.readFileSync(index, "utf8")).toBe("[]");
+    expect(fs.statSync(index).mtimeMs).toBeGreaterThan(old.getTime() + 3_000_000);
     const bumped = fs.statSync(index).mtimeMs;
     await pause(40); fs.utimesSync(index, new Date(bumped - 1000), new Date(bumped - 1000));
     const lowered = fs.statSync(index).mtimeMs;
