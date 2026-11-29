@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 155
+**Open items**: 163
 
 ## v4.15.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 38 | 1 |
+| Deferred (DF) | 46 | 1 |
 | Bugs / regressions (BG) | 4 | 3 |
 | Warnings (WN) | 30 | 1 |
 | Missing tests / coverage gaps (MT) | 8 | 0 |
@@ -1161,6 +1161,8 @@
 - **Migrated from**: v4.14.6#DF-25 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
+**v4.15.10 disposition (DF-19 narrowed, not closed)**: the `approval-mode-guard` hook now blocks an agent-issued `nexus-hub settings set|reset|remove-override` for `approvals` or `posture`, a write to `approvals.json`, the counter file, `runs/.secret` or the panel token, and any setting of the panel nonce, on hosts in `guarded_hosts` (today `claude`), and it does not step aside in full access. A weakening change is also refused when `NEXUS_RUNNER_LAUNCH=1`. Still open: the same rule for the other settings controls, the Windows owner check on the panel token file, and a same-user process outside a guarded tool call, which can still read the run secret and forge sealed state. The seal proves integrity, not origin.
+
 #### DF-20: Planned follow-on: Advanced per-tool controls
 
 **Disposition**: planned-follow-on (OPEN)
@@ -1369,6 +1371,8 @@
 
 - **Migrated from**: v4.14.6#DF-36 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
+
+**v4.15.10 disposition (DF-30 unchanged for tools without hooks)**: the approval-mode guard reads no host marker, so this gap is not narrowed. Hosts outside `guarded_hosts` run `full-auto` as `auto`.
 
 #### DF-31: Planned follow-on: an absolute Python interpreter
 
@@ -4343,6 +4347,86 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: an adversarial review mutated valid traces and found that the oracle in `tests/fixtures/harness_safety/v4.15.12/` accepts several it should reject: an empty terminal record, a retry under a new operation id, a re-dispatch after a blocked lifecycle step, unsigned or unbound job reopens, a silently applied conflicting decision, and double-counted or partial outcome rows. Some tests assert fixture labels only. Nothing ships to users (`tests/` is not distributed) and nothing uses the oracle until the deferred pilot (DF-86). The same review noted wording fixes in `maintenance-jobs.md`, `lifecycle-hooks.md` and `scoped-decisions.md`, a missing freshness rule for T011, and evidence for only 4 of 15 CI fields in T023.
 
 **Suggested next step**: before the DF-86 pilot runs, add one negative case per hole and tighten `evaluate()` so each fails, apply the wording fixes, and add the T011 freshness rule. Full findings: the v4.15.12 pre-publication review recorded in the release session.
+
+#### DF-88: Record commands other than pause and resume do not follow the approval mode
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: `approval_binding.authority` decides ask, proceed or stop for every action, but only `record pause` and `record resume` (plan and minor) call it. `create`, `answer`, `retire`, `add-class`, `supplement-scope`, `permit-manifest`, `permit-outputs`, `correct-ci-read`, `amend-minor`, `permit-member-execution-paths` and the repair actions still run their captured-answer flow, so their `proceed` and `stop` rows in `docs/policy/approval-modes.json` are not enforced yet. Each needs its own signed mode-authorized provenance form.
+
+**Suggested next step**: route one command at a time with a failing test per ask, proceed and stop outcome first; start with `add-class`, `permit-manifest` and `correct-ci-read` (proceed in auto), then `retire` (stop in full-auto).
+
+#### DF-89: `record create` never proceeds without a captured approval, even in `full-auto`
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: decision D9 says `full-auto` starts a run with baseline limits and no question. Authorizing a whole run without any captured user answer is the largest change in the plan and was not made; `create` always asks in every mode.
+
+**Suggested next step**: design the start-of-run provenance with the maintainer, then route `create` behind `baseline-limits-only` with the stop message for anything above the baseline.
+
+#### DF-90: No per-project approval mode (decision D8)
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the mode is global. A project override should be keyed by the repository's shared git directory so worktrees share one value.
+
+**Suggested next step**: add it with its own decision record once a project asks for a different mode than the user.
+
+#### DF-91: Spend caps are shown and not measured (decision D11)
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the checker has no record of money spent, so no mode stops a run at a spend cap; the panel and the guide say so.
+
+**Suggested next step**: add measured spend to the run record, then let `authority` stop at a cap.
+
+#### DF-92: The approval-mode seal key is readable by a same-user process
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the seal is an HMAC keyed by the run secret, which any process running as the user can read. A key in the operating-system credential store would raise the bar but needs a per-OS store and a recovery path.
+
+**Suggested next step**: evaluate the Windows Credential Manager, macOS Keychain and Secret Service backends in one decision record.
+
+#### DF-93: No clickable approve button
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: `capture.direct_question_callback_supported` stays `false` until a host offers a verified receipt path for a question answer.
+
+**Suggested next step**: re-check each host's question tool at the next platform contract pass.
+
+#### DF-94: The approval mode is not a vendor-catalog row, and its live proof is owed
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the vendor catalog admits a write only with a fresh-session Proof Record (plan T035), so `approvals` is handled beside the catalog in `settings_control/apply.py` and `nexus_hub_cli.py`. The Windows owner check on the panel token file (plan 2.5) is not implemented. `guarded_hosts` lists only `claude`; Cursor, Codex and Copilot receive hooks through other registrations whose delivery of this guard was not verified. The packaged 0.8.13 extension was not installed into an editor.
+
+**Suggested next step**: run T034 and T035 on a quiet machine with a person at the host, then move `approvals` into the catalog with `derives` and widen `guarded_hosts` only where the guard is observed to block.
+
+#### DF-95: Stricter-host notice for the approval mode (plan sub-task 3.5) is not built
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: deferrable: `check` should add one line when the mode is `auto` or `full-auto` and the host reports a prompting permission mode. Unqueued usage-hook work on `completion_gate.py` was not re-checked.
+
+**Suggested next step**: re-check `scripts/completion_gate.py` against `develop`, then add the notice and its test in `catalog/hooks/tests/test_completion_gate.py`.
 
 ### Resolved
 

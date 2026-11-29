@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Approval modes: one switch for how often `/implement` asks.** `nexus-hub settings set approvals <manual|auto|full-auto>` (and an "Approval mode" section in the Nexus Hub panel, extension 0.8.13) seals the mode in `~/.nexus-hub/approvals.json` and derives the host posture control under one confirmation. `docs/policy/approval-modes.json` is the single table; the checker's copy is generated from it. A missing, invalid, forged or replayed mode file reads as `manual`, a record keeps the mode it was approved in, and the stricter of the recorded and the current mode applies. Today `record pause` and `record resume` (plan and minor) follow the table with a signed `mode-authorized` entry that never claims a captured answer; every other decision still asks. Brand-new installs start in `auto`; existing installs stay `manual` until a person chooses.
+- **`approval-mode-guard` hook (`.sh` and `.ps1`).** It blocks an agent tool call that changes the mode or the files that hold it, and it does not step aside in full access (a declared exception in `docs/policy/permission-mode-contract.md`). The hook count is now 42.
+- **A run-mode line.** `check`, `check-minor` and `run-plan` print the effective mode, its reason and the mode stored in the run record on stderr once a mode exists.
+
+### Changed
+
+- **`record render` asks with a short reply by default.** The unflagged render prints the question and enables short replies for one bound session; `--code-line` is the only way to print the legacy paste line, and `--session auto` prints the question with a hint to pass the session id. The runbook, the approval-page reference and the pause text no longer ask for a pasted line.
+
+### Fixed
+
+- **A checker mixed with an older `approval_binding.py` refuses in plain words** instead of ending in a traceback.
+
+### Capability usage
+
+- **Surface:** the approval mode (`approvals`), opt-in for existing installs, sealed to `auto` only on a brand-new install.
+- **Activation:** in a terminal run `nexus-hub settings set approvals auto` (or `full-auto`) and type `yes`, or choose the mode in the Nexus Hub panel and confirm. A weaker mode is refused in an agent session and in a runner-launched session.
+- **Validation:** `nexus-hub settings show` ends with `approvals: Auto (...)`, and `python ~/.nexus-hub/scripts/approval_mode.py show` prints `auto (sealed, write 1)`. A damaged file prints `manual (seal-invalid)` and the checker acts as manual.
+- **Disable and rollback:** `nexus-hub settings set approvals manual` (needs no confirmation). Deleting the file also means `manual`. The guard hook ignores `NEXUS_DISABLED_HOOKS`; with it unregistered, `full-auto` runs as `auto`.
+- **What it does not grant:** no mode raises a spend cap, the re-push bound or the deletion rule, or changes the repository, remote, branch, tag or version; spend caps are shown, not measured. Only pause and resume follow the mode so far. The seal detects hand edits and replay but not a process running as you that reads the run secret outside a guarded tool call (known gap DF-19, narrowed). Only Claude Code is in `guarded_hosts`; elsewhere `full-auto` runs as `auto`.
+- **Documentation:** `docs/policy/approval-modes.md`; decision record `docs/decisions/proposed/policy/2026-11-11-approval-modes-one-switch.md`.
+
 ## [4.15.8] - 2026-11-28
 
 ### Added
