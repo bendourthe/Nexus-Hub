@@ -4364,9 +4364,9 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
 
-**Reason**: a plan `record create` starts a baseline run in `full-auto` without a question (decision D9). The minor create builds members, spend caps and gap migration and was not routed; it always asks.
+**Reason**: a plan `record create` starts a baseline run in `full-auto` without a question (decision D9). A minor run must carry `archive-minor` and `minor-close-pr`, both above the catalog baseline, so `baseline-limits-only` never holds for a minor: minor `record create` asks in manual and auto and stops in `full-auto`, and never starts a run without a captured answer. A minor with no signed start-of-run provenance of its own cannot follow the mode.
 
-**Suggested next step**: route minor `create` behind `baseline-limits-only` once the signed start-of-run provenance for a minor is designed.
+**Suggested next step**: none while the minor contract requires those two classes. Revisit only if a baseline-only minor run is ever allowed, and design its signed start-of-run provenance then.
 
 #### DF-96: No per-project approval mode (decision D8)
 

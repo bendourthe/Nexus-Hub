@@ -2144,12 +2144,42 @@ def _completed_execution_retry(ck: ModuleType, rctx: RepoContext, record: dict, 
     return False
 
 
+def _mode_create_stop(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, spec: dict) -> int | None:
+    """Print the mode's stop for a minor create and return the blocked exit; None keeps the captured flow.
+
+    A minor run must carry `archive-minor` and `minor-close-pr`, both above the catalog baseline, so the
+    `baseline-limits-only` condition never holds and a minor create never proceeds without a captured answer.
+    """
+    try:
+        pending = approval_binding.pending_path(ck._runs_dir(), _round_key(rctx, token)).exists()
+        baseline = approval_binding.baseline_limits_only([str(c.get("class")) for c in spec["classes"]])
+        if spec.get("autonomy"):
+            baseline = False
+        kind, _decision, _mode = approval_binding.route_by_mode(
+            "create", {}, session=args.session, runs=ck._runs_dir(), pending_exists=pending,
+            facts={"baseline-limits-only": baseline}, has_record=False)
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return None
+    if kind != "stop":
+        return None
+    for line in approval_binding.stop_lines(
+        "action", "create", "Full-auto starts a run only with the baseline limits, and a minor run always asks for more.",
+        f"python ~/.nexus-hub/scripts/check_plan_completion.py record render --minor {token} --action create "
+        f"--session {args.session}  (or run: nexus-hub settings set approvals manual)",
+    ):
+        print(line)
+    return ck.EXIT_BLOCKED
+
+
 @minor_creator
 def cmd_record_create(ck: ModuleType, args: argparse.Namespace) -> int:
     rctx = repo_context(ck, args)
     token = args.minor
     parse_minor(ck, token)
     spec = minor_spec(ck, args.approvals)
+    routed = _mode_create_stop(ck, rctx, token, args, spec)
+    if routed is not None:
+        return routed
     found = _membership_or_exit(ck, rctx, token, spec)
     if isinstance(found, int):
         return found
