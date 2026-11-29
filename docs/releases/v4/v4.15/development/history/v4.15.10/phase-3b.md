@@ -9,11 +9,11 @@
 
 | Task | Outcome |
 |---|---|
-| T026, T027 | Partly done: `record pause` and `record resume` for plan and minor records follow the mode table. The other record commands still run their captured-answer flow (DF-88), and `record create` always asks (DF-89), so both tasks stay unticked. |
+| T026, T027 | Partly done: `record pause` and `record resume` for plan and minor records follow the mode table. The other record commands still run their captured-answer flow (DF-94), and `record create` always asks (DF-95), so both tasks stay unticked. |
 | T028 | Done. `run_plan.mode_line` prints `run-plan: approval mode <value> (<reason>); run record mode <value or not recorded>` to stderr at the start of a run. |
 | T029 | Done, scoped to what exists: `completion-contract.md` gains the mode rule, the unflagged short-reply render, the `mode-authorized` provenance and the guard and seal limits, and says plainly that only pause and resume are routed. |
-| T030 | Deferred (DF-95). |
-| T031 | Delivered as a checker-level scenario, not the end-to-end stub: `tests/validators/test_approval_mode_prompt_counts.py` drives one real run through create, pause and a resume in a new session in each mode. Prompts: manual 3, auto 1, full-auto 1; a user-recorded pause costs one more in `auto` and stops `full-auto`. The plan's expected `auto` and `full-auto` counts need the rest of DF-88 and DF-89, so T031 stays unticked. |
+| T030 | Deferred (DF-101). |
+| T031 | Delivered as a checker-level scenario, not the end-to-end stub: `tests/validators/test_approval_mode_prompt_counts.py` drives one real run through create, pause and a resume in a new session in each mode. Prompts: manual 3, auto 1, full-auto 1; a user-recorded pause costs one more in `auto` and stops `full-auto`. The plan's expected `auto` and `full-auto` counts need the rest of DF-94 and DF-95, so T031 stays unticked. |
 
 ## How pause and resume follow the mode
 

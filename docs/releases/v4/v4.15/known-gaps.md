@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 163
+**Open items**: 164
 
 ## v4.15.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 46 | 1 |
+| Deferred (DF) | 47 | 1 |
 | Bugs / regressions (BG) | 4 | 3 |
 | Warnings (WN) | 30 | 1 |
 | Missing tests / coverage gaps (MT) | 8 | 0 |
@@ -4348,27 +4348,27 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: before the DF-86 pilot runs, add one negative case per hole and tighten `evaluate()` so each fails, apply the wording fixes, and add the T011 freshness rule. Full findings: the v4.15.12 pre-publication review recorded in the release session.
 
-#### DF-88: Record commands other than pause and resume do not follow the approval mode
+#### DF-94: Several record commands do not follow the approval mode
 
 **Source phase**: v4.15.10
 
 **Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
 
-**Reason**: `approval_binding.authority` decides ask, proceed or stop for every action, but only `record pause` and `record resume` (plan and minor) call it. `create`, `answer`, `retire`, `add-class`, `supplement-scope`, `permit-manifest`, `permit-outputs`, `correct-ci-read`, `amend-minor`, `permit-member-execution-paths` and the repair actions still run their captured-answer flow, so their `proceed` and `stop` rows in `docs/policy/approval-modes.json` are not enforced yet. Each needs its own signed mode-authorized provenance form.
+**Reason**: `approval_binding.authority` decides ask, proceed or stop for every action. `record pause`, `record resume`, minor `record add-class`, plan `record create` (full-auto, baseline only) and the full-auto stop for a foreign `record retire` call it. `permit-manifest`, `correct-ci-read`, `answer`, `supplement-scope`, `permit-outputs`, `amend-minor` and the repair actions still run their captured-answer flow, so their `proceed` rows in `docs/policy/approval-modes.json` are not enforced. The member-history entries they write (`manifest_coordinator_permissions`, `v415_ci_read_corrections`, and the others) carry a fixed `accepted` shape with a captured prompt, are checked by a dozen validators and by an append guard in the minor transaction, and each would need a signed mode-authorized variant.
 
-**Suggested next step**: route one command at a time with a failing test per ask, proceed and stop outcome first; start with `add-class`, `permit-manifest` and `correct-ci-read` (proceed in auto), then `retire` (stop in full-auto).
+**Suggested next step**: one command at a time, a failing test per ask, proceed and stop outcome first, and the validators and the append guard taught the mode-authorized variant in the same change.
 
-#### DF-89: `record create` never proceeds without a captured approval, even in `full-auto`
+#### DF-95: Minor `record create` never proceeds without a captured approval
 
 **Source phase**: v4.15.10
 
 **Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
 
-**Reason**: decision D9 says `full-auto` starts a run with baseline limits and no question. Authorizing a whole run without any captured user answer is the largest change in the plan and was not made; `create` always asks in every mode.
+**Reason**: a plan `record create` starts a baseline run in `full-auto` without a question (decision D9). The minor create builds members, spend caps and gap migration and was not routed; it always asks.
 
-**Suggested next step**: design the start-of-run provenance with the maintainer, then route `create` behind `baseline-limits-only` with the stop message for anything above the baseline.
+**Suggested next step**: route minor `create` behind `baseline-limits-only` once the signed start-of-run provenance for a minor is designed.
 
-#### DF-90: No per-project approval mode (decision D8)
+#### DF-96: No per-project approval mode (decision D8)
 
 **Source phase**: v4.15.10
 
@@ -4378,7 +4378,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: add it with its own decision record once a project asks for a different mode than the user.
 
-#### DF-91: Spend caps are shown and not measured (decision D11)
+#### DF-97: Spend caps are shown and not measured (decision D11)
 
 **Source phase**: v4.15.10
 
@@ -4388,7 +4388,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: add measured spend to the run record, then let `authority` stop at a cap.
 
-#### DF-92: The approval-mode seal key is readable by a same-user process
+#### DF-98: The approval-mode seal key is readable by a same-user process
 
 **Source phase**: v4.15.10
 
@@ -4398,7 +4398,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: evaluate the Windows Credential Manager, macOS Keychain and Secret Service backends in one decision record.
 
-#### DF-93: No clickable approve button
+#### DF-99: No clickable approve button
 
 **Source phase**: v4.15.10
 
@@ -4408,7 +4408,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: re-check each host's question tool at the next platform contract pass.
 
-#### DF-94: The approval mode is not a vendor-catalog row, and its live proof is owed
+#### DF-100: The approval mode is not a vendor-catalog row, and its live proof is owed
 
 **Source phase**: v4.15.10
 
@@ -4418,7 +4418,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: run T034 and T035 on a quiet machine with a person at the host, then move `approvals` into the catalog with `derives` and widen `guarded_hosts` only where the guard is observed to block.
 
-#### DF-95: Stricter-host notice for the approval mode (plan sub-task 3.5) is not built
+#### DF-101: Stricter-host notice for the approval mode (plan sub-task 3.5) is not built
 
 **Source phase**: v4.15.10
 
@@ -4427,6 +4427,16 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: deferrable: `check` should add one line when the mode is `auto` or `full-auto` and the host reports a prompting permission mode. Unqueued usage-hook work on `completion_gate.py` was not re-checked.
 
 **Suggested next step**: re-check `scripts/completion_gate.py` against `develop`, then add the notice and its test in `catalog/hooks/tests/test_completion_gate.py`.
+
+#### DF-102: No checker-side re-push counter, so no `STOPPED: limit (repush)`
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the plan expects `full-auto` to stop with `STOPPED: limit (repush)` on a fourth re-push. The re-push bound lives in the runbook and in a recorded `repush` class bound; no checker code counts re-pushes, so there is nothing to stop on. A stop that counts without a counter would be invented.
+
+**Suggested next step**: add a signed re-push counter to the run record, then let `authority` stop at the bound with the three-line message. Also decide how a record created in `full-auto` retires from another session: the stop rows apply to the stricter of the recorded and the current mode, so the record's own session is the only way until that is settled.
 
 ### Resolved
 

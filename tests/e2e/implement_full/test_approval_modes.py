@@ -8,7 +8,7 @@ mode sealed in a scratch Nexus-Hub home (never the real one).
 Counts (plan v4.15.10 T031): manual asks at every decision (3), auto asks at the
 start only (1), full-auto asks nowhere (0). Baseline (2026-11-11): two pasted lines
 in twenty minutes. Not covered here: the `STOPPED: limit (repush)` stop for a fourth
-re-push, which is not implemented (known gap DF-96).
+re-push, which is not implemented (known gap DF-102).
 """
 
 from __future__ import annotations
