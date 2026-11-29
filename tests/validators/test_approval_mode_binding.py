@@ -185,3 +185,34 @@ def test_the_runner_line_never_raises(monkeypatch) -> None:
 
     monkeypatch.setattr(ab, "current_mode", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     assert run_plan.mode_line({}) == "run-plan: approval mode manual (mode-not-proven); run record mode not recorded"
+
+
+def test_start_approval_genuine_needs_a_capture_or_a_signed_non_runner_mode_create() -> None:
+    assert ab.start_approval_genuine({}) is False
+    assert ab.start_approval_genuine({"approvals": {"authorization_context": {"origin": "agent"}}}) is False
+    good = {"origin": "mode-authorized", "action": "create", "runner_launched": False}
+    assert ab.start_approval_genuine({"approvals": {"mode_authorizations": [good]}}) is True
+    for bad in ({**good, "runner_launched": True}, {**good, "action": "pause"}, {**good, "origin": "captured"}):
+        assert ab.start_approval_genuine({"approvals": {"mode_authorizations": [bad]}}) is False
+    assert ab.start_approval_genuine({"approvals": {"mode_authorizations": [{"action": "pause"}, good]}}) is False
+
+
+def test_the_entry_records_whether_a_runner_launched_the_session(monkeypatch) -> None:
+    record = _record()
+    mode = SimpleNamespace(value="auto", requested="auto", counter=1, sealed_at="t")
+    decision = ab.Decision(result="proceed", reason="action-table", mode="auto")
+    monkeypatch.delenv("NEXUS_RUNNER_LAUNCH", raising=False)
+    assert ab.record_mode_authorization(record, "pause", decision, mode, at=1.0)["runner_launched"] is False
+    monkeypatch.setenv("NEXUS_RUNNER_LAUNCH", "1")
+    assert ab.record_mode_authorization(record, "pause", decision, mode, at=2.0)["runner_launched"] is True
+
+
+def test_a_runner_launched_route_skips_without_a_genuine_start(tmp_path) -> None:
+    base = {"NEXUS_HUB_HOME": str(tmp_path / "h"), "NEXUS_HUB_RUNS_DIR": str(tmp_path / "h" / "runs")}
+    am.write("auto", am.Proof("presence"), base)
+    env = {**base, "NEXUS_RUNNER_LAUNCH": "1"}
+    record = {"nonce": "n", "session_id": "s", "approvals": {}}
+    assert ab.route_by_mode("pause", record, session="s", runs=tmp_path, env=env)[0] == "skip"
+    record["approvals"]["mode_authorizations"] = [{"origin": "mode-authorized", "action": "create", "runner_launched": False}]
+    assert ab.route_by_mode("pause", record, session="s", runs=tmp_path, env=env)[0] == "proceed"
+    assert ab.route_by_mode("create", {}, session="s", runs=tmp_path, env=env, has_record=False)[0] == "skip"

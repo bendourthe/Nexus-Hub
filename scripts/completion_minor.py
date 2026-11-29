@@ -2275,9 +2275,10 @@ def cmd_record_answer(ck: ModuleType, args: argparse.Namespace) -> int:
     return 0
 
 
-def _mode_route_minor(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, record: dict, action: str) -> int | None:
+def _mode_route_minor(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, record: dict, action: str,
+                      apply: Callable[[dict, dict, object, str], str] | None = None) -> int | None:
     """Follow the approval mode for a minor pause or resume; None continues with the captured-answer flow."""
-    if action not in ('pause', 'resume'):
+    if apply is None and action not in ('pause', 'resume'):
         return None
     try:
         pending = approval_binding.pending_path(ck._runs_dir(), _round_key(rctx, token)).exists()
@@ -2300,12 +2301,17 @@ def _mode_route_minor(ck: ModuleType, rctx: RepoContext, token: str, args: argpa
     if action == 'pause':
         approval_binding.record_mode_authorization(record, 'pause', decision, mode, at=at)
         record['pause'] = {'at': at, 'origin': 'mode-authorized'}
+    elif apply is not None:
+        message = apply(record, decision, mode, at)
     else:
         approval_binding.record_mode_authorization(record, 'resume', decision, mode, at=at, from_session=previous, to_session=args.session)
         record['pause'] = None
         record['session_id'] = args.session
     record['approvals_hmac'] = _sign(ck, record, ck._secret(create=False) or b'')
     ck._write_record(record_file(ck, rctx, token), record)
+    if apply is not None:
+        print(f"{message} ({decision.mode} mode)")
+        return 0
     print(f"PAUSED minor {token} ({decision.mode} mode)" if action == 'pause' else f"RESUMED minor {token} session bound ({decision.mode} mode)")
     return 0
 
@@ -5133,6 +5139,18 @@ def cmd_record_add_class(ck: ModuleType, args: argparse.Namespace) -> int:
         print(f"ALREADY ADDED {name} minor {token}")
         return 0
     page = add_class_page(ck, token, record, name)
+
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> str:
+        approval_binding.record_mode_authorization(rec, 'add-class', decision, mode, at=at, **{'class': name})
+        rec['approvals']['classes'].append({
+            'class': name, 'text': f'Added by the {decision.mode} approval mode; no captured answer.',
+            'added': {'at': at, 'page_sha256': hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
+                      'origin': 'mode-authorized', 'mode': decision.mode}})
+        return f'ADDED {name} minor {token}'
+
+    routed = _mode_route_minor(ck, rctx, token, args, record, 'add-class', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, token, "add-class", page, args.session, str(record.get("session_id") or ""), text=args.text,
                         recovery_record=record)
     if isinstance(consumed, int):

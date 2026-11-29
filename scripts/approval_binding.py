@@ -2397,7 +2397,7 @@ def record_mode_authorization(record: dict, action: str, decision: dict, mode: o
     entry = {'origin': 'mode-authorized', 'action': action, 'record_nonce': record.get('nonce'),
              'mode': decision.get('mode'), 'reason': decision.get('reason'),
              'counter': getattr(mode, 'counter', None), 'sealed_at': getattr(mode, 'sealed_at', None), 'at': at,
-             **extra}
+             'runner_launched': os.environ.get(RUNNER_ENV) == '1', **extra}
     if action == 'resume':
         entry['after_continuations'] = len(record.get('continuations') or [])
     record.setdefault('approvals', {}).setdefault('mode_authorizations', []).append(entry)
@@ -2405,7 +2405,8 @@ def record_mode_authorization(record: dict, action: str, decision: dict, mode: o
 
 
 def route_by_mode(action: str, record: dict, *, session: str | None, runs: Path, text: str | None = None,
-                  pending_exists: bool = False, env: dict | None = None) -> tuple[str, Decision | None, object | None]:
+                  pending_exists: bool = False, env: dict | None = None, facts: dict | None = None,
+                  has_record: bool = True) -> tuple[str, Decision | None, object | None]:
     """Decide whether `pause` or `resume` follows the approval mode: ('skip'|'stop'|'proceed', decision, mode).
 
     `skip` means the captured-answer flow runs unchanged. It is returned for a runner-launched session,
@@ -2415,22 +2416,40 @@ def route_by_mode(action: str, record: dict, *, session: str | None, runs: Path,
     """
     env = dict(os.environ if env is None else env)
     skip = ('skip', None, None)
-    if env.get(RUNNER_ENV) == '1' or text or session in (None, 'auto') or pending_exists:
+    if text or session in (None, 'auto') or pending_exists:
+        return skip
+    if env.get(RUNNER_ENV) == '1' and not (has_record and start_approval_genuine(record)):
         return skip
     try:
         mode = current_mode(env)
-        decision = mode_decision(action, record, {'no-user-pause': no_user_pause(record)}, env=env, mode=mode)
+        decision = mode_decision(action, record, {'no-user-pause': no_user_pause(record), **(facts or {})}, env=env, mode=mode)
         if decision.result == 'stop':
             return ('stop', decision, mode)
         if decision.result != 'proceed':
             return skip
-        if action == 'pause' and session != str(record.get('session_id') or ''):
-            return skip
-        if action == 'resume' and not session_has_prompt(runs, str(session)):
+        if has_record and action != 'resume' and session != str(record.get('session_id') or ''):
+            return skip  # only the record's own session acts on it
+        if action in ('resume', 'create') and not session_has_prompt(runs, str(session)):
             return skip
         return ('proceed', decision, mode)
     except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
         return skip
+
+
+def start_approval_genuine(record: dict) -> bool:
+    """True when the run's own start was approved outside a runner: a captured user answer, or a signed
+    mode-authorized `create` that was itself not runner-launched. A runner-launched session may follow the
+    mode only for such a run (plan 3.1)."""
+    try:
+        approvals = record.get('approvals') or {}
+        if capture_context_valid(approvals.get('authorization_context')):
+            return True
+        entries = approvals.get('mode_authorizations') or []
+        first = entries[0] if entries else None
+        return (isinstance(first, dict) and first.get('action') == 'create' and first.get('origin') == 'mode-authorized'
+                and first.get('runner_launched') is False)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def session_has_prompt(runs: Path, session: str) -> bool:

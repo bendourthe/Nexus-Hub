@@ -3640,6 +3640,25 @@ def render_mode(args: argparse.Namespace) -> str:
     return "question-unbound" if args.session in (None, "auto") else "question"
 
 
+def _mode_create_route(args: argparse.Namespace, ctx: Context, spec: dict) -> tuple[str, dict | None, object | None]:
+    """`full-auto` starts a baseline run without a captured answer; everything else keeps the captured flow.
+
+    Baseline means the approval classes carry nothing above the catalog baseline and the spec holds no
+    autonomy policy. The target session must hold a genuine captured user prompt (the /implement request),
+    no round may be pending for this plan, and a runner-launched session never takes this route.
+    """
+    try:
+        pending = approval_binding.pending_path(_runs_dir(), _round_key(ctx)).exists()
+        baseline = approval_binding.baseline_limits_only([str(c.get('class')) for c in spec['classes']])
+        if spec.get('autonomy'):
+            baseline = False
+        return approval_binding.route_by_mode(
+            'create', {}, session=args.session, runs=_runs_dir(), pending_exists=pending,
+            facts={'baseline-limits-only': baseline}, has_record=False)
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return ('skip', None, None)
+
+
 def cmd_record_create(args: argparse.Namespace) -> int:
     if _scoped(args):
         return _minor_module().cmd_record_create(sys.modules[__name__], args)
@@ -3649,15 +3668,27 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         return covered
     spec = _approvals_from_file(args.approvals)
     page = _create_page(ctx, spec)
-    consumed = _consume(ctx, "create", page, args.session, None)
-    if isinstance(consumed, int):
-        return consumed
-    pending, session = consumed
+    kind, decision, mode = _mode_create_route(args, ctx, spec)
+    if kind == 'stop':
+        for line in approval_binding.stop_lines(
+            'action', 'create',
+            'Full-auto starts a run only with the baseline limits, and this plan asks for more than the baseline.',
+            f'record render {ctx.rel} --action create --session {args.session} and answer it, or run: nexus-hub settings set approvals manual'):
+            print(line)
+        return EXIT_BLOCKED
+    if kind == 'proceed':
+        pending, session = None, args.session
+    else:
+        consumed = _consume(ctx, "create", page, args.session, None)
+        if isinstance(consumed, int):
+            return consumed
+        pending, session = consumed
     approved_repo = str(page["repo"])
     pushed_repo = ctx.url_repo(ctx.push_remote_url)
     if not pushed_repo or pushed_repo.lower() != approved_repo.lower():
         return _refused("push-remote-outside-approval")
-    paste = approval_binding.pasted(pending)
+    paste = (approval_binding.pasted(pending) if pending is not None
+             else f"Created by the {decision.mode} approval mode; no captured answer.")
     defer = next(
         (c.get("bound") for c in spec["classes"] if c["class"] == "defer-gaps"), []
     ) or []
@@ -3674,7 +3705,7 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         # The user approved the page, and the pasted line is their verbatim text.
         "classes": [{**c, "text": paste} for c in spec["classes"]],
         "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
-        "authorization_context": pending.get('capture'),
+        "authorization_context": pending.get('capture') if pending is not None else None,
         "autonomy_policy": page.get('autonomy'),
         # The mode in force when the run was approved: a later weaker mode waits for the next run.
         "approval_mode": approval_binding.mode_snapshot(),
@@ -3690,7 +3721,7 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         "worktree": str(ctx.root),
         "start_head": page["head"],
         # The round nonce the approval was bound to becomes the run's nonce.
-        "nonce": pending["nonce"],
+        "nonce": pending["nonce"] if pending is not None else secrets.token_hex(16),
         "created": _now(),
         "approvals": approvals,
         "deferrable_gap_types": sorted(defer),
@@ -3698,14 +3729,17 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         "blockers": [],
         "pause": None,
     }
-    approval_binding.retain_transcript_decision(record, pending)
+    if pending is not None:
+        approval_binding.retain_transcript_decision(record, pending)
+    else:
+        approval_binding.record_mode_authorization(record, 'create', decision, mode, at=record['created'])
     record["approvals_hmac"] = _sign(record, _secret(create=True) or b"", minor_protocol=MINOR_AMENDMENT_PROTOCOL, execution_protocol=MINOR_EXECUTION_PROTOCOL)
     new_path, legacy_path = ctx.record_paths()
     _write_record(new_path, record)
     if legacy_path.is_file():
         # A new record replaces a pre-v4.13.6 one, which would otherwise still be read.
         _retire(legacy_path)
-    print(f"RECORDED {ctx.rel} nonce={record['nonce']}")
+    print(f"RECORDED {ctx.rel} nonce={record['nonce']}" + (f" ({decision.mode} mode)" if pending is None else ""))
     return 0
 
 
@@ -3785,6 +3819,33 @@ def _retire_page(ctx: Context) -> dict | None:
     )
 
 
+def _mode_retire_stop(ctx: Context, foreign: list[Path], session: str | None) -> int | None:
+    """In `full-auto` a live run of another session is never retired by an agent, and nothing asks.
+
+    The caller's own session, a completed record and a runner-launched session keep their flows. Any
+    failure of the check is read as no stop, so the captured-answer flow (an ask) runs instead.
+    """
+    if os.environ.get(approval_binding.RUNNER_ENV) == "1":
+        return None
+    try:
+        for path in foreign:
+            record = read_record(ctx, path)
+            if not isinstance(record, dict):
+                continue
+            decision = approval_binding.mode_decision("retire", record, {})
+            if decision.result == "stop":
+                for line in approval_binding.stop_lines(
+                    "action", "retire",
+                    "Retiring another session's live run removes its authority, pause and blockers, and this mode never asks.",
+                    "retire it from the record's own session, or set nexus-hub settings set approvals manual for a new run, then record render --action retire",
+                ):
+                    print(line)
+                return EXIT_BLOCKED
+    except Exception:  # noqa: BLE001 - fail closed: the captured-answer flow asks
+        return None
+    return None
+
+
 def cmd_record_retire(args: argparse.Namespace) -> int:
     """Move this plan's per-plan records aside, so a minor run can hold the only authority.
 
@@ -3807,6 +3868,9 @@ def cmd_record_retire(args: argparse.Namespace) -> int:
         if is_live and not own:
             foreign.append(path)
     if foreign:
+        stop = _mode_retire_stop(ctx, foreign, session)
+        if stop is not None:
+            return stop
         page = _retire_page(ctx)
         if not session or page is None:
             return _refused("not-rendered")
