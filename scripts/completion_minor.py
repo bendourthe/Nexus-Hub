@@ -5944,12 +5944,20 @@ def v415_output_permission_page(ck: ModuleType, rctx: RepoContext, token: str, r
             "coordinator_paths": list(old), "start_head": member.get("start_head"), "write_paths": paths}
 
 
+# Actions whose member-history capture may be a signed mode-authorized entry instead of a captured prompt.
+_MODE_CAPTURE_ACTIONS = frozenset({"correct-ci-read"})
+
+
 def _v415_capture_valid(ck: ModuleType, record: dict, page: dict, accepted: object, action: str,
                          *, verify_capture: bool = False) -> bool:
     """Share the existing historical controller and genuine capture checks across two exact actions."""
     try:
-        if not isinstance(accepted, dict) or set(accepted) != {"at", "page_sha256", "round_nonce", "code",
-                "rendered_at", "text", "allow_short_reply", "authorization_context"}:
+        mode_variant = (action in _MODE_CAPTURE_ACTIONS and isinstance(accepted, dict)
+                        and accepted.get("origin") == "mode-authorized")
+        fields = approval_binding.MODE_ENTRY_FIELDS if mode_variant else {
+            "at", "page_sha256", "round_nonce", "code", "rendered_at", "text",
+            "allow_short_reply", "authorization_context"}
+        if not isinstance(accepted, dict) or set(accepted) != fields:
             return False
         controller = page["controller"]
         current_controller = record.get("implementation_controller") or {"repo_root": record.get("repo_root")}
@@ -5972,6 +5980,9 @@ def _v415_capture_valid(ck: ModuleType, record: dict, page: dict, accepted: obje
                     and approval_binding.canonical(controller) != approval_binding.canonical(current_controller))):
             return False
         key = ck._secret(create=False)
+        if mode_variant:
+            return (key is not None and re.fullmatch(r"[0-9a-f]{64}", str(page["record_sha256"])) is not None
+                    and approval_binding.mode_accepted_valid(key, record, action, page, accepted))
         if (key is None or not isinstance(accepted["text"], str) or not accepted["text"]
                 or not isinstance(accepted["round_nonce"], str) or not re.fullmatch(r"[0-9a-f]{32}", accepted["round_nonce"])
                 or accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"])
@@ -6400,6 +6411,20 @@ def cmd_record_correct_ci_read(ck: ModuleType, args: argparse.Namespace) -> int:
     if isinstance(record, int):
         return record
     page = v415_ci_read_correction_page(ck, rctx, args.minor, record, args.member)
+
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> tuple[str, tuple[str, dict]]:
+        accepted = approval_binding.mode_accepted(
+            ck._secret(create=False) or b'', 'correct-ci-read', page, decision, mode, at)
+        entry = {'page': page, 'accepted': accepted}
+        next(m for m in rec['members'] if m['version'] == args.member).setdefault(
+            V415_CI_READ_CORRECTION, []).append(entry)
+        grant = {'member': args.member, 'entry_sha256': hashlib.sha256(approval_binding.canonical(entry)).hexdigest(),
+                 'record_sha256': page['record_sha256']}
+        return (f'CORRECTED dormant CI read reservation {args.member}', ('v415_ci_read_append', grant))
+
+    routed = _mode_route_minor(ck, rctx, args.minor, args, record, 'correct-ci-read', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, args.minor, "correct-ci-read", page, args.session, record["session_id"])
     if isinstance(consumed, int):
         return consumed
