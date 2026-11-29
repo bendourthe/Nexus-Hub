@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A checker mixed with an older `approval_binding.py` refuses in plain words** instead of ending in a traceback.
 - **Approval mode guard now covers the PowerShell tool.** `approval-mode-guard` was registered for `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and `Bash` only, so an agent on Windows could change the mode through the `PowerShell` tool. The registration in `catalog/hooks/settings.json` now includes `PowerShell`, and a test asserts the guard covers every shell tool another guard covers. Reinstall to pick up the new registration.
+- **`/implement` can now start a baseline run without a question in `full-auto`.** The runbook rendered the approval page before `record create`, and a rendered round is pending, so the checker's no-question start never applied. Step 3 now reads the approval mode first and, in `full-auto` with baseline classes only and no autonomy policy, runs `record create` before any render; `python ~/.nexus-hub/scripts/check_plan_completion.py baseline-classes` lists the classes. `manual` and `auto` render first, as before. Reinstall to pick up the new runbook.
 
 ### Capability usage
 

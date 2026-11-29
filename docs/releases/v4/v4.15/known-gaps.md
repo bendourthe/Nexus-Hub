@@ -4472,18 +4472,9 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: have `guard_registered` read the host's hook registration and require the guard on every tool the other shell guards cover, falling back to `auto` (reason `no-guard`) when it cannot read the registration or does not find it. Add a test with a settings file that lacks the registration.
 
-#### DF-107: The runbook renders before it creates, so a full-auto run never starts without a question
-
-**Source phase**: v4.15.10
-
-**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
-
-**Reason**: found in the live proof. Step 3 of `implement-phase-runbook.md` tells the agent to run `record render` and capture the decision before `record create`. A rendered round is pending, and the mode routing needs no pending round, so in `full-auto` the checker never takes the no-question start: an agent that follows the runbook asks the user anyway. Told to call `record create` directly with a baseline class file and its own session id, the same checker printed `RECORDED ... (full-auto mode)` with no question. Left to its own reading of the runbook, a headless session rendered first, chose the above-baseline class `carry-gaps` for a plan, and stopped to ask the user.
-
-**Suggested next step**: add one step before the render: read the approval mode (`nexus-hub settings show`), and in `full-auto` with baseline classes only, run `record create` first; render only when it prints `STOPPED` or `BLOCKED: approval-not-covered`. Tell the agent which classes are baseline. Not applied in v4.15.10 because the runbook change needs the maintainer's go-ahead.
-
 ### Resolved
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+| DF-107 | The runbook rendered before it created, so a full-auto run never started without a question | v4.15.10 | Runbook step 3 now reads the mode first and, in `full-auto` with baseline classes only and no autonomy policy, runs `record create` before any render, falling back to the render on `STOPPED` or `BLOCKED: approval-not-covered`; the baseline classes come from the new `check_plan_completion.py baseline-classes` helper. `tests/validators/test_runbook_create_before_render.py`. No instruction template or platform mirror carries the step. |
 | DF-105 | The approval-mode guard was not registered for the PowerShell tool | v4.15.10 | `catalog/hooks/settings.json` now lists `PowerShell` in the guard's matcher; `test_approval_mode_guard.py` derives the shell tools every other guard covers and asserts the guard covers them, and a PowerShell tool call is blocked like a Bash call. Codex derives its registration from the same file and has no PowerShell tool name; Cursor, Antigravity and Copilot do not register this guard. |

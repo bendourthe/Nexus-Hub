@@ -3456,6 +3456,18 @@ def cmd_members(args: argparse.Namespace) -> int:
     return _minor_module().cmd_members(sys.modules[__name__], args)
 
 
+def cmd_baseline_classes(args: argparse.Namespace) -> int:
+    """Print which approval classes a `full-auto` create can start with, from the table the checker enforces."""
+    above = approval_binding.ABOVE_BASELINE_CLASSES
+    print("baseline: " + " ".join(sorted(c for c in APPROVAL_CLASSES if c not in above)))
+    print("above the baseline: " + " ".join(sorted(above)))
+    print(
+        "A full-auto create stops for any class above the baseline, for a spec with an autonomy policy, "
+        "and for every minor run."
+    )
+    return 0
+
+
 def cmd_check_minor(args: argparse.Namespace) -> int:
     return _minor_module().cmd_check_minor(sys.modules[__name__], args)
 
@@ -4399,6 +4411,10 @@ def build_parser() -> argparse.ArgumentParser:
     members.add_argument("--integration-branch", default="develop")
     members.add_argument("--repo", default=".", help="a path inside the repository")
     members.set_defaults(func=cmd_members)
+    baseline = sub.add_parser(
+        "baseline-classes", help="list the approval classes a full-auto create may start with"
+    )
+    baseline.set_defaults(func=cmd_baseline_classes)
     record = sub.add_parser("record", help="write the run record").add_subparsers(
         dest="action", required=True
     )

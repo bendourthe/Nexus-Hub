@@ -1,0 +1,159 @@
+"""The runbook reads the approval mode before it renders (DF-107).
+
+A rendered round is pending, and the mode routing needs no pending round, so an agent that
+renders first never gets the no-question start in `full-auto`. The runbook must therefore
+say: read the mode, and in `full-auto` with baseline classes only run `record create` first,
+rendering only when it prints `STOPPED` or `BLOCKED: approval-not-covered`. Manual and auto
+render first, as before. The baseline classes come from a helper, not from a hand-kept list.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from .test_approval_mode_routing import (  # noqa: F401
+    SESSION,
+    asked,
+    before_create,
+    create,
+    has_record,
+    implement_prompt,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNBOOK = (
+    ROOT
+    / "catalog/skills/workflow/implement-phase/references/implement-phase-runbook.md"
+)
+CHECKER = ROOT / "scripts/check_plan_completion.py"
+NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def step_three() -> str:
+    text = RUNBOOK.read_text(encoding="utf-8").replace("\r\n", "\n")
+    start = text.index("3. **Choose the start path")
+    end = text.index("\n4. **", start)
+    return text[start:end]
+
+
+def test_the_runbook_reads_the_mode_before_it_renders() -> None:
+    step = step_three()
+    assert "approval_mode.py show" in step
+    assert "baseline-classes" in step
+    assert "full-auto" in step and "manual" in step and "auto" in step
+    first_create = step.index("record create")
+    first_render = step.index("record render")
+    assert (
+        first_create < first_render
+    ), "the full-auto path must create before it renders"
+
+
+def test_the_runbook_names_when_to_fall_back_to_the_render() -> None:
+    step = step_three()
+    assert "STOPPED" in step and "BLOCKED: approval-not-covered" in step
+    assert "no autonomy policy" in step
+    assert "minor" in step and "never" in step.lower()
+
+
+def test_the_runbook_does_not_restate_the_baseline_list_by_hand() -> None:
+    from_json = {"spend", "unattended-with-bypass", "defer-gaps", "carry-gaps"}
+    step = step_three()
+    assert not all(
+        name in step for name in from_json
+    ), "the class list belongs to the helper"
+
+
+def run_checker(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-B", str(CHECKER), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+        creationflags=NOWIN,
+    )
+
+
+def test_the_helper_prints_the_baseline_and_the_above_baseline_classes() -> None:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import approval_binding
+    import check_plan_completion as ck
+
+    result = run_checker("baseline-classes")
+    assert result.returncode == 0, result.stdout + result.stderr
+    baseline = {
+        c
+        for c in ck.APPROVAL_CLASSES
+        if c not in approval_binding.ABOVE_BASELINE_CLASSES
+    }
+    above = set(approval_binding.ABOVE_BASELINE_CLASSES)
+    lines = {
+        line.split(":", 1)[0]: set(re.split(r"[ ,]+", line.split(":", 1)[1].strip()))
+        for line in result.stdout.splitlines()
+        if ":" in line
+    }
+    assert lines["baseline"] == baseline
+    assert lines["above the baseline"] == above
+    assert "autonomy" in result.stdout
+
+
+# ----------------------------------------------------------------------------- the flow
+
+
+def test_in_full_auto_create_first_starts_the_run_with_no_pending_round(
+    before_create,
+) -> None:
+    fx = before_create("full-auto")
+    implement_prompt(fx)
+    assert not list((fx.runs / "pending").glob("*.json")), "no round is pending before the create"
+    result = create(fx, fx.approvals())
+    assert result.returncode == 0 and result.stdout.startswith(
+        "RECORDED"
+    ), result.stdout
+    assert result.stdout.strip().endswith("(full-auto mode)")
+
+
+@pytest.mark.parametrize("mode", ["manual", "auto"])
+def test_in_manual_and_auto_create_first_asks_and_the_render_comes_first(
+    before_create, mode
+) -> None:
+    fx = before_create(mode)
+    implement_prompt(fx)
+    assert asked(create(fx, fx.approvals())) and not has_record(fx)
+    from .test_check_plan_completion import PLAN_REL
+
+    rendered = fx.run(
+        "record", "render", PLAN_REL, "--session", SESSION, "--approvals", str(fx.approvals()), "--question"
+    )
+    assert rendered.returncode == 0, rendered.stdout + rendered.stderr
+    assert list((fx.runs / "pending").glob("*.json")), "the render opens the pending round"
+
+
+def test_rendering_first_in_full_auto_turns_the_no_question_start_off(
+    before_create,
+) -> None:
+    from .test_check_plan_completion import PLAN_REL
+
+    fx = before_create("full-auto")
+    implement_prompt(fx)
+    approvals = fx.approvals()
+    rendered = fx.run(
+        "record",
+        "render",
+        PLAN_REL,
+        "--session",
+        SESSION,
+        "--approvals",
+        str(approvals),
+        "--question",
+    )
+    assert rendered.returncode == 0, rendered.stdout + rendered.stderr
+    result = create(fx, approvals)
+    assert asked(result) and not has_record(
+        fx
+    ), "a pending round sends create to the captured-answer flow"
