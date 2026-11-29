@@ -4438,6 +4438,37 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: add a signed re-push counter to the run record, then let `authority` stop at the bound with the three-line message. Also decide how a record created in `full-auto` retires from another session: the stop rows apply to the stricter of the recorded and the current mode, so the record's own session is the only way until that is settled.
 
+#### DF-103: A plan file without a `**Version**` line is skipped silently
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: found in the live proof setup. A scratch plan whose `**Version**` and `**Slug**` labels had been overwritten (a PowerShell `-replace` is case-insensitive) was not an error: `check-minor v0.5` found no plans and `/implement v0.5` printed "No queued plans". The checker never says that a file in a plans folder was skipped, or why, so a malformed plan header looks like an empty minor.
+
+**Suggested next step**: have the plan scan name each plans-folder file it skips and the missing header field, in the minor check and in `/implement`'s discovery output. The checker was not changed in v4.15.10.
+
+#### DF-104: The installer keeps registrations of hooks Nexus-Hub has deleted
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: found in the live proof setup. `retire-provider-override.py`, a SessionStart hook deleted in v3.17.4, was still registered in `~/.claude/settings.json` after the installer ran from this branch, so the host kept trying to run a file that no longer exists. The installer adds and updates registrations of the hooks it ships; it does not remove a registration of a hook it used to ship. The registration was removed by hand with the maintainer's approval.
+
+**Suggested next step**: keep a list of retired hook names with the version that deleted each, and have the installer remove a registration only when it names one of them and the command path is under the Nexus-Hub hooks folder, so a user's own hook is never touched. Add a test with a stale registration next to a user-owned one.
+
+
+#### DF-105: The approval-mode guard is not registered for the PowerShell tool
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: found in the live proof (`v4.15.10-approval-modes-proof.md`, record c). `catalog/hooks/settings.json` registers `approval-mode-guard.sh` on `Write|Edit|MultiEdit|NotebookEdit|Bash`. The other shell guards (`git-guardrails.sh`, `console-window-guard.py`, `worktree-policy.sh`) use `Bash|PowerShell`. On Windows the agent's shell tool is `PowerShell`, so a headless Claude Code session changed the approval mode (`full-auto` to `manual`, with the derived host writes) through it and the guard never ran. The guard script already inspects the `command` field of any tool, so the omission is in the registration only. The Bash tool is blocked as designed.
+
+**Suggested next step**: add `PowerShell` to the matcher, add a test that every registration of the guard covers each shell tool the other shell guards cover, reinstall, and repeat record c of the proof. Until then, an agent on Windows can change the mode through the `PowerShell` tool.
+
 ### Resolved
 
 | ID | Title | Resolved in | Notes |
