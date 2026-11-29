@@ -3,7 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
 import { readEffortPreference } from "./liveEffortProxy";
-import { installVendorUi, installProviderRecovery, installPortableEffort } from "./vendorUiInstall";
+import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, withNativeUiPass } from "./vendorUiInstall";
 import { applyNativeEffort } from "./nativeEffort";
 import type { UiVendor } from "./vendorUiPatch";
 import { CURSOR_EFFORT_COMMAND, CURSOR_FAST_COMMAND } from "./cursorEffort";
@@ -17,7 +17,7 @@ const providers: { vendor: Exclude<UiVendor, "cursor">; id: string; label: strin
 ];
 
 /** Native controls own their displayed state. The stdio bridge alone cannot update composers. */
-export async function installNativeUi(context: vscode.ExtensionContext): Promise<{ summary(): UiEffortSummary; synchronize(): Promise<void> } | undefined> {
+export async function installNativeUi(context: vscode.ExtensionContext, options: { hostStart?: number } = {}): Promise<{ summary(): UiEffortSummary; synchronize(): Promise<void> } | undefined> {
   if (!vscode.workspace.isTrusted || process.platform !== "win32" || vscode.env.remoteName) { return undefined; }
   const available = providers.flatMap((provider) => {
     const extension = vscode.extensions?.getExtension(provider.id);
@@ -29,28 +29,46 @@ export async function installNativeUi(context: vscode.ExtensionContext): Promise
   const setupErrors: string[] = [];
   const installed = new Set<string>();
   const portable = new Set<string>();
-  let menuReloadRequired = false;
+  let reloadStale = false;
   let cursorInstalled = false;
-  if (cursor) {
-    try { await installVendorUi("cursor", vscode.env.appRoot, path.join(hub, "native-ui")); cursorInstalled = true; }
-    catch (error) { setupErrors.push(`Cursor: ${error instanceof Error ? error.message : "Native effort installation failed."}`); }
-  }
+  const storage = path.join(hub, "native-ui");
+  const hostStart = options.hostStart ?? Date.now() - process.uptime() * 1000;
+  // One pass at a time across every window: all layers of an install finish together, and later windows find them done.
+  const installPass = async (): Promise<void> => {
+    if (cursor) {
+      try { await installVendorUi("cursor", vscode.env.appRoot, storage); cursorInstalled = true; }
+      catch (error) { setupErrors.push(`Cursor: ${error instanceof Error ? error.message : "Native effort installation failed."}`); }
+    }
+    for (const item of available) {
+      try {
+        const result = await installVendorUi(item.vendor, item.extension.extensionPath, storage);
+        // A menu-only build has no effort bridge, so it must not be polled as an outdated adapter.
+        if (!result.menuOnly) { installed.add(item.id); }
+        else {
+          await installProviderRecovery(item.vendor, item.extension.extensionPath, storage);
+          await installPortableEffort(item.vendor, item.extension.extensionPath, storage);
+          portable.add(item.id);
+        }
+      }
+      catch (error) { setupErrors.push(`${item.label}: ${error instanceof Error ? error.message : "Native UI installation failed."}`); }
+    }
+  };
+  try { await withNativeUiPass(storage, installPass); }
+  catch (error) { setupErrors.push(error instanceof Error ? error.message : "Native UI installation failed."); }
+  // A reload is needed only when this editor process started before a file it loaded was written.
+  // Files written before it started were loaded in their final form, so a reload leaves nothing pending.
   for (const item of available) {
     try {
-      const result = await installVendorUi(item.vendor, item.extension.extensionPath, path.join(hub, "native-ui"));
-      if (item.vendor === "codex" && result.changed) { menuReloadRequired = true; }
-      // A menu-only build has no effort bridge, so it must not be polled as an outdated adapter.
-      if (!result.menuOnly) { installed.add(item.id); }
-      else {
-        if (await installProviderRecovery(item.vendor, item.extension.extensionPath, path.join(hub, "native-ui"))) { menuReloadRequired = true; }
-        if (await installPortableEffort(item.vendor, item.extension.extensionPath, path.join(hub, "native-ui"))) { menuReloadRequired = true; }
-        portable.add(item.id);
+      const times = await managedFileTimes(item.vendor, item.extension.extensionPath);
+      if (times.code > hostStart && item.extension.isActive) { reloadStale = true; }
+      if (item.vendor === "codex" && times.manifest > hostStart) {
+        reloadStale = true;
+        await withNativeUiPass(storage, () => refreshManifestScanCache(item.extension.extensionPath, storage, times.manifest));
       }
-    }
-    catch (error) { setupErrors.push(`${item.label}: ${error instanceof Error ? error.message : "Native UI installation failed."}`); }
+    } catch { /* The reload hint is advisory; a file that cannot be inspected raises none. */ }
   }
   let running = false;
-  let current: UiEffortSummary = { reloadRequired: menuReloadRequired, errors: setupErrors };
+  let current: UiEffortSummary = { reloadRequired: reloadStale, errors: setupErrors };
   const pending = new Map<string, Promise<unknown>>();
   const updateProvider = async (id: string, work: () => Promise<unknown>): Promise<void> => {
     let update = pending.get(id);
@@ -70,7 +88,7 @@ export async function installNativeUi(context: vscode.ExtensionContext): Promise
       const session = readSessionDefaults(path.join(hub, SESSION_DEFAULTS_FILE));
       if (!preference && session.fastMode === null) { return; }
       const defaults = {effort: preference?.value, effortRevision: preference?.revision, fastMode: session.fastMode ?? undefined, fastRevision: session.fastMode === null ? undefined : String(session.fastMode) + ":" + session.fastRevision};
-      const next: UiEffortSummary = { reloadRequired: menuReloadRequired, errors: [...setupErrors] };
+      const next: UiEffortSummary = { reloadRequired: reloadStale, errors: [...setupErrors] };
       if (cursorInstalled) {
         const commands = await vscode.commands.getCommands(true);
         if (!commands.includes(CURSOR_EFFORT_COMMAND)) { next.reloadRequired = true; }

@@ -111,6 +111,7 @@ export const stub = {
   trusted: true,
   folders: undefined as { uri: Uri }[] | undefined,
   warnings: [] as { message: string; options: unknown; buttons: string[] }[],
+  infos: [] as string[],
   warningAnswer: (buttons: string[]): string | undefined => buttons[0],
   opened: [] as string[],
   watchers: [] as Watcher[],
@@ -138,6 +139,7 @@ export const stub = {
     this.trusted = true;
     this.folders = undefined;
     this.warnings = [];
+    this.infos = [];
     this.warningAnswer = (buttons) => buttons[0];
     this.opened = [];
     this.watchers = [];
@@ -212,6 +214,10 @@ export const workspace = {
 };
 
 export const window = {
+  async showInformationMessage(message: string): Promise<undefined> {
+    stub.infos.push(message);
+    return undefined;
+  },
   async showWarningMessage(message: string, options: unknown, ...buttons: string[]): Promise<string | undefined> {
     stub.warnings.push({ message, options, buttons });
     return stub.warningAnswer(buttons);

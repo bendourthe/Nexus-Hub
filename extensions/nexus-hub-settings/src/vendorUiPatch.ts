@@ -1,6 +1,6 @@
-import { CLAUDE_RECOVERY_API, CODEX_RECOVERY_API, CODEX_SESSION_TRACKER, patchCodexRecovery } from "./vendorRecovery";
+import { CLAUDE_RECOVERY_NAMES_2_1_318, CODEX_RECOVERY_NAMES_26_1021, CODEX_TRACKER_NAMES_26_1021, CODEX_WEBVIEW_NAMES_26_1021, claudeRecoveryApi, codexRecoveryApi, codexSessionTracker, patchCodexRecovery, type ClaudeRecoveryNames, type CodexRecoveryNames, type CodexTrackerNames, type CodexWebviewNames } from "./vendorRecovery";
 import { createHash } from "node:crypto";
-import { CLAUDE_FAST_ADOPT, CLAUDE_FAST_API, CODEX_DEFAULTS_API, CODEX_DEFAULTS_HOOK } from "./vendorFastMode";
+import { claudeFastAdopt, claudeFastApi, codexDefaultsApi, codexDefaultsHook } from "./vendorFastMode";
 import { CURSOR_WORKBENCH_HASH, CURSOR_WORKBENCH_PATH, CURSOR_WORKBENCH_VERSION, patchCursorWorkbench } from "./cursorEffort";
 
 export type UiVendor = "claude" | "codex" | "cursor";
@@ -8,18 +8,21 @@ export const uiHash = (value: string): string => createHash("sha256").update(val
 const levels = '["low","medium","high","xhigh","max","ultra"]';
 const validate = `if(!${levels}.includes(e))throw Error("Invalid Nexus effort");`;
 
-const CLAUDE_EFFORT_API = `return{nexusEffortBridgeVersion:2,async applyNexusEffort(e,revision=e){${validate}const level=e==="ultra"?"xhigh":e;let updated=0;this.nexusRevisions??=new WeakMap();for(const comm of zre?.allComms??[]){const applied=comm.cachedClaudeSettings?.applied;if(this.nexusRevisions.get(comm)!==revision&&(applied?.effort!==level||Boolean(applied?.ultracode)!==(e==="ultra"))){for(const[id]of comm.channels){await comm.writeUserSettingsAndPush(id,{effortLevel:level,ultracode:e==="ultra"},true);updated++}}const actual=comm.cachedClaudeSettings?.applied;if(this.nexusRevisions.get(comm)!==revision&&comm.channels.size&&(actual?.effort!==level||Boolean(actual?.ultracode)!==(e==="ultra")))throw Error("Claude did not apply the requested effort");this.nexusRevisions.set(comm,revision);const config=await comm.config;if(config)comm.send({type:"request",channelId:"",requestId:"",request:{type:"update_state",state:{...comm.getCurrentState(),nexusEffort:{effort:e,revision}},config:{...config,nexusEffort:{effort:e,revision}}}})}return{updated}}}`;
+const claudeEffortApi = (comms: string): string => `return{nexusEffortBridgeVersion:2,async applyNexusEffort(e,revision=e){${validate}const level=e==="ultra"?"xhigh":e;let updated=0;this.nexusRevisions??=new WeakMap();for(const comm of ${comms}?.allComms??[]){const applied=comm.cachedClaudeSettings?.applied;if(this.nexusRevisions.get(comm)!==revision&&(applied?.effort!==level||Boolean(applied?.ultracode)!==(e==="ultra"))){for(const[id]of comm.channels){await comm.writeUserSettingsAndPush(id,{effortLevel:level,ultracode:e==="ultra"},true);updated++}}const actual=comm.cachedClaudeSettings?.applied;if(this.nexusRevisions.get(comm)!==revision&&comm.channels.size&&(actual?.effort!==level||Boolean(actual?.ultracode)!==(e==="ultra")))throw Error("Claude did not apply the requested effort");this.nexusRevisions.set(comm,revision);const config=await comm.config;if(config)comm.send({type:"request",channelId:"",requestId:"",request:{type:"update_state",state:{...comm.getCurrentState(),nexusEffort:{effort:e,revision}},config:{...config,nexusEffort:{effort:e,revision}}}})}return{updated}}}`;
 // Claude deliberately seeds effort once. Adopt later verified host changes through its own signal owner.
-export const CLAUDE_UI_ADOPT = `const nexus=r?.nexusEffort;if(nexus&&${levels}.includes(nexus.effort)&&this.nexusEffortRevision!==nexus.revision){this.nexusEffortRevision=nexus.revision;this.adoptAppliedEffort({effort:nexus.effort==="ultra"?"xhigh":nexus.effort,ultracodeRequested:nexus.effort==="ultra"},{available:true})}`;
-const CODEX_EFFORT_API = `return{nexusEffortBridgeVersion:2,applyNexusEffort(e,revision=e){${validate}$e.broadcastToAllViews({type:"nexus-effort-v1",effort:e,revision});return{queued:true}}}`;
+export const claudeUiAdopt = (config: string): string => `const nexus=${config}?.nexusEffort;if(nexus&&${levels}.includes(nexus.effort)&&this.nexusEffortRevision!==nexus.revision){this.nexusEffortRevision=nexus.revision;this.adoptAppliedEffort({effort:nexus.effort==="ultra"?"xhigh":nexus.effort,ultracodeRequested:nexus.effort==="ultra"},{available:true})}`;
+export const CLAUDE_UI_ADOPT = claudeUiAdopt("r");
+const codexEffortApi = (host: string): string => `return{nexusEffortBridgeVersion:2,applyNexusEffort(e,revision=e){${validate}${host}.broadcastToAllViews({type:"nexus-effort-v1",effort:e,revision});return{queued:true}}}`;
 const CODEX_ORIGINAL_PANEL = 'async createNewPanel(){let e=F1("/extension/panel/new"),r=Be.window.activeTextEditor?.viewColumn??Be.ViewColumn.Active;await Be.commands.executeCommand("vscode.openWith",e,t.customEditorViewType,{viewColumn:r,preserveFocus:!1,preview:!1})}';
 export const CODEX_NEW_PANEL = CODEX_ORIGINAL_PANEL.replace('F1("/extension/panel/new")', 'F1("/extension/panel/new?nexus="+(0,w8e.randomUUID)())');
 
-export const CLAUDE_UI_API = CLAUDE_EFFORT_API.replace("nexusEffortBridgeVersion:2", "nexusEffortBridgeVersion:3").replace("async applyNexusEffort(", CLAUDE_RECOVERY_API + "," + CLAUDE_FAST_API + ",async applyNexusEffort(");
-export const CODEX_UI_API = CODEX_EFFORT_API.replace("nexusEffortBridgeVersion:2", "nexusEffortBridgeVersion:3").replace("applyNexusEffort(", CODEX_RECOVERY_API + "," + CODEX_DEFAULTS_API + ",applyNexusEffort(");
+export const claudeUiApi = (comms: string, recovery: ClaudeRecoveryNames): string => claudeEffortApi(comms).replace("nexusEffortBridgeVersion:2", "nexusEffortBridgeVersion:3").replace("async applyNexusEffort(", claudeRecoveryApi(recovery) + "," + claudeFastApi(comms) + ",async applyNexusEffort(");
+export const codexUiApi = (host: string, recovery: CodexRecoveryNames): string => codexEffortApi(host).replace("nexusEffortBridgeVersion:2", "nexusEffortBridgeVersion:3").replace("applyNexusEffort(", codexRecoveryApi(recovery) + "," + codexDefaultsApi(host) + ",applyNexusEffort(");
+export const CLAUDE_UI_API = claudeUiApi("zre", CLAUDE_RECOVERY_NAMES_2_1_318);
+export const CODEX_UI_API = codexUiApi("$e", CODEX_RECOVERY_NAMES_26_1021);
 
 // This hook calls the same setter as the native effort picker. It does not synthesize server notifications.
-export const CODEX_UI_HOOK = `
+export const codexUiHook = ({ react, query }: { react: string; query: string }): string => `
 const nexusEffortObservers=new Set();
 window.addEventListener("message",event=>{
   const message=event.data;
@@ -29,9 +32,9 @@ window.addEventListener("message",event=>{
   for(const observer of nexusEffortObservers)observer(message.effort,message.revision??message.effort);
 },true);
 function nexusUseEffortBridge(settings,select,hostId,sessionId){
-  const catalog=it({hostId,enabled:hostId==="local"&&!settings.isLoading}).data;
-  const pending=Rt.useRef(null);
-  Rt.useEffect(()=>{
+  const catalog=${query}({hostId,enabled:hostId==="local"&&!settings.isLoading}).data;
+  const pending=${react}.useRef(null);
+  ${react}.useEffect(()=>{
     const observer=(wanted,revision)=>{
       const key=revision;
       if(pending.current?.key===key&&pending.current.done)return;
@@ -50,13 +53,100 @@ function nexusUseEffortBridge(settings,select,hostId,sessionId){
   },[settings.model,settings.reasoningEffort,settings.isLoading,select,hostId,catalog,sessionId]);
 }
 `;
+export const CODEX_UI_HOOK = codexUiHook({ react: "Rt", query: "it" });
 
-interface UiRecipe { version: string; files: Record<string, string> }
-export const UI_RECIPES: Readonly<Record<UiVendor, UiRecipe>> = {
-  cursor: { version: CURSOR_WORKBENCH_VERSION, files: { [CURSOR_WORKBENCH_PATH]: CURSOR_WORKBENCH_HASH } },
-  claude: { version: "2.1.318", files: { "extension.js": "62ba16d87adcd747d2112cb31e37eec753844d17455d6b410eb849e909128fa0", "webview/index.js": "82b65ed1b5537cee1d08016717e5cbd00cf8696dffa164e2cfadff77524dbfde" } },
-  codex: { version: "26.1021.22027", files: { "out/extension.js": "a9cc6736cd2c2d22f6cf43fc5763d5f8a873e4f741f522b44a600b1926f4e627", "webview/assets/use-model-settings-aafcff4b111c.js": "23d2322fe24ae6d151e2fef55108942be50ca8b38aacd52e5102143bb2d1b47e" } },
+/** Minified names and anchors of one qualified Claude build. A new build is qualified by adding an entry, never by loosening a match. */
+interface ClaudeProfile {
+  /** The host singleton that owns the connections (`allComms`). */
+  comms: string;
+  recovery: ClaudeRecoveryNames;
+  /** The statement that ends the activation function, and the text that follows it; the API is returned between them. */
+  host: { before: string; after: string };
+  /** The three variables of the webview's `config`, `applied`, `next` declaration. */
+  webview: { config: string; applied: string; next: string };
+}
+
+/** Minified names and anchors of one qualified Codex build. */
+interface CodexProfile {
+  /** The webview provider (owns panels) and the app-server connection (owns the process), in the activation function. */
+  host: string;
+  conn: string;
+  /** The end of the activation function, where the API is returned. */
+  tail: string;
+  panel: { original: string; unique: string };
+  webviewNames: CodexWebviewNames;
+  webview: {
+    anchor: string;
+    calls: string;
+    hook: { react: string; query: string };
+    tracker: CodexTrackerNames;
+    /** Text that must precede the module when the bridge functions are not already in scope. */
+    prelude: string;
+  };
+}
+
+export interface UiRecipe { version: string; files: Record<string, string>; claude?: ClaudeProfile; codex?: CodexProfile }
+
+const CLAUDE_2_1_318: ClaudeProfile = {
+  comms: "zre",
+  recovery: CLAUDE_RECOVERY_NAMES_2_1_318,
+  host: { before: "if(n)nre(e,t,n)", after: "}function Xbr(e,t)" },
+  webview: { config: "r", applied: "s", next: "a" },
 };
+const CLAUDE_2_1_332: ClaudeProfile = {
+  comms: "YF",
+  recovery: { comms: "YF" },
+  host: { before: "if(r)YQ(e,n,r)", after: "}function j6n(e,t)" },
+  webview: { config: "i", applied: "s", next: "a" },
+};
+const CODEX_26_1021: CodexProfile = {
+  host: "$e",
+  conn: "v",
+  tail: 'ie().warning("Desktop bridge init failed",{safe:{},sensitive:{error:Se}})}})()}',
+  panel: { original: CODEX_ORIGINAL_PANEL, unique: CODEX_NEW_PANEL },
+  webviewNames: CODEX_WEBVIEW_NAMES_26_1021,
+  webview: {
+    anchor: "let w;return n[19]!==y||n[20]!==S||n[21]!==h||n[22]!==C?",
+    calls: "nexusUseEffortBridge(y,S,h.hostId,r);nexusUseDefaultsBridge(y,S,h.hostId,r,C,_);",
+    hook: { react: "Rt", query: "it" },
+    tracker: CODEX_TRACKER_NAMES_26_1021,
+    prelude: 'import{c as nexusVscode,s as nexusInitVscode}from"./message-bus-4113ba7287d7.js";',
+  },
+};
+const CODEX_26_1120_ORIGINAL_PANEL = 'async createNewPanel(){let t=Rq("/extension/panel/new"),r=yt.window.activeTextEditor?.viewColumn??yt.ViewColumn.Active;await yt.commands.executeCommand("vscode.openWith",t,e.customEditorViewType,{viewColumn:r,preserveFocus:!1,preview:!1})}';
+const CODEX_26_1120: CodexProfile = {
+  host: "H",
+  conn: "m",
+  tail: 'Ye().warning("Desktop bridge init failed",{safe:{},sensitive:{error:J}})}})()}',
+  panel: { original: CODEX_26_1120_ORIGINAL_PANEL, unique: CODEX_26_1120_ORIGINAL_PANEL.replace('Rq("/extension/panel/new")', 'Rq("/extension/panel/new?nexus="+(0,Bdt.randomUUID)())') },
+  webviewNames: { webview: "t", role: "r", dispose: "n", ready: "o", local: "i", message: "l", watchdog: "s", subscription: "a", html: "await $$(this.extensionUri,t,this.webviewMetaTags(t))" },
+  webview: {
+    anchor: "let re;return n[33]!==z||n[34]!==te||n[35]!==_||n[36]!==ne?",
+    calls: "nexusUseEffortBridge(z,te,C,r);nexusUseDefaultsBridge(z,te,C,r,ne,h);",
+    hook: { react: "hU", query: "eU" },
+    // The vscode bridge lives in this same module: `pg` is the API object and `mg()` acquires it once.
+    tracker: { react: "hU", init: "mg()", vscode: "pg" },
+    prelude: "",
+  },
+};
+
+/** A vendor can have several qualified builds. An unknown file hash is always refused (see `patchedUiSource`). */
+export const UI_RECIPES: Readonly<Record<UiVendor, readonly UiRecipe[]>> = {
+  cursor: [{ version: CURSOR_WORKBENCH_VERSION, files: { [CURSOR_WORKBENCH_PATH]: CURSOR_WORKBENCH_HASH } }],
+  claude: [
+    { version: "2.1.318", files: { "extension.js": "62ba16d87adcd747d2112cb31e37eec753844d17455d6b410eb849e909128fa0", "webview/index.js": "82b65ed1b5537cee1d08016717e5cbd00cf8696dffa164e2cfadff77524dbfde" }, claude: CLAUDE_2_1_318 },
+    { version: "2.1.332", files: { "extension.js": "29af37a51d50eb222d35ee7dd1485aec2508d30eb1dcd71b30c8cf488d4481d9", "webview/index.js": "1f9884c4943be26ff4c3ca16b6d46db6879df5d203111a8bf07fc64f51df9420" }, claude: CLAUDE_2_1_332 },
+  ],
+  codex: [
+    { version: "26.1021.22027", files: { "out/extension.js": "a9cc6736cd2c2d22f6cf43fc5763d5f8a873e4f741f522b44a600b1926f4e627", "webview/assets/use-model-settings-aafcff4b111c.js": "23d2322fe24ae6d151e2fef55108942be50ca8b38aacd52e5102143bb2d1b47e" }, codex: CODEX_26_1021 },
+    { version: "26.1120.50957", files: { "out/extension.js": "0d442f72231e0e93e3479d74a7e8b9f3dccb0f4054762be3a57b14fc9aea1590", "webview/assets/app-initial-31f2b6f9e90d.js": "9b993c01370f5d79edebb956d0debc9ef35eeee65185ae847e9e1917ea965e51" }, codex: CODEX_26_1120 },
+  ],
+};
+
+/** The recipe qualified for exactly this vendor version, if any. */
+export function recipeForVersion(vendor: UiVendor, version: string): UiRecipe | undefined {
+  return UI_RECIPES[vendor].find((recipe) => recipe.version === version);
+}
 
 function replaceOnce(source: string, before: string, after: string): string {
   const index = source.indexOf(before);
@@ -64,22 +154,35 @@ function replaceOnce(source: string, before: string, after: string): string {
   return source.slice(0, index) + after + source.slice(index + before.length);
 }
 
-export function patchedUiSource(vendor: UiVendor, relative: string, original: string): string {
-  if (uiHash(original) !== UI_RECIPES[vendor].files[relative]) { throw new Error("The native extension was changed; its current file was preserved."); }
-  if (vendor === "cursor") { return patchCursorWorkbench(original); }
-  if (vendor === "claude" && relative === "extension.js") {
-    return replaceOnce(original, 'if(n)nre(e,t,n)}function Xbr(e,t)', `if(n)nre(e,t,n);${CLAUDE_UI_API}}function Xbr(e,t)`);
+export function patchClaude(profile: ClaudeProfile, relative: string, original: string): string {
+  if (relative === "extension.js") {
+    const { before, after } = profile.host;
+    return replaceOnce(original, before + after, `${before};${claudeUiApi(profile.comms, profile.recovery)}${after}`);
   }
-  if (vendor === "claude") {
-    return replaceOnce(original, "let r=this.connection.value?.config.value,s=r?.claudeSettings?.applied,a=", "let r=this.connection.value?.config.value;" + CLAUDE_UI_ADOPT + CLAUDE_FAST_ADOPT + "let s=r?.claudeSettings?.applied,a=");
-  }
+  const { config, applied, next } = profile.webview;
+  const head = `let ${config}=this.connection.value?.config.value`;
+  const tail = `let ${applied}=${config}?.claudeSettings?.applied,${next}=`;
+  return replaceOnce(original, `${head},${tail.slice(4)}`, `${head};` + claudeUiAdopt(config) + claudeFastAdopt(config) + tail);
+}
+
+export function patchCodex(profile: CodexProfile, relative: string, original: string): string {
   if (relative === "out/extension.js") {
-    const tail = 'ie().warning("Desktop bridge init failed",{safe:{},sensitive:{error:Se}})}})()}';
-    const host = replaceOnce(original, tail, tail.slice(0, -1) + ";" + CODEX_UI_API + "}");
-    return patchCodexRecovery(replaceOnce(host, CODEX_ORIGINAL_PANEL, CODEX_NEW_PANEL));
+    const host = replaceOnce(original, profile.tail, profile.tail.slice(0, -1) + ";" + codexUiApi(profile.host, { host: profile.host, conn: profile.conn }) + "}");
+    return patchCodexRecovery(replaceOnce(host, profile.panel.original, profile.panel.unique), profile.webviewNames);
   }
-  const hook = replaceOnce(original, "let w;return n[19]!==y||n[20]!==S||n[21]!==h||n[22]!==C?", "nexusUseEffortBridge(y,S,h.hostId,r);nexusUseDefaultsBridge(y,S,h.hostId,r,C,_);let w;return n[19]!==y||n[20]!==S||n[21]!==h||n[22]!==C?");
-  return 'import{c as nexusVscode,s as nexusInitVscode}from"./message-bus-4113ba7287d7.js";' + hook.replace("//# sourceMappingURL=", CODEX_UI_HOOK + CODEX_DEFAULTS_HOOK.replace("function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){", "function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){" + CODEX_SESSION_TRACKER) + "\n//# sourceMappingURL=");
+  const { anchor, calls, hook, tracker, prelude } = profile.webview;
+  const patched = replaceOnce(original, anchor, calls + anchor);
+  const bridge = codexUiHook(hook) + codexDefaultsHook(hook).replace("function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){", "function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){" + codexSessionTracker(tracker));
+  return prelude + (patched.includes("//# sourceMappingURL=") ? patched.replace("//# sourceMappingURL=", bridge + "\n//# sourceMappingURL=") : patched + "\n" + bridge);
+}
+
+export function patchedUiSource(vendor: UiVendor, relative: string, original: string): string {
+  const hash = uiHash(original);
+  const recipe = UI_RECIPES[vendor].find((candidate) => candidate.files[relative] === hash);
+  if (!recipe) { throw new Error("The native extension was changed; its current file was preserved."); }
+  if (vendor === "cursor") { return patchCursorWorkbench(original); }
+  if (vendor === "claude") { return patchClaude(recipe.claude!, relative, original); }
+  return patchCodex(recipe.codex!, relative, original);
 }
 
 export function codexTabManifest(original: string): string {

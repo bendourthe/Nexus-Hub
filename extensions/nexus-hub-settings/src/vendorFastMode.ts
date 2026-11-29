@@ -1,17 +1,20 @@
 /** These adapters retain the vendor's model support, account, and billing checks. */
-export const CLAUDE_FAST_API = `async applyNexusFastMode(value,revision){if(typeof value!=="boolean"||typeof revision!=="string"||revision.length>512)throw Error("Invalid Nexus fast mode");this.nexusFastRevisions??=new WeakMap();let updated=0;for(const comm of zre?.allComms??[]){let revisions=this.nexusFastRevisions.get(comm);if(!revisions){revisions=new Map();this.nexusFastRevisions.set(comm,revisions)}for(const[channelId]of comm.channels){if(revisions.get(channelId)===revision)continue;revisions.set(channelId,revision);await comm.withChannel(channelId,async channel=>{await channel.query.applyFlagSettings({fastMode:value});const actual=await channel.query.reinitialize();if(!["off","on","cooldown"].includes(actual.fast_mode_state))throw Error("Claude did not report its Fast state");comm.nexusFastStates??={};comm.nexusFastStates[channelId]={revision,state:actual.fast_mode_state};const config=await comm.config;comm.send({type:"request",channelId,requestId:"",request:{type:"update_state",state:{...comm.getCurrentState(),nexusFast:comm.nexusFastStates},config}});updated++})}if(comm.nexusFastStates){const config=await comm.config;comm.send({type:"request",channelId:"",requestId:"",request:{type:"update_state",state:{...comm.getCurrentState(),nexusFast:comm.nexusFastStates},config}})}}return{updated}},async applyNexusDefaults(settings){if(settings.effort)await this.applyNexusEffort(settings.effort,settings.effortRevision);if(typeof settings.fastMode==="boolean")await this.applyNexusFastMode(settings.fastMode,settings.fastRevision)}`;
+export const claudeFastApi = (comms: string): string => `async applyNexusFastMode(value,revision){if(typeof value!=="boolean"||typeof revision!=="string"||revision.length>512)throw Error("Invalid Nexus fast mode");this.nexusFastRevisions??=new WeakMap();let updated=0;for(const comm of ${comms}?.allComms??[]){let revisions=this.nexusFastRevisions.get(comm);if(!revisions){revisions=new Map();this.nexusFastRevisions.set(comm,revisions)}for(const[channelId]of comm.channels){if(revisions.get(channelId)===revision)continue;revisions.set(channelId,revision);await comm.withChannel(channelId,async channel=>{await channel.query.applyFlagSettings({fastMode:value});const actual=await channel.query.reinitialize();if(!["off","on","cooldown"].includes(actual.fast_mode_state))throw Error("Claude did not report its Fast state");comm.nexusFastStates??={};comm.nexusFastStates[channelId]={revision,state:actual.fast_mode_state};const config=await comm.config;comm.send({type:"request",channelId,requestId:"",request:{type:"update_state",state:{...comm.getCurrentState(),nexusFast:comm.nexusFastStates},config}});updated++})}if(comm.nexusFastStates){const config=await comm.config;comm.send({type:"request",channelId:"",requestId:"",request:{type:"update_state",state:{...comm.getCurrentState(),nexusFast:comm.nexusFastStates},config}})}}return{updated}},async applyNexusDefaults(settings){if(settings.effort)await this.applyNexusEffort(settings.effort,settings.effortRevision);if(typeof settings.fastMode==="boolean")await this.applyNexusFastMode(settings.fastMode,settings.fastRevision)}`;
+export const CLAUDE_FAST_API = claudeFastApi("zre");
 
-export const CLAUDE_FAST_ADOPT = `
-const nexusFast=r?.nexusFast?.[this.claudeChannelId];
+export const claudeFastAdopt = (config: string): string => `
+const nexusFast=${config}?.nexusFast?.[this.claudeChannelId];
 if(nexusFast&&["off","on","cooldown"].includes(nexusFast.state)&&typeof nexusFast.revision==="string"&&this.nexusFastRevision!==nexusFast.revision){
   this.nexusFastRevision=nexusFast.revision;
   this.fastModeState.value=nexusFast.state;
 }
 `;
+export const CLAUDE_FAST_ADOPT = claudeFastAdopt("r");
 
-export const CODEX_DEFAULTS_API = `applyNexusDefaults(settings){if(settings.effort!==undefined&&!["low","medium","high","xhigh","max","ultra"].includes(settings.effort)||settings.fastMode!==undefined&&typeof settings.fastMode!=="boolean")throw Error("Invalid Nexus defaults");for(const key of ["effortRevision","fastRevision"])if(settings[key]!==undefined&&(typeof settings[key]!=="string"||settings[key].length>512))throw Error("Invalid Nexus revision");$e.broadcastToAllViews({type:"nexus-defaults-v2",...settings});return{queued:true}}`;
+export const codexDefaultsApi = (host: string): string => `applyNexusDefaults(settings){if(settings.effort!==undefined&&!["low","medium","high","xhigh","max","ultra"].includes(settings.effort)||settings.fastMode!==undefined&&typeof settings.fastMode!=="boolean")throw Error("Invalid Nexus defaults");for(const key of ["effortRevision","fastRevision"])if(settings[key]!==undefined&&(typeof settings[key]!=="string"||settings[key].length>512))throw Error("Invalid Nexus revision");${host}.broadcastToAllViews({type:"nexus-defaults-v2",...settings});return{queued:true}}`;
+export const CODEX_DEFAULTS_API = codexDefaultsApi("$e");
 
-export const CODEX_DEFAULTS_HOOK = `
+export const codexDefaultsHook = ({ react, query }: { react: string; query: string }): string => `
 const nexusDefaultsObservers=new Set();
 window.addEventListener("message",event=>{
   const data=event.data;
@@ -23,10 +26,10 @@ window.addEventListener("message",event=>{
   for(const observer of nexusDefaultsObservers)observer(data);
 },true);
 function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){
-  const catalog=it({hostId,enabled:hostId==="local"&&!settings.isLoading}).data;
-  const ref=Rt.useRef(null);
+  const catalog=${query}({hostId,enabled:hostId==="local"&&!settings.isLoading}).data;
+  const ref=${react}.useRef(null);
   ref.current??={applied:new Map(),pending:new Map(),failed:new Map(),queue:Promise.resolve()};
-  Rt.useEffect(()=>{
+  ${react}.useEffect(()=>{
     const state=ref.current;
     const observer=message=>{
       if(hostId!=="local"||settings.isLoading||sessionId==null&&!isDraft)return;
@@ -60,3 +63,4 @@ function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,
   },[settings.model,settings.reasoningEffort,settings.isLoading,select,selectNextTurn,hostId,sessionId,isDraft,catalog]);
 }
 `;
+export const CODEX_DEFAULTS_HOOK = codexDefaultsHook({ react: "Rt", query: "it" });
