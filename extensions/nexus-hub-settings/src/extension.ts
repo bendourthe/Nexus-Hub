@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { initializeInstallationDefaults } from "./installationDefaults";
+import { initializeInstallationDefaults, type InitializationResult } from "./installationDefaults";
 import { installLiveEffort } from "./liveEffort";
 import { CliBridge, installRoot } from "./cliBridge";
 import { ConfirmRequest, SettingsController, UiLike } from "./controller";
@@ -87,12 +87,18 @@ async function providerApi(provider: "claude" | "codex"): Promise<RecoveryApi> {
   const exports = (extension.isActive ? extension.exports : await extension.activate()) as Partial<RecoveryApi> | undefined;
   return exports ?? {};
 }
+/** True only when the focused editor group's selected tab is a Codex conversation editor, the one Refresh may target. */
+export function activeCodexEditor(): boolean {
+  const input = vscode.window.tabGroups.all.find(group => group.isActive)?.activeTab?.input;
+  return input instanceof vscode.TabInputCustom && input.viewType === "chatgpt.conversationEditor";
+}
 export async function refreshCodexTab(): Promise<void> {
   if (!vscode.workspace.isTrusted) { return; }
   if (!vscode.extensions.getExtension("openai.chatgpt")) { await vscode.window.showWarningMessage("Codex is not installed in this editor."); return; }
+  if (!activeCodexEditor()) { await vscode.window.showInformationMessage("Refresh works on the focused Codex conversation tab. Select one and try again. No editor was changed."); return; }
   try {
     const api = await providerApi("codex");
-    if (typeof api.nexusRefreshTab !== "function") { await restartProvider("codex"); return; }
+    if (typeof api.nexusRefreshTab !== "function") { await vscode.window.showWarningMessage("Refresh is not available yet for this Codex version, so no editor was changed. It works only on tested Codex versions. If the tab is stuck, use Restart Codex in the Nexus Hub panel."); return; }
     await api.nexusRefreshTab();
   } catch (error) { await vscode.window.showWarningMessage(error instanceof Error ? error.message : "Codex could not refresh. Other extensions were not restarted."); }
 }
@@ -125,9 +131,20 @@ export async function openCodexPanel(sessionFile: string): Promise<unknown> {
   return vscode.commands.executeCommand("vscode.openWith", vscode.Uri.parse("openai-codex://route/extension/panel/new"), "chatgpt.conversationEditor", {viewColumn: vscode.ViewColumn.Beside, preserveFocus: false, preview: false});
 }
 
+/** Plain-language feedback for initialization that preserved or could not read existing choices. */
+export function initializationNotices(result: InitializationResult): string[] {
+  const notices: string[] = [];
+  if (result.invalid.length) { notices.push(`Nexus Hub left ${result.invalid.join(" and ")} unchanged because ${result.invalid.length > 1 ? "they do" : "it does"} not contain valid settings. Fix or remove ${result.invalid.length > 1 ? "them" : "it"} to use the panel's defaults.`); }
+  if (result.unresolved.length) { notices.push(`Nexus Hub did not set first-install defaults because it could not read the provider's ${result.unresolved.join(" and ")} setting. Nothing was written; it will try again at the next start.`); }
+  return notices;
+}
+function initializeDefaults(hub: string): void {
+  for (const notice of initializationNotices(initializeInstallationDefaults(hub))) { void vscode.window.showWarningMessage(notice); }
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<ExtensionApi> {
   const hub = installRoot(process.env, os.homedir());
-  if (vscode.workspace.isTrusted && fs.existsSync(path.join(hub, "VERSION"))) { initializeInstallationDefaults(hub); }
+  if (vscode.workspace.isTrusted && fs.existsSync(path.join(hub, "VERSION"))) { initializeDefaults(hub); }
   const sessionFile = path.join(hub, SESSION_DEFAULTS_FILE);
   context.subscriptions.push(
     vscode.commands.registerCommand(OPEN_COMMAND, async () => {
@@ -239,7 +256,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
       }
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(async () => {
-      if (fs.existsSync(path.join(hub, "VERSION"))) { initializeInstallationDefaults(hub); }
+      if (fs.existsSync(path.join(hub, "VERSION"))) { initializeDefaults(hub); }
       schedule();
       const firstSubscription = context.subscriptions.length;
       if (!liveEffort) {

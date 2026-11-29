@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.12 -->
+<!-- nexus-hub-version: 4.15.8 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -10,13 +10,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.12
+## What's New in v4.15.8
 
-- Agent-building guidance now says what to do after a write whose result is unknown: check the service's own status before any retry, keep the same operation identity, and never replay after a denial or cancellation. It also explains what a guard block means at each stage (user input, before a tool, after a tool, final output) and what an application really enforces.
-- Three optional references ship: a maintenance-jobs recipe for scheduled loops (one job per problem, bounded review, untrusted input), a note on reusing a remembered owner preference without treating it as permission, and a table that reports job and pull request outcomes with separate denominators. Nothing is switched on by the installer.
-- A synthetic trace oracle with frozen cases (117 tests) checks the guidance. The paired pilot with a real agent was deferred, so no claim about live agent behavior is made.
+- The Nexus Hub settings extension (0.8.12) now qualifies Claude Code 2.1.332 and Codex 26.1120.50957 for its native adapters (earlier builds keep working), asks for one reload per window after an install and none afterward, and applies first-install defaults only to a factory-clean profile. A profile that already has `preferences.json` or `session-defaults.json` is left unchanged, a provider's own Fast mode is kept, and malformed files are reported instead of overwritten.
+- Refresh Codex Tab now acts only on the focused Codex conversation tab. On a Codex build that has not been tested it says so and changes nothing, instead of restarting Codex. Codex History shows titles literally and refuses an unsafe `CODEX_HOME` or a linked index.
+- Native UI adapter installs and restores run under one lock and recheck the package manifest before every write. No opt-in surface was added.
 
-[Release details and earlier versions](CHANGELOG.md#41512---2026-11-27)
+[Release details and earlier versions](CHANGELOG.md#4158---2026-11-28)
 
 ## Installation
 

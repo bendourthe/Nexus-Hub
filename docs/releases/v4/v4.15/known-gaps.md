@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 150
+**Open items**: 155
 
 ## v4.15.0
 
@@ -4003,6 +4003,77 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+## v4.15.8
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 5 | 1 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+#### DF-89: v4.15.8 unsent draft is not preserved by Refresh
+
+**Source phase**: v4.15.8 Phase 3
+
+**Plan reference**: [v4.15.8 plan](plans/v4.15.8-extension-delivery.md)
+
+**Reason**: the recipe rebuilds the webview, so an unsent draft is probably cleared. Draft preservation is unproven and no webview-state adapter was built (decision D3: the command title warns that unsent text may be cleared).
+
+**Suggested next step**: fund a webview-state adapter, or keep the conversation-id-only guarantee and the warning in the command title.
+
+#### DF-90: v4.15.8 History account boundary is the local Codex profile
+
+**Source phase**: v4.15.8 Phase 3
+
+**Plan reference**: [v4.15.8 plan](plans/v4.15.8-extension-delivery.md)
+
+**Reason**: index rows carry no account field, so the boundary is the local Codex profile; the picker states this (decision D1).
+
+**Suggested next step**: revisit only if Codex adds an account field to its history index.
+
+#### DF-91: v4.15.8 Codex Fast reader assumption is unverified
+
+**Source phase**: v4.15.8 Phase 2
+
+**Plan reference**: [v4.15.8 plan](plans/v4.15.8-extension-delivery.md)
+
+**Reason**: initialization reads Codex Fast from a top-level `service_tier` of `fast` or `priority`; this was not verified against vendor documentation or a real profile in this run.
+
+**Suggested next step**: verify on a real Codex profile and adjust the reader if the key differs (maintainer step).
+
+#### DF-92: v4.15.8 native host proof is pending
+
+**Source phase**: v4.15.8 Phase 5, task T022
+
+**Plan reference**: [v4.15.8 plan](plans/v4.15.8-extension-delivery.md)
+
+**Reason**: the installed-host flows (first-install defaults, Refresh, History, upgrade over an existing profile) were not exercised on a real VS Code or Cursor host.
+
+**Suggested next step**: the maintainer runs the native flows recorded in `v4.15.8-last-phase-evidence.md` and records the result.
+
+#### DF-93: v4.15.8 installers still uninstall before force-install
+
+**Source phase**: v4.15.8 Phase 5 reconciliation
+
+**Plan reference**: [v4.15.8 plan](plans/v4.15.8-extension-delivery.md)
+
+**Reason**: unchanged by this plan: both installers uninstall the extension before the force-install, so the installed copy is not preserved until the new one is in place.
+
+**Suggested next step**: a separate installer plan makes the replacement preserve the old copy until the new one is in place.
+
+### Resolved
+
+| ID | Title | Resolved in | Notes |
+|---|---|---|---|
+| DF-88 | Codex Refresh is not qualified for Codex build 26.1120.50957 | v4.15.8 (extension 0.8.11) | The build now has its own qualified recipe (file hashes, anchors and names), applied to scratch copies of the real vendor files. Behavior in an installed host remains part of DF-92. |
 
 ## v4.15.9
 

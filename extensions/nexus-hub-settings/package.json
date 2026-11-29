@@ -2,7 +2,7 @@
   "name": "nexus-hub-settings",
   "displayName": "Nexus Hub",
   "description": "Set one shared effort preference and control the main Nexus-Hub protections from a compact settings panel",
-  "version": "0.8.9",
+  "version": "0.8.12",
   "publisher": "nexus-hub",
   "icon": "icon.png",
   "repository": {
@@ -64,13 +64,13 @@
       },
       {
         "command": "nexusHubSettings.codexHistory",
-        "title": "Codex History",
+        "title": "Codex History (this computer)",
         "category": "Nexus Hub",
         "icon": "$(history)"
       },
       {
         "command": "nexusHubSettings.refreshCodexTab",
-        "title": "Refresh Codex Tab",
+        "title": "Refresh Codex Tab (keeps the conversation; unsent text may be cleared)",
         "category": "Nexus Hub",
         "icon": "$(refresh)"
       }
@@ -136,6 +136,12 @@
           "command": "nexusHubSettings.refreshCodexTab",
           "when": "activeCustomEditorId == chatgpt.conversationEditor",
           "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "nexusHubSettings.refreshCodexTab",
+          "when": "activeCustomEditorId == chatgpt.conversationEditor"
         }
       ]
     }

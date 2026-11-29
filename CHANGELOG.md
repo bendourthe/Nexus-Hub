@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.8] - 2026-11-28
+
+### Added
+
+- **First-install defaults apply only to a factory-clean profile.** Nexus Hub settings extension 0.8.12 treats a profile as factory-clean only when neither `preferences.json` nor `session-defaults.json` exists and no explicit provider Fast choice is set. A profile with either file is an upgrade or partial profile and is left unchanged. Malformed files and unreadable provider settings are reported instead of overwritten. A provider's own Fast mode is kept, and Hub never writes provider preferences during initialization.
+- **Claude Code 2.1.332 and Codex 26.1120.50957 are qualified for the native adapters.** The extension keeps a list of qualified builds per vendor, each with its own file hashes, anchors and minified names, so Claude Code 2.1.318 and Codex 26.1021.22027 behave exactly as before and a file whose hash is not listed is still never patched. On the two new builds the adapters give live effort, Restart, Fast-mode defaults and, for Codex, Refresh Codex Tab and the new-tab panel. A build that the provider-only integrations had already registered is upgraded in place: the saved provider-only original is used only when its content hash matches the reviewed file, and Restore returns the untouched vendor file. Each anchor was applied to scratch copies of the real vendor files and syntax-checked; running behavior in the installed hosts is not covered by that check.
+- **One lock for native UI adapter writes.** Native UI adapter installs and restores run under one lock per receipt directory and recheck the package manifest immediately before every write.
+
+### Changed
+
+- **Refresh Codex Tab acts on one tab.** It acts only on the focused Codex conversation tab and is hidden from the command palette otherwise. On a Codex build without the reviewed refresh adapter it says so and changes nothing; it no longer restarts Codex and refreshes every panel. The command title reads "Refresh Codex Tab (keeps the conversation; unsent text may be cleared)", and the unavailable message says Refresh works only on tested Codex versions. The removed fallback is the one behavior a user could notice: Restart Codex in the panel remains.
+- **Codex History labels name the local profile.** The picker title and placeholder state that the list comes from the local Codex profile, because index rows carry no account field.
+
+### Fixed
+
+- **One reload prompt per window after an install, and none after the reload.** With several windows open, every window ran the vendor patch layers at the same moment. The recovery and effort layers had no cross-window lock, so in a five-window test only one window finished and was told to reload; the other four reported "The native extension changed during installation and was preserved" and kept the old code until a later start redid the work. Now one pass at a time runs across all windows, and each window is told to reload only when a vendor file it may have loaded was written after its editor process started. A vendor that has not started yet no longer triggers the prompt, and a reload leaves nothing pending. The editor also caches parsed extension manifests until its extension index file changes, so an edited Codex manifest was not read again after a reload; the extension now touches the index once after editing the manifest (the content is untouched). Extension 0.8.12.
+- **Codex History shows titles literally.** Icon syntax in a title is escaped and control and invisible characters are removed. The history reader accepts only an absolute `CODEX_HOME` and refuses a linked index.
+
+### Capability usage
+
+No opt-in capability, installer flag, managed skill, hook registration or host surface was added or changed in this release. The extension is already built, packaged and force-installed by both installers; version 0.8.10 flows through its `package.json`. The behavior changes above are user-visible defaults and one removed fallback, and nothing is activated or disabled by a new switch. Known limits (Refresh on Codex build 26.1120.50957, unsent draft preservation, native host proof) are recorded in `docs/releases/v4/v4.15/known-gaps.md`.
+
 ## [4.15.12] - 2026-11-27
 
 ### Added
