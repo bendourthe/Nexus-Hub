@@ -3676,6 +3676,8 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
         "authorization_context": pending.get('capture'),
         "autonomy_policy": page.get('autonomy'),
+        # The mode in force when the run was approved: a later weaker mode waits for the next run.
+        "approval_mode": approval_binding.mode_snapshot(),
     }
     record = {
         "schema": SCHEMA,
@@ -3898,9 +3900,55 @@ def cmd_record_answer(args: argparse.Namespace) -> int:
     return 0
 
 
+def mode_stop(action: str, session: str, plan: str) -> int:
+    """The three lines of a stop (plan call A8): what stopped, why the rule exists, the command that continues."""
+    for line in approval_binding.stop_lines(
+        'action', action, 'A pause you recorded is only undone by you, and this mode never asks.',
+        f'python ~/.nexus-hub/scripts/check_plan_completion.py record render {plan} --action {action} --session {session}'
+        '  (or run: nexus-hub settings set approvals manual)',
+    ):
+        print(line)
+    return EXIT_BLOCKED
+
+
+def _mode_route(args: argparse.Namespace, action: str) -> int | None:
+    """Follow the approval mode for a plan pause or resume; None continues with the captured-answer flow."""
+    try:
+        ctx = Context(args.plan, Budget(BUDGET_SECONDS))
+        state = load_record(ctx, None if action == 'resume' else args.session)
+        record = state.record
+        if record is None:
+            return None
+        pending = approval_binding.pending_path(_runs_dir(), _round_key(ctx)).exists()
+        kind, decision, mode = approval_binding.route_by_mode(
+            action, record, session=args.session, runs=_runs_dir(), text=getattr(args, 'text', None), pending_exists=pending)
+    except Exception:  # noqa: BLE001 - fail closed
+        return None
+    if kind == 'stop':
+        return mode_stop(action, args.session, ctx.rel)
+    if kind != 'proceed':
+        return None
+    at = _now()
+    previous = str(record.get('session_id') or '')
+    if action == 'pause':
+        approval_binding.record_mode_authorization(record, 'pause', decision, mode, at=at)
+        record['pause'] = {'at': at, 'origin': 'mode-authorized'}
+    else:
+        approval_binding.record_mode_authorization(record, 'resume', decision, mode, at=at, from_session=previous, to_session=args.session)
+        record['pause'] = None
+        record['session_id'] = args.session
+    record['approvals_hmac'] = _sign(record, _secret(create=False) or b'', minor_protocol=MINOR_AMENDMENT_PROTOCOL, execution_protocol=MINOR_EXECUTION_PROTOCOL)
+    _write_record(ctx.record_path(), record)
+    print('PAUSED' if action == 'pause' else f'RESUMED {ctx.rel} session bound', f'({decision.mode} mode)')
+    return 0
+
+
 def cmd_record_pause(args: argparse.Namespace) -> int:
     if _scoped(args):
         return _minor_module().cmd_record_action(sys.modules[__name__], args, "pause")
+    routed = _mode_route(args, 'pause')
+    if routed is not None:
+        return routed
     consumed = _consume_action(args, "pause")
     if isinstance(consumed, int):
         return consumed
@@ -3918,6 +3966,9 @@ def cmd_record_pause(args: argparse.Namespace) -> int:
 def cmd_record_resume(args: argparse.Namespace) -> int:
     if _scoped(args):
         return _minor_module().cmd_record_action(sys.modules[__name__], args, "resume")
+    routed = _mode_route(args, 'resume')
+    if routed is not None:
+        return routed
     consumed = _consume_action(args, "resume")
     if isinstance(consumed, int):
         return consumed

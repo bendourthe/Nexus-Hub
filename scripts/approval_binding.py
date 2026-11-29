@@ -2048,7 +2048,11 @@ def continuation_history_valid(record: dict) -> bool:
         return False
     previous = None
     seen = set()
-    for entry in record['continuations']:
+    rebinds = (record.get('approvals') or {}).get('mode_authorizations') or []
+    for index, entry in enumerate(record['continuations']):
+        previous = rebind_owner(previous, rebinds, index)
+        if index and previous is None:
+            return False
         if (not isinstance(entry, dict) or set(entry) != {'from_session', 'to_session', 'record_nonce',
                 'page', 'round_nonce', 'capture', 'rendered_at'}
                 or not all(isinstance(entry[name], str) and entry[name] for name in ('from_session', 'to_session'))
@@ -2074,6 +2078,7 @@ def continuation_history_valid(record: dict) -> bool:
                     or proof['rendered_at'] != entry['rendered_at']):
                 return False
         previous = entry['to_session']
+    previous = rebind_owner(previous, rebinds, len(record['continuations']))
     return previous == record.get('session_id')
 
 
@@ -2263,9 +2268,20 @@ def mode_from_record(record: dict) -> str | None:
 
 
 def no_user_pause(record: dict) -> bool:
-    """A pause the user recorded is never undone by a mode; an agent-made pause may be."""
+    """A pause the user recorded is never undone by a mode; a mode-authorized pause may be.
+
+    A pause counts as mode-authorized only when the signed `mode_authorizations` list holds a
+    matching entry, so the unsigned `pause` field cannot claim that origin on its own.
+    """
     pause = record.get('pause')
-    return pause is None or (isinstance(pause, dict) and pause.get('origin') == 'mode-authorized')
+    if pause is None:
+        return True
+    if not isinstance(pause, dict) or pause.get('origin') != 'mode-authorized':
+        return False
+    entries = (record.get('approvals') or {}).get('mode_authorizations')
+    return isinstance(entries, list) and any(
+        isinstance(entry, dict) and entry.get('action') == 'pause' and entry.get('origin') == 'mode-authorized'
+        and entry.get('at') == pause.get('at') for entry in entries)
 
 
 def paths_within(paths: object, approved: object) -> bool | None:
@@ -2334,6 +2350,109 @@ def authority(action: str, record: dict | None, facts: dict | None = None, *, ca
     if not proven:
         reason = 'mode-not-proven'  # the table already ran as manual; say why
     return Decision(result=result, reason=reason, mode=governing)
+
+
+def detect_host(env: dict | None = None) -> str | None:
+    """The host key the guard covers (`claude`) when this process runs under it, else None."""
+    env = os.environ if env is None else env
+    return 'claude' if env.get('CLAUDECODE') else None
+
+
+def current_mode(env: dict | None = None, host: str | None = None) -> object | None:
+    """The effective approval mode, or None when it cannot be read (the caller then acts as manual)."""
+    env = dict(os.environ if env is None else env)
+    try:
+        import approval_mode  # installed as a sibling in ~/.nexus-hub/scripts/
+        return approval_mode.effective(host if host is not None else detect_host(env), env)
+    except Exception:  # noqa: BLE001 - an unreadable store is manual, never a crash
+        return None
+
+
+def mode_snapshot(env: dict | None = None) -> dict:
+    """What `record create` copies into the signed record: the effective mode at that moment."""
+    mode = current_mode(env)
+    value = getattr(mode, 'value', None)
+    if value not in ('manual', 'auto', 'full-auto'):
+        return {'value': 'manual', 'reason': 'mode-not-proven', 'counter': None, 'sealed_at': None}
+    return {'value': value, 'reason': getattr(mode, 'reason', None), 'counter': getattr(mode, 'counter', None),
+            'sealed_at': getattr(mode, 'sealed_at', None)}
+
+
+def mode_decision(action: str, record: dict | None, facts: dict | None = None, *, category: str | None = None,
+                  env: dict | None = None, host: str | None = None, mode: object = None) -> Decision:
+    """`authority`, with any failure of it read as `ask`: an error never proceeds."""
+    try:
+        decision = authority(action, record, facts, category=category,
+                             host=host if host is not None else detect_host(env), env=env, mode=mode)
+        if decision.get('result') not in _STRICT:
+            raise ValueError('authority returned an unknown result')
+        return decision
+    except Exception:  # noqa: BLE001 - fail closed
+        return Decision(result='ask', reason='authority-error', mode='manual')
+
+
+def record_mode_authorization(record: dict, action: str, decision: dict, mode: object, *, at: float | str,
+                              **extra: object) -> dict:
+    """Append a signed `mode-authorized` entry to the record's approvals. It never claims a captured answer."""
+    entry = {'origin': 'mode-authorized', 'action': action, 'record_nonce': record.get('nonce'),
+             'mode': decision.get('mode'), 'reason': decision.get('reason'),
+             'counter': getattr(mode, 'counter', None), 'sealed_at': getattr(mode, 'sealed_at', None), 'at': at,
+             **extra}
+    if action == 'resume':
+        entry['after_continuations'] = len(record.get('continuations') or [])
+    record.setdefault('approvals', {}).setdefault('mode_authorizations', []).append(entry)
+    return entry
+
+
+def route_by_mode(action: str, record: dict, *, session: str | None, runs: Path, text: str | None = None,
+                  pending_exists: bool = False, env: dict | None = None) -> tuple[str, Decision | None, object | None]:
+    """Decide whether `pause` or `resume` follows the approval mode: ('skip'|'stop'|'proceed', decision, mode).
+
+    `skip` means the captured-answer flow runs unchanged. It is returned for a runner-launched session,
+    user-supplied text, an unbound session, a round already rendered for this record (the user may have
+    answered it), any failure, and every result other than `proceed` or `stop`. A `proceed` for a pause
+    needs the record's own session; a resume needs a genuine user prompt in the target session.
+    """
+    env = dict(os.environ if env is None else env)
+    skip = ('skip', None, None)
+    if env.get(RUNNER_ENV) == '1' or text or session in (None, 'auto') or pending_exists:
+        return skip
+    try:
+        mode = current_mode(env)
+        decision = mode_decision(action, record, {'no-user-pause': no_user_pause(record)}, env=env, mode=mode)
+        if decision.result == 'stop':
+            return ('stop', decision, mode)
+        if decision.result != 'proceed':
+            return skip
+        if action == 'pause' and session != str(record.get('session_id') or ''):
+            return skip
+        if action == 'resume' and not session_has_prompt(runs, str(session)):
+            return skip
+        return ('proceed', decision, mode)
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return skip
+
+
+def session_has_prompt(runs: Path, session: str) -> bool:
+    """True when the capture log holds a genuine user prompt for this session (not a headless shell)."""
+    try:
+        return bool(capture_events(runs, session))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def rebind_owner(owner: str | None, rebinds: list, applied_after: int) -> str | None:
+    """Apply the mode rebinds recorded after `applied_after` continuations; None when the chain breaks."""
+    for entry in rebinds:
+        if (not isinstance(entry, dict) or entry.get('action') != 'resume'
+                or entry.get('after_continuations') != applied_after):
+            continue
+        if owner is not None and entry.get('from_session') != owner:
+            return None
+        if not isinstance(entry.get('to_session'), str) or not entry['to_session']:
+            return None
+        owner = entry['to_session']
+    return owner
 
 
 def stop_lines(kind: str, name: str, why: str, command: str) -> tuple[str, str, str]:

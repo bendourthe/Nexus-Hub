@@ -118,7 +118,7 @@ def test_a_user_recorded_pause_asks_in_auto_and_stops_in_full_auto() -> None:
     assert (
         ab.authority("resume", paused, facts, mode=_mode("full-auto")).result == "stop"
     )
-    assert ab.no_user_pause({"pause": {"origin": "mode-authorized"}}) is True
+    assert ab.no_user_pause({"pause": {"origin": "mode-authorized", "at": 1}}) is False  # unsigned origin proves nothing
 
 
 def test_the_stricter_of_the_recorded_mode_and_the_current_mode_governs() -> None:

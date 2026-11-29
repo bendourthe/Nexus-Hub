@@ -2191,6 +2191,8 @@ def cmd_record_create(ck: ModuleType, args: argparse.Namespace) -> int:
             "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
             "authorization_context": pending.get('capture'),
             "autonomy_policy": page.get('autonomy'),
+            # The mode in force when the run was approved: a later weaker mode waits for the next run.
+            "approval_mode": approval_binding.mode_snapshot(),
         },
         "blockers": [],
         "pause": None,
@@ -2273,6 +2275,41 @@ def cmd_record_answer(ck: ModuleType, args: argparse.Namespace) -> int:
     return 0
 
 
+def _mode_route_minor(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, record: dict, action: str) -> int | None:
+    """Follow the approval mode for a minor pause or resume; None continues with the captured-answer flow."""
+    if action not in ('pause', 'resume'):
+        return None
+    try:
+        pending = approval_binding.pending_path(ck._runs_dir(), _round_key(rctx, token)).exists()
+        kind, decision, mode = approval_binding.route_by_mode(
+            action, record, session=args.session, runs=ck._runs_dir(), text=getattr(args, 'text', None), pending_exists=pending)
+    except Exception:  # noqa: BLE001 - fail closed
+        return None
+    if kind == 'stop':
+        for line in approval_binding.stop_lines(
+            'action', action, 'A pause you recorded is only undone by you, and this mode never asks.',
+            f'python ~/.nexus-hub/scripts/check_plan_completion.py record render --minor {token} --action {action} --session {args.session}'
+            '  (or run: nexus-hub settings set approvals manual)',
+        ):
+            print(line)
+        return ck.EXIT_BLOCKED
+    if kind != 'proceed':
+        return None
+    at = ck._now()
+    previous = str(record.get('session_id') or '')
+    if action == 'pause':
+        approval_binding.record_mode_authorization(record, 'pause', decision, mode, at=at)
+        record['pause'] = {'at': at, 'origin': 'mode-authorized'}
+    else:
+        approval_binding.record_mode_authorization(record, 'resume', decision, mode, at=at, from_session=previous, to_session=args.session)
+        record['pause'] = None
+        record['session_id'] = args.session
+    record['approvals_hmac'] = _sign(ck, record, ck._secret(create=False) or b'')
+    ck._write_record(record_file(ck, rctx, token), record)
+    print(f"PAUSED minor {token} ({decision.mode} mode)" if action == 'pause' else f"RESUMED minor {token} session bound ({decision.mode} mode)")
+    return 0
+
+
 @minor_writer
 def cmd_record_action(ck: ModuleType, args: argparse.Namespace, action: str) -> int:
     rctx = repo_context(ck, args)
@@ -2281,6 +2318,9 @@ def cmd_record_action(ck: ModuleType, args: argparse.Namespace, action: str) -> 
     record = _record_for_action(ck, rctx, token, action, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_route_minor(ck, rctx, token, args, record, action)
+    if routed is not None:
+        return routed
     page = action_page(token, action, str(record.get("nonce", "")))
     if action == 'resume':
         secret = ck._secret(create=False)
