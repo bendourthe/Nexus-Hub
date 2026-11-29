@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import * as fs from "node:fs";
+import * as os from "node:os";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ViewModel, buildModel, errorModel, summarizePreferences } from "../src/viewModel";
+import { alertProvidersForEditor, readUsageAlerts, writeUsageAlert } from "../src/usageAlerts";
 import { explains, layers, showReport } from "./fixtures";
 
 const require = createRequire(import.meta.url);
@@ -400,6 +402,51 @@ it.each(["cursor", "gemini"] as const)("shows only the master for %s and follows
   expect(master.getAttribute("aria-checked")).toBe("false");
   expect(app.querySelectorAll(".usage-alerts-section button")).toHaveLength(1);
   master.click(); expect(posted.at(-1)).toEqual({type:"setUsageAlert",provider:"all",enabled:true});
+});
+
+it("drives the VS Code master 2/3, 3/3, 0/3, 3/3 through the real preference file and leaves other hosts untouched", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-master-")), file = path.join(dir, "usage-alerts.json");
+  try {
+    const scope = alertProvidersForEditor("Visual Studio Code");
+    fs.writeFileSync(file, JSON.stringify({claude: true, codex: false, copilot: true, cursor: false, gemini: true}, null, 2) + "\n");
+    const offHost = (): string => JSON.stringify([readUsageAlerts(file).cursor, readUsageAlerts(file).gemini]);
+    const before = offHost();
+    const view = (): void => panel.render(fresh({usageAlertProviders: scope, usageAlerts: readUsageAlerts(file)}));
+    const click = (): void => {
+      app.querySelector<HTMLButtonElement>("[data-setting='alert-all']")!.click();
+      const message = posted.at(-1) as {provider: "all"; enabled: boolean};
+      writeUsageAlert(file, message.provider, message.enabled, scope); view();
+    };
+    view();
+    const count = (): string => app.querySelector(".alerts-master .hint")!.textContent!;
+    const master = (): string => app.querySelector("[data-setting='alert-all']")!.getAttribute("aria-checked")!;
+    expect([count(), master()]).toEqual(["2 of 3 enabled", "mixed"]);
+    click(); expect([count(), master()]).toEqual(["3 of 3 enabled", "true"]);
+    click(); expect([count(), master()]).toEqual(["0 of 3 enabled", "false"]);
+    click(); expect([count(), master()]).toEqual(["3 of 3 enabled", "true"]);
+    expect(offHost()).toBe(before);
+    expect(app.querySelectorAll(".alerts-list [role='switch']")).toHaveLength(3);
+    for (const provider of scope) { expect(app.querySelector("#label-alert-" + provider)).not.toBeNull(); }
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+it.each([["Cursor", "cursor"], ["Antigravity", "gemini"]] as const)("labels the single %s master by its provider only and leaves other hosts untouched", (editor, provider) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-master-")), file = path.join(dir, "usage-alerts.json");
+  try {
+    const scope = alertProvidersForEditor(editor);
+    fs.writeFileSync(file, JSON.stringify({claude: false, codex: true, copilot: false, cursor: true, gemini: true}));
+    const others = (): string => JSON.stringify(Object.entries(readUsageAlerts(file)).filter(([key]) => key !== provider));
+    const before = others();
+    for (const expected of ["false", "true"]) {
+      panel.render(fresh({usageAlertProviders: scope, usageAlerts: readUsageAlerts(file)}));
+      expect(app.querySelectorAll(".usage-alerts-section button")).toHaveLength(1);
+      expect(app.querySelector(".alerts-master .hint")).toBeNull();
+      app.querySelector<HTMLButtonElement>("[data-setting='alert-all']")!.click();
+      const message = posted.at(-1) as {provider: "all"; enabled: boolean};
+      expect(String(message.enabled)).toBe(String(expected === "false" ? false : true));
+      writeUsageAlert(file, message.provider, message.enabled, scope);
+    }
+    expect(others()).toBe(before);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
 it("omits the Extensions section when the editor does not use provider extensions", () => {

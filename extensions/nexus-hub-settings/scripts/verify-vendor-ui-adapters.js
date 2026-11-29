@@ -14,10 +14,11 @@ async function main() {
   const report = [];
   const directories = await fs.readdir(extensions);
   for (const vendor of ["claude", "codex"]) {
-    const recipe = UI_RECIPES[vendor];
+    const before = report.length;
+    for (const recipe of UI_RECIPES[vendor]) {
     const prefix = (vendor === "claude" ? "anthropic.claude-code-" : "openai.chatgpt-") + recipe.version + "-";
     const name = directories.find((entry) => entry.startsWith(prefix));
-    if (!name) { throw Error("Missing pinned vendor: " + prefix); }
+    if (!name) { continue; }
     const root = path.join(scratch, name);
     const originals = new Map();
     for (const relative of [...Object.keys(recipe.files), "package.json"]) {
@@ -57,6 +58,8 @@ async function main() {
     await fs.writeFile(installed.receipt, JSON.stringify({ ...receipt, root: path.dirname(root) }));
     await assert.rejects(restoreVendorUi(installed.receipt));
     report.push({ vendor, version: recipe.version, parse: true, idempotent: true, customizationPreserved: true, restoredExactly: true, redirectedReceiptRejected: true });
+    }
+    if (report.length === before) { throw Error("Missing pinned vendor: " + vendor + " " + UI_RECIPES[vendor].map((recipe) => recipe.version).join(", ")); }
   }
   await fs.writeFile(path.join(scratch, "report.json"), JSON.stringify(report, null, 2) + "\n");
   console.log(JSON.stringify({ report: path.join(scratch, "report.json"), vendors: report.length }));
