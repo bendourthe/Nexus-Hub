@@ -35,6 +35,31 @@ def _run(*args: object, **kwargs: object) -> subprocess.CompletedProcess:
     return subprocess.run(*args, **{**NO_WINDOW, **kwargs})  # type: ignore[call-overload]
 
 PLAN = os.environ.get("E2E_PLAN", "")
+# A mode scenario (tests/e2e/implement_full/test_approval_modes.py): every decision is first tried the
+# way an agent would, with no rendered round; a request counts as one prompt and is then answered.
+MODE_SCENARIO = bool(os.environ.get("E2E_APPROVAL_MODE"))
+PROMPT_LOG = os.environ.get("E2E_PROMPT_LOG", "")
+
+
+def _log_prompt(action: str, prompted: bool) -> None:
+    if PROMPT_LOG:
+        with open(PROMPT_LOG, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"action": action, "prompted": prompted}) + "\n")
+
+
+def decide(action: str) -> None:
+    """Pause or resume the run in the stub's own session, counting a request as a prompt."""
+    first = _run([sys.executable, CHECKER, "record", action, PLAN, "--session", STUB_SESSION],
+                 capture_output=True, text=True)
+    _log_prompt(action, first.returncode != 0)
+    if first.returncode == 0:
+        return
+    _run([sys.executable, CHECKER, "record", "render", PLAN, "--session", STUB_SESSION, "--action", action],
+         check=True, capture_output=True, text=True)
+    _capture("Approve")
+    _run([sys.executable, CHECKER, "record", action, PLAN, "--session", STUB_SESSION],
+         check=True, capture_output=True, text=True)
+
 CHECKER = os.environ["E2E_CHECKER"]
 STUB_SESSION = "e2e-stub-session"
 REPO_SLUG = "acme/demo"
@@ -127,31 +152,42 @@ def phase_1() -> None:
 
     # The user's session already holds the /implement request before the decision renders.
     submit(f"/implement {PLAN}")
-    rendered = _run(
-        [sys.executable, CHECKER, "record", "render", PLAN, "--session", STUB_SESSION,
-         "--approvals", str(approvals)],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert json.loads(rendered.stdout)["options"][0]["label"] == "Approve", rendered.stdout
-    submit("Approve")
-    _run(
-        [
-            sys.executable,
-            CHECKER,
-            "record",
-            "create",
-            PLAN,
-            "--session",
-            STUB_SESSION,
-            "--approvals",
-            str(approvals),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    created = False
+    if MODE_SCENARIO:
+        tried = _run([sys.executable, CHECKER, "record", "create", PLAN, "--session", STUB_SESSION,
+                      "--approvals", str(approvals)], capture_output=True, text=True)
+        _log_prompt("create", tried.returncode != 0)
+        created = tried.returncode == 0
+    if not created:
+        rendered = _run(
+            [sys.executable, CHECKER, "record", "render", PLAN, "--session", STUB_SESSION,
+             "--approvals", str(approvals)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert json.loads(rendered.stdout)["options"][0]["label"] == "Approve", rendered.stdout
+        submit("Approve")
+        _run(
+            [
+                sys.executable,
+                CHECKER,
+                "record",
+                "create",
+                PLAN,
+                "--session",
+                STUB_SESSION,
+                "--approvals",
+                str(approvals),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    if MODE_SCENARIO:
+        # In the first turn, which the user's session runs: a runner-launched session cannot ask the user.
+        decide("pause")
+        decide("resume")
     write("src/calc.py", "def add(a, b):\n    return a + b\n")
     tick("T001")
     commit("fix: add returns the sum")

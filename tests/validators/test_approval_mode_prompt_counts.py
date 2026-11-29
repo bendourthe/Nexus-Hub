@@ -13,7 +13,7 @@ minutes (a resume, then an amendment that added five plans). In this scenario:
 |---|---|---|
 | manual | 3 (create, pause, resume) | 0 |
 | auto | 1 (create) | 0 |
-| full-auto | 1 (create; DF-88 and DF-89 keep create and the other commands asking) | 0 |
+| full-auto | 1 (create, which this scenario approves by paste; the stub run in tests/e2e/implement_full/test_approval_modes.py shows 0) | 0 |
 
 With a pause the user recorded in the middle, `auto` asks once more at the resume and
 `full-auto` stops at it. Only pause and resume follow the mode so far.
