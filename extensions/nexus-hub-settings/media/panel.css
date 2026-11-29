@@ -44,6 +44,11 @@ button.effort-choice:last-child { align-items: flex-end; }
 .effort-label { white-space: normal; font-size: 11px; color: var(--vscode-foreground); }
 .effort-choice[aria-checked='true'] .effort-label { color: var(--nexus-accent); font-weight: 600; }
 .setting-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.approvals-choices { display: grid; gap: 8px; margin-block: 8px; }
+button.approval-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 12px; border: 1px solid var(--field-border); border-radius: 6px; background: transparent; color: inherit; }
+button.approval-choice .approval-label { font-weight: 600; }
+.approval-choice[aria-checked='true'] { border-color: var(--nexus-outline, var(--vscode-focusBorder)); background: var(--vscode-list-hoverBackground, transparent); }
+.approval-choice[aria-checked='true'] .approval-label { color: var(--nexus-accent); }
 .setting-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--hairline); }
 .setting-row:last-child { border-bottom: 0; }
 .effort-section .session-row { border-top: 1px solid var(--hairline); border-bottom: 0; margin-top: 12px; padding-bottom: 4px; }

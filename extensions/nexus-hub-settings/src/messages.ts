@@ -1,5 +1,5 @@
 import { ALERT_PROVIDERS, type AlertProvider } from "./usageAlerts";
-import type { ViewModel } from "./viewModel";
+import { APPROVAL_VALUES, type ViewModel } from "./viewModel";
 
 /**
  * Every message the webview posts is validated here against the catalog allowlist
@@ -98,6 +98,12 @@ export function validateMessage(raw: unknown, model: ViewModel): Validated {
     return !model.readOnly && model.codexAvailable ? { ok: true, message: { type: "newCodex" } } : fail("Codex is unavailable or the panel is read-only");
   }
   if (raw.type === "applyAll" || raw.type === "upgrade") { return model.readOnly ? fail("the panel is read-only") : { ok: true, message: { type: raw.type } }; }
+  if (raw.type === "set" && raw.control === "approvals") {
+    // The approval mode is not a catalog control: it is allowlisted from the show report's own `approvals` object.
+    return model.approvals && raw.tool == null && typeof raw.value === "string" && (APPROVAL_VALUES as readonly string[]).includes(raw.value)
+      ? { ok: true, message: { type: "set", control: "approvals", value: raw.value, tool: null } }
+      : fail("invalid approval mode");
+  }
   const control = model.controls.find((c) => c.id === raw.control);
   if (!control) {
     return fail("unknown control");

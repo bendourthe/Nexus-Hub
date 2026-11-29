@@ -154,6 +154,7 @@ export interface ErrorCard {
 }
 
 export interface ViewModel {
+  approvals?: ApprovalsView | null;
   status: "ready" | "error";
   readOnly: boolean;
   readOnlyReason: string | null;
@@ -173,6 +174,98 @@ export interface ViewModel {
   usageAlertProviders?: AlertProvider[];
   editorCapabilities?: EditorCapabilities;
   applicationIssues?: string[];
+}
+
+export const APPROVAL_VALUES = ["manual", "auto", "full-auto"] as const;
+export type ApprovalValue = (typeof APPROVAL_VALUES)[number];
+
+export interface ApprovalOption {
+  value: ApprovalValue;
+  label: string;
+  outcome: string;
+  /** What the derived host posture does for each tool, and which tools cannot be set. */
+  toolLines: string[];
+  weakens: boolean;
+}
+
+export interface ApprovalsView {
+  value: ApprovalValue;
+  requested: ApprovalValue | null;
+  /** True when the sealed file is absent or invalid and the checker acts as Manual. */
+  fallback: boolean;
+  reason: string;
+  text: string;
+  hostToolsMatch: boolean;
+  derivedPosture: string;
+  /** The `full-auto` option runs as Auto where no guard hook is registered. */
+  guardMissing: boolean;
+  options: ApprovalOption[];
+}
+
+const APPROVAL_LABELS: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
+const APPROVAL_OUTCOMES: Record<ApprovalValue, string> = {
+  manual: "Asks for every decision in an implementation run.",
+  auto: "Asks once at the start of a run, then only for a short fixed list of cases.",
+  "full-auto": "Never asks. Stops with a plain message at a fixed limit or an unplanned high-risk action.",
+};
+const POSTURE_FOR: Record<ApprovalValue, string> = { manual: "ask", auto: "accept-edits", "full-auto": "full-auto" };
+/** Fixed limits that stay in every mode; shown before a weaker mode is confirmed. */
+export const APPROVAL_STOPS: readonly string[] = [
+  "The re-push bound (at most 3) and the deletion rule still stop a run.",
+  "No mode changes the repository, remote, branch, tag, or version.",
+  "Spend caps are shown, not measured: no mode raises one, and none is enforced by a stop.",
+];
+const GUARD_NOTE = "Runs as Auto in a tool without the guard hook (only Claude Code has it today).";
+
+/** Editor and CLI tools whose derived posture the engine cannot set (read from the show report). */
+function postureToolLines(report: ShowReport, value: ApprovalValue): string[] {
+  const rows = report.records.filter((record) => record.control === "posture" && record.tool !== "internal");
+  const lines: string[] = [];
+  const names = [...new Set(rows.map((row) => row.tool))];
+  for (const tool of names) {
+    const label = report.tools[tool]?.label ?? tool;
+    const mine = rows.filter((row) => row.tool === tool);
+    const settable = mine.some((row) => row.state !== "not-settable");
+    lines.push(settable ? `${label}: posture becomes ${POSTURE_FOR[value]}` : `${label}: cannot be set (${mine[0]?.detail || "not settable"})`);
+  }
+  return lines;
+}
+
+export function approvalsView(report: ShowReport): ApprovalsView | null {
+  const found = report.approvals;
+  if (!found || !APPROVAL_VALUES.includes(found.value)) {
+    return null;
+  }
+  const options = APPROVAL_VALUES.map((value): ApprovalOption => ({
+    value,
+    label: APPROVAL_LABELS[value],
+    outcome: value === "full-auto" ? `${APPROVAL_OUTCOMES[value]} ${GUARD_NOTE}` : APPROVAL_OUTCOMES[value],
+    toolLines: postureToolLines(report, value),
+    weakens: value !== "manual",
+  }));
+  return {
+    value: found.value,
+    requested: found.requested,
+    fallback: found.source === "fallback",
+    reason: found.reason,
+    text: found.text,
+    hostToolsMatch: found.host_tools_match,
+    derivedPosture: found.derived_posture,
+    guardMissing: found.requested === "full-auto" && found.value === "auto" && found.reason === "no-guard",
+    options,
+  };
+}
+
+/** The confirmation shown before a weaker mode is written: every stop, every tool that cannot be set, the residual risk. */
+export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue): string {
+  const option = view.options.find((item) => item.value === value);
+  const parts = [`Nexus-Hub will set the approval mode to ${APPROVAL_LABELS[value]}.`, option?.outcome ?? "", "", "Still stops:", ...APPROVAL_STOPS.map((line) => `  - ${line}`)];
+  const unsettable = (option?.toolLines ?? []).filter((line) => line.includes("cannot be set"));
+  if (unsettable.length > 0) {
+    parts.push("", "Tools whose posture cannot be set:", ...unsettable.map((line) => `  - ${line}`));
+  }
+  parts.push("", "What this does not prevent: a process running as you, on a host without the guard or outside its reach, can forge run state.", "A session that is already running keeps its current mode.");
+  return parts.join("\n");
 }
 
 export interface PreferencesSummary {
@@ -525,5 +618,6 @@ export function buildModel(input: BuildInput): ViewModel {
     busy: false,
   };
   model.preferences = summarizePreferences(model);
+  model.approvals = approvalsView(report);
   return model;
 }

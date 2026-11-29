@@ -1,0 +1,10 @@
+{
+  "value": "manual",
+  "requested": null,
+  "source": "fallback",
+  "reason": "absent",
+  "label": "Manual",
+  "derived_posture": "ask",
+  "host_tools_match": false,
+  "text": "Manual (absent)"
+}

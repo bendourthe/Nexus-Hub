@@ -1,0 +1,10 @@
+{
+  "value": "auto",
+  "requested": "auto",
+  "source": "sealed",
+  "reason": "sealed",
+  "label": "Auto",
+  "derived_posture": "accept-edits",
+  "host_tools_match": false,
+  "text": "Auto (host tools not yet set)"
+}

@@ -115,6 +115,47 @@
         effortDetails(),
       ]);
     }
+    function approvalsSection() {
+      var a = model.approvals;
+      if (!a) { return null; }
+      var selected = a.fallback ? "" : a.guardMissing ? a.requested : a.value;
+      if (model.busy && drafts.approvals !== undefined) { selected = drafts.approvals; }
+      var status = a.fallback ? "Acting as Manual: " + a.reason + ". Choose Manual to confirm it, or pick another mode." : a.text;
+      var statusNode = el("p", { id: "approvals-status", class: "hint", role: "status", "aria-live": "polite", text: status });
+      var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title", "aria-describedby": "approvals-status" });
+      a.options.forEach(function (option, index) {
+        var checked = option.value === selected;
+        var label = option.value === "full-auto" && a.guardMissing ? option.label + " (runs as Auto here: no guard)" : option.label;
+        var choice = button("", "approval:" + option.value, function () {
+          if (blocked()) { return; }
+          drafts.approvals = option.value;
+          send({ type: "set", control: "approvals", value: option.value, tool: null });
+        }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (!selected && index === 0) ? "0" : "-1", "aria-describedby": "approval-outcome-" + option.value });
+        choice.appendChild(text("span", label, "approval-label"));
+        choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
+        choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
+        choice.addEventListener("keydown", function (event) {
+          if (blocked()) { return; }
+          var count = a.options.length;
+          var next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index + 1) % count : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index + count - 1) % count : -1;
+          if (next < 0) { return; }
+          event.preventDefault();
+          var target = group.querySelectorAll("button")[next];
+          target.focus();
+          target.click();
+        });
+        group.appendChild(choice);
+      });
+      var tools = (a.options.find(function (option) { return option.value === (selected || a.value); }) || a.options[0]).toolLines || [];
+      var children = [el("h2", { id: "approvals-title", text: "Approval mode" }), statusNode, group];
+      if (!a.fallback && !a.hostToolsMatch) {
+        children.push(button("Apply to host tools", "approvals-apply", function () { if (!blocked()) { send({ type: "set", control: "approvals", value: a.value, tool: null }); } }, { class: "action-button", "aria-disabled": model.busy || pending ? "true" : null }));
+      }
+      if (tools.length) {
+        children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
+      }
+      return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title" }, children);
+    }
     function guardState(c) {
       var row = c.rows.find(function (item) { return item.tool === "internal"; }) || c.rows[0];
       if (!row || !c.canApply || ["cannot-detect", "unverified-for-version", "not-covered"].indexOf(row.state) >= 0) { return { known: false, on: false }; }
@@ -205,7 +246,7 @@
       var focused = doc.activeElement && app.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-focus") : null;
       model = next;
       pending = false;
-      if (!model.busy) { delete drafts.effort; }
+      if (!model.busy) { delete drafts.effort; delete drafts.approvals; }
       app.setAttribute("aria-busy", model.busy ? "true" : "false");
       var children = [header()];
       if (model.error) {
@@ -215,7 +256,7 @@
       } else {
         if (model.readOnly) { children.push(text("p", "Trust this workspace to change settings.", "read-only")); }
         if (GUARDS.some(function (spec) { return !control(spec[0]); })) { children.push(el("p", { class: "notice engine-update", "data-level": "warn", text: ENGINE_UPDATE })); }
-        children.push(notice(), effortSection(preferences()), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
+        children.push(notice(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
       }
       app.replaceChildren.apply(app, children.filter(Boolean));
       if (focused) {

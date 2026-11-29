@@ -49,12 +49,25 @@ export interface ShowRecord {
   mapped_effort?: string;
 }
 
+/** The sealed approval mode `settings show --json` reports (engine 4.15.10 and later). */
+export interface ApprovalsReport {
+  value: "manual" | "auto" | "full-auto";
+  requested: "manual" | "auto" | "full-auto" | null;
+  source: "sealed" | "fallback";
+  reason: string;
+  label: string;
+  derived_posture: "ask" | "accept-edits" | "full-auto";
+  host_tools_match: boolean;
+  text: string;
+}
+
 export interface ShowReport {
   schema_version: 1;
   project: string | null;
   platform: "windows" | "macos" | "linux";
   tools: Record<string, ToolInfo>;
   records: ShowRecord[];
+  approvals?: ApprovalsReport;
 }
 
 export interface Source {

@@ -26,6 +26,8 @@ import {
   isAllowedSource,
   summarizePreferences,
   effortApplicationIssues,
+  approvalsConfirmText,
+  type ApprovalValue,
 } from "./viewModel";
 
 /**
@@ -305,6 +307,9 @@ export class SettingsController {
       .map((r) => `${this.label(r.tool)}: ${r.file}  ${(r.key_path ?? []).join(".")}${r.new?.present ? ` = ${JSON.stringify(r.new.value)}` : " (removed)"}`);
     lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} = ${JSON.stringify(w.value)}`));
     const tools = [...new Set([...(doc.results ?? []).filter((r) => !["not-settable", "tool-not-installed", "refused", "skipped"].includes(r.status)).map((r) => r.tool), ...editor.map((w) => w.tool)])];
+    if (control === "approvals" && this.model.approvals) {
+      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n"), confirmLabel: "Apply change" };
+    }
     const parts = ["This change lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
     if (control === "posture") {
       parts.push("", `VS Code's own warning for the auto-approve switch: "${VSCODE_AUTO_APPROVE_WARNING}".`);
@@ -359,7 +364,7 @@ export class SettingsController {
       return this.rollback(control, tool, error);
     }
     lines.push(...pre.skipped.map((s) => `skipped: ${s.reason}`));
-    const label = this.model.controls.find((item) => item.id === control)?.label ?? control;
+    const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
     let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}`, lines: lines.slice(0, MAX_LINES) });
     if (control === "effort" && tool === null && !refreshed.error) {

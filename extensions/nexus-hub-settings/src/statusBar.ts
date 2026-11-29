@@ -89,6 +89,7 @@ export function summarize(model: ViewModel | undefined, openCommand: string, com
     effortIndicator(effort, light, !model.readOnly && !model.busy),
     "**Guardrails**",
     guardrailIndicator(guards, light),
+    ...(model.approvals ? [`**Approvals** ${escapeMarkdown(model.approvals.text)}`] : []),
     ...(issue ? [`**Attention** ${issue}`] : []),
   ].join("\n\n");
   const meter = effortMeter(effort);
