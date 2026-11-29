@@ -2452,6 +2452,60 @@ def start_approval_genuine(record: dict) -> bool:
         return False
 
 
+MODE_ENTRY_FIELDS = frozenset({'at', 'page_sha256', 'origin', 'mode', 'reason', 'counter', 'sealed_at',
+                               'runner_launched', 'mode_mac'})
+
+
+def mode_entry_mac(key: bytes, action: str, page: dict, accepted: dict) -> str:
+    """The entry's own seal: domain-separated, over the action, the page digest and every other field."""
+    body = {'domain': 'nexus-mode-authorized-entry-v1', 'action': action,
+            'page_sha256': hashlib.sha256(canonical(page)).hexdigest(),
+            'accepted': {k: v for k, v in accepted.items() if k != 'mode_mac'}}
+    return hmac.new(key, canonical(body), hashlib.sha256).hexdigest()
+
+
+def mode_accepted(key: bytes, action: str, page: dict, decision: dict, mode: object, at: str) -> dict:
+    """The `accepted` block of a mode-authorized member-history entry. It holds no captured prompt."""
+    accepted = {'at': at, 'page_sha256': hashlib.sha256(canonical(page)).hexdigest(), 'origin': 'mode-authorized',
+                'mode': decision.get('mode'), 'reason': decision.get('reason'),
+                'counter': getattr(mode, 'counter', None), 'sealed_at': getattr(mode, 'sealed_at', None),
+                'runner_launched': os.environ.get(RUNNER_ENV) == '1'}
+    accepted['mode_mac'] = mode_entry_mac(key, action, page, accepted)
+    return accepted
+
+
+def mode_accepted_valid(key: bytes | None, record: dict, action: str, page: dict, accepted: object) -> bool:
+    """Accept a mode-authorized entry only when every condition holds; callers verify the record signature first.
+
+    The entry's seal verifies, its mode and the record's stored mode both say `proceed` for this action in the
+    generated table (a row with a condition cannot be proved offline and is refused), the page digest matches,
+    the field types are exact, and the run's start was genuine. A forged, unsigned, reshaped, wrong-mode or
+    replayed entry fails here; `page` is bound to the record by the caller's page checks.
+    """
+    try:
+        if key is None or not isinstance(accepted, dict) or set(accepted) != MODE_ENTRY_FIELDS:
+            return False
+        mode = accepted['mode']
+        row = APPROVAL_MODE_TABLE['actions'].get(action)
+        if (accepted['origin'] != 'mode-authorized' or mode not in ('auto', 'full-auto') or row is None
+                or 'condition' in row or row[mode] != 'proceed'):
+            return False
+        stored = mode_from_record(record)
+        if stored is not None and row[stored] != 'proceed':
+            return False
+        if (not isinstance(accepted['at'], str) or not accepted['at'] or not isinstance(accepted['reason'], str)
+                or type(accepted['runner_launched']) is not bool
+                or not (accepted['counter'] is None or type(accepted['counter']) is int)
+                or not (accepted['sealed_at'] is None or isinstance(accepted['sealed_at'], str))
+                or accepted['page_sha256'] != hashlib.sha256(canonical(page)).hexdigest()
+                or not isinstance(accepted['mode_mac'], str)):
+            return False
+        return (hmac.compare_digest(accepted['mode_mac'], mode_entry_mac(key, action, page, accepted))
+                and start_approval_genuine(record))
+    except Exception:  # noqa: BLE001 - anything unreadable is invalid
+        return False
+
+
 def session_has_prompt(runs: Path, session: str) -> bool:
     """True when the capture log holds a genuine user prompt for this session (not a headless shell)."""
     try:

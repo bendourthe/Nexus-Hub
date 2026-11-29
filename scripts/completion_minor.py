@@ -2303,12 +2303,22 @@ def _mode_route_minor(ck: ModuleType, rctx: RepoContext, token: str, args: argpa
         record['pause'] = {'at': at, 'origin': 'mode-authorized'}
     elif apply is not None:
         message = apply(record, decision, mode, at)
+        grant = None
+        if isinstance(message, tuple):
+            message, grant = message
     else:
         approval_binding.record_mode_authorization(record, 'resume', decision, mode, at=at, from_session=previous, to_session=args.session)
         record['pause'] = None
         record['session_id'] = args.session
     record['approvals_hmac'] = _sign(ck, record, ck._secret(create=False) or b'')
-    ck._write_record(record_file(ck, rctx, token), record)
+    active = ck._MINOR_LEASE.get() if apply is not None and grant else None
+    if active is not None:
+        active[grant[0]] = grant[1]
+    try:
+        ck._write_record(record_file(ck, rctx, token), record)
+    finally:
+        if active is not None:
+            active.pop(grant[0], None)
     if apply is not None:
         print(f"{message} ({decision.mode} mode)")
         return 0
@@ -5662,8 +5672,10 @@ def _manifest_permission_valid(ck: ModuleType, rctx: RepoContext, record: dict, 
         page, accepted = entry["page"], entry["accepted"]
         page_fields = {"action", "scope", "record_nonce", "repo", "controller", "owner_session", "record_sha256",
                        "member", "path", "plan_sha256", "implementation_sha256", "source_branch", "target_branch"}
-        accepted_fields = {"at", "page_sha256", "round_nonce", "code", "rendered_at", "text",
-                           "allow_short_reply", "authorization_context"}
+        mode_variant = isinstance(accepted, dict) and accepted.get("origin") == "mode-authorized"
+        accepted_fields = approval_binding.MODE_ENTRY_FIELDS if mode_variant else {
+            "at", "page_sha256", "round_nonce", "code", "rendered_at", "text",
+            "allow_short_reply", "authorization_context"}
         if (not isinstance(page, dict) or set(page) != page_fields or not isinstance(accepted, dict)
                 or set(accepted) != accepted_fields):
             return False
@@ -5678,8 +5690,8 @@ def _manifest_permission_valid(ck: ModuleType, rctx: RepoContext, record: dict, 
                 or not re.fullmatch(r"[0-9a-f]{64}", str(page["record_sha256"]))
                 or not isinstance(page["controller"], dict) or not page["controller"].get("repo_root")
                 or not isinstance(accepted["at"], str) or not accepted["at"]
-                or type(accepted["allow_short_reply"]) is not bool
-                or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))):
+                or (not mode_variant and (type(accepted["allow_short_reply"]) is not bool
+                                          or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))))):
             return False
         controller = page["controller"]
         legacy = {"repo_root", "git_common_dir"}
@@ -5699,8 +5711,11 @@ def _manifest_permission_valid(ck: ModuleType, rctx: RepoContext, record: dict, 
         key = ck._secret(create=False)
         if (key is None or not hmac.compare_digest(str(record.get("approvals_hmac", "")), _sign(ck, record, key))
                 or approval_binding.canonical(next((m for m in record.get("members", []) if m.get("version") == member.get("version")), None))
-                   != approval_binding.canonical(member)
-                or accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"])):
+                   != approval_binding.canonical(member)):
+            return False
+        if mode_variant:
+            return approval_binding.mode_accepted_valid(key, record, "permit-manifest", page, accepted)
+        if accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"]):
             return False
         if accepted["page_sha256"] != hashlib.sha256(approval_binding.canonical(page)).hexdigest():
             return False
@@ -5778,6 +5793,19 @@ def cmd_record_permit_manifest(ck: ModuleType, args: argparse.Namespace) -> int:
     if isinstance(record, int):
         return record
     page = manifest_permission_page(ck, rctx, args.minor, record, args.member)
+
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> tuple[str, tuple[str, dict]]:
+        accepted = approval_binding.mode_accepted(ck._secret(create=False) or b'', 'permit-manifest', page, decision, mode, at)
+        entry = {'page': page, 'accepted': accepted}
+        next(m for m in rec['members'] if m['version'] == args.member).setdefault(
+            'manifest_coordinator_permissions', []).append(entry)
+        grant = {'member': args.member, 'entry_sha256': hashlib.sha256(approval_binding.canonical(entry)).hexdigest(),
+                 'record_sha256': page['record_sha256']}
+        return (f'PERMITTED dormant manifest coordinator duty {args.member}', ('manifest_permission_append', grant))
+
+    routed = _mode_route_minor(ck, rctx, args.minor, args, record, 'permit-manifest', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, args.minor, "permit-manifest", page, args.session, record["session_id"])
     if isinstance(consumed, int):
         return consumed
