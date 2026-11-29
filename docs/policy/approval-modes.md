@@ -10,7 +10,7 @@ One setting, `approvals`, decides how often an `/implement` run asks for a decis
 
 - `manual`: the run asks for every decision. Example: resuming a paused run, adding a plan to a minor, and starting the run each ask. This is the default for existing installs and for any missing, unreadable, or invalid mode file.
 - `auto`: the run asks once at the start and afterwards only for a fixed list of cases. Example: rebinding a live, unpaused run to a new session proceeds, and an added-plan amendment still asks.
-- `full-auto`: the run never asks. It stops with a plain message where a fixed limit or an unplanned high-risk action is reached. Example: a fourth re-push stops with `STOPPED: limit (repush)`, the reason, and the command that continues.
+- `full-auto`: the run never asks. It stops with a plain message where a fixed limit or an unplanned high-risk action is reached. Example: a minor `record create` stops with `STOPPED: action (create)`, the reason, and the command that continues. The re-push bound is not counted by the checker yet (known gap DF-102).
 
 The short reply (`Approve`, `Yes`, `Continue`) is the normal way to answer an ask. A code line is printed only with `record render --code-line`.
 
@@ -53,5 +53,5 @@ A missing file means `manual` (reason `absent`). A malformed file, a missing or 
 ## Related
 
 - `docs/policy/permission-mode-contract.md`: the guard is an explicit exception to the rule that guards step aside in `bypassPermissions`, because it protects the switch that decides friction.
-- Decision record: `docs/decisions/proposed/policy/2026-11-11-approval-modes-one-switch.md`.
+- Decision record: `docs/decisions/implemented/policy/2026-11-11-approval-modes-one-switch.md`.
 - Completion contract: `catalog/skills/workflow/implement-phase/references/completion-contract.md`.

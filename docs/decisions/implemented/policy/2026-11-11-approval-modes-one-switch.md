@@ -1,6 +1,6 @@
 # Decision: One approval switch with three modes
 
-Status: proposed - target v4.15.10; local implementation, publication pending. One setting, `approvals` (`manual`, `auto`, `full-auto`), decides how often an `/implement` run asks and derives the host `posture` control. Table: `docs/policy/approval-modes.json`. Prose: `docs/policy/approval-modes.md`.
+Status: implemented - v4.15.10 (local; the fresh-session proof and publication are pending). One setting, `approvals` (`manual`, `auto`, `full-auto`), decides how often an `/implement` run asks and derives the host `posture` control. Table: `docs/policy/approval-modes.json`. Prose: `docs/policy/approval-modes.md`.
 
 ## Problem
 

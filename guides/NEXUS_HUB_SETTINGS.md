@@ -2,7 +2,7 @@
 
 Summary: how to set the default effort, model, approval posture, commit attribution, and git-guardrails mode once for Claude Code, Codex, and GitHub Copilot, with the `nexus-hub settings` command or the "Nexus-Hub Settings" panel in VS Code, and how to see and undo anything that stops a default from taking effect.
 Read this when: you want every new agent session to start at the same effort or approval posture, a default you chose is not taking effect, you need to undo a change, or you want to know what the panel can never change.
-Covers: the five native controls, the shared effort mapping, guardrail switches, compact status labels and hover, the stepped effort control, override states and synchronization, `remove-override`, human presence, `reset`, uninstall and runtime delivery.
+Covers: the five native controls, approval modes, the shared effort mapping, guardrail switches, compact status labels and hover, the stepped effort control, override states and synchronization, `remove-override`, human presence, `reset`, uninstall and runtime delivery.
 
 Nexus-Hub Settings is the one place where you choose the defaults a new agent session starts with. Each tool keeps its defaults in a different file with a different key and a different set of values, and several other layers (an environment variable, a project file, an organization policy, a mode the tool remembers) can quietly beat the file. The command line writes the files and reports every layer that overrides your choice. The VS Code panel is a thin front end over the same command, so the two always agree.
 
@@ -50,6 +50,68 @@ If you choose High effort and Full auto through the CLI, the intended result per
 | Codex | High reasoning effort, approval `never`, sandbox `workspace-write` | Settable |
 | VS Code Copilot Chat | No tool-approval prompts | Not settable yet: needs a manual observation in a VS Code window |
 | Copilot CLI | High effort, with `--yolo` accepted | Not settable yet: Copilot CLI was not available to observe |
+
+## Approval Modes
+
+One setting, `approvals`, decides how often an `/implement` run asks you for a decision. It has three values and it also derives the `posture` control for the host tools Nexus-Hub can set, so there is a single switch.
+
+- **Manual:** the run asks for every decision. Example: starting the run, resuming a paused run, and adding a plan to a minor each ask. This is the value for every existing install, and for a missing, unreadable or invalid mode file.
+- **Auto:** the run asks once at the start and afterwards only for a fixed list of cases. Example: rebinding a live, unpaused run to a new session proceeds, and adding a plan to a minor still asks.
+- **Full-auto:** the run never asks. It stops with three plain lines where a fixed limit or an unplanned high-risk action is reached. Example: a minor `record create` stops with `STOPPED: action (create)`, the reason, and the command that continues.
+
+A brand-new install starts in Auto. An existing install stays in Manual until a person picks a mode once.
+
+### What each mode changes
+
+| Where | Manual | Auto | Full-auto |
+|---|---|---|---|
+| `/implement` run | Asks for every decision | Asks once at the start, then for a fixed list | Never asks; stops with a plain message |
+| Claude Code (`permissions.defaultMode`) | `default` | `acceptEdits` | `bypassPermissions` |
+| Codex (`approval_policy`) | `on-request` | `on-request` | `never`, with `workspace-write` kept |
+| Copilot CLI | Not settable: no Proof Record yet | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
+| VS Code Copilot Chat | Not settable: no Proof Record yet | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
+
+`nexus-hub settings set approvals <mode>` prints each key it would write before it writes anything (add `--dry-run` to see only that list). A tool shown as not settable keeps its own prompts in every mode. A session that is already running keeps its host permission mode; the new value applies to the next session.
+
+### Turn it on
+
+- **Terminal:** run `nexus-hub settings set approvals auto` or `nexus-hub settings set approvals full-auto`. A value that asks less than the current one needs a person at a terminal, and it is refused inside an agent session and when `NEXUS_RUNNER_LAUNCH=1`.
+- **Panel:** open "Nexus-Hub Settings" in the activity bar and use the "Approval mode" section (extension 0.8.13). The panel asks you to confirm and lists every key it will write.
+- **Full-auto needs the guard:** `full-auto` is honored only on a host listed in `guarded_hosts` (Claude Code today) with the `approval-mode-guard` hook registered. Anywhere else the run behaves as Auto and `settings show` says why.
+
+### Check it
+
+Run `nexus-hub settings show`. The last block prints one line for the mode, for example `approvals: Auto` once the host tools match, or `approvals: Auto (host tools not yet set)` while they do not. Add `--json` and read the `approvals` object (`value`, `reason`, `derived_posture`, `host_tools_match`). Then run `python ~/.nexus-hub/scripts/check_plan_completion.py check-minor <version>` in a repository with a minor run. Its error stream prints `notice: approval mode auto (sealed); run record mode auto`, which names the current mode, why, and the mode the run was approved in. The current mode must equal the mode shown by `settings show`. A run keeps the mode it was approved in, and the stricter of that mode and the current mode applies, so lowering the mode takes effect at once and raising it applies to the next run.
+
+### Turn it off
+
+Run `nexus-hub settings set approvals manual`. A stricter value needs nobody. This writes the sealed mode and restores the derived host posture. A missing or damaged mode file has the same effect: the run asks for everything.
+
+### Stops in full-auto
+
+Full-auto stops instead of asking in these cases. Each stop prints three lines: the action or limit, why the rule exists, and the command that continues.
+
+| Stop | When it happens | Continue |
+|---|---|---|
+| `create` | A minor run, or a plan that asks for more than the catalog baseline, starts without a captured answer | `record render --action create`, then answer it, or `nexus-hub settings set approvals manual` |
+| `resume` | The run was paused by you | `record render --action resume`, then answer it |
+| `retire` | Another session retires the run | Retire it from the run's own session |
+| `answer` | Any blocker answer, because the evidence that would let a mode close it is not checked | `record render --action answer`, then answer it |
+| Path and scope actions | `supplement-scope`, `permit-outputs`, `permit-member-paths`, `permit-member-execution-paths`, `reconcile-member-checkpoint` and `amend-minor` | `record render --action <name>`, then answer it |
+| Re-binding actions | `amend-plan`, `supplement-v415-authority`, `defer-t027-unmeasured` and `resolve-legacy-blocker` | `record render --action <name>`, then answer it |
+| Blocker categories | `user-edit-guard`, `destructive-outside-approval` and `record-tampered` stop in Auto as well | Fix the cause, then answer the blocker yourself |
+
+Spend caps are shown in the approval page and are not measured: the checker has no record of money spent. The re-push bound is in the runbook and in a recorded class bound; no counter enforces it yet (known gap DF-102).
+
+### What it does not grant
+
+- **Limits:** no mode raises a limit or changes the repository, remote, branch, tag, or version. Deletion stays inside the `cleanup_merged.py` rule under a recorded approval; any other deletion stops in every mode.
+- **Host protections:** deny rules, organization policy, managed settings and a Codex sandbox still apply. `full-auto` removes approval prompts, not these barriers (see [Cannot remove](#cannot-remove)).
+- **Agent changes to the switch:** the `approval-mode-guard` hook blocks an agent tool call that sets the mode or writes the mode, counter or secret files, including in a full-access session.
+- **Residual risk:** the seal detects hand edits and corruption, and it does not prove who wrote the file. A process running as you outside a guarded tool call can forge run state (known gap DF-19).
+- **Runner-launched sessions:** a session started by the runner cannot lower the mode, and it follows the mode only for a run whose start you approved.
+
+The table, the fallback rules and the guard limits are in [Approval modes](../docs/policy/approval-modes.md).
 
 ## Commands
 
@@ -150,6 +212,7 @@ If you skip step 1, the values already written stay in the tool files as ordinar
 
 ## Related
 
+- [Approval modes](../docs/policy/approval-modes.md): the table, the fixed limits, the guard and the fallback rules.
 - [Settings control contract](../docs/policy/settings-control-contract.md): the admission rule, the vendor sources, the write rules, and the panel contract.
 - [Platform defaults levers](../docs/policy/platform-defaults-levers.md): the defaults the installer seeds, which the catalog points to where a key is shared.
 - [Panel README](../extensions/nexus-hub-settings/README.md): requirements and the panel's safety properties.

@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Validation:** `nexus-hub settings show` ends with `approvals: Auto (...)`, and `python ~/.nexus-hub/scripts/approval_mode.py show` prints `auto (sealed, write 1)`. A damaged file prints `manual (seal-invalid)` and the checker acts as manual.
 - **Disable and rollback:** `nexus-hub settings set approvals manual` (needs no confirmation). Deleting the file also means `manual`. The guard hook ignores `NEXUS_DISABLED_HOOKS`; with it unregistered, `full-auto` runs as `auto`.
 - **What it does not grant:** no mode raises a spend cap, the re-push bound or the deletion rule, or changes the repository, remote, branch, tag or version; spend caps are shown, not measured. Only the actions listed above follow the mode so far, and no `STOPPED: limit (repush)` exists because the checker keeps no re-push counter. The seal detects hand edits and replay but not a process running as you that reads the run secret outside a guarded tool call (known gap DF-19, narrowed). Only Claude Code is in `guarded_hosts`; elsewhere `full-auto` runs as `auto`.
-- **Documentation:** `docs/policy/approval-modes.md`; decision record `docs/decisions/proposed/policy/2026-11-11-approval-modes-one-switch.md`.
+- **Documentation:** `docs/policy/approval-modes.md`; decision record `docs/decisions/implemented/policy/2026-11-11-approval-modes-one-switch.md`.
 
 ## [4.15.8] - 2026-11-28
 
