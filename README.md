@@ -12,7 +12,7 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 ## What's New in v4.15.8
 
-- The Nexus Hub settings extension (0.8.11) now qualifies Claude Code 2.1.332 and Codex 26.1120.50957 for its native adapters (earlier builds keep working) and applies first-install defaults only to a factory-clean profile. A profile that already has `preferences.json` or `session-defaults.json` is left unchanged, a provider's own Fast mode is kept, and malformed files are reported instead of overwritten.
+- The Nexus Hub settings extension (0.8.12) now qualifies Claude Code 2.1.332 and Codex 26.1120.50957 for its native adapters (earlier builds keep working), asks for one reload per window after an install and none afterward, and applies first-install defaults only to a factory-clean profile. A profile that already has `preferences.json` or `session-defaults.json` is left unchanged, a provider's own Fast mode is kept, and malformed files are reported instead of overwritten.
 - Refresh Codex Tab now acts only on the focused Codex conversation tab. On a Codex build that has not been tested it says so and changes nothing, instead of restarting Codex. Codex History shows titles literally and refuses an unsafe `CODEX_HOME` or a linked index.
 - Native UI adapter installs and restores run under one lock and recheck the package manifest before every write. No opt-in surface was added.
 

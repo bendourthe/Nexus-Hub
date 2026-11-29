@@ -101,10 +101,10 @@ export interface AdapterHooks { beforeWrite?(file: string): Promise<void> | void
  * One adapter operation at a time per receipt directory. A lock older than a minute is a crashed
  * operation and is removed; otherwise a waiting operation gives up without changing anything.
  */
-async function withAdapterLock<T>(directory: string, work: () => Promise<T>): Promise<T> {
+async function withAdapterLock<T>(directory: string, work: () => Promise<T>, waitMs = 10_000): Promise<T> {
   await fs.mkdir(directory, { recursive: true });
   const lock = path.join(directory, "adapter.lock");
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + waitMs;
   for (;;) {
     try { await (await fs.open(lock, "wx")).close(); break; }
     catch (error) {
@@ -116,6 +116,50 @@ async function withAdapterLock<T>(directory: string, work: () => Promise<T>): Pr
     }
   }
   try { return await work(); } finally { await fs.unlink(lock).catch(() => undefined); }
+}
+
+/**
+ * Every window of every editor runs this extension at startup and they all patch the same vendor files.
+ * One pass at a time across all of them keeps the layers of one install from interleaving with another
+ * window's, so the work finishes in one pass and the windows that arrive later find it done.
+ */
+export async function withNativeUiPass<T>(storage: string, work: () => Promise<T>): Promise<T> {
+  return withAdapterLock(path.join(storage, "pass"), work, 60_000);
+}
+
+/** Newest write time of the vendor files this extension changes, so a window can tell whether its vendor loaded them before or after. */
+export async function managedFileTimes(vendor: Exclude<UiVendor, "cursor">, root: string): Promise<{ code: number; manifest: number }> {
+  const newest = async (relatives: string[]): Promise<number> => {
+    let at = 0;
+    for (const relative of relatives) { try { at = Math.max(at, (await fs.stat(path.join(root, relative))).mtimeMs); } catch { /* A file the build does not have. */ } }
+    return at;
+  };
+  const assets = vendor === "codex" ? (await fs.readdir(path.join(root, "webview", "assets")).catch(() => [] as string[])).filter((name) => /^(app-initial|use-model-settings)-.*\.js$/.test(name)).map((name) => path.join("webview", "assets", name)) : [];
+  const code = await newest(vendor === "claude" ? ["extension.js", "webview/index.js"] : ["out/extension.js", ...assets]);
+  return { code, manifest: vendor === "codex" ? await newest(["package.json"]) : 0 };
+}
+
+/**
+ * The editor keeps the parsed manifests of installed extensions in a cache that is valid for as long as the
+ * extension index file keeps its write time, so a manifest edited in place is not read again after a reload.
+ * Touching the index (its content is untouched) makes the next window load read the edited manifest. Done once per edit.
+ */
+export async function refreshManifestScanCache(extensionRoot: string, storage: string, manifestWrittenAt: number): Promise<boolean> {
+  const index = path.join(path.dirname(extensionRoot), "extensions.json");
+  const stamp = path.join(storage, "manifest-scan-cache.json");
+  let seen: Record<string, number> = {};
+  try { const parsed: unknown = JSON.parse(await fs.readFile(stamp, "utf8")); if (parsed && typeof parsed === "object") { seen = parsed as Record<string, number>; } } catch { /* First time. */ }
+  if (seen[extensionRoot] === manifestWrittenAt) { return false; }
+  try {
+    const status = await fs.lstat(index);
+    if (!status.isFile()) { return false; }
+    const now = new Date();
+    await fs.utimes(index, now, now);
+    seen[extensionRoot] = manifestWrittenAt;
+    await fs.mkdir(storage, { recursive: true });
+    await fs.writeFile(stamp, JSON.stringify(seen));
+    return true;
+  } catch { return false; }
 }
 
 /** The package identity validated at the start must still be the bytes on disk when a write is about to happen. */

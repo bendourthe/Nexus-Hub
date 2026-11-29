@@ -4,9 +4,9 @@ import * as path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { env, stub } from "./vscode-stub";
 import { installNativeUi } from "../src/vendorUi";
-import { installVendorUi, installProviderRecovery, installPortableEffort } from "../src/vendorUiInstall";
+import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, withNativeUiPass } from "../src/vendorUiInstall";
 import { applyNativeEffort } from "../src/nativeEffort";
-vi.mock("../src/vendorUiInstall", () => ({ installVendorUi: vi.fn(), installProviderRecovery: vi.fn(), installPortableEffort: vi.fn() }));
+vi.mock("../src/vendorUiInstall", () => ({ installVendorUi: vi.fn(), installProviderRecovery: vi.fn(), installPortableEffort: vi.fn(), withNativeUiPass: vi.fn(async (_storage: string, work: () => Promise<unknown>) => work()), managedFileTimes: vi.fn(async () => ({ code: 0, manifest: 0 })), refreshManifestScanCache: vi.fn(async () => false) }));
 vi.mock("../src/nativeEffort", () => ({applyNativeEffort: vi.fn()}));
 let directory: string;
 let original: string | undefined;
@@ -22,6 +22,9 @@ beforeEach(async () => {
   vi.mocked(installVendorUi).mockReset().mockResolvedValue({ changed: false, receipt: "receipt", menuOnly: false });
   vi.mocked(installProviderRecovery).mockReset().mockResolvedValue(false);
   vi.mocked(installPortableEffort).mockReset().mockResolvedValue(false);
+  vi.mocked(managedFileTimes).mockReset().mockResolvedValue({ code: 0, manifest: 0 });
+  vi.mocked(refreshManifestScanCache).mockReset().mockResolvedValue(false);
+  vi.mocked(withNativeUiPass).mockReset().mockImplementation(async (_storage: string, work: () => Promise<unknown>) => work() as never);
   vi.mocked(applyNativeEffort).mockReset().mockResolvedValue({updated: 1});
   await write("medium");
 });
@@ -93,6 +96,7 @@ it("preserves an unsupported build and reports its adapter failure", async () =>
 it("keeps the Codex tab menu on an unverified build without polling a missing effort bridge", async () => {
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: true });
   vi.mocked(installVendorUi).mockResolvedValueOnce({ changed: true, receipt: "receipt", menuOnly: true });
+  vi.mocked(managedFileTimes).mockResolvedValue({ code: Date.now() + 1000, manifest: Date.now() + 1000 });
   const bridge = (await setup())!;
   await bridge.synchronize();
   expect(bridge.summary()).toEqual({ reloadRequired: true, errors: [] });
@@ -106,10 +110,52 @@ it("reports a changed Codex toolbar before any effort or Fast preference exists"
   await fs.unlink(path.join(directory, "preferences.json"));
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: true });
   vi.mocked(installVendorUi).mockResolvedValueOnce({ changed: true, receipt: "receipt", menuOnly: true });
+  vi.mocked(managedFileTimes).mockResolvedValue({ code: 0, manifest: Date.now() + 1000 });
   const bridge = (await setup())!;
   expect(bridge.summary().reloadRequired).toBe(true);
   await bridge.synchronize();
   expect(bridge.summary().reloadRequired).toBe(true);
+});
+
+it("asks for a reload only when a file was written after this editor process started and its vendor is running", async () => {
+  const vendor = { extensionPath: "codex", isActive: true };
+  stub.vendorExtensions.set("openai.chatgpt", vendor);
+  vi.mocked(installVendorUi).mockResolvedValue({ changed: true, receipt: "receipt", menuOnly: true });
+  // Written before this process started: the vendor loaded the final file, so a reload leaves nothing pending.
+  vi.mocked(managedFileTimes).mockResolvedValue({ code: 5000, manifest: 5000 });
+  expect((await installNativeUi({ subscriptions } as never, { hostStart: 10_000 }))!.summary().reloadRequired).toBe(false);
+  // Written after it started, but the vendor has not loaded anything yet: it will load the patched file.
+  vi.mocked(managedFileTimes).mockResolvedValue({ code: 20_000, manifest: 0 });
+  vendor.isActive = false;
+  expect((await installNativeUi({ subscriptions } as never, { hostStart: 10_000 }))!.summary().reloadRequired).toBe(false);
+  vendor.isActive = true;
+  expect((await installNativeUi({ subscriptions } as never, { hostStart: 10_000 }))!.summary().reloadRequired).toBe(true);
+});
+
+it("refreshes the editor's manifest cache once for an edited Codex manifest and not for earlier ones", async () => {
+  stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
+  vi.mocked(managedFileTimes).mockResolvedValue({ code: 0, manifest: 20_000 });
+  await installNativeUi({ subscriptions } as never, { hostStart: 10_000 });
+  expect(refreshManifestScanCache).toHaveBeenCalledWith("codex", path.join(directory, "native-ui"), 20_000);
+  vi.mocked(refreshManifestScanCache).mockClear();
+  vi.mocked(managedFileTimes).mockResolvedValue({ code: 0, manifest: 5000 });
+  await installNativeUi({ subscriptions } as never, { hostStart: 10_000 });
+  expect(refreshManifestScanCache).not.toHaveBeenCalled();
+});
+
+it("runs every layer of every vendor inside one cross-window pass and reports a pass that could not start", async () => {
+  stub.vendorExtensions.set("anthropic.claude-code", { extensionPath: "claude", isActive: false });
+  stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
+  vi.mocked(installVendorUi).mockResolvedValue({ changed: false, receipt: "receipt", menuOnly: true });
+  const order: string[] = [];
+  vi.mocked(withNativeUiPass).mockImplementation(async (_storage: string, work: () => Promise<unknown>) => { order.push("pass:start"); const result = await work(); order.push("pass:end"); return result as never; });
+  vi.mocked(installVendorUi).mockImplementation(async () => { order.push("ui"); return { changed: false, receipt: "receipt", menuOnly: true }; });
+  vi.mocked(installProviderRecovery).mockImplementation(async () => { order.push("recovery"); return false; });
+  vi.mocked(installPortableEffort).mockImplementation(async () => { order.push("effort"); return false; });
+  await setup();
+  expect(order).toEqual(["pass:start", "ui", "recovery", "effort", "ui", "recovery", "effort", "pass:end"]);
+  vi.mocked(withNativeUiPass).mockRejectedValue(new Error("Another native UI operation is in progress. Nothing was changed."));
+  expect((await setup())!.summary().errors).toEqual(["Another native UI operation is in progress. Nothing was changed."]);
 });
 it("does not install adapters in an untrusted workspace or without native vendors", async () => {
   expect(await setup()).toBeUndefined();
