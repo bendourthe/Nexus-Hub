@@ -2144,6 +2144,26 @@ def _completed_execution_retry(ck: ModuleType, rctx: RepoContext, record: dict, 
     return False
 
 
+def _mode_stop_plan(ck: ModuleType, ctx: object, args: argparse.Namespace, record: dict, action: str) -> int | None:
+    """The plan-scope repair actions: print the mode's stop and return the blocked exit, else keep the captured flow."""
+    try:
+        pending = approval_binding.pending_path(ck._runs_dir(), ck._round_key(ctx)).exists()
+        kind, _decision, _mode = approval_binding.route_by_mode(
+            action, record, session=args.session, runs=ck._runs_dir(), text=getattr(args, "text", None),
+            pending_exists=pending, facts=_STOP_ONLY_FACTS[action])
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return None
+    if kind != "stop":
+        return None
+    for line in approval_binding.stop_lines(
+        "action", action, "This mode never re-binds or closes a signed run for you, and it never asks.",
+        f"python ~/.nexus-hub/scripts/check_plan_completion.py record render {args.plan} --action {action} "
+        f"--session {args.session}  (or run: nexus-hub settings set approvals manual)",
+    ):
+        print(line)
+    return ck.EXIT_BLOCKED
+
+
 def _mode_create_stop(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, spec: dict) -> int | None:
     """Print the mode's stop for a minor create and return the blocked exit; None keeps the captured flow.
 
@@ -2367,6 +2387,13 @@ _STOP_ONLY_FACTS = {
     "supplement-scope": {"paths-within-approved-write-paths": None},
     "permit-outputs": {"paths-within-approved-write-paths": None},
     "amend-minor": {"named-in-approved-plan": None},
+    "permit-member-execution-paths": {"named-in-approved-plan": None},
+    "permit-member-paths": {"paths-within-approved-write-paths": None},
+    "reconcile-member-checkpoint": {"paths-within-approved-write-paths": None},
+    "defer-t027-unmeasured": {},
+    "supplement-v415-authority": {},
+    "amend-plan": {},
+    "resolve-legacy-blocker": {},
 }
 
 
@@ -4092,6 +4119,9 @@ def cmd_supplement_v415_authority(ck: ModuleType, args: argparse.Namespace) -> i
     record = _record_for_add_class(ck, ctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, ctx, args.minor, args, record, "supplement-v415-authority")
+    if routed is not None:
+        return routed
     value = _bridge_input(args.authority)
     for entry in authority_bridge_history(ck, ctx, record):
         if entry["page"]["kind"] == value["kind"]:
@@ -4396,6 +4426,9 @@ def cmd_defer_t027(ck: ModuleType, args: argparse.Namespace) -> int:
             print(f"ALREADY RECORDED {T027_MEMBER} T027 unmeasured")
             return 0
         raise ck.Malformed("t027-disposition-conflict")
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "defer-t027-unmeasured")
+    if routed is not None:
+        return routed
     page = t027_page(ck, rctx, record, args.minor, args.member, args.gap)
     consumed = _consume(ck, rctx, args.minor, T027_ACTION, page, args.session, record["session_id"], text=args.text)
     if isinstance(consumed, int):
@@ -4922,6 +4955,9 @@ def cmd_reconcile_checkpoint(ck: ModuleType, args: argparse.Namespace) -> int:
     record = _record_for_add_class(ck, ctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, ctx, args.minor, args, record, "reconcile-member-checkpoint")
+    if routed is not None:
+        return routed
     scope = _member_paths_input(ck, args.checkpoint_scope)
     page = checkpoint_page(ck, ctx, args.minor, record, args.member, args.head, scope)
     consumed = _consume(ck, ctx, args.minor, CHECKPOINT_ACTION, page, args.session, record["session_id"], text=args.text)
@@ -11224,6 +11260,9 @@ def cmd_record_permit_member_execution_paths(ck: ModuleType, args: argparse.Name
     record = _record_for_add_class(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "permit-member-execution-paths")
+    if routed is not None:
+        return routed
     try:
         value = _execution_json(Path(args.execution).read_text(encoding="utf-8"))
     except (OSError, MinorMalformed) as exc:
@@ -11737,6 +11776,9 @@ def cmd_record_permit_member_paths(ck: ModuleType, args: argparse.Namespace) -> 
     record = _record_for_add_class(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "permit-member-paths")
+    if routed is not None:
+        return routed
     page = member_paths_page(ck, rctx, args.minor, record, args.member, _member_paths_input(ck, args.paths))
     if page is None:
         print(f"PERMITTED {args.member} write paths already present")
@@ -12576,6 +12618,9 @@ def cmd_record_amend_plan(ck: ModuleType, args: argparse.Namespace) -> int:
         return ck._refused(refusal.reason)
     except PlanRecordTampered:
         return ck._blocked("record-tampered")
+    routed = _mode_stop_plan(ck, ctx, args, record, "amend-plan")
+    if routed is not None:
+        return routed
     consumed = ck._consume(
         ctx, "amend-plan", page, args.session, args.text, record["session_id"]
     )
@@ -12855,6 +12900,9 @@ def cmd_record_resolve_legacy_blocker(ck: ModuleType, args: argparse.Namespace) 
         return ck._refused(refusal.reason)
     except PlanRecordTampered:
         return ck._blocked("record-tampered")
+    routed = _mode_stop_plan(ck, ctx, args, record, "resolve-legacy-blocker")
+    if routed is not None:
+        return routed
     consumed = ck._consume(
         ctx,
         "resolve-legacy-blocker",
