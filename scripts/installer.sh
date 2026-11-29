@@ -2994,6 +2994,23 @@ install_templates() {
         safe_copy "$approval_page_source" "$scripts_dest/approval_page.py" true "[OK] Approval-page renderer installed at: $scripts_dest/approval_page.py"
     fi
 
+    # Copy the sealed approval-mode store (v4.15.10). approval_binding.py and the settings
+    # engine read it as a sibling. A brand-new install is sealed to `auto`; any other run
+    # writes nothing, so an upgrade stays `manual` until a person picks a mode.
+    local approval_mode_source="$repo_root/scripts/approval_mode.py"
+    if [ -f "$approval_mode_source" ]; then
+        safe_copy "$approval_mode_source" "$scripts_dest/approval_mode.py" true "[OK] Approval-mode store installed at: $scripts_dest/approval_mode.py"
+        if [ "${NEXUS_HUB_FRESH_INSTALL:-0}" = "1" ]; then
+            local approval_mode_python
+            if approval_mode_python=$(resolve_python_executable) \
+                && "$approval_mode_python" "$scripts_dest/approval_mode.py" init-default >/dev/null 2>&1; then
+                write_item "[OK] Approval mode set to auto for this new install (change: nexus-hub settings set approvals manual)" "$RESET"
+            else
+                write_item "Note: approval mode left unset (Manual); set it with: nexus-hub settings set approvals <manual|auto|full-auto>" "$RESET"
+            fi
+        fi
+    fi
+
     # Copy the completion-gate core (v4.13.2). The completion-gate and
     # approval-capture hooks run it from this installed path only.
     local completion_gate_source="$repo_root/scripts/completion_gate.py"
@@ -3939,6 +3956,16 @@ print_banner() {
 # Get directory of this script
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
+
+# v4.15.10 -- a brand-new install has no earlier Nexus-Hub install state. The one-line
+# bootstrap creates ~/.nexus-hub/src before this script runs, so the home directory alone
+# cannot tell new from existing; these install-state markers can. Only a brand-new install
+# is sealed to the `auto` approval mode; every other run writes no mode file (missing means
+# `manual`). Decision record: docs/decisions/*/policy/2026-11-11-approval-modes-one-switch.md
+NEXUS_HUB_FRESH_INSTALL=1
+for _nh_marker in VERSION scripts bin runs templates skills hooks; do
+    if [ -e "$HOME/.nexus-hub/$_nh_marker" ]; then NEXUS_HUB_FRESH_INSTALL=0; fi
+done
 
 # --- Flag parsing (v2.2.0+) ----------------------------------------------
 # Currently supported:

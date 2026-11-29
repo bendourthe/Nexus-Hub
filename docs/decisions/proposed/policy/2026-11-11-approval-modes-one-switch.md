@@ -1,0 +1,39 @@
+# Decision: One approval switch with three modes
+
+Status: proposed - target v4.15.10; local implementation, publication pending. One setting, `approvals` (`manual`, `auto`, `full-auto`), decides how often an `/implement` run asks and derives the host `posture` control. Table: `docs/policy/approval-modes.json`. Prose: `docs/policy/approval-modes.md`.
+
+## Problem
+
+`/implement` asked for approval too often and in the hardest form: a pasted one-time code line. On 2026-11-11 the maintainer was asked for two pasted lines in twenty minutes and a plain "Continue" was refused. Nothing let a user choose how much to be asked, and the host's full-access mode was the only lever, which the checker treated as a separate gate.
+
+## Decision
+
+- The unflagged `record render` prints the short-reply question; the code line needs `--code-line`.
+- One setting, `approvals`, with three values. The table of per-action behavior lives in one JSON file and the checker's copy is generated from it.
+- One authority function applies the table. The strictest of the action row, the category row, the mode copied into the run record, and the current mode wins.
+- A missing or invalid mode file means `manual`. A hook guard blocks agent-issued mode changes; where no guard exists `full-auto` runs as `auto`.
+- Limits stay fixed in every mode. Spend caps are shown and not measured.
+- Amendment to `2026-10-13-hooks-defer-to-the-hosts-full-access-mode.md`: the new guard hook does not step aside under `bypassPermissions`. It protects the switch that decides friction, so deferring to the mode it guards would be circular.
+
+## Alternatives considered
+
+**Two separate switches (run approvals and host posture).** Rejected. Two switches can disagree and the user has to learn both; `approvals` derives `posture` inside one lock and one presence check.
+
+**Agent judgment for "not sure" cases.** Rejected. The point of a fixed list is that a test can assert the exact `auto` ask set; an agent deciding its own prompts is the behavior the guard exists to stop.
+
+**A mode file inside the repository.** Rejected. A repository file travels with a clone and a pull request, so a contributor could ship a weaker mode to another user. The mode is a per-user setting.
+
+**An environment variable.** Rejected in `2026-10-13-hooks-defer-to-the-hosts-full-access-mode.md` because it stays set after the user returns to a prompting mode. A sealed setting written together with host posture differs: it is one stored value with a seal, a counter, and a guard, and `show` reports a mismatch with the host.
+
+**A missing file meaning `auto`.** Rejected. Deleting the file would then weaken the mode. Missing means `manual`; only a brand-new install writes a sealed `auto`.
+
+**Storing prompt text to recognize `/implement`.** Rejected. The capture log keeps digests only, and storing prompts adds a privacy surface for no gain.
+
+**Removing limits under `full-auto`.** Rejected. A mode that asks less must not raise a spend cap, the re-push bound, or the deletion rule.
+
+**A seal key in the operating-system credential store.** Deferred to known gaps. It would move the key out of reach of a same-user file read, but needs a per-OS store and a recovery path. The run secret is the existing key.
+
+## Consequences
+
+- The seal detects hand edits and corruption; it does not prove origin against a process that can read the run secret. The guard covers `guarded_hosts` and guarded tool calls only. A same-user process outside both can forge run state (DF-19 residual).
+- Per-project override, spend measurement, a seal key outside same-user reach, and a clickable approve button are known gaps.

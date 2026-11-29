@@ -48,6 +48,97 @@ import approval_page  # installed as a sibling in ~/.nexus-hub/scripts/
 SUPERSEDED_KEEP = 20
 RECOVERABLE_MINOR_ACTIONS = frozenset({'add-class', 'permit-member-execution-paths', 'resume', 'supplement-v415-authority'})
 RUNNER_ENV = "NEXUS_RUNNER_LAUNCH"
+# BEGIN GENERATED: approval-modes (scripts/build_approval_modes.py; edit docs/policy/approval-modes.json)
+APPROVAL_MODE_TABLE: dict = {'schema_version': 1,
+ 'fallback': 'manual',
+ 'combine': 'strictest',
+ 'actions': {'create': {'manual': 'ask',
+                        'auto': 'ask',
+                        'full-auto': 'proceed',
+                        'condition': 'baseline-limits-only',
+                        'otherwise': {'full-auto': 'stop'}},
+             'answer': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'pause': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'resume': {'manual': 'ask',
+                        'auto': 'proceed',
+                        'full-auto': 'proceed',
+                        'condition': 'no-user-pause',
+                        'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'retire': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'add-class': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'supplement-scope': {'manual': 'ask',
+                                  'auto': 'proceed',
+                                  'full-auto': 'proceed',
+                                  'condition': 'paths-within-approved-write-paths',
+                                  'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'permit-manifest': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'permit-outputs': {'manual': 'ask',
+                                'auto': 'proceed',
+                                'full-auto': 'proceed',
+                                'condition': 'paths-within-approved-write-paths',
+                                'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'correct-ci-read': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'amend-minor': {'manual': 'ask',
+                             'auto': 'ask',
+                             'full-auto': 'proceed',
+                             'condition': 'named-in-approved-plan',
+                             'otherwise': {'full-auto': 'stop'}},
+             'permit-member-execution-paths': {'manual': 'ask',
+                                               'auto': 'ask',
+                                               'full-auto': 'proceed',
+                                               'condition': 'named-in-approved-plan',
+                                               'otherwise': {'full-auto': 'stop'}},
+             'permit-member-paths': {'manual': 'ask',
+                                     'auto': 'proceed',
+                                     'full-auto': 'proceed',
+                                     'condition': 'paths-within-approved-write-paths',
+                                     'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'correct-read': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'withdraw-implementation': {'manual': 'ask',
+                                         'auto': 'proceed',
+                                         'full-auto': 'proceed'},
+             'defer-t027-unmeasured': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'reconcile-member-checkpoint': {'manual': 'ask',
+                                             'auto': 'proceed',
+                                             'full-auto': 'proceed',
+                                             'condition': 'paths-within-approved-write-paths',
+                                             'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'supplement-v415-authority': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'amend-plan': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'resolve-legacy-blocker': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'}},
+ 'categories': {'approval-not-covered': {'manual': 'ask',
+                                         'auto': 'proceed',
+                                         'full-auto': 'proceed',
+                                         'condition': 'resolvable-with-evidence',
+                                         'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+                'unreproducible-red-check': {'manual': 'ask',
+                                             'auto': 'proceed',
+                                             'full-auto': 'proceed',
+                                             'condition': 'resolvable-with-evidence',
+                                             'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+                'user-edit-guard': {'manual': 'ask', 'auto': 'stop', 'full-auto': 'stop'},
+                'destructive-outside-approval': {'manual': 'ask',
+                                                 'auto': 'stop',
+                                                 'full-auto': 'stop'},
+                'ci-security-change': {'manual': 'ask',
+                                       'auto': 'ask',
+                                       'full-auto': 'proceed',
+                                       'condition': 'named-in-approved-plan',
+                                       'otherwise': {'full-auto': 'stop'}},
+                'no-progress': {'manual': 'ask',
+                                'auto': 'proceed',
+                                'full-auto': 'proceed',
+                                'condition': 'resolvable-with-evidence',
+                                'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+                'record-tampered': {'manual': 'ask', 'auto': 'stop', 'full-auto': 'stop'},
+                'platform-unavailable': {'manual': 'ask',
+                                         'auto': 'proceed',
+                                         'full-auto': 'proceed',
+                                         'condition': 'resolvable-with-evidence',
+                                         'otherwise': {'auto': 'ask', 'full-auto': 'stop'}}},
+ 'limits': ['repush-bound', 'deletion-rule', 'repository-identity', 'spend-caps'],
+ 'guarded_hosts': ['claude']}
+# END GENERATED: approval-modes
 ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor")
 SCOPE_RE = re.compile(r"^v\d+\.\d+(?:\.\d+)?\Z", re.ASCII)
 CODE_RE = re.compile(r"^[A-Z2-7]{8}\Z", re.ASCII)
@@ -102,6 +193,24 @@ def restrict(path: Path, directory: bool) -> None:
         # file keeps its inherited, owner-scoped permissions, so nothing is exposed;
         # any other OSError (a missing path, a read-only volume) still propagates.
         return
+
+
+def run_secret(runs: Path, create: bool) -> bytes | None:
+    """The run secret that keys every seal under `runs/` (records, rounds, the approval mode).
+
+    One reader for every caller. With `create` the secret and its owner-only directory are made
+    when absent; without it a missing secret is `None`, so a caller can fail closed.
+    """
+    path = runs / ".secret"
+    if path.is_file():
+        return path.read_bytes()
+    if not create:
+        return None
+    runs.mkdir(parents=True, exist_ok=True)
+    restrict(runs, directory=True)
+    path.write_bytes(secrets.token_bytes(32))
+    restrict(path, directory=False)
+    return path.read_bytes()
 
 
 def canonical(obj: object) -> bytes:

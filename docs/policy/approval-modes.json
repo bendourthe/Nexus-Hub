@@ -1,0 +1,290 @@
+{
+  "schema_version": 1,
+  "owner": "docs/policy/approval-modes.md",
+  "fallback": "manual",
+  "combine": "strictest",
+  "modes": [
+    "manual",
+    "auto",
+    "full-auto"
+  ],
+  "values": [
+    "ask",
+    "proceed",
+    "stop"
+  ],
+  "conditions": {
+    "no-user-pause": "The run was not paused by a user-recorded pause.",
+    "paths-within-approved-write-paths": "Every path in the request is already inside the approved write paths of the run.",
+    "named-in-approved-plan": "The approved plan named this action with exact literal paths (planned_actions); for amend-minor, the added plans carry only baseline grants.",
+    "baseline-limits-only": "The plan declares no approval class or cap above the catalog baseline.",
+    "resolvable-with-evidence": "Native resolution closes the condition with fresh evidence or existing plan authorization."
+  },
+  "actions": [
+    {
+      "id": "create",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "proceed",
+      "condition": "baseline-limits-only",
+      "otherwise": {
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "answer",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "note": "The blocker-category row decides; the strictest result applies."
+    },
+    {
+      "id": "pause",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed"
+    },
+    {
+      "id": "resume",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "no-user-pause",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "retire",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "stop"
+    },
+    {
+      "id": "add-class",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed"
+    },
+    {
+      "id": "supplement-scope",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "paths-within-approved-write-paths",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "permit-manifest",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed"
+    },
+    {
+      "id": "permit-outputs",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "paths-within-approved-write-paths",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "correct-ci-read",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed"
+    },
+    {
+      "id": "amend-minor",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "proceed",
+      "condition": "named-in-approved-plan",
+      "otherwise": {
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "permit-member-execution-paths",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "proceed",
+      "condition": "named-in-approved-plan",
+      "otherwise": {
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "permit-member-paths",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "paths-within-approved-write-paths",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      },
+      "note": "Author call A10: adds files to a member write list, so it follows the path rule of permit-outputs."
+    },
+    {
+      "id": "correct-read",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "note": "Author call A10: releases one recorded read file, the same direction as correct-ci-read."
+    },
+    {
+      "id": "withdraw-implementation",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "note": "Author call A10: releases claims only, the safe direction like pause."
+    },
+    {
+      "id": "defer-t027-unmeasured",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "stop",
+      "note": "Author call A10: records a deferral of measured work; a person decides."
+    },
+    {
+      "id": "reconcile-member-checkpoint",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "paths-within-approved-write-paths",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      },
+      "note": "Author call A10: accepts one exact prospective file, so it follows the path rule."
+    },
+    {
+      "id": "supplement-v415-authority",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "stop",
+      "note": "Author call A10: adds fixed scope to a signed run."
+    },
+    {
+      "id": "amend-plan",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "stop",
+      "note": "Author call A10: re-binds a signed run to changed plan text."
+    },
+    {
+      "id": "resolve-legacy-blocker",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "stop",
+      "note": "Author call A10: closes a saved blocker on evidence files a person reviewed."
+    }
+  ],
+  "blocker_categories": [
+    {
+      "id": "approval-not-covered",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "resolvable-with-evidence",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "unreproducible-red-check",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "resolvable-with-evidence",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "user-edit-guard",
+      "manual": "ask",
+      "auto": "stop",
+      "full-auto": "stop"
+    },
+    {
+      "id": "destructive-outside-approval",
+      "manual": "ask",
+      "auto": "stop",
+      "full-auto": "stop"
+    },
+    {
+      "id": "ci-security-change",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "proceed",
+      "condition": "named-in-approved-plan",
+      "otherwise": {
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "no-progress",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "resolvable-with-evidence",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      }
+    },
+    {
+      "id": "record-tampered",
+      "manual": "ask",
+      "auto": "stop",
+      "full-auto": "stop"
+    },
+    {
+      "id": "platform-unavailable",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "condition": "resolvable-with-evidence",
+      "otherwise": {
+        "auto": "ask",
+        "full-auto": "stop"
+      }
+    }
+  ],
+  "limits": [
+    {
+      "id": "repush-bound",
+      "text": "At most 3 re-pushes after a red required check",
+      "measured": true
+    },
+    {
+      "id": "deletion-rule",
+      "text": "Deletion only inside the cleanup_merged.py rule under a recorded approval; any other deletion stops in every mode",
+      "measured": true
+    },
+    {
+      "id": "repository-identity",
+      "text": "No change of repository, remote, branch, tag, or version",
+      "measured": true
+    },
+    {
+      "id": "spend-caps",
+      "text": "Spend caps are shown, not measured: the checker has no record of money spent",
+      "measured": false
+    }
+  ],
+  "guarded_hosts": [
+    "claude"
+  ]
+}

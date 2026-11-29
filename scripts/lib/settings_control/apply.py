@@ -534,6 +534,11 @@ def require_presence(
     """Gate a write on a person. Raises `Refusal` (exit 3) with nothing written."""
     markers = [name for name in agent_markers(ctx.catalog) if ctx.env.get(name)]
     needs_person = weakens or action == "remove-override"
+    if needs_person and ctx.env.get("NEXUS_RUNNER_LAUNCH") == "1":
+        raise Refusal(
+            "refused: this session was launched by the plan runner (NEXUS_RUNNER_LAUNCH=1), so it cannot lower a safety barrier. "
+            "Run the command yourself in an interactive terminal or use the Nexus-Hub Settings panel."
+        )
     if needs_person and markers:
         what = "A change that lowers a safety barrier" if weakens else "Removing a setting you did not choose"
         raise Refusal(
@@ -779,7 +784,10 @@ def _target_lines(ctx: Context, targets: list[Target], editor: list[dict[str, An
     return lines
 
 
-def set_control(ctx: Context, control_id: str, value: str, tool: str | None = None, *, dry_run: bool = False) -> dict[str, Any]:
+def set_control(
+    ctx: Context, control_id: str, value: str, tool: str | None = None, *, dry_run: bool = False,
+    _presence_checked: bool = False,
+) -> dict[str, Any]:
     """Write one control for every admitted tool (or one). Returns the result document."""
     control = _control(ctx.catalog, control_id)
     _check_tool(ctx.catalog, tool)
@@ -790,7 +798,7 @@ def set_control(ctx: Context, control_id: str, value: str, tool: str | None = No
     weakens = any(t.weakens for t in targets) or any(e["weakens_safety"] for e in editor)
     tools = sorted({t.tool for t in targets} | {e["tool"] for e in editor})
     confirmation = {"required": weakens, "kind": None}
-    if weakens and not dry_run:
+    if weakens and not dry_run and not _presence_checked:
         require_presence(ctx, action="set", control=control_id, value=value, tool=tool, lines=_target_lines(ctx, targets, editor), tools=tools, weakens=True)
         confirmation["kind"] = "confirmed"
     results = _apply_targets(ctx, targets, value, dry_run) + skipped
@@ -1081,6 +1089,95 @@ def _shorten(state: Any) -> str:
     if not isinstance(state, dict):
         return ""
     return json.dumps(state["value"]) if state.get("present") else "(not set)"
+
+
+# --------------------------------------------------------------------------
+# approvals (plan v4.15.10): one switch for run approvals and, derived, host posture
+# --------------------------------------------------------------------------
+
+APPROVAL_VALUES = ("manual", "auto", "full-auto")
+APPROVAL_DERIVES = {"manual": "ask", "auto": "accept-edits", "full-auto": "full-auto"}
+_APPROVAL_LABELS = {"manual": "Manual", "auto": "Auto", "full-auto": "Fully automated"}
+
+
+def _approval_module() -> Any:
+    """The flat installed script `approval_mode.py`, imported lazily; fail closed when it is missing."""
+    scripts = Path(__file__).resolve().parents[2]
+    if not (scripts / "approval_mode.py").is_file():
+        raise UsageError(f"the approval-mode store {scripts / 'approval_mode.py'} is missing; re-run the Nexus-Hub installer, nothing was written")
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import importlib
+
+    return importlib.import_module("approval_mode")
+
+
+def _approval_env(ctx: Context) -> dict[str, str]:
+    """The environment the store reads: the engine's Nexus-Hub home, and the checker's runs directory."""
+    env = dict(ctx.env)
+    env["NEXUS_HUB_HOME"] = str(ctx.home / ".nexus-hub")
+    return env
+
+
+def approvals_state(ctx: Context, records: list[dict[str, Any]] | None = None, host: str | None = "claude") -> dict[str, Any]:
+    """What `show` reports for approvals: the effective mode, its reason, and whether host tools match."""
+    module = _approval_module()
+    mode = module.effective(host, _approval_env(ctx))
+    shown = mode.requested if mode.source == "sealed" and mode.requested in APPROVAL_VALUES else mode.value
+    derived = APPROVAL_DERIVES[shown]
+    rows = [r for r in (records or []) if r.get("control") == "posture" and r.get("tool") != "internal"]
+    applied = bool(rows) and all(r.get("value") == derived for r in rows if r.get("state") not in ("not-settable", "cannot-detect"))
+    return {
+        "value": mode.value, "requested": mode.requested, "source": mode.source, "reason": mode.reason,
+        "label": _APPROVAL_LABELS[mode.value], "derived_posture": derived, "host_tools_match": applied,
+        "text": f"{_APPROVAL_LABELS[mode.value]} ({mode.reason})" if mode.source == "fallback" else (
+            _APPROVAL_LABELS[mode.value] if applied or shown == "manual" else f"{_APPROVAL_LABELS[mode.value]} (host tools not yet set)"
+        ),
+    }
+
+
+def set_approvals(ctx: Context, value: str, *, dry_run: bool = False) -> dict[str, Any]:
+    """Seal the approval mode, then run a normal `posture` set for the derived value.
+
+    A weaker mode (`manual` < `auto` < `full-auto`) needs a person, exactly like a posture that lowers a
+    barrier; a stricter one needs nobody. The sealed write and the derived posture write share one
+    confirmation. A derived posture that is not settable for an installed tool reports partial (exit 1),
+    names the tool, and leaves the sealed mode written.
+    """
+    if value not in APPROVAL_VALUES:
+        raise UsageError(f"approvals must be one of: {', '.join(APPROVAL_VALUES)}")
+    module = _approval_module()
+    env = _approval_env(ctx)
+    current = module.effective("claude", env)
+    stored = current.requested if current.source == "sealed" and current.requested in APPROVAL_VALUES else "manual"
+    weakens = APPROVAL_VALUES.index(value) > APPROVAL_VALUES.index(stored)
+    confirmation: dict[str, Any] = {"required": weakens, "kind": None}
+    derived = APPROVAL_DERIVES[value]
+    if weakens and not dry_run:
+        lines = [
+            f"internal: ~/.nexus-hub/approvals.json  mode = {json.dumps(value)}  (sealed; {stored} -> {value})",
+            f"derived host posture: {derived}",
+        ]
+        if value == "full-auto":
+            lines.append("full-auto never asks: it stops at a fixed limit or an unplanned high-risk action; it runs as auto on a host without the guard")
+        require_presence(ctx, action="set", control="approvals", value=value, tool=None, lines=lines, tools=[], weakens=True)
+        confirmation["kind"] = "confirmed"
+    row = _result("internal", "internal.approval_mode", "~/.nexus-hub/approvals.json", ("mode",), "would-write" if dry_run else "written")
+    row.update(previous={"present": current.source == "sealed", "value": stored}, new={"present": True, "value": value}, weakens_safety=weakens)
+    if not dry_run:
+        try:
+            with record_lock(ctx.home):
+                module.write(value, module.Proof("presence"), env)
+        except module.WriteRefused as exc:
+            raise Refusal(f"refused: {exc}; nothing was written") from exc
+    posture = set_control(ctx, "posture", derived, None, dry_run=dry_run, _presence_checked=True)
+    results = [row, *posture["results"]]
+    code = posture["exit_code"] if posture["exit_code"] in (EXIT_PARTIAL,) else EXIT_OK
+    return {
+        "schema_version": SCHEMA_VERSION, "action": "set", "control": "approvals", "value": value, "tool": None,
+        "dry_run": dry_run, "confirmation": confirmation, "results": results, "editor_writes": posture["editor_writes"],
+        "after": posture["after"], "exit_code": code, "derived": {"posture": derived},
+    }
 
 
 def render_text(doc: dict[str, Any]) -> str:

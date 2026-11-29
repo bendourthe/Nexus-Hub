@@ -692,6 +692,9 @@ DEV_ONLY_SCRIPTS = {
     # scripts/lib/installer/ module plus its committed fingerprint set.
     "build_legacy_fingerprints.py",
     "measure_rendered_context.py",
+    # v4.15.10: regenerates the checker's approval-mode table from
+    # docs/policy/approval-modes.json; needs a checkout, not installed.
+    "build_approval_modes.py",
     # v4.15.2: the serial local harness-pairing evaluator is maintainer tooling;
     # distribution is deferred until usage evidence shows a downstream need.
     "evaluate_harness_pairings.py",

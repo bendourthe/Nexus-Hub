@@ -1422,7 +1422,7 @@ def _settings_parser() -> argparse.ArgumentParser:
     show = actions.add_parser("show", help="Report the state of every control per tool.")
     explain = actions.add_parser("explain", help="Describe one control: sources, timing, overrides, and fixes.")
     explain.add_argument("control", help="Control id (effort, model, posture, attribution, git_guardrails).")
-    set_cmd = actions.add_parser("set", help="Write a control's default for NEW sessions in each tool's user file.")
+    set_cmd = actions.add_parser("set", help="Write a control's default for NEW sessions in each tool's user file. `set approvals <manual|auto|full-auto>` seals the approval mode and derives posture.")
     set_cmd.add_argument("control", help="Control id (effort, model, posture, attribution, git_guardrails).")
     set_cmd.add_argument("value", help="Value (see `nexus-hub settings explain <control>`).")
     reset = actions.add_parser("reset", help="Restore what `set` replaced, unless the key changed since.")
@@ -1450,12 +1450,27 @@ def _settings_project(value: str | None) -> Path:
     return project.resolve()
 
 
+def _settings_attach_approvals(document: dict) -> None:
+    """Add the approval mode to a `show` document; a missing store leaves the document unchanged."""
+    try:
+        apply = _load_settings_apply()[1]
+        document["approvals"] = apply.approvals_state(apply.Context({}), document.get("records"))
+    except Exception:  # noqa: BLE001 - show must still print without the store
+        return
+
+
+def _settings_approvals_line(document: dict) -> str:
+    state = document.get("approvals")
+    return f"\n\napprovals: {state['text']}" if state else ""
+
+
 def _settings_show(as_json: bool, project: str | None) -> int:
     catalog_mod, readers, resolve, report = _load_settings_control()
     catalog = catalog_mod.load_catalog()
     snapshot = readers.take_snapshot(catalog, project=_settings_project(project))
     document = report.build_report(catalog, snapshot, resolve.resolve(catalog, snapshot))
-    print(json.dumps(document, indent=2) if as_json else report.render_table(document))
+    _settings_attach_approvals(document)
+    print(json.dumps(document, indent=2) if as_json else report.render_table(document) + _settings_approvals_line(document))
     return 0
 
 
@@ -1489,7 +1504,11 @@ def _settings_write(args: argparse.Namespace) -> int:
             document = apply.record_editor_write(ctx, args.payload)
             print(json.dumps(document, indent=2) if args.json else f"recorded {document['write']}")
             return int(document["exit_code"])
-        if command == "set":
+        if command == "set" and args.control == "approvals":
+            if args.tool:
+                raise apply.UsageError("approvals applies to every tool; --tool is not accepted")
+            document = apply.set_approvals(ctx, args.value, dry_run=args.dry_run)
+        elif command == "set":
             document = apply.set_control(ctx, args.control, args.value, args.tool, dry_run=args.dry_run)
         elif command == "reset":
             document = apply.reset_control(ctx, args.control, args.tool, dry_run=args.dry_run)

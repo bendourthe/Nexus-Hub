@@ -517,16 +517,12 @@ def _task_path(rest: str) -> str:
 
 
 def _secret(create: bool) -> bytes | None:
-    path = _runs_dir() / ".secret"
-    if path.is_file():
-        return path.read_bytes()
-    if not create:
-        return None
-    _runs_dir().mkdir(parents=True, exist_ok=True)
-    _restrict(_runs_dir(), directory=True)
-    path.write_bytes(secrets.token_bytes(32))
-    _restrict(path, directory=False)
-    return path.read_bytes()
+    reader = getattr(approval_binding, "run_secret", None)
+    if reader is None:
+        # A bundle that mixes this checker with an older approval_binding.py: refuse in plain words
+        # instead of a traceback (the helpers are installed together, never mixed).
+        raise Malformed("approval_binding.py does not match this checker (approval-mode protocol); install the matching helpers together")
+    return reader(_runs_dir(), create)
 
 
 # One owner-only helper for records and pending approval rounds alike.

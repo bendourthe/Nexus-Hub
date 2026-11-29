@@ -27,6 +27,15 @@ The completion contract's [Authorization policy](../../catalog/skills/workflow/i
 
 Completion gates retain technical verification: an incomplete predicate, failed check, unavailable evidence, tampered record or user-edit conflict is not resolved by full access. Correct authorized conditions, verify the fresh result and retain automatic provenance. Manual or unknown-mode decisions follow the contract's concise question and genuine short-reply capture path; do not add duplicate prompts for unchanged observations. The workflow never changes the host permission mode or global configuration.
 
+## Declared exception: approval-mode-guard
+
+`approval-mode-guard` (`catalog/hooks/approval-mode-guard.{sh,ps1}`) blocks (exit 2) an agent tool call that changes the approval mode or writes the files that hold it. It does NOT step aside in `bypassPermissions`: it protects the switch that decides friction, so deferring to the mode it guards would be circular. It reads no host mode at all, and it does not honor `NEXUS_HOOK_PROFILE=minimal` or `NEXUS_DISABLED_HOOKS`. It amends `docs/decisions/implemented/policy/2026-10-13-hooks-defer-to-the-hosts-full-access-mode.md` for this one guard. Scope and limits: `docs/policy/approval-modes.md`.
+
+| Host mode (`permission_mode`) | approval-mode-guard |
+|---|---|
+| absent, `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` | blocks |
+| `bypassPermissions` (full access) | blocks (the exception) |
+
 ## Auto mode
 
 Auto mode runs a safety classifier and prompts only for risky or out-of-scope actions. A hook `ask` forces a prompt even there (Claude Code hooks reference), so a hook that asks for every unlisted command turns auto mode back into manual mode. The prompt-forcing hooks therefore stay silent on the decision in `auto` and `dontAsk`. The security guards keep blocking: they are deterministic checks for irreversible actions (history rewrites, committed secrets, overwritten user edits), which is the same class of action auto mode exists to stop, and a deterministic check complements a model classifier rather than duplicating it.

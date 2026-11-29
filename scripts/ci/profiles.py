@@ -166,6 +166,9 @@ HYGIENE = Group(
         _py("check_docs_conventions", timeout=300),
         _py("validate_doc_budgets", timeout=120),
         _py("check_memory_integration_budget", timeout=120),
+        # v4.15.10: the checker's copy of the approval-mode table must equal
+        # docs/policy/approval-modes.json (the one owner).
+        _py("build_approval_modes", "--check", timeout=120),
     ),
 )
 
@@ -363,6 +366,8 @@ HOOK_HEAVY_FILES = (
     f"{HOOK_TESTS_ROOT}/test_git_guardrails.py",
     f"{HOOK_TESTS_ROOT}/test_user_edit_guard.py",
     f"{HOOK_TESTS_ROOT}/test_settings_guardrail_switches.py",
+    # v4.15.10: about 70 PowerShell launches (the .ps1 half of each case).
+    f"{HOOK_TESTS_ROOT}/test_approval_mode_guard.py",
 )
 _HOOK_REST_IGNORES = tuple(f"--ignore={path}" for path in HOOK_HEAVY_FILES)
 

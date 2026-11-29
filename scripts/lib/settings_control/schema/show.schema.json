@@ -10,6 +10,22 @@
     "schema_version": {"const": 1},
     "project": {"type": ["string", "null"]},
     "platform": {"enum": ["windows", "macos", "linux"]},
+    "approvals": {
+      "type": "object",
+      "description": "The sealed approval mode (plan v4.15.10): effective value, reason, and whether host tools match its derived posture.",
+      "additionalProperties": false,
+      "required": ["value", "requested", "source", "reason", "label", "derived_posture", "host_tools_match", "text"],
+      "properties": {
+        "value": {"enum": ["manual", "auto", "full-auto"]},
+        "requested": {"enum": ["manual", "auto", "full-auto", null]},
+        "source": {"enum": ["sealed", "fallback"]},
+        "reason": {"type": "string"},
+        "label": {"type": "string"},
+        "derived_posture": {"enum": ["ask", "accept-edits", "full-auto"]},
+        "host_tools_match": {"type": "boolean"},
+        "text": {"type": "string"}
+      }
+    },
     "tools": {
       "type": "object",
       "additionalProperties": {

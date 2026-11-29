@@ -1,0 +1,57 @@
+# Approval Modes
+
+Summary: the three approval modes (`manual`, `auto`, `full-auto`), the machine-readable table that defines them, the fixed limits no mode changes, who may set a mode, and what the seal and the guard do and do not prevent.
+Read this when: you change how `/implement` asks for decisions, edit `docs/policy/approval-modes.json`, set a mode, or need the exact residual risk of `full-auto`.
+Covers: modes in plain words, the table, fixed limits, who may set the mode, guard and seal limits, fallback rules, relation to the permission-mode contract.
+
+## Modes
+
+One setting, `approvals`, decides how often an `/implement` run asks for a decision. It also derives the host `posture` control, so there is one switch.
+
+- `manual`: the run asks for every decision. Example: resuming a paused run, adding a plan to a minor, and starting the run each ask. This is the default for existing installs and for any missing, unreadable, or invalid mode file.
+- `auto`: the run asks once at the start and afterwards only for a fixed list of cases. Example: rebinding a live, unpaused run to a new session proceeds, and an added-plan amendment still asks.
+- `full-auto`: the run never asks. It stops with a plain message where a fixed limit or an unplanned high-risk action is reached. Example: a fourth re-push stops with `STOPPED: limit (repush)`, the reason, and the command that continues.
+
+The short reply (`Approve`, `Yes`, `Continue`) is the normal way to answer an ask. A code line is printed only with `record render --code-line`.
+
+## Table
+
+`docs/policy/approval-modes.json` is the single owner of the behavior. It has one row per approval action (`approval_page.ACTIONS`) and one per blocker category (`check_plan_completion.BLOCKER_CATEGORIES`). Each mode cell is `ask`, `proceed`, or `stop`. A row with a `condition` proceeds only while the condition holds and otherwise takes the `otherwise` value for that mode.
+
+The checker's own copy of the table is generated into `scripts/approval_binding.py` by `scripts/build_approval_modes.py --apply`; `--check` fails when the copy drifts. The installed checker cannot read `docs/policy/`, which is why a generated copy exists.
+
+The effective result of a decision is the strictest of: the action row, the blocker-category row, the mode copied into the signed run record, and the current mode (`stop` over `ask` over `proceed`). A mode weakened after a run started therefore waits for the next run.
+
+Eight rows are for actions the plan did not name (`permit-member-paths`, `correct-read`, `withdraw-implementation`, `defer-t027-unmeasured`, `reconcile-member-checkpoint`, `supplement-v415-authority`, `amend-plan`, `resolve-legacy-blocker`) and carry an author note in the JSON. Path-bearing rows follow the path rule of `permit-outputs`, releases follow `correct-ci-read`, and anything that adds scope or re-binds a signed run asks in `auto` and stops in `full-auto`.
+
+## Fixed limits
+
+No mode raises a limit, and no mode changes the repository, remote, branch, tag, or version.
+
+- Re-push bound: at most 3 re-pushes after a red required check.
+- Deletion rule: only inside the `cleanup_merged.py` rule under a recorded approval; any other deletion stops in every mode.
+- Repository identity: unchanged.
+- Spend caps: shown and not measured. The checker has no record of money spent, so a cap is displayed and not enforced. Real spend measurement is a known gap.
+
+## Who sets the mode
+
+A person sets the mode through `nexus-hub settings set approvals <mode>` (terminal) or the Nexus Hub settings panel. A weaker value (`auto` or `full-auto`) needs the settings engine's human-presence check and refuses when `NEXUS_RUNNER_LAUNCH=1`. A stricter value needs nobody. Brand-new installs start in `auto`; existing installs stay `manual` until a person picks a mode once.
+
+## Guard and seal
+
+What each protects, and what it does not:
+
+- The seal is an HMAC over the mode file with the run secret. It detects hand edits and corruption. It does not prove who wrote the file: an agent runs as the user and can read the run secret.
+- The guard (`catalog/hooks/approval-mode-guard.sh` and `.ps1`) blocks an agent tool call that changes the mode or writes the mode file, the counter file, the run secret, or the settings panel token. It does not step aside in a full-access session. It covers hosts in `guarded_hosts` only, and only tool calls that pass through the hook.
+- A process running as the user outside a guarded tool call can forge run state. This is the residual risk recorded as known gap DF-19 and is not closed by this feature.
+- On a host not in `guarded_hosts`, or where the guard is disabled, `full-auto` is refused and the run behaves as `auto` (reason `no-guard`).
+
+## Fallback
+
+A missing file means `manual` (reason `absent`). A malformed file, a missing or invalid seal, an unknown value, a newer schema, a lower write counter than recorded, or an unavailable run secret each mean `manual` with a fixed reason. A fault never raises the mode.
+
+## Related
+
+- `docs/policy/permission-mode-contract.md`: the guard is an explicit exception to the rule that guards step aside in `bypassPermissions`, because it protects the switch that decides friction.
+- Decision record: `docs/decisions/proposed/policy/2026-11-11-approval-modes-one-switch.md`.
+- Completion contract: `catalog/skills/workflow/implement-phase/references/completion-contract.md`.
