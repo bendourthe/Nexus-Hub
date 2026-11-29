@@ -4458,6 +4458,10 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: keep a list of retired hook names with the version that deleted each, and have the installer remove a registration only when it names one of them and the command path is under the Nexus-Hub hooks folder, so a user's own hook is never touched. Add a test with a stale registration next to a user-owned one.
 
+**Second case (found after the DF-105 reinstall)**: the installer's merge of the Claude hook template (`Merge-ManagedClaudeHooks` in `installer.ps1`, the matching `jq` block in `installer.sh`) counts a hook as installed only when both the matcher and the managed hook name match. When a release changes a matcher, as DF-105 did, the old entry stays and a second one is added: `~/.claude/settings.json` then held two `approval-mode-guard` entries, `Write|Edit|MultiEdit|NotebookEdit|Bash` and `...|Bash|PowerShell`. Both fire, which is harmless for a guard and wrong for a hook with side effects.
+
+**Proposed fix, not applied**: in both mergers, when an existing managed hook has the same name as a template hook under a different matcher, drop the old hook (and its entry when it is left empty) before adding the new one, and add `retire-provider-override.py` to the retired list beside `completion-gate`. Both merge paths already run under `tests/installer/test_native_hook_json.py`, so the fix can be tested without a reinstall. Cost: two installer edits, which also require a distribution handbook evidence refresh and another line-exact remap of the guide's installer citations. Recommendation: defer to a follow-up release; the duplicate entry is harmless today.
+
 #### DF-106: The mode seal treats the guard as registered without reading the host settings
 
 **Source phase**: v4.15.10
@@ -4467,6 +4471,16 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: found while fixing DF-105. The seal module's `guard_registered` returns true when the host is in `guarded_hosts` and `approval-mode-guard` is not in `NEXUS_DISABLED_HOOKS`; it never reads `~/.claude/settings.json`. If the registration is missing, removed, or has a matcher that omits a shell tool, `full-auto` is still honored and the guard documentation still says the guard is in force. DF-105 was exactly that case.
 
 **Suggested next step**: have `guard_registered` read the host's hook registration and require the guard on every tool the other shell guards cover, falling back to `auto` (reason `no-guard`) when it cannot read the registration or does not find it. Add a test with a settings file that lacks the registration.
+
+#### DF-107: The runbook renders before it creates, so a full-auto run never starts without a question
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: found in the live proof. Step 3 of `implement-phase-runbook.md` tells the agent to run `record render` and capture the decision before `record create`. A rendered round is pending, and the mode routing needs no pending round, so in `full-auto` the checker never takes the no-question start: an agent that follows the runbook asks the user anyway. Told to call `record create` directly with a baseline class file and its own session id, the same checker printed `RECORDED ... (full-auto mode)` with no question. Left to its own reading of the runbook, a headless session rendered first, chose the above-baseline class `carry-gaps` for a plan, and stopped to ask the user.
+
+**Suggested next step**: add one step before the render: read the approval mode (`nexus-hub settings show`), and in `full-auto` with baseline classes only, run `record create` first; render only when it prints `STOPPED` or `BLOCKED: approval-not-covered`. Tell the agent which classes are baseline. Not applied in v4.15.10 because the runbook change needs the maintainer's go-ahead.
 
 ### Resolved
 
