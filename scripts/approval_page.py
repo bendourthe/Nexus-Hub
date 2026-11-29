@@ -1656,12 +1656,18 @@ def question_data(data: dict) -> dict:
 
 
 def emit(data: dict, mode: str) -> int:
-    """Print `record render` output: `json`, `page`, or the bare paste line(s).
+    """Print `record render` output: `question`, `json`, `page`, or (`--code-line`) the bare paste line(s).
 
     Returns 0, or 2 after reporting a PageError with nothing on stdout.
     """
     if mode == 'question':
         print(json.dumps(question_data(data), sort_keys=True))
+        return 0
+    if mode == 'question-unbound':
+        value = question_data(data)
+        value.pop('compatibility_paste', None)
+        print(json.dumps(value, sort_keys=True))
+        print('short replies are not enabled: pass --session <your session id> (not auto) to render this decision for a short reply', file=sys.stderr)
         return 0
     if mode == "json":
         print(json.dumps(data, sort_keys=True))

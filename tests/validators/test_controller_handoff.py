@@ -544,7 +544,7 @@ def ownership_prefilter_legacy(controller, monkeypatch):
     approvals.write_text(json.dumps(spec), encoding='utf-8')
     session = 'unrelated-legacy-fixture-session'
     legacy.capture(session, '/implement v0.4', at=0.0)
-    rendered = legacy.run('record', 'render', '--minor', 'v0.4', '--session', session,
+    rendered = legacy.run('record', 'render', '--code-line', '--minor', 'v0.4', '--session', session,
                           '--approvals', str(approvals))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     legacy.capture(session, rendered.stdout.splitlines()[0])

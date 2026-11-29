@@ -112,7 +112,7 @@ def _render(capsys, case, **kwargs):
     rc, out, err = _cli(
         capsys,
         "record",
-        "render",
+        "render", "--code-line",
         "--action",
         "supplement-scope",
         *_args(case, **kwargs),
@@ -268,7 +268,7 @@ def test_unknown_member_and_empty_gap_are_refused(derived_case, capsys):
     rc, out, err = _cli(
         capsys,
         "record",
-        "render",
+        "render", "--code-line",
         "--action",
         "supplement-scope",
         "--minor",
@@ -411,7 +411,7 @@ def test_amended_member_supplement_is_recorded_signed_and_preserved(tmp_path, mo
 
     assert status(fx.record()) == "unmet"
     argv = ["--minor", MINOR, "--member", version, "--merge", merge, "--session", SESSION]
-    rc, out, err = _cli(capsys, "record", "render", "--action", "supplement-scope", *argv)
+    rc, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "supplement-scope", *argv)
     assert rc == 0, out + err
     fx.capture(SESSION, out.splitlines()[0])
     rc, out, err = _cli(capsys, "record", "supplement-scope", *argv)

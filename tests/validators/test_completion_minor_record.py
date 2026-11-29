@@ -596,7 +596,7 @@ class Minor:
         return path
 
     def render(self, session: str, *args: str) -> subprocess.CompletedProcess:
-        return self.run("record", "render", "--minor", "v0.5", "--session", session, *args)
+        return self.run("record", "render", "--minor", "v0.5", "--session", session, *args, *([] if {"--question", "--page", "--json"} & set(args) else ["--code-line"]))
 
     def paste(self, session: str, *args: str) -> str:
         """The user's session holds the /implement request, then the exact rendered line."""
@@ -811,8 +811,8 @@ def test_malformed_minor_token_prints_usage_and_starts_nothing(minor: Minor, tok
 @pytest.mark.parametrize(
     "args",
     [
-        ("record", "render", "--session", SESSION),
-        ("record", "render", "docs/x.md", "--minor", "v0.5", "--session", SESSION),
+        ("record", "render", "--code-line", "--session", SESSION),
+        ("record", "render", "--code-line", "docs/x.md", "--minor", "v0.5", "--session", SESSION),
     ],
 )
 def test_record_needs_exactly_one_of_plan_and_minor(minor: Minor, args: tuple[str, ...]) -> None:
@@ -1085,7 +1085,7 @@ def test_a_minor_only_class_is_refused_in_a_per_plan_approval(minor: Minor) -> N
     # `archive-minor` and `minor-close-pr` are also a last plan's (completion contract,
     # "Single-plan carry and archive"); `gap-migration` stays a minor run's alone.
     spec.write_text(json.dumps({"classes": [{"class": "gap-migration", "bound": ["v0.5#WN-3"]}]}), encoding="utf-8")
-    result = minor.run("record", "render", f"{MINOR_DIR}/v0.5.2-alpha.md", "--session", SESSION, "--approvals", str(spec))
+    result = minor.run("record", "render", "--code-line", f"{MINOR_DIR}/v0.5.2-alpha.md", "--session", SESSION, "--approvals", str(spec))
     assert result.returncode == ck.EXIT_MALFORMED
     assert "belongs to a minor run" in result.stderr
 
@@ -1460,7 +1460,7 @@ def _schema1_record(minor: Minor, rel: str) -> dict:
         encoding="utf-8",
     )
     minor.capture(SESSION, f"/implement {rel}", at=0.0)
-    rendered = minor.run("record", "render", rel, "--session", SESSION, "--approvals", str(spec))
+    rendered = minor.run("record", "render", "--code-line", rel, "--session", SESSION, "--approvals", str(spec))
     assert rendered.returncode == 0, rendered.stderr
     minor.capture(SESSION, rendered.stdout.splitlines()[0])
     created = minor.run("record", "create", rel, "--session", SESSION, "--approvals", str(spec))
@@ -1579,7 +1579,7 @@ def test_a_per_plan_approval_for_a_version_the_minor_record_covers_is_refused(mi
         assert result.stdout.strip() == "BLOCKED: approval-not-covered (minor record v0.5 covers v0.5.2)"
     other = minor.plan("v0.4.9", "elsewhere", folder="docs/releases/v0/v0.4/plans")
     minor.commit("an older minor")
-    assert minor.run("record", "render", other, "--session", SESSION, "--approvals", str(spec)).returncode == 0
+    assert minor.run("record", "render", "--code-line", other, "--session", SESSION, "--approvals", str(spec)).returncode == 0
 
 
 @pytest.mark.parametrize(
@@ -1675,14 +1675,14 @@ def test_retiring_another_sessions_live_record_needs_the_users_paste(minor: Mino
     bare = minor.run("record", "retire", rel)
     assert bare.returncode == ck.EXIT_BLOCKED
     minor.capture("session-two", f"/implement {rel}", at=0.0)
-    rendered = minor.run("record", "render", rel, "--session", "session-two", "--action", "retire")
+    rendered = minor.run("record", "render", "--code-line", rel, "--session", "session-two", "--action", "retire")
     assert rendered.returncode == 0, rendered.stderr
     line = rendered.stdout.splitlines()[0]
     assert line.startswith("Retire /implement v0.5.2 (approval ")
     unpasted = minor.run("record", "retire", rel, "--session", "session-two")
     assert "reason: approval-not-captured" in unpasted.stdout
-    minor.run("record", "render", rel, "--session", "session-two", "--action", "retire")
-    rendered = minor.run("record", "render", rel, "--session", "session-two", "--action", "retire")
+    minor.run("record", "render", "--code-line", rel, "--session", "session-two", "--action", "retire")
+    rendered = minor.run("record", "render", "--code-line", rel, "--session", "session-two", "--action", "retire")
     minor.capture("session-two", rendered.stdout.splitlines()[0])
     retired = minor.run("record", "retire", rel, "--session", "session-two")
     assert retired.returncode == 0 and retired.stdout.strip() == f"RETIRED {rel}"
@@ -2219,7 +2219,7 @@ def test_add_class_accepts_only_an_addable_class_on_a_minor_record(minor: Minor)
     assert wrong.returncode == ck.EXIT_MALFORMED and "--class must be one of archive-member" in wrong.stderr
     stray = minor.render(SESSION, "--action", "pause", "--class", "archive-member")
     assert stray.returncode == ck.EXIT_MALFORMED and "--class requires --action add-class" in stray.stderr
-    plan = minor.run("record", "render", f"{MINOR_DIR}/v0.5.2-alpha.md", "--session", SESSION, *ADD)
+    plan = minor.run("record", "render", "--code-line", f"{MINOR_DIR}/v0.5.2-alpha.md", "--session", SESSION, *ADD)
     assert plan.returncode == ck.EXIT_MALFORMED and "require --minor" in plan.stderr
     record = minor.record()
     record["approvals"]["classes"] = [c for c in record["approvals"]["classes"] if c["class"] != "archive-minor"]
@@ -2231,7 +2231,7 @@ def test_add_class_accepts_only_an_addable_class_on_a_minor_record(minor: Minor)
 def test_archive_member_is_a_minor_run_class_only(minor: Minor) -> None:
     spec = minor.tmp / "plan-approvals.json"
     spec.write_text(json.dumps({"classes": [{"class": "push-merge"}, {"class": "archive-member"}]}), encoding="utf-8")
-    result = minor.run("record", "render", f"{MINOR_DIR}/v0.5.2-alpha.md", "--session", SESSION, "--approvals", str(spec))
+    result = minor.run("record", "render", "--code-line", f"{MINOR_DIR}/v0.5.2-alpha.md", "--session", SESSION, "--approvals", str(spec))
     assert result.returncode == ck.EXIT_MALFORMED and "belongs to a minor run" in result.stderr
     approvals = str(minor.approvals({"class": "archive-member"}))
     minor.paste(SESSION, "--approvals", approvals)

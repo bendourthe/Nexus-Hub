@@ -3587,7 +3587,7 @@ def cmd_record_render(args: argparse.Namespace) -> int:
 
 def emit_approval(data: dict, mode: str, pending: dict) -> int:
     """Describe the actual selected evidence source without claiming a host callback."""
-    if mode == 'question' and pending.get('transcript_source') is not None:
+    if mode in ('question', 'question-unbound') and pending.get('transcript_source') is not None:
         value = approval_page.question_data(data)
         value['capture'].update({'source': 'codex-host-transcript', 'requires_genuine_prompt_submit': False,
                                 'requires_genuine_transcript_user_event': True,
@@ -3598,16 +3598,24 @@ def emit_approval(data: dict, mode: str, pending: dict) -> int:
 
 
 def render_mode(args: argparse.Namespace) -> str:
-    if getattr(args, "question", False):
-        if args.json or args.page:
-            raise Malformed("--question cannot be combined with --json or --page")
-        if args.session == "auto":
-            raise Malformed("--question needs an explicit bound session")
-        return "question"
-    """`record render` prints JSON, the plain-language page, or the bare paste line(s)."""
-    if args.json and args.page:
-        raise Malformed("choose one of --json and --page")
-    return "json" if args.json else "page" if args.page else "lines"
+    """`record render` prints the short-reply question by default (plan v4.15.10 phase 1).
+
+    `--json` and `--page` keep their output; `--code-line` is the only way to print
+    the legacy paste line(s). `--question` is accepted and equals the default. With
+    `--session auto` the question prints without enabling short replies.
+    """
+    chosen = [flag for flag in ("json", "page", "code_line") if getattr(args, flag, False)]
+    if len(chosen) > 1:
+        raise Malformed("choose one of --json, --page and --code-line")
+    if getattr(args, "question", False) and chosen:
+        raise Malformed("--question cannot be combined with --json, --page or --code-line")
+    if args.json:
+        return "json"
+    if args.page:
+        return "page"
+    if getattr(args, "code_line", False):
+        return "lines"
+    return "question-unbound" if args.session in (None, "auto") else "question"
 
 
 def cmd_record_create(args: argparse.Namespace) -> int:
@@ -4291,7 +4299,8 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--gap", help="with defer-t027-unmeasured: the exact new DF gap id")
     render.add_argument("--authority", help="with supplement-v415-authority: one fixed-kind exact payload JSON file")
     render.add_argument("--json", action="store_true", help="print the canonical page data")
-    render.add_argument('--question', action='store_true', help='print an honest concise question and captured short-reply fallback')
+    render.add_argument('--question', action='store_true', help='print the short-reply question (the default; accepted for compatibility)')
+    render.add_argument('--code-line', dest='code_line', action='store_true', help='print the legacy whole-message paste line(s) instead of the question')
     render.add_argument('--host-transcript', help='explicitly bind this new round to the canonical current-session Codex transcript')
     render.add_argument(
         "--page", action="store_true", help="print the plain-language approval page"

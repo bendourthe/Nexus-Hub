@@ -554,7 +554,7 @@ def test_correct_read_blocks_permit_member_paths_and_keeps_history_append_only(p
 def test_correct_read_never_renders_a_schema_one_approval(parallel: Walk) -> None:
     before = parallel.record_path().read_bytes()
     for args in (("--action", "correct-read"), ("--path", SHARED)):
-        result = parallel.run("record", "render", PLAN, "--session", SESSION, *args)
+        result = parallel.run("record", "render", PLAN, "--session", SESSION, *args, *([] if {"--question", "--page", "--json"} & set(args) else ["--code-line"]))
         assert result.returncode == 2 and "require --minor" in result.stderr, result.stderr
     absent = parallel.run("record", "correct-read", "--member", "v0.5.10", "--session", SESSION, "--path", SHARED)
     assert absent.returncode == 2 and "--minor" in absent.stderr
@@ -777,7 +777,7 @@ def test_withdraw_renders_one_question_and_page(parallel: Walk) -> None:
 
 def test_withdraw_never_renders_a_schema_one_approval(parallel: Walk) -> None:
     before = parallel.record_path().read_bytes()
-    result = parallel.run("record", "render", PLAN, "--session", SESSION, "--action", "withdraw-implementation")
+    result = parallel.run("record", "render", "--code-line", PLAN, "--session", SESSION, "--action", "withdraw-implementation")
     assert result.returncode == 2 and "requires --minor" in result.stderr, result.stderr
     absent = parallel.run("record", "withdraw-implementation", "--member", "v0.5.10", "--session", SESSION)
     assert absent.returncode == 2 and "--minor" in absent.stderr

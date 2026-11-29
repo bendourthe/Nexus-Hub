@@ -158,7 +158,7 @@ class ExecutionMinor(Minor):
         return path
 
     def render(self, session, *args):
-        return self.run("record", "render", "--minor", TOKEN, "--session", session, *args)
+        return self.run("record", "render", "--minor", TOKEN, "--session", session, *args, *([] if {"--question", "--page", "--json"} & set(args) else ["--code-line"]))
 
     def paste(self, session, *args):
         self.capture(session, "/implement v4.15", at=0.0)
@@ -1268,7 +1268,7 @@ def test_withdraw_amendment_member_without_a_capture_burns_nothing(execution):
                             "--member", "v4.15.5")
     assert refused.returncode != 0 and execution.record_path().read_bytes() == before
     # An original member of the run is not an amendment member and is never admitted here.
-    unknown = execution.run("record", "render", "--minor", TOKEN, "--session", SESSION, "--action",
+    unknown = execution.run("record", "render", "--code-line", "--minor", TOKEN, "--session", SESSION, "--action",
                             "withdraw-implementation", "--member", "v4.15.1")
     assert unknown.returncode != 0 and "withdraw-not-admitted" in unknown.stdout + unknown.stderr
 

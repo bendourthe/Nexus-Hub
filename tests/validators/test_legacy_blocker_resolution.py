@@ -65,7 +65,7 @@ def _evidence_args(*paths: str) -> list[str]:
 def _render(fx: Fixture, blocker: int = 0, *paths: str):
     return fx.run(
         "record",
-        "render",
+        "render", "--code-line",
         PLAN_REL,
         "--session",
         SESSION,
@@ -381,7 +381,7 @@ def test_evidence_is_required_and_bounded(run):
     _block(run)
     missing = run.run(
         "record",
-        "render",
+        "render", "--code-line",
         PLAN_REL,
         "--session",
         SESSION,
