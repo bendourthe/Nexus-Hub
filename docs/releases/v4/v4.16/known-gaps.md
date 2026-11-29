@@ -12,7 +12,7 @@
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 21 | 0 |
-| Bugs / regressions (BG) | 1 | 6 |
+| Bugs / regressions (BG) | 1 | 8 |
 | Warnings (WN) | 16 | 0 |
 | Missing tests / coverage gaps (MT) | 3 | 0 |
 | Quality-gate gaps (QG) | 1 | 0 |
@@ -367,6 +367,42 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+#### BG-17: A conditional outcome cannot verify after the consumer rewrites its integration history
+
+**Source phase**: 2026-11-28 attempt to close the Nexus-AI v2.16 minor record (observed downstream, not fixed).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-15 and BG-16.
+
+**Reason**: `scripts/check_plan_completion.py::conditional_request` requires the signed `merge` commit to be an ancestor of the remote target tip. Nexus-AI rewrote `develop` after the v2.16.0 merge (same trees and dates, new hashes), so the PR #140 merge `42a4406d` is now `79d06f3e` and is no longer on `develop`. The check fails with `conditional outcome merge ancestry cannot be verified`, and the record reads `INCOMPLETE` although the merged content is unchanged.
+
+**Owner**: catalog maintainer. **Severity**: medium - a consumer's history rewrite permanently strands a finished minor. **Status**: resolved.
+
+**Suggested next step**: the owner-approved design. When the signed merge is not an ancestor of the target tip, `conditional_request` accepts its faithful twin: exactly one commit reachable from the tip with the same tree, author and committer (names, emails and dates), full message and ordered parent trees. Zero or several matches still fail, and the twin becomes the baseline for later approved merges.
+
+**Known limit**: the protected-input and evidence checks still read the signed start, head and merge objects, so a clone that never fetched the pre-rewrite commits still fails. GitHub keeps them reachable under the pull-request refs.
+
+**Acceptance**: the Nexus-AI v2.16 record verifies its conditional outcome on rewritten `develop`; a twin with an edited message or swapped parents, a twin off the target branch, and two matching twins are all refused.
+
+**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py -k "twin or rewritten"`
+
+#### BG-16: A completed minor record cannot be written once its controller worktree is removed
+
+**Source phase**: 2026-11-28 attempt to answer the Nexus-AI v2.16 minor record's blocker with v4.15.12 (observed downstream, not fixed).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-15.
+
+**Reason**: BG-14 lets a completed minor record verify from any checkout that shares its git directory once its controller worktree is removed, but only on the read path. The record-write lock, `scripts/check_plan_completion.py::minor_lease`, still calls `require_controller` with no exception, so every write to such a record is refused with `BLOCKED: controller-mismatch`. With BG-15 the Nexus-AI v2.16 blocker can be rendered from another session, but `record answer` stops at this lock, because cleanup removed the `Nexus-AI-controller` worktree after the release.
+
+**Owner**: catalog maintainer. **Severity**: medium - a finished minor whose controller was cleaned up stays blocked, and no command can close the blocker. **Status**: resolved.
+
+**Suggested next step**: apply the BG-14 retired-controller rule in `minor_lease` for a completed record, keeping the command's own signature check as the authority.
+
+**Acceptance**: from the main checkout, a completed record's blocker can be answered after its controller worktree is removed; a live record still refuses writes, and a `completed` stamp added without the key is still refused with no write.
+
+**Proving command**: `python -m pytest -q tests/validators/test_controller_handoff.py -k controller_worktree_is_removed`
+
+**Resolution**: `minor_lease` accepts `controller-mismatch` when `_retired_controller_ok` holds (the record is completed, shares the git directory, and its controller path no longer exists). The lock is only a first gate: `completed` is a signed minor field, so each command's `_verified` still refuses a forged stamp. Tests in `tests/validators/test_controller_handoff.py`: `test_completed_record_blocker_is_answerable_after_its_controller_worktree_is_removed` (failed with `BLOCKED: controller-mismatch` before the change), `test_live_record_write_lock_still_refuses_after_its_controller_worktree_is_removed` and `test_forged_completion_stamp_does_not_release_a_removed_controller`.
 
 #### BG-15: A blocker on a completed minor record cannot be closed once its owning session is gone
 
