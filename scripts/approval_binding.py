@@ -2212,6 +2212,135 @@ def validate_policy(value: object) -> dict:
     return {'corrections': value.get('corrections'), 'planned_actions': actions, 'correction_paths': correction_paths}
 
 
+# --------------------------------------------------------------------------- approval-mode authority
+# One function decides ask, proceed or stop for an approval action from the generated table
+# (APPROVAL_MODE_TABLE, owned by docs/policy/approval-modes.json). The strictest of the action
+# row, the blocker-category row, the mode copied into the signed run record and the current
+# mode wins (`stop` over `ask` over `proceed`). Full access is an input to the existing
+# correction policy, not a second gate: in `manual` the table says `ask` even in full access.
+
+_STRICT = {'proceed': 0, 'ask': 1, 'stop': 2}
+ABOVE_BASELINE_CLASSES = frozenset({'spend', 'unattended-with-bypass', 'defer-gaps', 'carry-gaps',
+                                    'gap-migration', 'archive-minor', 'minor-close-pr'})
+
+
+class Decision(dict):
+    """`result` is ask, proceed or stop; `reason` is a fixed id; `mode` is the governing mode."""
+
+    @property
+    def result(self) -> str:
+        return self['result']
+
+    @property
+    def reason(self) -> str:
+        return self['reason']
+
+    @property
+    def mode(self) -> str:
+        return self['mode']
+
+
+def _strictest(*values: str) -> str:
+    return max(values, key=_STRICT.__getitem__)
+
+
+def _cell(row: dict, mode: str, holds: bool | None) -> tuple[str, bool]:
+    """The row's value for a mode, and whether an unmet condition decided it."""
+    value = row[mode]
+    if 'condition' not in row or holds is True:
+        return value, False
+    fallback = row.get('otherwise', {}).get(mode)
+    if fallback is None:
+        fallback = value if value != 'proceed' else ('stop' if mode == 'full-auto' else 'ask')
+    return _strictest(value, fallback), True
+
+
+def mode_from_record(record: dict) -> str | None:
+    """The mode copied into a signed run record at `record create`, or None for an older record."""
+    stored = (record.get('approvals') or {}).get('approval_mode')
+    value = stored.get('value') if isinstance(stored, dict) else None
+    return value if value in ('manual', 'auto', 'full-auto') else None
+
+
+def no_user_pause(record: dict) -> bool:
+    """A pause the user recorded is never undone by a mode; an agent-made pause may be."""
+    pause = record.get('pause')
+    return pause is None or (isinstance(pause, dict) and pause.get('origin') == 'mode-authorized')
+
+
+def paths_within(paths: object, approved: object) -> bool | None:
+    """True when every requested path is already approved; None when either side cannot be read."""
+    if (not isinstance(paths, (list, tuple, set)) or not paths or not isinstance(approved, (list, tuple, set))
+            or not all(isinstance(item, str) for item in (*paths, *approved))):
+        return None
+    return set(paths) <= set(approved)
+
+
+def named_in_plan(record: dict, approval_class: str, paths: object) -> bool | None:
+    """True when the approved plan named this action with exact literal paths that cover the request."""
+    try:
+        policy = validate_policy((record.get('approvals') or {}).get('autonomy_policy') or {})
+    except ValueError:
+        return None
+    planned = [item for item in policy['planned_actions'] if item['class'] == approval_class]
+    if not planned:
+        return False
+    if not isinstance(paths, (list, tuple)) or not paths or not all(isinstance(path, str) for path in paths):
+        return None
+    return set(paths) <= {path for item in planned for path in item['paths']}
+
+
+def baseline_limits_only(classes: object) -> bool | None:
+    """True when the plan declares no approval class beyond the catalog baseline."""
+    if not isinstance(classes, (list, tuple, set)) or not all(isinstance(item, str) for item in classes):
+        return None
+    return not (set(classes) & ABOVE_BASELINE_CLASSES)
+
+
+def authority(action: str, record: dict | None, facts: dict | None = None, *, category: str | None = None,
+              host: str | None = None, env: dict | None = None, mode: object = None) -> Decision:
+    """Decide ask, proceed or stop for `action` (and its blocker `category`, when it answers one).
+
+    `facts` maps condition ids to True, False or None (None cannot be evaluated and falls to the
+    stricter result). `mode` lets a caller pass an already-read `approval_mode.Mode`.
+    """
+    facts = facts or {}
+    table = APPROVAL_MODE_TABLE
+    if mode is None:
+        try:
+            import approval_mode  # installed as a sibling in ~/.nexus-hub/scripts/
+            mode = approval_mode.effective(host, os.environ if env is None else env)
+        except Exception:  # noqa: BLE001 - an unprovable mode is manual, never a crash
+            mode = None
+    current = getattr(mode, 'value', None)
+    proven = current in ('manual', 'auto', 'full-auto')
+    modes = [current if proven else table['fallback']]
+    stored = mode_from_record(record or {})
+    if stored is not None:
+        modes.append(stored)
+    row = table['actions'].get(action)
+    cat = table['categories'].get(category) if category else None
+    if row is None or (category and cat is None):
+        return Decision(result='ask', reason='unknown-action' if row is None else 'unknown-category', mode=modes[0])
+    cells = []
+    for item in modes:
+        for label, source in (('action', row), ('category', cat)):
+            if source is not None:
+                holds = facts.get(source['condition']) if 'condition' in source else None
+                value, unmet = _cell(source, item, holds)
+                cells.append((value, f"{label}-condition-unmet:{source['condition']}" if unmet else f'{label}-table', item))
+    result = _strictest(*(cell[0] for cell in cells))
+    _, reason, governing = next(cell for cell in cells if cell[0] == result)
+    if not proven:
+        reason = 'mode-not-proven'  # the table already ran as manual; say why
+    return Decision(result=result, reason=reason, mode=governing)
+
+
+def stop_lines(kind: str, name: str, why: str, command: str) -> tuple[str, str, str]:
+    """The three lines every stop prints: the limit or action, why the rule exists, the continue command."""
+    return (f'STOPPED: {kind} ({name})', why, command)
+
+
 def blocker_fingerprint(entry: dict) -> str:
     return hashlib.sha256(canonical({key: entry.get(key) for key in
         ('category', 'version', 'approval_class', 'request', 'purpose', 'why', 'evidence')})).hexdigest()

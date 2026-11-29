@@ -9302,6 +9302,7 @@ def cmd_check_minor(ck: ModuleType, args: argparse.Namespace) -> int:
     verdict = check_minor(ck, rctx, args.minor, args.session)
     for notice in [*verdict.notices, *rctx.notices]:
         print(f"notice: {notice}", file=sys.stderr)
+    ck.mode_notice(verdict.record)
     # Additive: the verdict line, exit code and predicate lines are unchanged; actions come last.
     actions = idle_actions(ck, rctx, args.minor, verdict.record) if verdict.line.startswith("INCOMPLETE") else []
     print(verdict.line)

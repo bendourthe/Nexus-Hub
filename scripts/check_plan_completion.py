@@ -2966,6 +2966,31 @@ def verdict(
     return line, EXIT_COMPLETE, results, state
 
 
+def mode_notice(record: dict | None) -> None:
+    """One stderr line with the effective approval mode, its reason and the mode stored in the record.
+
+    Printed only once a mode file exists or a record carries a mode, so a machine that never set a mode
+    sees the same output as before. It decides nothing; the table and `authority` do.
+    """
+    try:
+        import approval_mode  # installed as a sibling in ~/.nexus-hub/scripts/
+
+        home = os.environ.get('NEXUS_HUB_HOME')
+        env = dict(os.environ)
+        if not home:
+            env['NEXUS_HUB_HOME'] = str(_runs_dir().parent)
+        mode = approval_mode.effective('claude' if os.environ.get('CLAUDECODE') else None, env)
+    except Exception:  # noqa: BLE001 - a notice must never change a verdict
+        return
+    stored = approval_binding.mode_from_record(record or {})
+    if mode.reason == 'absent' and stored is None:
+        return
+    print(
+        f"notice: approval mode {mode.value} ({mode.reason}); run record mode {stored or 'not recorded'}",
+        file=sys.stderr,
+    )
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     ctx = Context(args.plan, Budget(BUDGET_SECONDS))
     line, code, results, state = verdict(ctx, args.session)
@@ -2974,6 +2999,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         mark_completed(ctx, record, line.split()[3] if len(line.split()) > 3 else "-")
     for notice in [*state.notices, *ctx.notices]:
         print(f"notice: {notice}", file=sys.stderr)
+    mode_notice(record)
     print(line)
     if args.json:
         print(
