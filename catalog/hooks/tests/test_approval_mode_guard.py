@@ -188,3 +188,77 @@ def test_the_guard_ignores_disable_switches(run) -> None:
         "NEXUS_HOOK_PROFILE": "minimal",
     }
     assert run(_bash("nexus-hub settings set approvals auto"), None, env)[0] == 2
+
+
+# --------------------------------------------------------------------------- registration
+
+_SETTINGS = _HOOKS_DIR / "settings.json"
+# Tool names that edit files, search, or call a connector. Everything else a shell guard
+# lists next to `Bash` is a shell tool (its payload carries a `command`).
+_NOT_SHELL = {"Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Grep", "Glob"}
+
+
+def _pre_tool_use_groups() -> list[tuple[str, set[str]]]:
+    settings = json.loads(_SETTINGS.read_text(encoding="utf-8"))
+    pairs = []
+    for group in settings["hooks"]["PreToolUse"]:
+        tokens = {t.strip() for t in group.get("matcher", "").split("|") if t.strip()}
+        for handler in group["hooks"]:
+            script = handler["command"].split()[-1].rsplit("/", 1)[-1]
+            pairs.append((script, tokens))
+    return pairs
+
+
+def _shell_tools_other_guards_cover() -> set[str]:
+    """Derived from settings.json: tokens of any other hook whose matcher includes Bash."""
+    found: set[str] = set()
+    for script, tokens in _pre_tool_use_groups():
+        if script == "approval-mode-guard.sh" or "Bash" not in tokens:
+            continue
+        found |= {t for t in tokens if t not in _NOT_SHELL and not t.startswith("mcp__")}
+    return found
+
+
+def test_the_registration_covers_every_shell_tool_another_guard_covers() -> None:
+    shell_tools = _shell_tools_other_guards_cover()
+    assert {"Bash"} <= shell_tools, "the derivation found no shell tool at all"
+    guard_tools = set().union(
+        *(t for s, t in _pre_tool_use_groups() if s == "approval-mode-guard.sh")
+    )
+    assert shell_tools <= guard_tools, (
+        "approval-mode-guard.sh is not registered for: "
+        + ", ".join(sorted(shell_tools - guard_tools))
+    )
+
+
+def test_the_guard_still_inspects_edit_tools() -> None:
+    guard_tools = set().union(
+        *(t for s, t in _pre_tool_use_groups() if s == "approval-mode-guard.sh")
+    )
+    assert {"Write", "Edit", "MultiEdit", "NotebookEdit"} <= guard_tools
+
+
+@pytest.mark.parametrize("command", _BLOCKED_COMMANDS[:6])
+def test_a_powershell_tool_call_is_blocked_like_a_bash_call(run, command) -> None:
+    payload = {"tool_name": "PowerShell", "tool_input": {"command": command}}
+    code, err = run(payload, "bypassPermissions")
+    assert code == 2 and "approval-mode-guard" in err and "BLOCKED" in err, (command, err)
+
+
+def test_codex_keeps_its_registration_of_the_guard() -> None:
+    import sys
+
+    sys.path.insert(0, str(_HOOKS_DIR.parents[1] / "scripts" / "lib" / "integrations"))
+    sys.path.insert(0, str(_HOOKS_DIR.parents[1] / "scripts" / "lib"))
+    from integrations._codex_native import build_hook_entries
+
+    events, scripts, _skipped = build_hook_entries(
+        json.loads(_SETTINGS.read_text(encoding="utf-8")), _HOOKS_DIR, "~/.codex/hooks"
+    )
+    groups = [
+        g
+        for g in events.get("PreToolUse", [])
+        if any("approval-mode-guard" in h["command"] for h in g["hooks"])
+    ]
+    assert groups and "approval-mode-guard.ps1" in scripts
+    assert "Bash" in {t for g in groups for t in g.get("matcher", "").split("|")}

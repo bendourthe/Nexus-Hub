@@ -4458,18 +4458,18 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: keep a list of retired hook names with the version that deleted each, and have the installer remove a registration only when it names one of them and the command path is under the Nexus-Hub hooks folder, so a user's own hook is never touched. Add a test with a stale registration next to a user-owned one.
 
-
-#### DF-105: The approval-mode guard is not registered for the PowerShell tool
+#### DF-106: The mode seal treats the guard as registered without reading the host settings
 
 **Source phase**: v4.15.10
 
 **Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
 
-**Reason**: found in the live proof (`v4.15.10-approval-modes-proof.md`, record c). `catalog/hooks/settings.json` registers `approval-mode-guard.sh` on `Write|Edit|MultiEdit|NotebookEdit|Bash`. The other shell guards (`git-guardrails.sh`, `console-window-guard.py`, `worktree-policy.sh`) use `Bash|PowerShell`. On Windows the agent's shell tool is `PowerShell`, so a headless Claude Code session changed the approval mode (`full-auto` to `manual`, with the derived host writes) through it and the guard never ran. The guard script already inspects the `command` field of any tool, so the omission is in the registration only. The Bash tool is blocked as designed.
+**Reason**: found while fixing DF-105. The seal module's `guard_registered` returns true when the host is in `guarded_hosts` and `approval-mode-guard` is not in `NEXUS_DISABLED_HOOKS`; it never reads `~/.claude/settings.json`. If the registration is missing, removed, or has a matcher that omits a shell tool, `full-auto` is still honored and the guard documentation still says the guard is in force. DF-105 was exactly that case.
 
-**Suggested next step**: add `PowerShell` to the matcher, add a test that every registration of the guard covers each shell tool the other shell guards cover, reinstall, and repeat record c of the proof. Until then, an agent on Windows can change the mode through the `PowerShell` tool.
+**Suggested next step**: have `guard_registered` read the host's hook registration and require the guard on every tool the other shell guards cover, falling back to `auto` (reason `no-guard`) when it cannot read the registration or does not find it. Add a test with a settings file that lacks the registration.
 
 ### Resolved
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+| DF-105 | The approval-mode guard was not registered for the PowerShell tool | v4.15.10 | `catalog/hooks/settings.json` now lists `PowerShell` in the guard's matcher; `test_approval_mode_guard.py` derives the shell tools every other guard covers and asserts the guard covers them, and a PowerShell tool call is blocked like a Bash call. Codex derives its registration from the same file and has no PowerShell tool name; Cursor, Antigravity and Copilot do not register this guard. |

@@ -3620,7 +3620,7 @@ def emit_approval(data: dict, mode: str, pending: dict) -> int:
 
 
 def render_mode(args: argparse.Namespace) -> str:
-    """`record render` prints the short-reply question by default (plan v4.15.10 phase 1).
+    """`record render` prints the short-reply question by default (approval-modes plan, phase 1).
 
     `--json` and `--page` keep their output; `--code-line` is the only way to print
     the legacy paste line(s). `--question` is accepted and equals the default. With
