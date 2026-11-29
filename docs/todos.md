@@ -801,7 +801,8 @@ Local feature implementation and qualification are complete: all 47 Linux full-p
 ## Queued work - v4.15.8 extension delivery
 
 - [ ] Implement the [v4.15.8 plan](releases/v4/v4.15/plans/v4.15.8-extension-delivery.md): phases 1 to 4 are complete locally (commits `2fbdd021d`, `06b7d886c`, `9b8671eb0`, `6cfec073c`) and the local release preparation (version surfaces, changelog, evidence, manifest) is committed on the branch. Tasks T001 to T019 are ticked in the plan (19 of 25); T020 to T025 are open.
-    - [ ] DF-88 to DF-91: Codex Refresh on build 26.1120.50957, unsent draft preservation, the History account boundary and the Codex Fast reader assumption.
+    - [x] DF-88: Codex build 26.1120.50957 and Claude Code 2.1.332 are qualified in extension 0.8.11 (applied to scratch copies of the real files; native host proof stays in DF-92).
+    - [ ] DF-89 to DF-91: unsent draft preservation, the History account boundary and the Codex Fast reader assumption.
     - [ ] DF-92: run the native host proof of T022 on a real host (maintainer step).
     - [ ] DF-93: installers still uninstall before force-install; unchanged by this plan.
     - [ ] Full local gate rerun (T023): the full local profile had 9 failures on the base commit and on this branch (see `v4.15.8-last-phase-evidence.md`); rerun on a quiet host.

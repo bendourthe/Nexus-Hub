@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 156
+**Open items**: 155
 
 ## v4.15.0
 
@@ -4011,23 +4011,13 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 6 | 0 |
+| Deferred (DF) | 5 | 1 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
 | Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
-
-#### DF-88: v4.15.8 Codex Refresh is not qualified for Codex build 26.1120.50957
-
-**Source phase**: v4.15.8 Phase 3, task T014 and Phase 5 native proof
-
-**Plan reference**: [v4.15.8 plan](plans/v4.15.8-extension-delivery.md)
-
-**Reason**: the reviewed adapter recipe targets Codex 26.1021.22027 and the installed build 26.1120.50957 is not matched, so targeted Refresh is unavailable there and shows the unavailable message. The maintainer chose to qualify no new build (decision D2). See `development/v4.15.8-extension-delivery/codex-feasibility.md`.
-
-**Suggested next step**: qualify the new build under a new scoped decision with a new two-attempt budget, or accept Refresh on qualified builds only.
 
 #### DF-89: v4.15.8 unsent draft is not preserved by Refresh
 
@@ -4083,6 +4073,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+| DF-88 | Codex Refresh is not qualified for Codex build 26.1120.50957 | v4.15.8 (extension 0.8.11) | The build now has its own qualified recipe (file hashes, anchors and names), applied to scratch copies of the real vendor files. Behavior in an installed host remains part of DF-92. |
 
 ## v4.15.9
 

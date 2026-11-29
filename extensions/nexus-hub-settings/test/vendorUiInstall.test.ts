@@ -79,7 +79,7 @@ describe("installVendorUi on an unverified Codex build", () => {
 
   it("preserves a new Claude build without treating the optional composer adapter as a failure", async () => {
     await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ publisher: "anthropic", name: "claude-code", version: UNVERIFIED }));
-    expect(UI_RECIPES.claude.version).not.toBe(UNVERIFIED);
+    expect(UI_RECIPES.claude.map((recipe) => recipe.version)).not.toContain(UNVERIFIED);
     const before = await read("package.json");
     await expect(installVendorUi("claude", root, storage)).resolves.toEqual({changed: false, receipt: "", menuOnly: true});
     expect(await read("package.json")).toBe(before);
