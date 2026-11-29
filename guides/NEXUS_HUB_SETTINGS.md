@@ -46,7 +46,7 @@ If you choose High effort and Full auto through the CLI, the intended result per
 | Tool | Intended result | Today |
 |---|---|---|
 | Claude Code CLI | High effort, `bypassPermissions` | Settable |
-| Claude Code in VS Code | `bypassPermissions`, unless a remembered mode is reported as a note | Posture cell not settable yet: needs a manual observation in a VS Code window |
+| Claude Code in VS Code | `bypassPermissions` in `~/.claude/settings.json`, which VS Code honors only after you turn on "Allow dangerously skip permissions" yourself; Nexus-Hub never sets that toggle. An existing `claudeCode.initialPermissionMode` value, or a mode you picked in the indicator, outranks `defaultMode` | Posture cell not settable yet: needs a manual observation in a VS Code window |
 | Codex | High reasoning effort, approval `never`, sandbox `workspace-write` | Settable |
 | VS Code Copilot Chat | No tool-approval prompts | Not settable yet: needs a manual observation in a VS Code window |
 | Copilot CLI | High effort, with `--yolo` accepted | Not settable yet: Copilot CLI was not available to observe |
