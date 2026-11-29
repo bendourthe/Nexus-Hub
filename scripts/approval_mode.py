@@ -34,7 +34,7 @@ import approval_binding
 SCHEMA_VERSION = 1
 MODES = ("manual", "auto", "full-auto")
 FILE_NAME = "approvals.json"
-COUNTER_NAME = "approvals-counter.json"
+COUNTER_NAME = "approvals-counter.dat"
 GUARD_HOOK = "approval-mode-guard"
 FIELDS = {"schema_version", "mode", "counter", "written_at", "seal"}
 

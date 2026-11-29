@@ -91,7 +91,7 @@ _BLOCKED_COMMANDS = [
     f"mv {_HOME}/approvals.json /tmp/x",
     f"sed -i s/auto/full-auto/ {_HOME}/approvals.json",
     f"Remove-Item {_HOME}/settings-panel-token.json",
-    f"python -c \"open('{_HOME}/approvals-counter.json', 'w').write('{{}}')\"",
+    f"python -c \"open('{_HOME}/approvals-counter.dat', 'w').write('{{}}')\"",
     "NEXUS_SETTINGS_PANEL_NONCE=abcdefghijklmnopqrstuvwxyz0123456789 nexus-hub settings set effort high",
 ]
 
@@ -133,7 +133,7 @@ def test_look_alike_commands_pass(run, command) -> None:
     "path",
     [
         f"{_HOME}/approvals.json",
-        f"{_HOME}/approvals-counter.json",
+        f"{_HOME}/approvals-counter.dat",
         f"{_HOME}/runs/.secret",
         f"{_HOME}/settings-panel-token.json",
     ],

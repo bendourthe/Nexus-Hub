@@ -9,7 +9,7 @@
 #     - runs `nexus-hub settings` or `nexus_hub_cli.py settings` with set, reset or
 #       remove-override for `approvals` or `posture`,
 #     - invokes approval_mode.py to write (init-default, .write(), an import),
-#     - changes approvals.json, approvals-counter.json, runs/.secret or
+#     - changes approvals.json, approvals-counter.dat, runs/.secret or
 #       settings-panel-token.json, or
 #     - sets NEXUS_SETTINGS_PANEL_NONCE.
 #   A file-write tool aimed at one of those files is blocked the same way.
@@ -78,7 +78,7 @@ if [ "$PARSED" = 0 ]; then COMMAND=$INPUT; fi
 
 _norm() { printf '%s' "${1//\\//}"; }
 
-PROTECTED='(approvals\.json|approvals-counter\.json|runs/\.secret|settings-panel-token\.json)'
+PROTECTED='(approvals\.json|approvals-counter.dat|runs/\.secret|settings-panel-token\.json)'
 MUTATION='(^|[^[:alnum:]_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^[:alnum:]_-]|$)'
 
 if [ -n "$COMMAND" ]; then
@@ -107,7 +107,7 @@ case "$TOOL_NAME" in
     if [ -n "$FILE_PATH" ]; then
       TARGET=$(_norm "$FILE_PATH")
       if grep -qiE '(^|/)runs/\.secret$' <<<"$TARGET" \
-        || { grep -qiE '(^|/)(approvals\.json|approvals-counter\.json|settings-panel-token\.json)$' <<<"$TARGET" \
+        || { grep -qiE '(^|/)(approvals\.json|approvals-counter.dat|settings-panel-token\.json)$' <<<"$TARGET" \
              && { grep -qiE '(^|/)\.nexus-hub/' <<<"$TARGET" \
                   || { [ -n "${NEXUS_HUB_HOME:-}" ] && case "$TARGET" in "$(_norm "$NEXUS_HUB_HOME")"/*) true ;; *) false ;; esac; }; }; }; then
         _block "refusing to write a file that holds the approval mode or its seal"

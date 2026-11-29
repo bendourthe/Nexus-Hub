@@ -6,7 +6,7 @@
     PreToolUse hook that blocks an agent tool call which changes the approval mode
     or writes the files that hold it: `nexus-hub settings set|reset|remove-override`
     for approvals or posture, a write through approval_mode.py, a change to
-    approvals.json, approvals-counter.json, runs/.secret or settings-panel-token.json,
+    approvals.json, approvals-counter.dat, runs/.secret or settings-panel-token.json,
     or setting NEXUS_SETTINGS_PANEL_NONCE. A file-write tool aimed at one of those
     files is blocked the same way.
 
@@ -63,7 +63,7 @@ if (-not $parsed) { $command = $inputText }
 
 function Get-Slashed { param([string]$Value) return ($Value -replace '\\', '/') }
 
-$protected = '(approvals\.json|approvals-counter\.json|runs/\.secret|settings-panel-token\.json)'
+$protected = '(approvals\.json|approvals-counter.dat|runs/\.secret|settings-panel-token\.json)'
 $mutation = '(^|[^A-Za-z0-9_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^A-Za-z0-9_-]|$)'
 
 if ($command) {
@@ -89,7 +89,7 @@ if (($writeTools -contains $toolName) -and $filePath) {
     $target = Get-Slashed $filePath
     $hubHome = if ($env:NEXUS_HUB_HOME) { (Get-Slashed $env:NEXUS_HUB_HOME) } else { $null }
     $inHome = ($target -match '(^|/)\.nexus-hub/') -or ($hubHome -and $target.StartsWith("$hubHome/", [System.StringComparison]::OrdinalIgnoreCase))
-    if (($target -match '(^|/)runs/\.secret$') -or (($target -match '(^|/)(approvals\.json|approvals-counter\.json|settings-panel-token\.json)$') -and $inHome)) {
+    if (($target -match '(^|/)runs/\.secret$') -or (($target -match '(^|/)(approvals\.json|approvals-counter.dat|settings-panel-token\.json)$') -and $inHome)) {
         Stop-Blocked "refusing to write a file that holds the approval mode or its seal"
     }
 }
