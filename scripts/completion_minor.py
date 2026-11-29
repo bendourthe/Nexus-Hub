@@ -2234,6 +2234,9 @@ def cmd_record_answer(ck: ModuleType, args: argparse.Namespace) -> int:
     record = _record_for_action(ck, rctx, token, "answer", args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, token, args, record, "answer")
+    if routed is not None:
+        return routed
     page = answer_page(ck, token, record, args.blocker, getattr(args, "member", None), rctx, getattr(args, "conditional_outcome", None))
     selected = record['blockers'][args.blocker]
     if (any(binding.get('blocker') == args.blocker for binding in record.get('approvals', {}).get('condition_probe_bindings', []))
@@ -2324,6 +2327,41 @@ def _mode_route_minor(ck: ModuleType, rctx: RepoContext, token: str, args: argpa
         return 0
     print(f"PAUSED minor {token} ({decision.mode} mode)" if action == 'pause' else f"RESUMED minor {token} session bound ({decision.mode} mode)")
     return 0
+
+
+# The proceed rows of these actions depend on a condition the checker cannot prove today (the evidence behind a
+# blocker answer, the approved write paths, the approved plan's literal actions). Each fact is left unevaluated,
+# so the table falls to its `otherwise` row: ask in auto, stop in full-auto, and ask for every unconditional row.
+_STOP_ONLY_FACTS = {
+    "answer": {},
+    "supplement-scope": {"paths-within-approved-write-paths": None},
+    "permit-outputs": {"paths-within-approved-write-paths": None},
+    "amend-minor": {"named-in-approved-plan": None},
+}
+
+
+def _mode_stop_route(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, record: dict,
+                     action: str) -> int | None:
+    """Print the mode's stop and return the blocked exit; None keeps the captured-answer flow unchanged."""
+    try:
+        category = None
+        if action == "answer":
+            category = record["blockers"][args.blocker]["category"]
+        pending = approval_binding.pending_path(ck._runs_dir(), _round_key(rctx, token)).exists()
+        kind, _decision, _mode = approval_binding.route_by_mode(
+            action, record, session=args.session, runs=ck._runs_dir(), text=getattr(args, "text", None),
+            pending_exists=pending, facts=_STOP_ONLY_FACTS[action], category=category)
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return None
+    if kind != "stop":
+        return None
+    for line in approval_binding.stop_lines(
+        "action", action, "This mode cannot confirm what this action needs, and it never asks.",
+        f"python ~/.nexus-hub/scripts/check_plan_completion.py record render --minor {token} --action {action} "
+        f"--session {args.session}  (or run: nexus-hub settings set approvals manual)",
+    ):
+        print(line)
+    return ck.EXIT_BLOCKED
 
 
 @minor_writer
@@ -5093,6 +5131,9 @@ def cmd_record_amend_minor(ck: ModuleType, args: argparse.Namespace) -> int:
     record = _record_for_add_class(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "amend-minor")
+    if routed is not None:
+        return routed
     page = amendment_page(ck, rctx, args.minor, record, args.amendment)
     # Verify before spending. The approval code is single-use, and this recheck used to run only
     # after it was spent, so a recheck that ran out of budget burned the approval and wrote
@@ -5542,6 +5583,9 @@ def cmd_record_supplement_scope(ck: ModuleType, args: argparse.Namespace) -> int
     record = _record_for_add_class(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "supplement-scope")
+    if routed is not None:
+        return routed
     page = supplement_scope_page(ck, rctx, args.minor, record, args.member, args.merge)
     consumed = _consume(ck, rctx, args.minor, "supplement-scope", page, args.session, record["session_id"])
     if isinstance(consumed, int):
@@ -6165,6 +6209,9 @@ def cmd_record_permit_outputs(ck: ModuleType, args: argparse.Namespace) -> int:
     record = _record_for_v415_permission(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "permit-outputs")
+    if routed is not None:
+        return routed
     try:
         value = json.loads(Path(args.outputs).read_text(encoding="utf-8"))
     except (OSError, ValueError):

@@ -2346,6 +2346,8 @@ def authority(action: str, record: dict | None, facts: dict | None = None, *, ca
                 value, unmet = _cell(source, item, holds)
                 cells.append((value, f"{label}-condition-unmet:{source['condition']}" if unmet else f'{label}-table', item))
     result = _strictest(*(cell[0] for cell in cells))
+    if result == 'stop' and modes[0] == 'manual':
+        result = 'ask'  # manual always asks; a stop belongs to a mode that is in force now, not only to the record's
     _, reason, governing = next(cell for cell in cells if cell[0] == result)
     if not proven:
         reason = 'mode-not-proven'  # the table already ran as manual; say why
@@ -2406,7 +2408,7 @@ def record_mode_authorization(record: dict, action: str, decision: dict, mode: o
 
 def route_by_mode(action: str, record: dict, *, session: str | None, runs: Path, text: str | None = None,
                   pending_exists: bool = False, env: dict | None = None, facts: dict | None = None,
-                  has_record: bool = True) -> tuple[str, Decision | None, object | None]:
+                  has_record: bool = True, category: str | None = None) -> tuple[str, Decision | None, object | None]:
     """Decide whether `pause` or `resume` follows the approval mode: ('skip'|'stop'|'proceed', decision, mode).
 
     `skip` means the captured-answer flow runs unchanged. It is returned for a runner-launched session,
@@ -2422,7 +2424,8 @@ def route_by_mode(action: str, record: dict, *, session: str | None, runs: Path,
         return skip
     try:
         mode = current_mode(env)
-        decision = mode_decision(action, record, {'no-user-pause': no_user_pause(record), **(facts or {})}, env=env, mode=mode)
+        decision = mode_decision(action, record, {'no-user-pause': no_user_pause(record), **(facts or {})},
+                                 category=category, env=env, mode=mode)
         if decision.result == 'stop':
             return ('stop', decision, mode)
         if decision.result != 'proceed':
