@@ -21,9 +21,26 @@
         "source": {"enum": ["sealed", "fallback"]},
         "reason": {"type": "string"},
         "label": {"type": "string"},
-        "derived_posture": {"enum": ["ask", "accept-edits", "full-auto"]},
+        "derived_posture": {"enum": ["ask", "accept-edits", "auto", "full-auto"]},
         "host_tools_match": {"type": "boolean"},
-        "text": {"type": "string"}
+        "text": {"type": "string"},
+        "tools": {
+          "type": "object",
+          "description": "What each tool surface gets for each mode, with the fallback the files force.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["tool", "surface", "requested", "effective", "label", "preferred_label", "fallback", "reason", "note"],
+              "properties": {
+                "tool": {"type": "string"}, "surface": {"type": "string"}, "requested": {"type": "string"},
+                "effective": {"type": "string"}, "label": {"type": "string"}, "preferred_label": {"type": "string"},
+                "fallback": {"type": "boolean"}, "reason": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]}
+              }
+            }
+          }
+        }
       }
     },
     "tools": {

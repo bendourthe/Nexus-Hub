@@ -112,7 +112,7 @@ export async function applyEditorWrites(
   for (const write of writes) {
     const previous = priorState(inspect(write.key));
     try {
-      await setGlobal(write.key, write.value);
+      await setGlobal(write.key, write.remove ? undefined : write.value);
     } catch (error) {
       throw new EditorWriteError(`VS Code refused to save ${write.key}: ${describe(error)}`, applied);
     }

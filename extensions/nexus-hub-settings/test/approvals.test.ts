@@ -43,7 +43,7 @@ describe("approvals view model", () => {
 
   it("reads a sealed Auto whose host tools were never set", () => {
     const view = approvalsView(report("auto"))!;
-    expect([view.value, view.fallback, view.hostToolsMatch, view.derivedPosture]).toEqual(["auto", false, false, "accept-edits"]);
+    expect([view.value, view.fallback, view.hostToolsMatch, view.derivedPosture]).toEqual(["auto", false, false, "auto"]);
     expect(view.text).toBe("Auto (host tools not yet set)");
   });
 
@@ -189,7 +189,7 @@ describe("approvals compact confirmation", () => {
     expect(confirm.confirmLabel).toBe("Apply");
     expect(confirm.tools.length).toBeGreaterThan(0);
     for (const tool of confirm.tools) { expect(tool.text.length).toBeLessThanOrEqual(60); expect(tool.text).not.toContain("\n"); }
-    expect(confirm.tools.some((tool) => tool.text === "full-auto")).toBe(true);
+    expect(confirm.tools.some((tool) => tool.text === "Bypass permissions")).toBe(true);
   });
 
   it("puts stops, the residual risk, and the raw lines in sections", () => {
@@ -290,8 +290,8 @@ describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () =>
 
   it("lists Claude Code in VS Code and Cursor as its own line", () => {
     const lines = approvalsView(report("auto"))!.options[1]!.toolLines;
-    expect(lines.some((line) => line.startsWith("Claude Code: posture becomes"))).toBe(true);
-    expect(lines.some((line) => line.startsWith("Claude Code in VS Code and Cursor: cannot be set"))).toBe(true);
+    expect(lines).toContain("Claude Code: Auto");
+    expect(lines.some((line) => line.startsWith("Claude Code in VS Code and Cursor: Auto"))).toBe(true);
   });
 
   it("shows Codex in VS Code as not settable with the plain reason", () => {

@@ -56,9 +56,24 @@ export interface ApprovalsReport {
   source: "sealed" | "fallback";
   reason: string;
   label: string;
-  derived_posture: "ask" | "accept-edits" | "full-auto";
+  derived_posture: "ask" | "accept-edits" | "auto" | "full-auto";
   host_tools_match: boolean;
   text: string;
+  /** What each tool surface gets for each mode, with the fallback the files force (engine 4.15.10 and later). */
+  tools?: Record<"manual" | "auto" | "full-auto", ModeChoice[]>;
+}
+
+/** One tool surface's own mode for a posture, and the reason it is not the preferred one. */
+export interface ModeChoice {
+  tool: string;
+  surface: string;
+  requested: string;
+  effective: string;
+  label: string;
+  preferred_label: string;
+  fallback: boolean;
+  reason: string | null;
+  note: string | null;
 }
 
 export interface ShowReport {
@@ -124,6 +139,9 @@ export interface EditorWrite {
   key: string;
   key_path: string[];
   value: unknown;
+  /** True when the mode is reached by leaving the key unset: the panel removes it. */
+  remove?: boolean;
+  mode?: ModeChoice;
   weakens_safety: boolean;
   takes_effect: string;
 }
@@ -164,6 +182,7 @@ export interface ActionDoc {
   confirmation?: { required: boolean; kind: string | null };
   results?: ActionResult[];
   editor_writes?: EditorWrite[];
+  modes?: ModeChoice[];
   editor_restores?: EditorRestore[];
   after?: ShowRecord[];
   ignored?: string[];

@@ -108,6 +108,8 @@ def test_catalog_is_not_empty_and_admits_only_proven_writes(catalog: dict) -> No
         "claude.effort.project", "claude.effort.project_local", "claude.effort.project_env", "claude.effort.project_local_env",
         "codex.effort.project", "codex.effort.profiles",
         "claude.effort.ultracode", "claude.effort.ultracode_project", "claude.effort.ultracode_project_local",
+        "claude-vscode.initial_permission_mode", "codex.approvals_reviewer", "cursor-cli.approval_mode",
+        "antigravity-cli.agent_mode", "antigravity-cli.tool_permission",
     } == set(admitted)
 
 

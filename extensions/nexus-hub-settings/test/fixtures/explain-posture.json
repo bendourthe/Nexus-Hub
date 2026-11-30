@@ -122,20 +122,23 @@
       "value_map": {
         "ask": "default",
         "accept-edits": "acceptEdits",
+        "auto": null,
         "full-auto": "bypassPermissions"
       },
       "takes_effect": "New sessions only.",
       "proven_versions": {},
       "weakens_safety": true,
       "weakening_values": [
+        "auto",
         "full-auto"
       ],
       "source": {
         "url": "https://code.claude.com/docs/en/vs-code",
-        "fetched": "2026-10-30"
+        "fetched": "2026-11-29"
       },
-      "admission": "not-settable",
-      "not_settable_reason": "No Proof Record: the effect is visible only in a VS Code window, and the manual observation has not been made.",
+      "admission": "admitted",
+      "proof": [],
+      "notes": "Admitted on the vendor documentation alone (fetched 2026-11-29, https://code.claude.com/docs/en/vs-code): the key accepts default, manual, acceptEdits, plan and bypassPermissions in user settings only, and does not accept auto. New conversations start from this key first, then the mode last picked in the indicator, then permissions.defaultMode, then the built-in default. Nexus Auto removes the key so VS Code falls through to the last pick or permissions.defaultMode (auto). The maintainer saw on 2026-11-29 that Manual changed no new conversation while this key was not written. A live check after a reinstall stays a maintainer step.",
       "override_layers": [
         {
           "kind": "remembered-ui",

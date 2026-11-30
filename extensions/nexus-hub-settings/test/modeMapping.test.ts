@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { buildArgs } from "../src/cliBridge";
+import { applyEditorWrites } from "../src/editorWrites";
+import type { EditorWrite, ModeChoice, ShowReport } from "../src/types";
+import { approvalsConfirmText, approvalsConfirmView, approvalsView, editorStateFor, modeText } from "../src/viewModel";
+import { approvalsReport, layers, showReport } from "./fixtures";
+import { stub } from "./vscode-stub";
+
+const TOGGLE = "claudeCode.allowDangerouslySkipPermissions";
+const KEY = "claudeCode.initialPermissionMode";
+
+function report(): ShowReport {
+  return { ...showReport(), approvals: approvalsReport("auto") };
+}
+
+function choice(over: Partial<ModeChoice>): ModeChoice {
+  return { tool: "claude", surface: "cli", requested: "full-auto", effective: "full-auto", label: "Bypass permissions", preferred_label: "Bypass permissions", fallback: false, reason: null, note: null, ...over };
+}
+
+describe("per-tool mode lines", () => {
+  it("shows each tool's own mode label for each Nexus mode", () => {
+    const view = approvalsView(report(), false)!;
+    const [manual, auto, full] = view.options;
+    expect(manual!.toolLines).toContain("Claude Code: Manual");
+    expect(manual!.toolLines).toContain("Codex: Ask for approval");
+    expect(auto!.toolLines).toContain("Claude Code: Auto");
+    expect(auto!.toolLines).toContain("Codex: Approve for me");
+    expect(full!.toolLines).toContain("Claude Code: Bypass permissions");
+    expect(full!.toolLines).toContain("Codex: Full access");
+  });
+
+  it("names the fallback and its short reason when the editor toggle is off", () => {
+    const lines = approvalsView(report(), false)!.options[2]!.toolLines;
+    expect(lines).toContain("Claude Code in VS Code and Cursor: Auto (Bypass permissions not enabled)");
+  });
+
+  it("keeps the full reason for the details link of the compact confirmation", () => {
+    const view = approvalsView(report(), false)!;
+    const confirm = approvalsConfirmView(view, "full-auto", []);
+    const row = confirm.tools.find((tool) => tool.name === "Claude Code in VS Code and Cursor")!;
+    expect(row.text).toBe("Auto (Bypass permissions not enabled)");
+    expect(row.more).toContain("Allow dangerously skip permissions");
+    expect(confirm.tools.find((tool) => tool.name === "Claude Code")!.text).toBe("Bypass permissions");
+    expect(approvalsConfirmText(view, "full-auto")).toContain("Allow dangerously skip permissions");
+  });
+
+  it("says what VS Code does when the Auto mode leaves its key unset", () => {
+    const lines = approvalsView(report(), false)!.options[1]!.toolLines;
+    expect(lines.some((line) => line.startsWith("Mode note: Claude Code in VS Code and Cursor:") && line.includes("last"))).toBe(true);
+  });
+
+  it("writes a fallback as the vendor label with the short reason", () => {
+    expect(modeText(choice({ fallback: true, label: "Auto", reason: "Bypass permissions is disabled: permissions.disableBypassPermissionsMode is set to disable in C:/x" }))).toBe("Auto (Bypass permissions is disabled)");
+    expect(modeText(choice({}))).toBe("Bypass permissions");
+  });
+
+  it("falls back to the old wording for an engine that sends no per-tool choices", () => {
+    const base = report();
+    delete base.approvals!.tools;
+    expect(approvalsView(base)!.options[1]!.toolLines.some((line) => line.endsWith("posture becomes auto"))).toBe(true);
+  });
+});
+
+describe("editor state for the engine", () => {
+  it("passes the bypass toggle only when the extension that owns it is installed", () => {
+    expect(editorStateFor((key) => layers(key, { registered: false }))).toEqual({});
+    expect(editorStateFor((key) => layers(key, { globalValue: true }))).toEqual({ [TOGGLE]: true });
+    expect(editorStateFor((key) => layers(key))).toEqual({ [TOGGLE]: false });
+  });
+
+  it("goes to a set as one argument and never to a reset", () => {
+    const state = { [TOGGLE]: true };
+    expect(buildArgs({ action: "set", control: "approvals", value: "auto", editorState: state })).toEqual(["settings", "set", "approvals", "auto", "--json", `--editor-state=${JSON.stringify(state)}`]);
+    expect(buildArgs({ action: "set", control: "approvals", value: "auto", editorState: {} })).toEqual(["settings", "set", "approvals", "auto", "--json"]);
+    expect(buildArgs({ action: "reset", control: "posture", editorState: state })).toEqual(["settings", "reset", "posture", "--json"]);
+  });
+});
+
+describe("removing an editor key", () => {
+  beforeEach(() => {
+    stub.reset();
+    stub.defaults[KEY] = "default";
+  });
+
+  it("leaves the key unset instead of writing a value, and records what was there", async () => {
+    stub.user[KEY] = "default";
+    const write: EditorWrite = { tool: "claude", write: "claude-vscode.initial_permission_mode", key: KEY, key_path: [KEY], value: null, remove: true, weakens_safety: true, takes_effect: "New sessions only." };
+    const seen: unknown[] = [];
+    await applyEditorWrites([write], async (_write, previous) => { seen.push(previous); });
+    expect(stub.user[KEY]).toBeUndefined();
+    expect(seen).toEqual([{ present: true, value: "default" }]);
+  });
+});

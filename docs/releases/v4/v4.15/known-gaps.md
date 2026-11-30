@@ -4482,7 +4482,27 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Reason**: official OpenAI documentation (fetched 2026-11-29) lists eight `chatgpt.*` keys for the IDE, none about approvals, sandbox or access, and the installed extension manifest (26.1120.50957) has the same eight. The page says the CLI and the IDE share configuration layers but not whether `approval_policy` or `sandbox_mode` sets the IDE picker, or whether a remembered picker choice overrides config. The agent-approvals page documents defaults by folder type only. The Approval mode therefore does nothing for Codex in VS Code, and the panel and `set` output say so (catalog row `codex-vscode.access_picker`, not settable). The Codex CLI `approval_policy` write is unchanged.
 
-**Suggested next step**: re-check the IDE configuration page and the extension manifest at each release through `platform-contract-verification`; add a write only when OpenAI documents a key, with a Proof Record from a fresh IDE session.
+**Suggested next step**: re-check the IDE configuration page and the extension manifest at each release through `platform-contract-verification`; add a write only when OpenAI documents a key, with a Proof Record from a fresh IDE session. Re-checked 2026-11-29 for the mode mapping: no change, the Codex CLI keys are written and the IDE picker stays not settable.
+
+#### DF-110: Cursor IDE run modes have no documented file key
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: https://cursor.com/docs/agent/security/run-modes (fetched 2026-11-29) describes the IDE agent run modes as in-app choices and documents no configuration key, so the approval mode cannot change the run mode of a new Cursor IDE agent session. Only the Cursor CLI `approvalMode` in `~/.cursor/cli-config.json` is set. Claude Code and Codex inside Cursor are covered by their own rows.
+
+**Suggested next step**: re-check the run modes page and the CLI configuration reference at each release through `platform-contract-verification`; add a write only when Cursor documents a key.
+
+#### DF-111: Antigravity IDE presets have no documented file key
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the Antigravity IDE presets (Request Review, Default, Auto, Turbo) are documented as in-app choices with no file key (https://antigravity.google/docs/cli/modes and the IDE settings page, fetched 2026-11-29), so the approval mode cannot change the preset of a new IDE session. Only the CLI `agentMode` and `toolPermission` in `~/.gemini/antigravity-cli/settings.json` are set. The settings page lists `always-proceed` as a `toolPermission` value with its `settings.json` key but does not say outright that it persists, so Fully automated for the CLI rests on that listing.
+
+**Suggested next step**: re-check the settings page at each release; confirm `always-proceed` persists in a fresh CLI session when a maintainer can run one.
 
 ### Resolved
 

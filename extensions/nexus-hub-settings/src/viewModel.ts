@@ -5,7 +5,7 @@ import type { UiEffortSummary } from "./vendorUi";
 import type { SessionDefaults } from "./sessionDefaults";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorLayers } from "./editorWrites";
-import { ExplainData, ExplainWrite, ShowRecord, ShowReport, State, Surface } from "./types";
+import { ExplainData, ExplainWrite, ModeChoice, ShowRecord, ShowReport, State, Surface } from "./types";
 
 /**
  * Pure mapping from the engine's JSON to what the webview draws. Nothing here talks
@@ -29,6 +29,9 @@ export const SOURCE_HOSTS: readonly string[] = [
   "docs.github.com",
   "developers.openai.com",
   "learn.chatgpt.com",
+  "cursor.com",
+  "antigravity.google",
+  "www.antigravity.google",
 ];
 
 export function isAllowedSource(url: string | undefined): url is string {
@@ -189,6 +192,8 @@ export interface ApprovalOption {
   toolLines: string[];
   /** The same tools as structured rows, for the compact confirmation. */
   toolRows: PostureToolRow[];
+  /** The engine's choice for each row in the same order, or null for an older engine. */
+  toolChoices: (ModeChoice | null)[];
   weakens: boolean;
 }
 
@@ -196,6 +201,8 @@ export interface PostureToolRow {
   label: string;
   settable: boolean;
   detail: string;
+  tool: string;
+  surface: string;
 }
 
 /** What the panel's in-panel confirmation draws; the id ties the answer to this one question. */
@@ -230,7 +237,7 @@ const APPROVAL_OUTCOMES: Record<ApprovalValue, string> = {
   auto: "Asks once at the start of a run, then only for a short fixed list of cases.",
   "full-auto": "Never asks. Stops with a plain message at a fixed limit or an unplanned high-risk action.",
 };
-const POSTURE_FOR: Record<ApprovalValue, string> = { manual: "ask", auto: "accept-edits", "full-auto": "full-auto" };
+const POSTURE_FOR: Record<ApprovalValue, string> = { manual: "ask", auto: "auto", "full-auto": "full-auto" };
 /** Fixed limits that stay in every mode; shown before a weaker mode is confirmed. */
 export const APPROVAL_STOPS: readonly string[] = [
   "The re-push bound (at most 3) and the deletion rule still stop a run.",
@@ -252,6 +259,12 @@ export function bypassToggleState(inspect: (key: string) => EditorLayers): boole
   return (layers.globalValue ?? layers.defaultValue) === true;
 }
 
+/** The editor values the engine cannot read, passed with a show or a set: the bypass toggle, when the extension that owns it is installed. */
+export function editorStateFor(inspect: (key: string) => EditorLayers): Record<string, boolean> {
+  const toggle = bypassToggleState(inspect);
+  return toggle === null ? {} : { [BYPASS_TOGGLE_KEY]: toggle };
+}
+
 function surfaceLabel(tool: string, surface: string): string {
   if (surface !== "vscode-host") {
     return "";
@@ -266,16 +279,44 @@ function postureToolRows(report: ShowReport): PostureToolRow[] {
   return groups.map((group) => {
     const [tool = "", surface = ""] = group.split("|");
     const mine = rows.filter((row) => row.tool === tool && row.surface === surface);
-    return { label: `${report.tools[tool]?.label ?? tool}${surfaceLabel(tool, surface)}`, settable: mine.some((row) => row.state !== "not-settable"), detail: mine[0]?.detail || "" };
-  });
+    return { label: `${report.tools[tool]?.label ?? tool}${surfaceLabel(tool, surface)}`, settable: mine.some((row) => row.state !== "not-settable"), detail: mine[0]?.detail || "", tool, surface, installed: !mine.every((row) => row.state === "tool-not-installed") };
+  }).filter((row) => row.installed).map(({ installed: _installed, ...row }) => row);
+}
+
+/** The engine's choice for one tool surface and mode, when it reported one. */
+function choiceFor(report: ShowReport, value: ApprovalValue, row: PostureToolRow): ModeChoice | undefined {
+  return report.approvals?.tools?.[value]?.find((choice) => choice.tool === row.tool && choice.surface === row.surface);
+}
+
+/** The reason a preferred mode was skipped, cut at its first colon: "Bypass permissions not enabled". */
+function fallbackWhy(choice: ModeChoice): string {
+  return (choice.reason ?? "").split(":")[0]?.trim() ?? "";
+}
+
+/** The tool's own mode label, with the fallback in brackets: "Auto (Bypass permissions not enabled)". */
+export function modeText(choice: ModeChoice): string {
+  return choice.fallback && choice.reason ? `${choice.label} (${fallbackWhy(choice)})` : choice.label;
 }
 
 function bypassNoteApplies(report: ShowReport, value: ApprovalValue, toggle: boolean | null): boolean {
   return value === "full-auto" && toggle !== true && report.records.some((record) => record.control === "posture" && record.tool === "claude" && record.surface === "vscode-host");
 }
 
-function postureToolLines(rows: PostureToolRow[], value: ApprovalValue, noteApplies: boolean): string[] {
-  const lines = rows.map((row) => (row.settable ? `${row.label}: posture becomes ${POSTURE_FOR[value]}` : `${row.label}: cannot be set (${row.detail || "not settable"})`));
+function toolLine(row: PostureToolRow, choice: ModeChoice | undefined, value: ApprovalValue): string {
+  if (!row.settable) {
+    return `${row.label}: cannot be set (${row.detail || "not settable"})`;
+  }
+  return choice ? `${row.label}: ${modeText(choice)}` : `${row.label}: posture becomes ${POSTURE_FOR[value]}`;
+}
+
+function postureToolLines(report: ShowReport, rows: PostureToolRow[], value: ApprovalValue, noteApplies: boolean): string[] {
+  const lines = rows.map((row) => toolLine(row, choiceFor(report, value, row), value));
+  for (const row of rows) {
+    const note = row.settable ? choiceFor(report, value, row)?.note : null;
+    if (note) {
+      lines.push(`Mode note: ${row.label}: ${note}`);
+    }
+  }
   if (noteApplies) {
     lines.push(BYPASS_TOGGLE_NOTE);
   }
@@ -292,7 +333,8 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
     value,
     label: APPROVAL_LABELS[value],
     outcome: value === "full-auto" ? `${APPROVAL_OUTCOMES[value]} ${GUARD_NOTE}` : APPROVAL_OUTCOMES[value],
-    toolLines: postureToolLines(toolRows, value, bypassNoteApplies(report, value, toggle)),
+    toolLines: postureToolLines(report, toolRows, value, bypassNoteApplies(report, value, toggle)),
+    toolChoices: toolRows.map((row) => choiceFor(report, value, row) ?? null),
     toolRows,
     weakens: value !== "manual",
   }));
@@ -317,7 +359,7 @@ export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue):
   if (unsettable.length > 0) {
     parts.push("", "Tools whose posture cannot be set:", ...unsettable.map((line) => `  - ${line}`));
   }
-  const notes = (option?.toolLines ?? []).filter((line) => line.startsWith("Note: "));
+  const notes = (option?.toolLines ?? []).filter((line) => line.startsWith("Note: ") || line.startsWith("Mode note: "));
   if (notes.length > 0) {
     parts.push("", ...notes);
   }
@@ -346,14 +388,19 @@ function shortReason(detail: string, label: string): string {
 /** The compact in-panel confirmation: a label, one sentence, one line per tool, and the rest collapsed. */
 export function approvalsConfirmView(view: ApprovalsView, value: ApprovalValue, fileLines: string[]): Omit<ConfirmView, "id"> {
   const option = view.options.find((item) => item.value === value);
-  const tools = (option?.toolRows ?? []).map((row) => {
+  const tools = (option?.toolRows ?? []).map((row, index) => {
+    const choice = option?.toolChoices[index];
+    if (row.settable && choice) {
+      const more = [choice.fallback ? choice.reason : null, choice.note].filter((part): part is string => Boolean(part)).join(" ");
+      return { name: row.label, text: modeText(choice), ...(more ? { more } : {}) };
+    }
     if (row.settable) {
       return { name: row.label, text: POSTURE_FOR[value] };
     }
     const short = shortReason(row.detail, row.label);
     return { name: row.label, text: `not set: ${short}`, ...(row.detail && row.detail !== short ? { more: row.detail } : {}) };
   });
-  const noted = (option?.toolLines ?? []).some((line) => line.startsWith("Note: "));
+  const noted = (option?.toolLines ?? []).includes(BYPASS_TOGGLE_NOTE);
   return {
     title: `Switch to ${APPROVAL_LABELS[value]}`,
     summary: APPROVAL_OUTCOMES[value],

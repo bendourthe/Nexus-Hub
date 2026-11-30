@@ -139,6 +139,36 @@
       "detect": {
         "command": "code"
       }
+    },
+    "cursor-cli": {
+      "label": "Cursor CLI",
+      "agent_session_markers": [],
+      "marker_source": {
+        "not_found": "No agent-session marker variable is documented for Cursor CLI (checked 2026-11-29)."
+      },
+      "cannot_remove": [
+        "Administrator restrictions on run modes",
+        "The permissions allow and deny lists",
+        "A running session's mode"
+      ],
+      "detect": {
+        "config_dir": "cursor-dir"
+      }
+    },
+    "antigravity-cli": {
+      "label": "Antigravity CLI",
+      "agent_session_markers": [],
+      "marker_source": {
+        "not_found": "No agent-session marker variable is documented for Antigravity CLI (checked 2026-11-29)."
+      },
+      "cannot_remove": [
+        "Business and enterprise account policy",
+        "The terminal sandbox requirement for Auto",
+        "A running session's mode"
+      ],
+      "detect": {
+        "config_dir": "antigravity-cli-dir"
+      }
     }
   },
   "controls": [
@@ -193,6 +223,7 @@
       "values": [
         "ask",
         "accept-edits",
+        "auto",
         "full-auto"
       ],
       "writes": [
@@ -202,11 +233,15 @@
         "claude-vscode.allow_dangerous",
         "codex.posture",
         "codex.sandbox_mode",
+        "codex.approvals_reviewer",
         "codex-vscode.access_picker",
         "copilot-cli.default_permission_mode",
         "copilot-cli.disable_bypass",
         "vscode-copilot.auto_approve",
-        "vscode-copilot.permissions_default"
+        "vscode-copilot.permissions_default",
+        "cursor-cli.approval_mode",
+        "antigravity-cli.agent_mode",
+        "antigravity-cli.tool_permission"
       ]
     },
     {
@@ -953,11 +988,13 @@
       "values": [
         "default",
         "acceptEdits",
+        "auto",
         "bypassPermissions"
       ],
       "value_map": {
         "ask": "default",
         "accept-edits": "acceptEdits",
+        "auto": "auto",
         "full-auto": "bypassPermissions"
       },
       "override_layers": [
@@ -1045,6 +1082,7 @@
       },
       "weakens_safety": true,
       "weakening_values": [
+        "auto",
         "full-auto"
       ],
       "source": {
@@ -1059,7 +1097,13 @@
         "O04",
         "O05"
       ],
-      "notes": "ask maps to the vendor value default (alias manual). The CLI flag --permission-mode and --dangerously-skip-permissions override for one session. D12 (decided 2026-11-29, v4.15.10): the Auto approval mode keeps accept-edits and is not mapped to the native auto mode. Evidence fetched 2026-11-29. https://code.claude.com/docs/en/permission-modes: the defaultMode values are default, acceptEdits, plan, auto, dontAsk and bypassPermissions, and manual is an alias for default. Quote: \"Auto mode lets Claude execute without routine permission prompts. A separate classifier model reviews actions before they run and blocks the ones it judges risky.\" It is available on all plans; admins can disable it with permissions.disableAutoMode = \"disable\" in managed settings; it needs a supported model (Anthropic API: Opus 4.6+, Sonnet 4.6+, Haiku 5.5, Fable) and, on native Windows, Claude Code v2.1.233+; from v2.1.283 auto is the built-in starting mode in the terminal and VS Code. https://code.claude.com/docs/en/settings: \"permissions.defaultMode values auto and bypassPermissions don't take effect from project or local settings; set them in user or managed settings instead.\" It is honored in ~/.claude/settings.json. VS Code (the vs-code page the catalog's claude-vscode rows cite, https://code.claude.com/docs/en/vs-code): claudeCode.initialPermissionMode accepts default, manual, acceptEdits, plan and bypassPermissions, and \"The setting doesn't accept auto\". Its precedence is initialPermissionMode, then the last mode picked in the indicator, then defaultMode from managed settings or ~/.claude/settings.json, then the built-in default. bypassPermissions also needs the \"Allow dangerously skip permissions\" extension toggle, which Nexus-Hub never sets."
+      "notes": "ask maps to the vendor value default (alias manual). The CLI flag --permission-mode and --dangerously-skip-permissions override for one session. D12 is superseded (decided 2026-11-29, v4.15.10): the Auto approval mode now selects Claude Code's own auto mode, and falls back to acceptEdits (Edit automatically) when auto is disabled by managed or settings files or the configured model cannot run it; Fully automated falls back to auto, then acceptEdits, when bypass is unavailable. Evidence fetched 2026-11-29. https://code.claude.com/docs/en/permission-modes: the defaultMode values are default, acceptEdits, plan, auto, dontAsk and bypassPermissions, and manual is an alias for default. Quote: \"Auto mode lets Claude execute without routine permission prompts. A separate classifier model reviews actions before they run and blocks the ones it judges risky.\" It is available on all plans; admins can disable it with permissions.disableAutoMode = \"disable\" in managed settings; it needs a supported model (Anthropic API: Opus 4.6+, Sonnet 4.6+, Haiku 5.5, Fable) and, on native Windows, Claude Code v2.1.233+; from v2.1.283 auto is the built-in starting mode in the terminal and VS Code. https://code.claude.com/docs/en/settings: \"permissions.defaultMode values auto and bypassPermissions don't take effect from project or local settings; set them in user or managed settings instead.\" It is honored in ~/.claude/settings.json. VS Code (the vs-code page the catalog's claude-vscode rows cite, https://code.claude.com/docs/en/vs-code): claudeCode.initialPermissionMode accepts default, manual, acceptEdits, plan and bypassPermissions, and \"The setting doesn't accept auto\". Its precedence is initialPermissionMode, then the last mode picked in the indicator, then defaultMode from managed settings or ~/.claude/settings.json, then the built-in default. bypassPermissions also needs the \"Allow dangerously skip permissions\" extension toggle, which Nexus-Hub never sets.",
+      "documented_values": {
+        "auto": {
+          "url": "https://code.claude.com/docs/en/permission-modes",
+          "fetched": "2026-11-29"
+        }
+      }
     },
     {
       "id": "claude.skip_dangerous_prompt",
@@ -1108,6 +1152,7 @@
       "value_map": {
         "ask": "default",
         "accept-edits": "acceptEdits",
+        "auto": null,
         "full-auto": "bypassPermissions"
       },
       "override_layers": [
@@ -1134,15 +1179,17 @@
       "proven_versions": {},
       "weakens_safety": true,
       "weakening_values": [
+        "auto",
         "full-auto"
       ],
       "source": {
         "url": "https://code.claude.com/docs/en/vs-code",
-        "fetched": "2026-10-30"
+        "fetched": "2026-11-29"
       },
-      "admission": "not-settable",
-      "not_settable_reason": "No Proof Record yet: Nexus-Hub has not observed that writing this key changes the mode of a new Claude Code conversation in VS Code or Cursor. The vendor documents that it outranks permissions.defaultMode, so until it is admitted a value you set there keeps winning over the Approval mode.",
-      "pending_probe": "W09"
+      "admission": "admitted",
+      "admission_basis": "vendor-documented",
+      "proof": [],
+      "notes": "Admitted on the vendor documentation alone (fetched 2026-11-29, https://code.claude.com/docs/en/vs-code): the key accepts default, manual, acceptEdits, plan and bypassPermissions in user settings only, and does not accept auto. New conversations start from this key first, then the mode last picked in the indicator, then permissions.defaultMode, then the built-in default. Nexus Auto removes the key so VS Code falls through to the last pick or permissions.defaultMode (auto). The maintainer saw on 2026-11-29 that Manual changed no new conversation while this key was not written. A live check after a reinstall stays a maintainer step."
     },
     {
       "id": "claude-vscode.allow_dangerous",
@@ -1190,6 +1237,7 @@
       "value_map": {
         "ask": "on-request",
         "accept-edits": "on-request",
+        "auto": "on-request",
         "full-auto": "never"
       },
       "override_layers": [
@@ -1263,12 +1311,14 @@
         "sandbox_mode"
       ],
       "values": [
-        "workspace-write"
+        "workspace-write",
+        "danger-full-access"
       ],
       "value_map": {
         "ask": "workspace-write",
         "accept-edits": "workspace-write",
-        "full-auto": "workspace-write"
+        "auto": "workspace-write",
+        "full-auto": "danger-full-access"
       },
       "override_layers": [
         {
@@ -1303,8 +1353,10 @@
         "min": "0.136.0",
         "max": "0.136.0"
       },
-      "weakens_safety": false,
-      "weakening_values": [],
+      "weakens_safety": true,
+      "weakening_values": [
+        "full-auto"
+      ],
       "source": {
         "url": "https://learn.chatgpt.com/docs/config-file/config-reference",
         "fetched": "2026-10-30"
@@ -1325,7 +1377,78 @@
       },
       "applies_only_without": [
         "default_permissions"
-      ]
+      ],
+      "documented_values": {
+        "danger-full-access": {
+          "url": "https://learn.chatgpt.com/docs/permission-modes",
+          "fetched": "2026-11-29"
+        }
+      }
+    },
+    {
+      "id": "codex.approvals_reviewer",
+      "kind": "vendor",
+      "tool": "codex",
+      "surface": "cli",
+      "file": "~/.codex/config.toml",
+      "key_path": [
+        "approvals_reviewer"
+      ],
+      "values": [
+        "user",
+        "auto_review"
+      ],
+      "value_map": {
+        "ask": "user",
+        "accept-edits": "user",
+        "auto": "auto_review",
+        "full-auto": "user"
+      },
+      "override_layers": [
+        {
+          "kind": "managed-file",
+          "locator": "requirements.toml or cloud-managed config.toml defaults",
+          "evidence": "O11 (cannot-detect)",
+          "fix": "Ask your administrator: an enforced requirement outranks the user value.",
+          "detect": {
+            "caveat": "requirements.toml and cloud-managed defaults have no documented location, so an administrator value may still apply."
+          }
+        },
+        {
+          "kind": "project-file",
+          "locator": ".codex/config.toml in a trusted project",
+          "evidence": "vendor: config reference",
+          "fix": "Remove approvals_reviewer from the project .codex/config.toml.",
+          "detect": {
+            "files": [
+              "codex-project"
+            ],
+            "key_paths": [
+              [
+                "approvals_reviewer"
+              ]
+            ],
+            "requires_trust": true
+          }
+        }
+      ],
+      "takes_effect": "New sessions only.",
+      "weakens_safety": true,
+      "weakening_values": [
+        "auto"
+      ],
+      "source": {
+        "url": "https://learn.chatgpt.com/docs/permission-modes",
+        "fetched": "2026-11-29"
+      },
+      "admission": "admitted",
+      "applies_only_without": [
+        "default_permissions"
+      ],
+      "proven_versions": {},
+      "proof": [],
+      "admission_basis": "vendor-documented",
+      "notes": "Approve for me is on-request, workspace-write and approvals_reviewer auto_review (https://learn.chatgpt.com/docs/permission-modes, fetched 2026-11-29). Manual and Fully automated leave the reviewer on user. A requirements.toml that lists allowed_approvals_reviewers without auto_review makes Auto fall back to Ask for approval."
     },
     {
       "id": "codex-vscode.access_picker",
@@ -2293,6 +2416,176 @@
       ],
       "proof_matrix": "docs/releases/v4/v4.15/development/settings-ultracode-proof.md",
       "only_when_present": true
+    },
+    {
+      "id": "cursor-cli.approval_mode",
+      "kind": "vendor",
+      "tool": "cursor-cli",
+      "surface": "cli",
+      "file": "~/.cursor/cli-config.json",
+      "key_path": [
+        "approvalMode"
+      ],
+      "values": [
+        "allowlist",
+        "auto-review",
+        "unrestricted"
+      ],
+      "value_map": {
+        "ask": "allowlist",
+        "auto": "auto-review",
+        "full-auto": "unrestricted"
+      },
+      "override_layers": [],
+      "takes_effect": "New sessions only.",
+      "proven_versions": {},
+      "weakens_safety": true,
+      "weakening_values": [
+        "auto",
+        "full-auto"
+      ],
+      "source": {
+        "url": "https://cursor.com/docs/cli/reference/configuration",
+        "fetched": "2026-11-29"
+      },
+      "admission": "admitted",
+      "admission_basis": "vendor-documented",
+      "proof": [],
+      "only_when_file_exists": true,
+      "notes": "Cursor CLI approvalMode (https://cursor.com/docs/cli/reference/configuration, fetched 2026-11-29). Written only when the file already exists; permissions.allow is never touched. Cursor IDE run modes have no documented file key and are not set. Administrator restrictions cannot be detected."
+    },
+    {
+      "id": "antigravity-cli.agent_mode",
+      "kind": "vendor",
+      "tool": "antigravity-cli",
+      "surface": "cli",
+      "file": "~/.gemini/antigravity-cli/settings.json",
+      "key_path": [
+        "agentMode"
+      ],
+      "values": [
+        "",
+        "auto"
+      ],
+      "value_map": {
+        "ask": "",
+        "auto": "auto",
+        "full-auto": ""
+      },
+      "override_layers": [],
+      "takes_effect": "New sessions only.",
+      "proven_versions": {},
+      "weakens_safety": true,
+      "weakening_values": [
+        "auto"
+      ],
+      "source": {
+        "url": "https://www.antigravity.google/docs/settings?tab=cli",
+        "fetched": "2026-11-29"
+      },
+      "admission": "admitted",
+      "admission_basis": "vendor-documented",
+      "proof": [],
+      "only_when_file_exists": true,
+      "notes": "Antigravity CLI agentMode (https://www.antigravity.google/docs/settings?tab=cli, fetched 2026-11-29): an empty string selects default, and auto is the default where available. Auto is unavailable on business and enterprise accounts and needs a terminal sandbox, and the vendor then falls back to default. Antigravity IDE presets have no documented file key and are not set."
+    },
+    {
+      "id": "antigravity-cli.tool_permission",
+      "kind": "vendor",
+      "tool": "antigravity-cli",
+      "surface": "cli",
+      "file": "~/.gemini/antigravity-cli/settings.json",
+      "key_path": [
+        "toolPermission"
+      ],
+      "values": [
+        "request-review",
+        "always-proceed"
+      ],
+      "value_map": {
+        "ask": "request-review",
+        "auto": "request-review",
+        "full-auto": "always-proceed"
+      },
+      "override_layers": [],
+      "takes_effect": "New sessions only.",
+      "proven_versions": {},
+      "weakens_safety": true,
+      "weakening_values": [
+        "full-auto"
+      ],
+      "source": {
+        "url": "https://www.antigravity.google/docs/settings?tab=cli",
+        "fetched": "2026-11-29"
+      },
+      "admission": "admitted",
+      "admission_basis": "vendor-documented",
+      "proof": [],
+      "only_when_file_exists": true,
+      "notes": "Antigravity CLI toolPermission (https://www.antigravity.google/docs/settings?tab=cli, fetched 2026-11-29): the page lists always-proceed as a value with its settings.json key, and Request Review as the default. The page does not state outright that always-proceed persists."
     }
-  ]
+  ],
+  "mode_labels": {
+    "claude|cli": {
+      "ask": "Manual",
+      "accept-edits": "Edit automatically",
+      "auto": "Auto",
+      "full-auto": "Bypass permissions"
+    },
+    "claude|vscode-host": {
+      "ask": "Manual",
+      "accept-edits": "Edit automatically",
+      "auto": "Auto",
+      "full-auto": "Bypass permissions"
+    },
+    "codex|cli": {
+      "ask": "Ask for approval",
+      "accept-edits": "Ask for approval",
+      "auto": "Approve for me",
+      "full-auto": "Full access"
+    },
+    "cursor-cli|cli": {
+      "ask": "allowlist",
+      "auto": "auto-review",
+      "full-auto": "unrestricted"
+    },
+    "antigravity-cli|cli": {
+      "ask": "Request Review",
+      "auto": "Auto",
+      "full-auto": "Always Proceed"
+    }
+  },
+  "mode_fallbacks": {
+    "claude|cli": {
+      "full-auto": [
+        "auto",
+        "accept-edits"
+      ],
+      "auto": [
+        "accept-edits"
+      ]
+    },
+    "claude|vscode-host": {
+      "full-auto": [
+        "auto",
+        "accept-edits"
+      ],
+      "auto": [
+        "accept-edits"
+      ]
+    },
+    "codex|cli": {
+      "full-auto": [
+        "auto"
+      ],
+      "auto": [
+        "accept-edits"
+      ]
+    }
+  },
+  "mode_notes": {
+    "claude|vscode-host": {
+      "auto": "VS Code starts from the mode you last picked in the conversation indicator if you changed it, then from the Claude Code default Auto"
+    }
+  }
 }

@@ -48,7 +48,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
-from . import readers, resolve, writers
+from . import modes, readers, resolve, writers
 from .catalog import (
     MODEL_ID_SEGMENT,
     NEVER_WRITE_REASON,
@@ -120,6 +120,11 @@ class Context:
     ask: Callable[[str], str] = _ask
     clock: Callable[[], float] = time.time
     say: Callable[[str], None] = lambda text: print(text, file=sys.stderr)
+    #: Test seams for the approval-mode choice: the folder that holds managed-settings.json and requirements.toml,
+    #: a root check, and values the panel read from the editor (the CLI cannot read VS Code settings).
+    managed_dir: Path | None = None
+    is_root: Callable[[], bool] | None = None
+    editor_state: Mapping[str, Any] = field(default_factory=dict)
 
     def ids(self) -> list[str]:
         return load_claude_model_ids() if self.claude_ids is None else list(self.claude_ids)
@@ -213,6 +218,8 @@ def check_write_allowed(catalog: dict[str, Any], write: dict[str, Any], native: 
         return "untrusted is retired and never written"
     if write["key_path"][-1] == "effortLevel" and native == "max":
         return "max is never written as a default effort"
+    if native is None and write["surface"] == "vscode-host":
+        return None  # an editor key left unset is how the mode is reached; the panel removes it
     if isinstance(write["values"], list) and not isinstance(native, dict) and native not in write["values"]:
         return f"{native!r} is not a value the catalog lists for {joined}"
     return None
@@ -594,8 +601,25 @@ def _installed(ctx: Context, tool: str, cache: dict[str, bool]) -> bool:
         info = ctx.catalog["tools"][tool]["detect"]
         dir_id = info.get("config_dir")
         has_dir = dir_id is not None and readers.dir_path(dir_id, ctx.home, ctx.env).is_dir()
-        cache[tool] = bool(find(info["command"])) or has_dir
+        cache[tool] = bool(info.get("command") and find(info["command"])) or has_dir
     return cache[tool]
+
+
+def _mode_choice(ctx: Context, group: Any, value: str) -> modes.Choice | None:
+    """The approval-mode choice for a posture group that the catalog labels; None for every other control."""
+    if group.control["id"] != "posture" or f"{group.tool}|{group.surface}" not in ctx.catalog.get("mode_labels", {}):
+        return None
+    return modes.choose(ctx, group.tool, group.surface, value)
+
+
+def mode_choices(ctx: Context, value: str) -> list[dict[str, Any]]:
+    """What every labeled tool surface gets for a posture value, with its reason when it is not the preferred mode."""
+    found = []
+    for group in write_groups(ctx.catalog):
+        choice = _mode_choice(ctx, group, value)
+        if choice is not None:
+            found.append(choice.as_dict())
+    return found
 
 
 def _plan_set(ctx: Context, control: dict[str, Any], value: str, tool: str | None) -> tuple[list[Target], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -618,7 +642,14 @@ def _plan_set(ctx: Context, control: dict[str, Any], value: str, tool: str | Non
             if not _installed(ctx, group.tool, installed):
                 skipped.append(_result(*where[:3], where[3], "tool-not-installed", f"{ctx.catalog['tools'][group.tool]['label']} is not installed on this machine"))
                 continue
-            mappable, native, reason = _native_for(write, value)
+            if write.get("only_when_file_exists") and not _user_path(ctx, write["file"]).exists():
+                skipped.append(_result(*where[:3], where[3], "skipped", f"{write['file']} does not exist; Nexus-Hub edits it only once {ctx.catalog['tools'][group.tool]['label']} has created it"))
+                continue
+            effective = value
+            choice = _mode_choice(ctx, group, value)
+            if choice is not None:
+                effective = choice.effective
+            mappable, native, reason = _native_for(write, effective)
             if mappable and group.tool == "codex" and write["key_path"][-1] == "model_reasoning_effort":
                 source = readers.file_path("codex-user", ctx.home, ctx.env, ctx.project, ctx.platform)
                 read = readers.read_file("codex-user", source, str(source), ctx.project)
@@ -630,14 +661,17 @@ def _plan_set(ctx: Context, control: dict[str, Any], value: str, tool: str | Non
             if refusal:
                 skipped.append(_result(*where[:3], where[3], "refused", refusal))
                 continue
-            weakens = _weakens(write, value, native)
+            weakens = _weakens(write, effective, native)
             if write["surface"] == "vscode-host":
-                editor.append(
-                    {
-                        "tool": group.tool, "write": write["id"], "key": joined_key(write), "key_path": list(write["key_path"]),
-                        "value": native, "weakens_safety": weakens, "takes_effect": write["takes_effect"],
-                    }
-                )
+                entry = {
+                    "tool": group.tool, "write": write["id"], "key": joined_key(write), "key_path": list(write["key_path"]),
+                    "value": native, "weakens_safety": weakens, "takes_effect": write["takes_effect"],
+                }
+                if native is None:
+                    entry["remove"] = True  # the mode is reached by leaving the key unset
+                if choice is not None:
+                    entry["mode"] = choice.as_dict()
+                editor.append(entry)
                 continue
             target_write = dict(write, requested_effort=value) if PROFILE_ID_SEGMENT in write["key_path"] else write
             targets.append(Target(target_write, group.tool, write["file"], tuple(write["key_path"]), native, weakens))
@@ -785,7 +819,7 @@ def _exit_code(results: list[dict[str, Any]], editor: list[dict[str, Any]]) -> i
 
 def _target_lines(ctx: Context, targets: list[Target], editor: list[dict[str, Any]]) -> list[str]:
     lines = [f"{t.tool}: {t.file}  {'.'.join(t.key_path)} = {json.dumps(t.native)}" for t in targets]
-    lines += [f"{e['tool']}: VS Code user settings  {e['key']} = {json.dumps(e['value'])}" for e in editor]
+    lines += [f"{e['tool']}: VS Code user settings  {e['key']} {'removed' if e.get('remove') else '= ' + json.dumps(e['value'])}" for e in editor]
     return lines
 
 
@@ -812,7 +846,7 @@ def set_control(
     return {
         "schema_version": SCHEMA_VERSION, "action": "set", "control": control_id, "value": value, "tool": tool,
         "dry_run": dry_run, "confirmation": confirmation, "results": results, "editor_writes": editor,
-        "after": after, "exit_code": code,
+        "after": after, "exit_code": code, "modes": mode_choices(ctx, value) if control_id == "posture" else [],
     }
 
 
@@ -1076,7 +1110,8 @@ def record_editor_write(ctx: Context, payload: str) -> dict[str, Any]:
     if "new" not in data:
         raise UsageError('record-editor-write needs a "new" value')
     key_path = tuple(write["key_path"])
-    change = writers.Change(key_path, previous["present"], previous.get("value"), True, data["new"], len(key_path))
+    removed = data.get("removed") is True
+    change = writers.Change(key_path, previous["present"], previous.get("value"), not removed, None if removed else data["new"], len(key_path))
     with record_lock(ctx.home):
         record = load_record(ctx.home)
         _upsert(record, {"kind": "editor", "tool": write["tool"], "file": write["file"]}, change, file_created=False)
@@ -1103,7 +1138,7 @@ def _shorten(state: Any) -> str:
 # --------------------------------------------------------------------------
 
 APPROVAL_VALUES = ("manual", "auto", "full-auto")
-APPROVAL_DERIVES = {"manual": "ask", "auto": "accept-edits", "full-auto": "full-auto"}
+APPROVAL_DERIVES = {"manual": "ask", "auto": "auto", "full-auto": "full-auto"}
 _APPROVAL_LABELS = {"manual": "Manual", "auto": "Auto", "full-auto": "Fully automated"}
 
 
@@ -1126,21 +1161,42 @@ def _approval_env(ctx: Context) -> dict[str, str]:
     return env
 
 
+def _mode_applied(ctx: Context, derived: str) -> bool:
+    """True when every file-backed posture write of an installed tool already holds what `derived` maps to."""
+    installed: dict[str, bool] = {}
+    compared = 0
+    for group in write_groups(ctx.catalog):
+        choice = _mode_choice(ctx, group, derived)
+        if choice is None or group.surface == "vscode-host" or not _installed(ctx, group.tool, installed):
+            continue
+        for write in group.writes:
+            if write["admission"] != "admitted" or choice.effective not in write["value_map"]:
+                continue
+            path = _user_path(ctx, write["file"])
+            if write.get("only_when_file_exists") and not path.exists():
+                continue
+            read = readers.read_file(USER_FILE_IDS[write["file"]], path, str(path))
+            if read.status == "ok" and any(b in read.data for b in write.get("applies_only_without", [])):
+                continue
+            found, held = resolve._walk(read.data, list(write["key_path"])) if read.status == "ok" else (False, None)
+            compared += 1
+            wanted = write["value_map"][choice.effective]
+            if not found or type(held) is not type(wanted) or held != wanted:
+                return False
+    return compared > 0
+
+
 def approvals_state(ctx: Context, records: list[dict[str, Any]] | None = None, host: str | None = "claude") -> dict[str, Any]:
     """What `show` reports for approvals: the effective mode, its reason, and whether host tools match."""
     module = _approval_module()
     mode = module.effective(host, _approval_env(ctx))
     shown = mode.requested if mode.source == "sealed" and mode.requested in APPROVAL_VALUES else mode.value
     derived = APPROVAL_DERIVES[shown]
-    rows = [r for r in (records or []) if r.get("control") == "posture" and r.get("tool") != "internal"]
-    # A row shows every control value that maps to its native value, joined with "/" (Codex shows
-    # "ask/accept-edits" for approval_policy "on-request"), so the derived value matches when it is one of them.
-    applied = bool(rows) and all(
-        derived in str(r.get("value")).split("/") for r in rows if r.get("state") not in ("not-settable", "cannot-detect")
-    )
+    applied = _mode_applied(ctx, derived)
     return {
         "value": mode.value, "requested": mode.requested, "source": mode.source, "reason": mode.reason,
         "label": _APPROVAL_LABELS[mode.value], "derived_posture": derived, "host_tools_match": applied,
+        "tools": {name: mode_choices(ctx, APPROVAL_DERIVES[name]) for name in APPROVAL_VALUES},
         "text": f"{_APPROVAL_LABELS[mode.value]} ({mode.reason})" if mode.source == "fallback" else (
             _APPROVAL_LABELS[mode.value] if applied or shown == "manual" else f"{_APPROVAL_LABELS[mode.value]} (host tools not yet set)"
         ),
@@ -1168,6 +1224,7 @@ def set_approvals(ctx: Context, value: str, *, dry_run: bool = False) -> dict[st
         lines = [
             f"internal: ~/.nexus-hub/approvals.json  mode = {json.dumps(value)}  (sealed; {stored} -> {value})",
             f"derived host posture: {derived}",
+            *[f"{m['tool']} ({m['surface']}): {m['label']}" + (f" instead of {m['preferred_label']} ({m['reason']})" if m["fallback"] else "") for m in mode_choices(ctx, derived)],
         ]
         if value == "full-auto":
             lines.append("full-auto never asks: it stops at a fixed limit or an unplanned high-risk action; it runs as auto on a host without the guard")
@@ -1187,7 +1244,7 @@ def set_approvals(ctx: Context, value: str, *, dry_run: bool = False) -> dict[st
     return {
         "schema_version": SCHEMA_VERSION, "action": "set", "control": "approvals", "value": value, "tool": None,
         "dry_run": dry_run, "confirmation": confirmation, "results": results, "editor_writes": posture["editor_writes"],
-        "after": posture["after"], "exit_code": code, "derived": {"posture": derived},
+        "after": posture["after"], "exit_code": code, "derived": {"posture": derived}, "modes": posture["modes"],
     }
 
 
@@ -1205,7 +1262,9 @@ def render_text(doc: dict[str, Any]) -> str:
         if r["detail"]:
             lines.append(f"    {r['detail']}")
     for e in doc.get("editor_writes", []):
-        lines.append(f"{e['tool']:<12} set in VS Code  {e['key']} = {json.dumps(e['value'])}")
+        lines.append(f"{e['tool']:<12} {'remove in VS Code  ' + e['key'] if e.get('remove') else 'set in VS Code  ' + e['key'] + ' = ' + json.dumps(e['value'])}")
+    for m in doc.get("modes", []):
+        lines.append(f"{m['tool']:<12} mode {m['label']}" + (f" (preferred {m['preferred_label']}: {m['reason']})" if m["fallback"] else ""))
     for e in doc.get("editor_restores", []):
         lines.append(f"{e['tool']:<12} restore in VS Code  {e['key']} -> {_shorten(e['restore'])}")
     for note in doc.get("ignored", []):

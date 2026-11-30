@@ -4,7 +4,180 @@
   "source": "sealed",
   "reason": "sealed",
   "label": "Auto",
-  "derived_posture": "accept-edits",
+  "derived_posture": "auto",
   "host_tools_match": false,
-  "text": "Auto (host tools not yet set)"
+  "text": "Auto (host tools not yet set)",
+  "tools": {
+    "manual": [
+      {
+        "tool": "claude",
+        "surface": "cli",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Manual",
+        "preferred_label": "Manual",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "claude",
+        "surface": "vscode-host",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Manual",
+        "preferred_label": "Manual",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "codex",
+        "surface": "cli",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Ask for approval",
+        "preferred_label": "Ask for approval",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "cursor-cli",
+        "surface": "cli",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "allowlist",
+        "preferred_label": "allowlist",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "antigravity-cli",
+        "surface": "cli",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Request Review",
+        "preferred_label": "Request Review",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      }
+    ],
+    "auto": [
+      {
+        "tool": "claude",
+        "surface": "cli",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Auto",
+        "preferred_label": "Auto",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "claude",
+        "surface": "vscode-host",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Auto",
+        "preferred_label": "Auto",
+        "fallback": false,
+        "reason": null,
+        "note": "VS Code starts from the mode you last picked in the conversation indicator if you changed it, then from the Claude Code default Auto"
+      },
+      {
+        "tool": "codex",
+        "surface": "cli",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Approve for me",
+        "preferred_label": "Approve for me",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "cursor-cli",
+        "surface": "cli",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "auto-review",
+        "preferred_label": "auto-review",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "antigravity-cli",
+        "surface": "cli",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Auto",
+        "preferred_label": "Auto",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      }
+    ],
+    "full-auto": [
+      {
+        "tool": "claude",
+        "surface": "cli",
+        "requested": "full-auto",
+        "effective": "full-auto",
+        "label": "Bypass permissions",
+        "preferred_label": "Bypass permissions",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "claude",
+        "surface": "vscode-host",
+        "requested": "full-auto",
+        "effective": "auto",
+        "label": "Auto",
+        "preferred_label": "Bypass permissions",
+        "fallback": true,
+        "reason": "Bypass permissions not enabled: turn on \"Allow dangerously skip permissions\" in the editor first",
+        "note": "VS Code starts from the mode you last picked in the conversation indicator if you changed it, then from the Claude Code default Auto"
+      },
+      {
+        "tool": "codex",
+        "surface": "cli",
+        "requested": "full-auto",
+        "effective": "full-auto",
+        "label": "Full access",
+        "preferred_label": "Full access",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "cursor-cli",
+        "surface": "cli",
+        "requested": "full-auto",
+        "effective": "full-auto",
+        "label": "unrestricted",
+        "preferred_label": "unrestricted",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      },
+      {
+        "tool": "antigravity-cli",
+        "surface": "cli",
+        "requested": "full-auto",
+        "effective": "full-auto",
+        "label": "Always Proceed",
+        "preferred_label": "Always Proceed",
+        "fallback": false,
+        "reason": null,
+        "note": null
+      }
+    ]
+  }
 }

@@ -20,7 +20,7 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 CATALOG_PATH = PACKAGE_DIR / "catalog.json"
 CLAUDE_IDS_PATH = PACKAGE_DIR / "claude_model_ids.json"
 
-TOOLS = {"claude", "codex", "copilot-cli", "vscode-copilot", "internal"}
+TOOLS = {"claude", "codex", "copilot-cli", "vscode-copilot", "cursor-cli", "antigravity-cli", "internal"}
 SURFACES = {"cli", "vscode-host", "desktop"}
 LAYER_KINDS = {"env", "project-file", "managed-file", "policy", "remembered-ui"}
 
@@ -30,6 +30,8 @@ USER_FILE_IDS: dict[str, str | None] = {
     "~/.claude/settings.json": "claude-user",
     "~/.codex/config.toml": "codex-user",
     "~/.copilot/settings.json": "copilot-user",
+    "~/.cursor/cli-config.json": "cursor-cli",
+    "~/.gemini/antigravity-cli/settings.json": "antigravity-cli",
     "~/.nexus-hub/guardrails.json": "nexus-guardrails",
     "~/.nexus-hub/preferences.json": "nexus-preferences",
     ".claude/settings.json": "claude-project",
@@ -45,10 +47,11 @@ FILE_IDS = frozenset(
         "claude-user", "claude-project", "claude-project-local", "claude-managed",
         "codex-user", "codex-project",
         "copilot-user", "copilot-repo", "copilot-repo-local",
+        "cursor-cli", "antigravity-cli", "codex-requirements",
         "nexus-guardrails", "nexus-preferences",
     }
 )
-DIR_IDS = frozenset({"claude-dir", "codex-dir", "copilot-dir"})
+DIR_IDS = frozenset({"claude-dir", "codex-dir", "copilot-dir", "cursor-dir", "antigravity-cli-dir"})
 
 REQUIRED_WRITE_KEYS = {
     "id", "kind", "tool", "surface", "file", "key_path", "values", "value_map",
@@ -62,6 +65,13 @@ WEAKENING_NATIVE = {
     ("claude", "claudeCode.initialPermissionMode", "bypassPermissions"),
     ("claude", "claudeCode.allowDangerouslySkipPermissions", True),
     ("codex", "approval_policy", "never"),
+    ("claude", "permissions.defaultMode", "auto"),
+    ("codex", "sandbox_mode", "danger-full-access"),
+    ("codex", "approvals_reviewer", "auto_review"),
+    ("cursor-cli", "approvalMode", "auto-review"),
+    ("cursor-cli", "approvalMode", "unrestricted"),
+    ("antigravity-cli", "agentMode", "auto"),
+    ("antigravity-cli", "toolPermission", "always-proceed"),
     ("copilot-cli", "defaultPermissionMode", "allow-all"),
     ("vscode-copilot", "chat.tools.global.autoApprove", True),
     ("vscode-copilot", "chat.permissions.default", "autoApprove"),
@@ -187,10 +197,15 @@ def validate_structure(catalog: dict[str, Any]) -> list[str]:
         if write["admission"] == "admitted" and never_written(write):
             findings.append(f"{wid}: this key is the user's own choice and must never be admitted")
         if write["admission"] == "admitted":
-            if not write.get("proof"):
+            # A lever the vendor documents but Nexus-Hub has not yet observed (plan v4.15.10, decided 2026-11-29)
+            # is admitted on its vendor source alone; the live check stays a maintainer step.
+            documented = write.get("admission_basis") == "vendor-documented" and write["kind"] == "vendor"
+            if not write.get("proof") and not documented:
                 findings.append(f"{wid}: admitted without a proven proof-matrix row ({write.get('proof') or []})")
-            if not write["proven_versions"]:
+            if not write["proven_versions"] and not documented:
                 findings.append(f"{wid}: admitted without a proven tool-version range")
+            if "admission_basis" in write and write["admission_basis"] != "vendor-documented":
+                findings.append(f"{wid}: admission_basis must be vendor-documented")
         elif write["admission"] == "not-settable":
             if not write.get("not_settable_reason"):
                 findings.append(f"{wid}: Not-Settable without a reason")
@@ -198,6 +213,9 @@ def validate_structure(catalog: dict[str, Any]) -> list[str]:
                 findings.append(f"{wid}: Not-Settable write must not carry a Proof Record")
         else:
             findings.append(f"{wid}: admission must be admitted or not-settable")
+        for native, source_doc in write.get("documented_values", {}).items():
+            if native not in [str(v) for v in write["values"]] or not str(source_doc.get("url", "")).startswith("https://") or not ISO_DATE.match(str(source_doc.get("fetched", ""))):
+                findings.append(f"{wid}: documented value {native} needs to be an allowed value with an https url and an ISO fetched date")
         values = _native_values(write)
         if "default" in write and (write["kind"] != "internal" or not any(type(write["default"]) is type(v) and write["default"] == v for v in values)):
             findings.append(f"{wid}: default must be an allowed internal native value")
@@ -270,8 +288,8 @@ def _control_findings(catalog: dict[str, Any]) -> list[str]:
         if "cannot_remove" not in info or "agent_session_markers" not in info:
             findings.append(f"tool {tool} lacks cannot_remove or agent_session_markers")
         detect = info.get("detect")
-        if not isinstance(detect, dict) or not str(detect.get("command", "")).strip():
-            findings.append(f"tool {tool} lacks a detect command")
+        if not isinstance(detect, dict) or not (str(detect.get("command", "")).strip() or detect.get("config_dir")):
+            findings.append(f"tool {tool} lacks a detect command or config_dir")
         elif "config_dir" in detect and detect["config_dir"] not in DIR_IDS:
             findings.append(f"tool {tool} names an unknown config_dir")
     return findings

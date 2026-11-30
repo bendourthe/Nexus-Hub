@@ -128,7 +128,7 @@ def test_user_values_are_in_effect_and_mapped_to_control_values(machine: Any, ca
 def test_ambiguous_native_value_lists_every_control_value(machine: Any, catalog: dict[str, Any]) -> None:
     machine.put("codex-user", {"approval_policy": "on-request", "sandbox_mode": "workspace-write"})
 
-    assert machine.records(catalog)["posture", "codex", "cli"]["value"] == "ask/accept-edits"
+    assert machine.records(catalog)["posture", "codex", "cli"]["value"] == "ask/accept-edits/auto"
 
 
 def test_a_value_nexus_hub_does_not_write_is_shown_with_a_caveat(machine: Any, catalog: dict[str, Any]) -> None:
@@ -232,7 +232,7 @@ def test_codex_default_permissions_and_mismatched_sandbox_are_caveats(machine: A
     record = machine.records(catalog)["posture", "codex", "cli"]
 
     assert record["state"] == "in-effect"
-    assert any(c.startswith("sandbox_mode is read-only; Nexus-Hub writes workspace-write for full-auto") for c in record["caveats"])
+    assert any(c.startswith("sandbox_mode is read-only; Nexus-Hub writes danger-full-access for full-auto") for c in record["caveats"])
     assert any("default_permissions is set" in c for c in record["caveats"])
 
 

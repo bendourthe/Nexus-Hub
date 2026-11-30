@@ -130,6 +130,8 @@ class Machine:
             catalog, home=self.home, env=self.env, project=self.project, platform="linux", claude_ids=list(CLAUDE_IDS),
             which=which, version_runner=runner, is_tty=lambda: False, ask=lambda prompt: "", clock=lambda: 1000.0, say=self.said.append,
         )
+        ctx.managed_dir = self.managed.parent  # never read the real machine's managed files
+        ctx.is_root = lambda: False
         for name, value in seams.items():
             setattr(ctx, name, value)
         return ctx

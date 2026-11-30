@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { EditorCapabilities } from "./editorCapabilities";
 import type { AlertProvider, UsageAlerts } from "./usageAlerts";
-import { ActionOutcome, ActionSpec, BridgeError } from "./cliBridge";
+import { ActionOutcome, ActionSpec, BridgeError, EditorState } from "./cliBridge";
 import {
   EditorLayers,
   EditorWriteError,
@@ -30,6 +30,7 @@ import {
   effortApplicationIssues,
   approvalsConfirmText,
   approvalsConfirmView,
+  editorStateFor,
   type ApprovalValue,
 } from "./viewModel";
 
@@ -41,10 +42,10 @@ import {
  */
 
 export interface BridgeLike {
-  show(project?: string): Promise<ShowReport>;
+  show(project?: string, editorState?: EditorState): Promise<ShowReport>;
   explain(control: string, project?: string): Promise<ExplainData>;
   action(spec: ActionSpec): Promise<ActionOutcome>;
-  recordEditorWrite(payload: { write: string; previous: { present: boolean; value?: unknown }; new: unknown; profile?: string }): Promise<void>;
+  recordEditorWrite(payload: { write: string; previous: { present: boolean; value?: unknown }; new: unknown; removed?: boolean; profile?: string }): Promise<void>;
   describe(args?: string[]): string;
 }
 
@@ -302,7 +303,7 @@ export class SettingsController {
     const profile = this.deps.profile();
     const project = this.deps.project();
     try {
-      const report = await this.deps.bridge.show(project);
+      const report = await this.deps.bridge.show(project, editorStateFor(this.inspect));
       const ids = [...new Set(report.records.map((record) => record.control))];
       if (full || ids.some((id) => !this.explains[id])) {
         const fetched = await Promise.all(ids.map(async (id) => [id, await this.deps.bridge.explain(id, project)] as const));
@@ -336,7 +337,7 @@ export class SettingsController {
 
   private async attempt(spec: ActionSpec): Promise<{ outcome: ActionOutcome } | { error: Promise<ViewModel> }> {
     try {
-      return { outcome: await this.deps.bridge.action({ ...spec, project: this.deps.project() }) };
+      return { outcome: await this.deps.bridge.action({ ...spec, project: this.deps.project(), ...(spec.action === "set" ? { editorState: editorStateFor(this.inspect) } : {}) }) };
     } catch (error) {
       this.report = null;
       return { error: Promise.resolve((this.model = errorModel(this.deps.profile(), this.deps.platform, bridgeCard(error, this.deps.bridge.describe())))) };
@@ -347,7 +348,7 @@ export class SettingsController {
     const lines = (doc.results ?? [])
       .filter((r) => ["would-write", "would-keep", "would-remove"].includes(r.status))
       .map((r) => `${this.label(r.tool)}: ${r.file}  ${(r.key_path ?? []).join(".")}${r.new?.present ? ` = ${JSON.stringify(r.new.value)}` : " (removed)"}`);
-    lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} = ${JSON.stringify(w.value)}`));
+    lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} ${w.remove ? "removed" : "= " + JSON.stringify(w.value)}`));
     const tools = [...new Set([...(doc.results ?? []).filter((r) => !["not-settable", "tool-not-installed", "refused", "skipped"].includes(r.status)).map((r) => r.tool), ...editor.map((w) => w.tool)])];
     if (control === "approvals" && this.model.approvals) {
       return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n"), confirmLabel: "Apply change", panel: approvalsConfirmView(this.model.approvals, doc.value as ApprovalValue, lines) };
@@ -404,7 +405,7 @@ export class SettingsController {
     const lines = (out.doc.results ?? []).map((r) => statusLine(r, (t) => this.label(t)));
     try {
       await applyEditorWrites(pre.apply, (write, previous) =>
-        this.deps.bridge.recordEditorWrite({ write: write.write, previous, new: write.value, profile: this.deps.profile() }),
+        this.deps.bridge.recordEditorWrite({ write: write.write, previous, new: write.value, ...(write.remove ? { removed: true } : {}), profile: this.deps.profile() }),
       this.inspect);
     } catch (error) {
       return this.rollback(control, tool, error);

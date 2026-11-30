@@ -98,7 +98,7 @@ def test_a_weaker_mode_needs_a_terminal_or_a_panel_confirmation(
 def test_a_terminal_yes_seals_auto(machine: Machine, catalog: dict[str, Any]) -> None:
     doc = apply.set_approvals(person(machine.context(catalog)), "auto")
     assert doc["confirmation"] == {"required": True, "kind": "confirmed"}
-    assert doc["derived"] == {"posture": "accept-edits"}
+    assert doc["derived"] == {"posture": "auto"}
     assert effective(machine).value == "auto"
 
 
@@ -226,7 +226,7 @@ def test_host_tools_match_after_a_set_even_though_codex_shares_one_native_value(
     apply.set_approvals(ctx, value)
     records = machine.records(catalog)
     codex_row = records[("posture", "codex", "cli")]
-    assert codex_row["value"] == "ask/accept-edits"
+    assert codex_row["value"] == "ask/accept-edits/auto"
     state = apply.approvals_state(ctx, list(records.values()))
     assert state["value"] == value and state["host_tools_match"] is True
     assert "host tools not yet set" not in state["text"]

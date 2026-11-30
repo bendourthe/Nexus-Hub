@@ -28,7 +28,7 @@ The five controls, and what each one means for each tool today. Run `nexus-hub s
 |---|---|---|---|---|---|
 | Default effort | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | Authoritative environment effort plus valid persistent fallbacks | Compatible model-aware reasoning effort | Not settable: no Proof Record yet | Not settable: public API omits supported per-model values and setter |
 | Default model | A model name, chosen per tool | The `model` default | The `model` default | Not settable: no Proof Record yet | Not settable: only an organization policy sets it |
-| Approval posture | `ask`, `accept-edits`, `full-auto` | The default permission mode | Approval policy, with the workspace-write sandbox kept | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
+| Approval posture | `ask`, `accept-edits`, `auto`, `full-auto` | The default permission mode | Approval policy, sandbox and reviewer | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
 | Commit attribution off | `off` | Not settable: the vendor documents the key and the default commit trailer was observed, but the empty case was not, so there is no Proof Record yet | Not settable: the vendor documents no key | Not settable: no Proof Record yet | Not settable: no user-level key |
 | Git-guardrails mode | `on`, `off` | Nexus-Hub's own switch, read by the hooks on every command | Same switch | Same switch | Same switch |
 
@@ -46,8 +46,8 @@ If you choose High effort and Full auto through the CLI, the intended result per
 | Tool | Intended result | Today |
 |---|---|---|
 | Claude Code CLI | High effort, `bypassPermissions` | Settable |
-| Claude Code in VS Code and Cursor | New conversations start in the mode of `claudeCode.initialPermissionMode` (`default`, `acceptEdits` or `bypassPermissions`), which outranks `permissions.defaultMode`. `bypassPermissions` also needs you to turn on "Allow dangerously skip permissions" yourself; Nexus-Hub never sets that toggle. A mode you picked in the indicator can carry over | Not settable yet: the write is mapped but waits for a manual observation in a VS Code window (`docs/releases/v4/v4.15/development/v4.15.10-vscode-posture-observation.md`). Until then a value you set in `claudeCode.initialPermissionMode` keeps winning over the Approval mode |
-| Codex | High reasoning effort, approval `never`, sandbox `workspace-write` | Settable |
+| Claude Code in VS Code and Cursor | New conversations start in the mode of `claudeCode.initialPermissionMode` (`default`, `acceptEdits` or `bypassPermissions`), which outranks `permissions.defaultMode`. `bypassPermissions` also needs you to turn on "Allow dangerously skip permissions" yourself; Nexus-Hub never sets that toggle. A mode you picked in the indicator can carry over | Settable on the vendor documentation (decided 2026-11-29); a live check in a VS Code window stays a maintainer step (`docs/releases/v4/v4.15/development/v4.15.10-vscode-posture-observation.md`) |
+| Codex | High reasoning effort, approval `never`, sandbox `danger-full-access` | Settable |
 | VS Code Copilot Chat | No tool-approval prompts | Not settable yet: needs a manual observation in a VS Code window |
 | Copilot CLI | High effort, with `--yolo` accepted | Not settable yet: Copilot CLI was not available to observe |
 
@@ -63,15 +63,28 @@ A brand-new install starts in Auto. An existing install stays in Manual until a 
 
 ### What each mode changes
 
+Each Nexus mode becomes the host tool's own mode for NEW sessions, where the vendor documents a setting. The column shows the vendor's label and the key Nexus-Hub writes. A fallback is chosen from your files each time you apply a mode, and the panel and `settings set approvals` report it per tool.
+
 | Where | Manual | Auto | Full-auto |
 |---|---|---|---|
 | `/implement` run | Asks for every decision | Asks once at the start, then for a fixed list | Never asks; stops with a plain message |
-| Claude Code (`permissions.defaultMode`) | `default` | `acceptEdits` | `bypassPermissions` |
-| Codex (`approval_policy`) | `on-request` | `on-request` | `never`, with `workspace-write` kept |
-| Claude Code in VS Code and Cursor | Not settable yet: waits for a manual observation | Not settable yet: waits for a manual observation | Not settable yet; also needs your own "Allow dangerously skip permissions" toggle, which Nexus-Hub never sets |
+| Claude Code CLI (`permissions.defaultMode` in `~/.claude/settings.json`) | Manual (`default`) | Auto (`auto`); falls back to Edit automatically (`acceptEdits`) | Bypass permissions (`bypassPermissions`); falls back to Auto, then Edit automatically |
+| Claude Code in VS Code and Cursor (`claudeCode.initialPermissionMode` in the editor user settings) | `default` | Key removed, so VS Code uses the mode you last picked in the conversation indicator, then `permissions.defaultMode` (`auto`); falls back to `acceptEdits` | `bypassPermissions` only when you have turned on "Allow dangerously skip permissions" (Nexus-Hub never sets that toggle); otherwise as Auto |
+| Codex CLI (`approval_policy`, `sandbox_mode`, `approvals_reviewer` in `~/.codex/config.toml`) | Ask for approval: `on-request`, `workspace-write`, reviewer `user` | Approve for me: `on-request`, `workspace-write`, reviewer `auto_review`; falls back to Ask for approval | Full access: `never`, `danger-full-access`, reviewer `user`; falls back to Approve for me |
 | Codex in VS Code | Not settable: Codex in VS Code uses its own access picker; OpenAI documents no setting for its default | Same | Same |
+| Cursor CLI (`approvalMode` in `~/.cursor/cli-config.json`) | `allowlist` | `auto-review` | `unrestricted` |
+| Cursor IDE run modes | Not settable: no documented file key | Same | Same |
+| Antigravity CLI (`agentMode`, `toolPermission` in `~/.gemini/antigravity-cli/settings.json`) | Request Review: `agentMode` `""`, `toolPermission` `request-review` | Auto: `agentMode` `auto`, `toolPermission` `request-review` | Always Proceed: `agentMode` `""`, `toolPermission` `always-proceed` |
+| Antigravity IDE presets | Not settable: no documented file key | Same | Same |
 | Copilot CLI | Not settable: no Proof Record yet | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
 | VS Code Copilot Chat | Not settable: no Proof Record yet | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
+
+How a fallback is chosen:
+
+- **Claude Code:** Bypass permissions is skipped when `permissions.disableBypassPermissionsMode` is `"disable"` in any managed source (the managed settings file and its `managed-settings.d` folder, the Windows registry policy) or settings file, when Claude Code runs as root on macOS or Linux, or, in VS Code and Cursor, when the toggle is off. Auto is skipped when `disableAutoMode` or `permissions.disableAutoMode` is `"disable"` in those files, or when the configured `model` is Sonnet 4.5, Opus 4.5, Haiku 4.5 or a `claude-3` model. A plan or server-side limit cannot be read, so Auto may still fall back to Manual inside Claude Code.
+- **Codex:** `requirements.toml` (`%ProgramData%\OpenAI\Codex\requirements.toml` on Windows, `/etc/codex/requirements.toml` elsewhere) can list `allowed_approval_policies`, `allowed_sandbox_modes` and `allowed_approvals_reviewers`. A value missing from a list that is present is unavailable. macOS MDM is not readable.
+- **Cursor CLI and Antigravity CLI:** Nexus-Hub edits the file only when it already exists, keeps every other key (the allow list in `permissions.allow` is never touched), and cannot see administrator restrictions. Antigravity's Auto is unavailable on business and enterprise accounts and needs a terminal sandbox; the vendor then falls back to its default mode.
+- The mode of a session that is already running does not change. Claude Code in VS Code also keeps the mode you picked in the indicator when the key is removed.
 
 `nexus-hub settings set approvals <mode>` prints each key it would write before it writes anything (add `--dry-run` to see only that list). A tool shown as not settable keeps its own prompts in every mode. A session that is already running keeps its host permission mode; the new value applies to the next session.
 
