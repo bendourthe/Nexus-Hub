@@ -169,3 +169,11 @@ def test_the_skill_and_the_command_name_the_create_first_path(path: Path) -> Non
     text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
     assert "full-auto" in text and "record create" in text and "approval-not-covered" in text
     assert text.index("record create") < text.index("manual") or "render first" in text
+
+
+def test_the_create_first_path_names_the_session_id_and_forbids_auto() -> None:
+    # `--session auto` never takes the no-question route, so the agent must be told which id to pass.
+    step = step_three()
+    assert "CLAUDE_CODE_SESSION_ID" in step and "never `auto`" in step
+    skill = SKILL.read_text(encoding="utf-8")
+    assert "CLAUDE_CODE_SESSION_ID" in skill and "never `auto`" in skill
