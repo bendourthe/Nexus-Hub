@@ -31,6 +31,7 @@ import {
   approvalsConfirmText,
   approvalsConfirmView,
   editorStateFor,
+  hostNoteFor,
   type ApprovalValue,
 } from "./viewModel";
 
@@ -84,6 +85,8 @@ export interface ControllerDeps {
   usageAlerts?: () => UsageAlerts;
   usageAlertProviders?: () => AlertProvider[];
   editorCapabilities?: () => EditorCapabilities;
+  /** The editor product name (`vscode.env.appName`), for the one line about editors without a vendor setting. */
+  editorAppName?: () => string;
   setUsageAlert?: (provider: AlertProvider | "all", enabled: boolean) => Promise<void>;
   setFastMode?: (value: boolean) => Promise<void>;
   setCodexTabs?: (value: boolean) => Promise<void>;
@@ -320,6 +323,9 @@ export class SettingsController {
       this.model.usageAlerts = this.deps.usageAlerts?.();
       this.model.usageAlertProviders = this.deps.usageAlertProviders?.();
       this.model.editorCapabilities = this.deps.editorCapabilities?.();
+      if (this.model.approvals) {
+        this.model.approvals.hostNote = hostNoteFor(this.deps.editorAppName?.());
+      }
     } catch (error) {
       this.report = null;
       this.model = errorModel(profile, this.deps.platform, bridgeCard(error, this.deps.bridge.describe()), notice);

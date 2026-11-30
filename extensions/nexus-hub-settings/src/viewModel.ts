@@ -228,6 +228,10 @@ export interface ApprovalsView {
   derivedPosture: string;
   /** The `full-auto` option runs as Auto where no guard hook is registered. */
   guardMissing: boolean;
+  /** Host keys that differ from the mode, one plain line each; the apply button shows only when there are some. */
+  mismatches: string[];
+  /** Set when the panel runs in an editor whose own agent has no vendor setting (Cursor, Antigravity). */
+  hostNote: string | null;
   options: ApprovalOption[];
 }
 
@@ -247,6 +251,7 @@ export const APPROVAL_STOPS: readonly string[] = [
 const GUARD_NOTE = "Runs as Auto in a tool without the guard hook (only Claude Code has it today).";
 
 const BYPASS_TOGGLE_KEY = "claudeCode.allowDangerouslySkipPermissions";
+const INITIAL_MODE_KEY = "claudeCode.initialPermissionMode";
 const BYPASS_TOGGLE_NOTE =
   'Note: in VS Code and Cursor, Fully automated starts new Claude Code conversations in bypass mode only after you turn on "Allow dangerously skip permissions" yourself. Nexus-Hub never sets that toggle.';
 
@@ -260,9 +265,29 @@ export function bypassToggleState(inspect: (key: string) => EditorLayers): boole
 }
 
 /** The editor values the engine cannot read, passed with a show or a set: the bypass toggle, when the extension that owns it is installed. */
-export function editorStateFor(inspect: (key: string) => EditorLayers): Record<string, boolean> {
+export function editorStateFor(inspect: (key: string) => EditorLayers): Record<string, boolean | string | null> {
+  const state: Record<string, boolean | string | null> = {};
   const toggle = bypassToggleState(inspect);
-  return toggle === null ? {} : { [BYPASS_TOGGLE_KEY]: toggle };
+  if (toggle !== null) {
+    state[BYPASS_TOGGLE_KEY] = toggle;
+  }
+  const initial = inspect(INITIAL_MODE_KEY);
+  if (initial.registered) {
+    // Only the user (Global) layer counts: the Claude Code extension ignores workspace values.
+    state[INITIAL_MODE_KEY] = typeof initial.globalValue === "string" ? initial.globalValue : null;
+  }
+  return state;
+}
+
+/** One plain line for the editors whose own agent has no vendor setting; empty for every other editor. */
+export function hostNoteFor(appName: string | undefined): string | null {
+  if (/cursor/i.test(appName ?? "")) {
+    return "Cursor's own agent has no setting for this: Cursor documents none, so only the Cursor CLI changes. Claude Code and Codex inside Cursor follow their own lines.";
+  }
+  if (/antigravity|gemini/i.test(appName ?? "")) {
+    return "The Antigravity editor has no setting for this: Antigravity documents none, so only the Antigravity CLI changes. Claude Code and Codex inside it follow their own lines.";
+  }
+  return null;
 }
 
 function surfaceLabel(tool: string, surface: string): string {
@@ -347,6 +372,8 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
     hostToolsMatch: found.host_tools_match,
     derivedPosture: found.derived_posture,
     guardMissing: found.requested === "full-auto" && found.value === "auto" && found.reason === "no-guard",
+    mismatches: found.mismatches ?? [],
+    hostNote: null,
     options,
   };
 }

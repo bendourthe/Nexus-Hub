@@ -24,6 +24,7 @@
         "derived_posture": {"enum": ["ask", "accept-edits", "auto", "full-auto"]},
         "host_tools_match": {"type": "boolean"},
         "text": {"type": "string"},
+        "mismatches": {"type": "array", "items": {"type": "string"}},
         "tools": {
           "type": "object",
           "description": "What each tool surface gets for each mode, with the fallback the files force.",

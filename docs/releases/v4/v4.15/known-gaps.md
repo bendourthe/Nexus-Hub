@@ -4474,11 +4474,15 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: have `guard_registered` read the host's hook registration and require the guard on every tool the other shell guards cover, falling back to `auto` (reason `no-guard`) when it cannot read the registration or does not find it. Add a test with a settings file that lacks the registration.
 
-#### DF-109: Codex in VS Code has no documented default for its access picker
+#### DF-109: The Codex IDE access picker ignores config.toml
 
 **Source phase**: v4.15.10
 
 **Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Target**: v4.16 (Codex IDE access-picker bridge, maintainer decision 2026-11-30). It would be a native-UI patch of the Codex extension, like the existing effort and Refresh patch. Until then the panel tells the user to pick that mode themselves in Codex.
+
+**Observed 2026-11-30 (maintainer, not agent-run)**: after the mode mapping was installed (`89488eb0e`), new Codex chats in VS Code stayed on "Full access" in Manual and in Auto although `~/.codex/config.toml` held the Manual and Auto values and `show` reported Codex CLI in effect. The IDE picker does not follow `config.toml`.
 
 **Reason**: official OpenAI documentation (fetched 2026-11-29) lists eight `chatgpt.*` keys for the IDE, none about approvals, sandbox or access, and the installed extension manifest (26.1120.50957) has the same eight. The page says the CLI and the IDE share configuration layers but not whether `approval_policy` or `sandbox_mode` sets the IDE picker, or whether a remembered picker choice overrides config. The agent-approvals page documents defaults by folder type only. The Approval mode therefore does nothing for Codex in VS Code, and the panel and `set` output say so (catalog row `codex-vscode.access_picker`, not settable). The Codex CLI `approval_policy` write is unchanged.
 

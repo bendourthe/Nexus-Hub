@@ -9,6 +9,8 @@ import { SettingsController } from "../src/controller";
 import type { ShowReport } from "../src/types";
 import { VSCODE_AUTO_APPROVE_WARNING, badgeFor } from "../src/viewModel";
 import { layers } from "./fixtures";
+import { stub } from "./vscode-stub";
+import { inspectKey } from "../src/editorWrites";
 
 /**
  * The panel against the REAL command line, in a scratch home with fake tool versions.
@@ -68,7 +70,7 @@ beforeAll(() => {
   for (const dir of [home, project, bin, scripts]) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  for (const name of ["nexus_hub_cli.py", "nexus_process.py"]) {
+  for (const name of ["nexus_hub_cli.py", "nexus_process.py", "approval_mode.py", "approval_binding.py", "approval_page.py"]) {
     fs.copyFileSync(path.join(repo, "scripts", name), path.join(scripts, name));
   }
   fs.cpSync(path.join(repo, "scripts", "lib"), path.join(scripts, "lib"), {
@@ -286,3 +288,39 @@ describe("changes made through the panel reach the real files and reverse exactl
     expect(controller.current().controls.find((c) => c.id === "posture")!.rows.find((r) => r.tool === "vscode-copilot")!.state).toBe("not-settable");
   }, 90_000);
 });
+
+describe("choosing an approval mode applies every host key through the real engine", () => {
+  const KEY = "claudeCode.initialPermissionMode";
+  const TOGGLE = "claudeCode.allowDangerouslySkipPermissions";
+
+  function realController() {
+    const bridge = new CliBridge({ home, env, interpreter, timeoutMs: 30_000 });
+    const confirm = vi.fn(async () => true);
+    const controller = new SettingsController({
+      bridge, ui: { confirm, openExternal: async () => true }, inspect: inspectKey,
+      isTrusted: () => true, project: () => project, profile: () => "Default", platform: "windows",
+    });
+    return { controller, confirm };
+  }
+
+  it("leaves no Apply button after Manual, Auto or Fully automated, and the editor key follows the mode", async () => {
+    stub.reset();
+    stub.defaults[KEY] = "default";
+    stub.defaults[TOGGLE] = false;
+    stub.user[TOGGLE] = true;
+    stub.user[KEY] = "acceptEdits";
+    for (const [dir, file, body] of [[".cursor", "cli-config.json", '{"version":1,"permissions":{"allow":["Shell(ls)"]}}'], [path.join(".gemini", "antigravity-cli"), "settings.json", '{"theme":"dark"}']] as const) {
+      fs.mkdirSync(path.join(home, dir), { recursive: true });
+      fs.writeFileSync(path.join(home, dir, file), body);
+    }
+    const { controller } = realController();
+    await controller.refresh(true);
+    const expected: [string, string | undefined][] = [["manual", "default"], ["auto", undefined], ["full-auto", "bypassPermissions"], ["manual", "default"]];
+    for (const [mode, key] of expected) {
+      const next = await controller.handle({ type: "set", control: "approvals", value: mode as "manual", tool: null });
+      expect(next.approvals, JSON.stringify(next.notice ?? next.error)).toMatchObject({ value: mode, hostToolsMatch: true, mismatches: [] });
+      expect(stub.user[KEY], mode).toBe(key);
+    }
+  }, 240_000);
+});
+

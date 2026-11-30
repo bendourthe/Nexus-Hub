@@ -169,7 +169,7 @@ def test_codex_in_vscode_is_shown_as_not_settable_with_the_plain_reason(
     )
     assert (
         write["not_settable_reason"]
-        == "Codex in VS Code uses its own access picker; OpenAI documents no setting for its default."
+        == "Pick it yourself in Codex: its access picker ignores the config file, and Nexus-Hub has no setting to change it for now."
     )
     assert write["key_path"] == [catalog_mod.NOT_DOCUMENTED] and write["values"] == []
     assert (

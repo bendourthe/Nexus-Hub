@@ -222,7 +222,8 @@ export interface ActionSpec {
 }
 
 /** Setting key to boolean or short text, for `--editor-state`. */
-export type EditorState = Record<string, boolean | string>;
+/** `null` means the key is unset; a key that is absent is unknown. */
+export type EditorState = Record<string, boolean | string | null>;
 
 function editorStateArg(state: EditorState | undefined): string[] {
   return state && Object.keys(state).length > 0 ? [`--editor-state=${JSON.stringify(state)}`] : [];

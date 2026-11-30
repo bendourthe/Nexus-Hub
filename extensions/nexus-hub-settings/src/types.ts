@@ -61,6 +61,8 @@ export interface ApprovalsReport {
   text: string;
   /** What each tool surface gets for each mode, with the fallback the files force (engine 4.15.10 and later). */
   tools?: Record<"manual" | "auto" | "full-auto", ModeChoice[]>;
+  /** Host keys that differ from what the sealed mode maps to, one plain line each (engine 4.15.10 and later). */
+  mismatches?: string[];
 }
 
 /** One tool surface's own mode for a posture, and the reason it is not the preferred one. */

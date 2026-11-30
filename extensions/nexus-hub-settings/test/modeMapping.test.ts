@@ -64,8 +64,13 @@ describe("per-tool mode lines", () => {
 describe("editor state for the engine", () => {
   it("passes the bypass toggle only when the extension that owns it is installed", () => {
     expect(editorStateFor((key) => layers(key, { registered: false }))).toEqual({});
-    expect(editorStateFor((key) => layers(key, { globalValue: true }))).toEqual({ [TOGGLE]: true });
-    expect(editorStateFor((key) => layers(key))).toEqual({ [TOGGLE]: false });
+    expect(editorStateFor((key) => layers(key, { globalValue: key === TOGGLE ? true : undefined }))).toEqual({ [TOGGLE]: true, [KEY]: null });
+    expect(editorStateFor((key) => layers(key))).toEqual({ [TOGGLE]: false, [KEY]: null });
+  });
+
+  it("reports the initial mode from the user layer only, null when unset", () => {
+    expect(editorStateFor((key) => layers(key, key === KEY ? { globalValue: "default" } : {}))[KEY]).toBe("default");
+    expect(editorStateFor((key) => layers(key, key === KEY ? { workspaceValue: "plan" } : {}))[KEY]).toBeNull();
   });
 
   it("goes to a set as one argument and never to a reset", () => {

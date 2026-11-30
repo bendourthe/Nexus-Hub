@@ -469,7 +469,7 @@ it("disables unsupported Fast mode without changing the shared preference", () =
 describe("approvals confirmation dialog", () => {
   const confirmView = {
     id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks.", running: "A session that is already running keeps its current mode.",
-    confirmLabel: "Apply", tools: [{ name: "Claude Code", text: "full-auto" }, { name: "Codex in VS Code", text: "not set: uses its own picker", more: "Codex in VS Code uses its own access picker; OpenAI documents no setting." }],
+    confirmLabel: "Apply", tools: [{ name: "Claude Code", text: "full-auto" }, { name: "Codex in VS Code", text: "not set: uses its own picker", more: "Pick it yourself in Codex: its access picker ignores the config file, and Nexus-Hub has no setting to change it for now. OpenAI documents no setting." }],
     note: "Claude Code in VS Code also needs your own toggle. Nexus-Hub never sets it.",
     sections: [{ label: "Still stops", lines: ["Rule one."] }, { label: "What this does not prevent", lines: ["Forged run state."] }, { label: "Files and keys", lines: ["Codex: file  key = 1"] }],
   };

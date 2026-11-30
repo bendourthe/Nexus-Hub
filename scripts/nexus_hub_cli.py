@@ -1460,8 +1460,8 @@ def _settings_editor_state(value: str | None) -> dict:
         data = json.loads(value) if len(value) <= 4096 else None
     except ValueError:
         data = None
-    if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, (bool, str)) for k, v in data.items()):
-        raise SettingsCliError("--editor-state must be a JSON object of setting keys to true, false or text (at most 4096 characters)")
+    if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, (bool, str, type(None))) for k, v in data.items()):
+        raise SettingsCliError("--editor-state must be a JSON object of setting keys to true, false, text or null for unset (at most 4096 characters)")
     return data
 
 

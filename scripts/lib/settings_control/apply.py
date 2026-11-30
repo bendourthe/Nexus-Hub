@@ -1161,29 +1161,50 @@ def _approval_env(ctx: Context) -> dict[str, str]:
     return env
 
 
-def _mode_applied(ctx: Context, derived: str) -> bool:
-    """True when every file-backed posture write of an installed tool already holds what `derived` maps to."""
+def _shown(value: Any) -> str:
+    return "not set" if value is None else json.dumps(value)
+
+
+def _mode_mismatches(ctx: Context, derived: str) -> tuple[int, list[dict[str, Any]]]:
+    """(keys compared, keys that differ) for every posture write the mode chose for an installed tool.
+
+    File keys are read from disk. An editor key is compared only when the panel passed its value in the
+    editor state (`null` means unset); without it the key is unknown and is not counted either way.
+    """
     installed: dict[str, bool] = {}
     compared = 0
+    differ: list[dict[str, Any]] = []
     for group in write_groups(ctx.catalog):
         choice = _mode_choice(ctx, group, derived)
-        if choice is None or group.surface == "vscode-host" or not _installed(ctx, group.tool, installed):
+        if choice is None or not _installed(ctx, group.tool, installed):
             continue
+        label = ctx.catalog["tools"][group.tool]["label"] + (" in VS Code and Cursor" if group.surface == "vscode-host" else "")
         for write in group.writes:
-            if write["admission"] != "admitted" or choice.effective not in write["value_map"]:
+            if write["admission"] != "admitted" or never_written(write) or choice.effective not in write["value_map"]:
                 continue
-            path = _user_path(ctx, write["file"])
-            if write.get("only_when_file_exists") and not path.exists():
-                continue
-            read = readers.read_file(USER_FILE_IDS[write["file"]], path, str(path))
-            if read.status == "ok" and any(b in read.data for b in write.get("applies_only_without", [])):
-                continue
-            found, held = resolve._walk(read.data, list(write["key_path"])) if read.status == "ok" else (False, None)
-            compared += 1
+            key = joined_key(write)
             wanted = write["value_map"][choice.effective]
+            if group.surface == "vscode-host":
+                if key not in ctx.editor_state:
+                    continue
+                found, held = True, ctx.editor_state[key]
+            else:
+                path = _user_path(ctx, write["file"])
+                if write.get("only_when_file_exists") and not path.exists():
+                    continue
+                read = readers.read_file(USER_FILE_IDS[write["file"]], path, str(path))
+                if read.status == "ok" and any(b in read.data for b in write.get("applies_only_without", [])):
+                    continue
+                found, held = resolve._walk(read.data, list(write["key_path"])) if read.status == "ok" else (False, None)
+            compared += 1
+            if wanted is None and (held is None or not found):
+                continue
             if not found or type(held) is not type(wanted) or held != wanted:
-                return False
-    return compared > 0
+                differ.append({
+                    "tool": group.tool, "surface": group.surface, "key": key, "expected": _shown(wanted), "found": _shown(held if found else None),
+                    "text": f"{label}: {key} is {_shown(held if found else None)}, expected {_shown(wanted)}",
+                })
+    return compared, differ
 
 
 def approvals_state(ctx: Context, records: list[dict[str, Any]] | None = None, host: str | None = "claude") -> dict[str, Any]:
@@ -1192,10 +1213,12 @@ def approvals_state(ctx: Context, records: list[dict[str, Any]] | None = None, h
     mode = module.effective(host, _approval_env(ctx))
     shown = mode.requested if mode.source == "sealed" and mode.requested in APPROVAL_VALUES else mode.value
     derived = APPROVAL_DERIVES[shown]
-    applied = _mode_applied(ctx, derived)
+    compared, mismatches = _mode_mismatches(ctx, derived)
+    applied = compared > 0 and not mismatches
     return {
         "value": mode.value, "requested": mode.requested, "source": mode.source, "reason": mode.reason,
         "label": _APPROVAL_LABELS[mode.value], "derived_posture": derived, "host_tools_match": applied,
+        "mismatches": [m["text"] for m in mismatches],
         "tools": {name: mode_choices(ctx, APPROVAL_DERIVES[name]) for name in APPROVAL_VALUES},
         "text": f"{_APPROVAL_LABELS[mode.value]} ({mode.reason})" if mode.source == "fallback" else (
             _APPROVAL_LABELS[mode.value] if applied or shown == "manual" else f"{_APPROVAL_LABELS[mode.value]} (host tools not yet set)"

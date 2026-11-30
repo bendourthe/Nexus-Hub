@@ -163,6 +163,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   const controller = new SettingsController({
     panelConfirm: () => settingsView?.visible() === true,
     restartExtension: restartProvider,
+    editorAppName: () => vscode.env.appName,
     editorCapabilities: () => editorCapabilities(vscode.env.appName, !!vscode.extensions?.getExtension("anthropic.claude-code") || !!vscode.extensions?.getExtension("openai.chatgpt")),
     usageAlertProviders: () => alertProvidersForEditor(vscode.env.appName),
     usageAlerts: () => readUsageAlerts(path.join(hub, USAGE_ALERTS_FILE)),

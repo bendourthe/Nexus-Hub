@@ -280,7 +280,7 @@ describe("approvals controller flow", () => {
 
 describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () => {
   const TOGGLE = "claudeCode.allowDangerouslySkipPermissions";
-  const CODEX_REASON = "Codex in VS Code uses its own access picker; OpenAI documents no setting for its default.";
+  const CODEX_REASON = "Pick it yourself in Codex: its access picker ignores the config file, and Nexus-Hub has no setting to change it for now.";
 
   function withCodexVsCode(): ShowReport {
     const base = report("auto");
@@ -302,7 +302,7 @@ describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () =>
   it("shortens a long reason and keeps the full reason behind a details link", () => {
     const confirm = approvalsConfirmView(approvalsView(withCodexVsCode())!, "full-auto", []);
     const codex = confirm.tools.find((tool) => tool.name === "Codex in VS Code")!;
-    expect(codex.text).toBe("not set: uses its own access picker");
+    expect(codex.text).toBe("not set: pick it yourself in codex");
     expect(codex.text.length).toBeLessThanOrEqual(60);
     expect(codex.more).toBe(CODEX_REASON);
   });

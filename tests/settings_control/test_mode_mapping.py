@@ -299,3 +299,48 @@ def test_the_state_validates_against_the_show_schema(machine: Machine, catalog: 
     machine.put("claude-user", {})
     state = apply.approvals_state(person(machine.context(catalog)))
     jsonschema.validate(state, schema)
+
+
+INITIAL_KEY = "claudeCode.initialPermissionMode"
+
+
+def sealed_state(machine: Machine, catalog: dict[str, Any], mode: str, **seams: Any) -> tuple[apply.Context, dict[str, Any]]:
+    machine.put("claude-user", {})
+    machine.put("codex-user", 'model = "gpt-6.1-sol"\n')
+    ctx = person(machine.context(catalog, **seams))
+    apply.set_approvals(ctx, mode)
+    return ctx, apply.approvals_state(ctx)
+
+
+def test_the_editor_key_counts_toward_the_match_when_the_panel_reports_it(machine: Machine, catalog: dict[str, Any]) -> None:
+    _, state = sealed_state(machine, catalog, "manual", editor_state={INITIAL_KEY: "default"})
+    assert state["host_tools_match"] is True and state["mismatches"] == []
+    _, wrong = sealed_state(machine, catalog, "manual", editor_state={INITIAL_KEY: "acceptEdits"})
+    assert wrong["host_tools_match"] is False
+    assert wrong["mismatches"] == [f'Claude Code in VS Code and Cursor: {INITIAL_KEY} is "acceptEdits", expected "default"']
+
+
+def test_auto_matches_only_when_the_editor_key_is_unset(machine: Machine, catalog: dict[str, Any]) -> None:
+    _, unset = sealed_state(machine, catalog, "auto", editor_state={INITIAL_KEY: None})
+    assert unset["host_tools_match"] is True
+    _, left = sealed_state(machine, catalog, "auto", editor_state={INITIAL_KEY: "default"})
+    assert left["host_tools_match"] is False and "expected not set" in left["mismatches"][0]
+
+
+def test_an_editor_key_the_panel_did_not_report_is_unknown_not_a_mismatch(machine: Machine, catalog: dict[str, Any]) -> None:
+    _, state = sealed_state(machine, catalog, "manual")
+    assert state["host_tools_match"] is True and state["mismatches"] == []
+
+
+def test_a_file_key_that_differs_is_named_with_its_value(machine: Machine, catalog: dict[str, Any]) -> None:
+    ctx, _ = sealed_state(machine, catalog, "manual")
+    machine.put("claude-user", {"permissions": {"defaultMode": "acceptEdits"}})
+    state = apply.approvals_state(ctx)
+    assert state["host_tools_match"] is False
+    assert state["mismatches"] == ['Claude Code: permissions.defaultMode is "acceptEdits", expected "default"']
+
+
+def test_the_cli_accepts_null_for_an_unset_editor_key() -> None:
+    from scripts import nexus_hub_cli as cli
+
+    assert cli._settings_editor_state('{"claudeCode.initialPermissionMode": null}') == {INITIAL_KEY: None}

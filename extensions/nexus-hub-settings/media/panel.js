@@ -125,6 +125,7 @@
       if (model.busy && drafts.approvals !== undefined) { selected = drafts.approvals; }
       var status = a.fallback ? "Acting as Manual: " + a.reason + ". Choose Manual to confirm it, or pick another mode." : a.text;
       var statusNode = el("p", { id: "approvals-status", class: "hint", role: "status", "aria-live": "polite", text: status });
+      var hostNote = a.hostNote ? el("p", { id: "approvals-host-note", class: "hint", text: a.hostNote }) : null;
       var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title", "aria-describedby": "approvals-status" });
       a.options.forEach(function (option, index) {
         var checked = option.value === selected;
@@ -150,8 +151,13 @@
         group.appendChild(choice);
       });
       var tools = (a.options.find(function (option) { return option.value === (selected || a.value); }) || a.options[0]).toolLines || [];
-      var children = [el("h2", { id: "approvals-title", text: "Approval mode" }), statusNode, group];
+      var children = [el("h2", { id: "approvals-title", text: "Approval mode" }), statusNode];
+      if (hostNote) { children.push(hostNote); }
+      children.push(group);
       if (!a.fallback && !a.hostToolsMatch) {
+        if (a.mismatches && a.mismatches.length) {
+          children.push(el("ul", { id: "approvals-mismatches", class: "hint" }, a.mismatches.map(function (line) { return text("li", line); })));
+        }
         children.push(button("Apply to host tools", "approvals-apply", function () { if (!blocked()) { send({ type: "set", control: "approvals", value: a.value, tool: null }); } }, { class: "action-button", "aria-disabled": model.busy || pending ? "true" : null }));
       }
       if (tools.length) {

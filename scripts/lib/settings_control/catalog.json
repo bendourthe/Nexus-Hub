@@ -1471,7 +1471,7 @@
         "fetched": "2026-11-29"
       },
       "admission": "not-settable",
-      "not_settable_reason": "Codex in VS Code uses its own access picker; OpenAI documents no setting for its default.",
+      "not_settable_reason": "Pick it yourself in Codex: its access picker ignores the config file, and Nexus-Hub has no setting to change it for now.",
       "notes": "The IDE page lists eight chatgpt.* keys and none concerns approvals, sandbox or access; the installed extension manifest (26.1120.50957) has the same eight. The page says only that the CLI and the IDE share configuration layers; it does not say whether approval_policy or sandbox_mode sets the IDE picker, or whether a remembered picker choice overrides config. The agent-approvals page documents defaults by folder type. Re-check at each release through platform-contract-verification."
     },
     {
