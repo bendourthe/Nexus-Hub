@@ -8905,7 +8905,12 @@ def close_pr_status(
     anchor_status, last_tag = completion_anchor(ck, rctx, record, members[-1])
     if anchor_status != "met" or not last_tag:
         return anchor_status
-    checks = [_ancestor(rctx, merge, integration), _ancestor(rctx, str(record.get("start_head") or ""), merge)]
+    on_target = _ancestor(rctx, merge, integration)
+    # BG-18: after a history rewrite the merge is off the target branch, but its
+    # faithful twin (the BG-17 rule) landed there.
+    if on_target == "unmet" and ck._faithful_twin(rctx, merge, integration):
+        on_target = "met"
+    checks = [on_target, _ancestor(rctx, str(record.get("start_head") or ""), merge)]
     checks.append(_ancestor(rctx, last_tag, merge))
     if "unmet" in checks:
         notices.append("minor.close-pr merge is not on the target branch after the last release")

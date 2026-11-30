@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A rewritten merge whose message only gained a trailing newline is recognized as the same merge.** The faithful-twin rule from BG-17 compared commit messages byte for byte, so a history rewrite that added one trailing newline (which git normalizes) stranded a finished minor with `conditional outcome merge ancestry cannot be verified`. Messages are now compared with trailing newlines stripped; any other message change, including a trailing space, is still refused. The `minor.close-pr` predicate now applies the same rule, so a closing merge replaced by its faithful twin on the target branch no longer fails with `merge is not on the target branch after the last release` (BG-18).
+
 ## [4.15.14] - 2026-11-29
 
 ### Fixed
