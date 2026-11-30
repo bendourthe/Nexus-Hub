@@ -426,6 +426,7 @@ TESTS_CORE = Group(
             "tests/integrations/test_aider_windsurf.py",
             "tests/integrations/test_antigravity.py",
             "tests/integrations/test_antigravity_commands.py",
+            "tests/integrations/test_antigravity_editor_defaults.py",
             "tests/integrations/test_codex.py",
             "tests/integrations/test_codex_invocation_policy.py",
             "tests/integrations/test_codex_native.py",

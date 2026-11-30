@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A global Antigravity install keeps agent-edited files out of the tab bar.** When an Antigravity IDE profile already exists (`Antigravity IDE` or the legacy `Antigravity` directory under the OS user-data root), the adapter merges `"antigravity.autoOpenFiles": false` and `"workbench.editor.enablePreview": true` into its `User/settings.json`. The merge is seed-if-absent, keeps comments, other keys and formatting, writes UTF-8 without a BOM atomically, and leaves an unparseable file untouched with a report line. An explicit opposite value is kept with one hint naming the key and the overwrite command; `--overwrite` (also used by `repair`) replaces it. The editor's own directory is never created. Evidence is recorded in `docs/policy/platform-defaults-levers.md` (2026-11-30).
+
+### Capability usage
+
+- **Activation:** automatic on a global install of the `antigravity2` integration when the editor's `User` directory exists.
+- **Validation:** `python -m pytest tests/integrations/test_antigravity_editor_defaults.py -q`.
+- **Disable or rollback:** set either key to the opposite value in `settings.json`; a normal install keeps it. To restore the default, run `nexus-hub install --scope global --integrations antigravity2 --overwrite`.
+- **Boundary:** only those two editor keys are touched; no other setting, no editor directory creation, and the file is not removed on uninstall.
+- **Documentation:** `docs/policy/platform-defaults-levers.md`, `docs/decisions/implemented/policy/2026-11-30-antigravity-editor-tab-defaults.md`.
+
 ### Fixed
 
 - **A rewritten merge whose message only gained a trailing newline is recognized as the same merge.** The faithful-twin rule from BG-17 compared commit messages byte for byte, so a history rewrite that added one trailing newline (which git normalizes) stranded a finished minor with `conditional outcome merge ancestry cannot be verified`. Messages are now compared with trailing newlines stripped; any other message change, including a trailing space, is still refused. The `minor.close-pr` predicate now applies the same rule, so a closing merge replaced by its faithful twin on the target branch no longer fails with `merge is not on the target branch after the last release` (BG-18).

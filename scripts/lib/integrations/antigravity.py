@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ._antigravity_editor import seed_editor_defaults
 from ._catalog_adapters import (
     catalog_skill_names,
     commands_to_skills,
@@ -237,6 +238,8 @@ class Antigravity20Integration(MarkdownIntegration, SkillsIntegration):
                     include_hooks=False,
                 )
             )
+        # Editor defaults (tab clutter): installed IDE profiles only, report-only notes.
+        result.notes.extend(seed_editor_defaults(ctx))
         return result
 
     def install_workspace(self, ctx: InstallContext) -> WriteResult:
