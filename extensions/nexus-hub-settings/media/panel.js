@@ -123,8 +123,9 @@
       if (!a) { return null; }
       var selected = a.fallback ? "" : a.guardMissing ? a.requested : a.value;
       if (model.busy && drafts.approvals !== undefined) { selected = drafts.approvals; }
+      var applying = !!model.busy || pending;
       var status = a.fallback ? "Acting as Manual: " + a.reason + ". Choose Manual to confirm it, or pick another mode." : a.text;
-      var statusNode = el("p", { id: "approvals-status", class: "hint", role: "status", "aria-live": "polite", text: status });
+      var statusNode = el("p", { id: "approvals-status", class: "hint", role: "status", "aria-live": "polite", text: applying && drafts.approvals !== undefined ? "Applying..." : status });
       var hostNote = a.hostNote ? el("p", { id: "approvals-host-note", class: "hint", text: a.hostNote }) : null;
       var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title", "aria-describedby": "approvals-status" });
       a.options.forEach(function (option, index) {
@@ -135,7 +136,8 @@
           drafts.approvals = option.value;
           send({ type: "set", control: "approvals", value: option.value, tool: null });
         }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (!selected && index === 0) ? "0" : "-1", "aria-describedby": "approval-outcome-" + option.value });
-        choice.appendChild(text("span", label, "approval-label"));
+        choice.appendChild(text("span", applying && drafts.approvals === option.value ? label + " - Applying..." : label, "approval-label"));
+        if (applying) { choice.setAttribute("aria-disabled", "true"); if (drafts.approvals === option.value) { choice.setAttribute("data-applying", "true"); } }
         choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
         choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
         choice.addEventListener("keydown", function (event) {
@@ -154,7 +156,12 @@
       var children = [el("h2", { id: "approvals-title", text: "Approval mode" }), statusNode];
       if (hostNote) { children.push(hostNote); }
       children.push(group);
-      if (!a.fallback && !a.hostToolsMatch) {
+      if (!applying && a.applied) {
+        var appliedNode = el("p", { id: "approvals-applied", class: "hint approvals-applied", role: "status", text: a.applied });
+        children.push(appliedNode);
+        setTimeout(function () { if (appliedNode.parentNode) { appliedNode.parentNode.removeChild(appliedNode); } }, 6000);
+      }
+      if (!applying && !a.fallback && !a.hostToolsMatch) {
         if (a.mismatches && a.mismatches.length) {
           children.push(el("ul", { id: "approvals-mismatches", class: "hint" }, a.mismatches.map(function (line) { return text("li", line); })));
         }
@@ -163,7 +170,7 @@
       if (tools.length) {
         children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
       }
-      return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title" }, children);
+      return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title", "aria-busy": applying ? "true" : "false" }, children);
     }
     function confirmDetails(key, label, body) {
       var node = el("details", { class: "confirm-details", open: confirmOpen[key] || null }, [el("summary", { text: label }), body]);

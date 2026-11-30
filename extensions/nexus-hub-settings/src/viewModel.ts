@@ -232,10 +232,17 @@ export interface ApprovalsView {
   mismatches: string[];
   /** Set when the panel runs in an editor whose own agent has no vendor setting (Cursor, Antigravity). */
   hostNote: string | null;
+  /** A short success line after a mode was applied; the panel removes it after a few seconds. */
+  applied: string | null;
   options: ApprovalOption[];
 }
 
 const APPROVAL_LABELS: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
+/** The plain success line after a mode was applied: the file keys and the editor key are both written. */
+export function appliedLine(value: ApprovalValue): string {
+  return `Applied. New conversations start in ${APPROVAL_LABELS[value]}. Open conversations keep their current mode.`;
+}
+
 const APPROVAL_OUTCOMES: Record<ApprovalValue, string> = {
   manual: "Asks for every decision in an implementation run.",
   auto: "Asks once at the start of a run, then only for a short fixed list of cases.",
@@ -374,6 +381,7 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
     guardMissing: found.requested === "full-auto" && found.value === "auto" && found.reason === "no-guard",
     mismatches: found.mismatches ?? [],
     hostNote: null,
+    applied: null,
     options,
   };
 }

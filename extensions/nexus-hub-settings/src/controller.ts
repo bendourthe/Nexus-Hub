@@ -31,6 +31,7 @@ import {
   approvalsConfirmText,
   approvalsConfirmView,
   editorStateFor,
+  appliedLine,
   hostNoteFor,
   type ApprovalValue,
 } from "./viewModel";
@@ -173,7 +174,8 @@ export class SettingsController {
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
     const run = this.chain.then(async () => {
-      this.model = { ...this.model, busy: true };
+      const approvals = this.model.approvals?.applied ? { ...this.model.approvals, applied: null } : this.model.approvals;
+      this.model = { ...this.model, busy: true, approvals };
       this.emit();
       try {
         return await work();
@@ -420,6 +422,9 @@ export class SettingsController {
     const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
     let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}`, lines: lines.slice(0, MAX_LINES) });
+    if (control === "approvals" && out.exitCode === 0 && refreshed.approvals && !refreshed.error) {
+      refreshed.approvals.applied = appliedLine(value as ApprovalValue);
+    }
     if (control === "effort" && tool === null && !refreshed.error) {
       const editorSync = await this.deps.syncEditorEffort?.(this.report?.records.filter((row) => row.control === "effort") ?? []);
       if (editorSync?.changed.length) { refreshed = await this.reload(null, false); }

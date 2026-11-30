@@ -188,3 +188,96 @@ describe("the apply button and the host note in the panel", () => {
     expect(note.compareDocumentPosition(app.querySelector("#approvals")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe("the Approval mode section while a mode is being applied", () => {
+  let app: HTMLElement;
+  let posted: unknown[];
+  let panel: { render(m: ViewModel): void };
+  beforeEach(() => {
+    stub.reset();
+    stub.defaults[KEY] = "default";
+    document.body.innerHTML = '<div id="app"></div>';
+    app = document.getElementById("app")!;
+    posted = [];
+    panel = panelModule.createPanel(document, (m) => posted.push(m));
+  });
+
+  const make = (bridge: Bridge): SettingsController => new SettingsController({
+    bridge, ui: { confirm: (async () => true) as never, openExternal: vi.fn() as never }, inspect: inspectKey,
+    isTrusted: () => true, project: () => "C:\work\project", profile: () => "Default", platform: "windows",
+  });
+  const choice = (value: string): HTMLElement => app.querySelector(`[data-setting='approvals'][data-value='${value}']`)!;
+  const applyButton = (): boolean => [...app.querySelectorAll("button")].some((b) => b.textContent === "Apply to host tools");
+
+  it("marks the chosen card Applying, disables the cards, and never draws the apply button while busy", async () => {
+    const bridge = new Bridge();
+    const controller = make(bridge);
+    const seen: ViewModel[] = [];
+    controller.onChange((m) => seen.push(structuredClone(m)));
+    await controller.handle({ type: "ready" });
+    seen.length = 0;
+    const gate = { release: () => undefined as void };
+    const held = new Promise<void>((resolve) => { gate.release = resolve; });
+    const original = bridge.action.bind(bridge);
+    bridge.action = async (spec) => { if (!spec.dryRun) { await held; } return original(spec); };
+    const pending = controller.handle({ type: "set", control: "approvals", value: "auto", tool: null });
+    await vi.waitFor(() => expect(seen.some((m) => m.busy)).toBe(true));
+    const busy = seen.find((m) => m.busy)!;
+    busy.approvals!.hostToolsMatch = false; // even a stale, mismatching state must not draw the button
+    panel.render(busy);
+    expect(app.querySelector("#approvals-section, .approvals-section")!.getAttribute("aria-busy")).toBe("true");
+    expect([...app.querySelectorAll("[data-setting='approvals']")].every((n) => n.getAttribute("aria-disabled") === "true")).toBe(true);
+    expect(applyButton()).toBe(false);
+    expect(app.querySelector("#approvals-status")!.getAttribute("aria-live")).toBe("polite");
+    gate.release();
+    await pending;
+  });
+
+  it("labels the chosen card Applying... after a click and ignores further clicks", async () => {
+    const bridge = new Bridge();
+    const controller = make(bridge);
+    const model = await controller.handle({ type: "ready" });
+    panel.render({ ...model, busy: false });
+    posted.length = 0;
+    choice("auto").click();
+    expect(posted).toHaveLength(1);
+    panel.render({ ...model, busy: true });
+    expect(choice("auto").textContent).toContain("Applying...");
+    expect(choice("manual").textContent).not.toContain("Applying...");
+    choice("full-auto").click();
+    expect(posted).toHaveLength(1);
+  });
+
+  it("shows a plain success line after the apply, and removes it after a few seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = new Bridge();
+      const controller = make(bridge);
+      await controller.handle({ type: "ready" });
+      const done = await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+      expect(done.approvals!.applied).toBe("Applied. New conversations start in Manual. Open conversations keep their current mode.");
+      panel.render(done);
+      const line = app.querySelector("#approvals-applied")!;
+      expect(line.textContent).toBe("Applied. New conversations start in Manual. Open conversations keep their current mode.");
+      expect(line.getAttribute("role")).toBe("status");
+      vi.advanceTimersByTime(8000);
+      expect(app.querySelector("#approvals-applied")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives no success line when VS Code refuses the write, and shows the reason", async () => {
+    stub.failUpdate.add(KEY);
+    stub.user[KEY] = "acceptEdits";
+    const bridge = new Bridge();
+    bridge.sealed = "auto";
+    const controller = make(bridge);
+    await controller.handle({ type: "ready" });
+    const next = await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    expect(next.approvals?.applied ?? null).toBeNull();
+    expect([next.notice?.text, ...(next.notice?.lines ?? [])].join(" ")).toContain("stub refused to update");
+    panel.render(next);
+    expect(app.querySelector("#approvals-applied")).toBeNull();
+  });
+});
