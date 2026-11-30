@@ -771,7 +771,15 @@ def minor_lease(path: Path, expected: str | None, ctx: RepoContext):
             raise MinorConflict('minor-record-changed')
         current = json.loads(raw) if raw is not None else None
         if current is not None:
-            _minor_module().require_controller(sys.modules[__name__], ctx, current, path)
+            cm = _minor_module()
+            try:
+                cm.require_controller(sys.modules[__name__], ctx, current, path)
+            except MinorConflict as exc:
+                # BG-16: a completed record outlives its removed controller (BG-14). This is
+                # only a first gate: `completed` is signed, so each command's `_verified`
+                # still refuses a record whose stamp was added without the key.
+                if str(exc) != 'controller-mismatch' or not cm._retired_controller_ok(sys.modules[__name__], ctx, current, path):
+                    raise
         active = {'path': path, 'expected': expected, 'ctx': ctx}
         token = _MINOR_LEASE.set(active)
         try:
@@ -1367,6 +1375,48 @@ def _conditional_blob(ctx: Context, commit: str, path: str) -> bytes:
     return proc.stdout
 
 
+def _commit_identity(ctx: Context, commit: str) -> tuple | None:
+    """The fields a history rewrite keeps: tree, author, committer, message, parent trees."""
+    rc, raw = _run([ctx.git, "-C", str(ctx.root), "cat-file", "commit", commit], ctx.budget)
+    if rc != 0 or "\n\n" not in raw:
+        return None
+    header, message = raw.split("\n\n", 1)
+    fields: dict[str, list[str]] = {}
+    for line in header.split("\n"):
+        if not line.startswith(" "):
+            key, _, value = line.partition(" ")
+            fields.setdefault(key, []).append(value)
+    if any(len(fields.get(key, [])) != 1 for key in ("tree", "author", "committer")):
+        return None
+    parents = fields.get("parent", [])
+    parent_trees: tuple[str, ...] = ()
+    if parents:
+        rc, trees = _run([ctx.git, "-C", str(ctx.root), "rev-parse", *(p + "^{tree}" for p in parents)], ctx.budget)
+        if rc != 0 or len(trees.split()) != len(parents):
+            return None
+        parent_trees = tuple(trees.split())
+    return fields["tree"][0], fields["author"][0], fields["committer"][0], message, parent_trees
+
+
+def _faithful_twin(ctx: Context, merge: str, tip: str) -> str | None:
+    """BG-17: the single commit on `tip` that a history rewrite made from `merge`.
+
+    A rewrite keeps the tree, author and committer (with dates), message and the
+    ordered parent trees; only the ids change. Zero or several matches return None.
+    """
+    want = _commit_identity(ctx, merge)
+    if want is None:
+        return None
+    count = len(want[4])
+    rc, listing = _run([ctx.git, "-C", str(ctx.root), "-c", "log.showSignature=false", "log", "--no-color",
+                        "--format=%H %T", f"--min-parents={count}", f"--max-parents={count}", tip], ctx.budget)
+    if rc != 0:
+        return None
+    matches = [sha for sha, tree in (line.split() for line in listing.splitlines() if line.strip())
+               if tree == want[0] and sha != merge and _commit_identity(ctx, sha) == want]
+    return matches[0] if len(matches) == 1 else None
+
+
 def conditional_request(ctx: Context, record: dict, request: object) -> dict:
     """Validate the complete bounded decline displayed before genuine native consent.
 
@@ -1477,14 +1527,21 @@ def conditional_request(ctx: Context, record: dict, request: object) -> dict:
         raise ValueError("conditional outcome does not identify the approved merged pull request")
     tip = remote.split()[0] if rc == 0 and remote.strip() else ""
     if not tip or any(_run([ctx.git, "-C", str(ctx.root), "merge-base", "--is-ancestor", a, b], ctx.budget)[0]
-                      for a, b in ((start, request["head"]), (request["head"], request["merge"]), (request["merge"], tip))):
+                      for a, b in ((start, request["head"]), (request["head"], request["merge"]))):
         raise ValueError("conditional outcome merge ancestry cannot be verified")
+    # BG-17: after a history rewrite the signed merge is off the target branch, but
+    # its faithful twin (same tree, people, dates, message and parent trees) landed.
+    landed = request["merge"]
+    if _run([ctx.git, "-C", str(ctx.root), "merge-base", "--is-ancestor", landed, tip], ctx.budget)[0]:
+        landed = _faithful_twin(ctx, request["merge"], tip)
+        if not landed:
+            raise ValueError("conditional outcome merge ancestry cannot be verified")
     if checks != "met":
         raise ValueError("conditional outcome requires verified green integration checks")
     for commit in (request["head"], request["merge"]):
         if _run([ctx.git, "-C", str(ctx.root), "diff", "--quiet", start, commit, "--", *sorted(protected)], ctx.budget)[0]:
             raise ValueError("conditional protected input changed")
-    baseline = request["merge"]
+    baseline = landed
     if record.get("successors"):
         # Only later members of the signed frozen run may advance these inputs.
         for later in record.get("successors") or []:

@@ -858,3 +858,78 @@ def test_fresh_queries_real_subprocesses_stop_at_shared_deadline(decline, fresh_
         else:
             with pytest.raises(ProcessLookupError):
                 os.kill(pid, 0)
+
+
+def _copy_commit(decline, commit, parents, *, email=None, message=None):
+    """Re-create `commit` on new parents with the same tree, people and dates."""
+    import os
+
+    def raw(*args):
+        return subprocess.check_output(["git", "-C", str(decline.work), *args])
+
+    fields = raw(
+        "show", "-s", "--date=raw",
+        "--format=%an%x00%ae%x00%ad%x00%cn%x00%ce%x00%cd", commit,
+    ).decode().strip().split("\0")
+    body = raw("cat-file", "commit", commit).split(b"\n\n", 1)[1] if message is None else message
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": fields[0], "GIT_AUTHOR_EMAIL": email or fields[1], "GIT_AUTHOR_DATE": fields[2],
+        "GIT_COMMITTER_NAME": fields[3], "GIT_COMMITTER_EMAIL": fields[4], "GIT_COMMITTER_DATE": fields[5],
+    }
+    argv = ["git", "-C", str(decline.work), "commit-tree", commit + "^{tree}"]
+    for parent in parents:
+        argv += ["-p", parent]
+    return subprocess.check_output(argv, input=body, env=env).decode().strip()
+
+
+def _rewrite(decline, *, email="rewritten@example.invalid", merge_message=None, swap_parents=False):
+    """Give start, head and merge new ids, as a history rewrite does."""
+    start = _copy_commit(decline, decline.view["start_head"], [], email=email)
+    head = _copy_commit(decline, decline.request["head"], [start])
+    parents = [head, start] if swap_parents else [start, head]
+    return start, head, _copy_commit(decline, decline.request["merge"], parents, message=merge_message)
+
+
+def _land(decline, commit):
+    decline.git("reset", "-q", "--hard", commit)
+    decline.git("push", "-q", "-f", "origin", commit + ":refs/heads/develop")
+
+
+def test_rewritten_merge_is_accepted_through_its_faithful_twin(decline):
+    *_, twin = _rewrite(decline)
+    _land(decline, twin)
+    assert twin != decline.request["merge"]
+    with pytest.raises(subprocess.CalledProcessError):
+        decline.git("merge-base", "--is-ancestor", decline.request["merge"], twin)
+    binding = ck.conditional_request(decline.ctx, decline.view, decline.request)
+    assert binding["request"] == decline.request
+
+
+@pytest.mark.parametrize("change", ["message", "parent-order"])
+def test_rewritten_merge_that_differs_from_the_signed_merge_is_refused(decline, change):
+    *_, twin = _rewrite(
+        decline,
+        merge_message=b"merge (edited)\n" if change == "message" else None,
+        swap_parents=change == "parent-order",
+    )
+    _land(decline, twin)
+    with pytest.raises(ValueError, match="ancestry"):
+        ck.conditional_request(decline.ctx, decline.view, decline.request)
+
+
+def test_faithful_twin_off_the_target_branch_is_refused(decline):
+    start, _, twin = _rewrite(decline)
+    decline.git("branch", "side", twin)
+    _land(decline, start)
+    with pytest.raises(ValueError, match="ancestry"):
+        ck.conditional_request(decline.ctx, decline.view, decline.request)
+
+
+def test_two_faithful_twins_on_the_target_branch_are_refused(decline):
+    *_, first = _rewrite(decline)
+    *_, second = _rewrite(decline, email="other@example.invalid")
+    tip = decline.git("commit-tree", first + "^{tree}", "-p", first, "-p", second, "-m", "join")
+    _land(decline, tip)
+    with pytest.raises(ValueError, match="ancestry"):
+        ck.conditional_request(decline.ctx, decline.view, decline.request)
