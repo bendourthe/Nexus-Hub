@@ -425,9 +425,6 @@ const TOOL_NAMES: Record<string, string> = {
   "cursor-cli|cli": "Cursor CLI",
   "antigravity-cli|cli": "Antigravity CLI",
 };
-/** Mirrors the engine's `mode_fallbacks` chains (tests compare it with the catalog): the surfaces that have a backup, and the Edit step below Auto. */
-const CHAIN_SURFACES: readonly string[] = ["claude|cli", "claude|vscode-host", "codex|cli"];
-const BELOW_AUTO: Record<string, string> = { claude: "Edit automatically", codex: "Ask for approval" };
 
 export interface ConfirmRow {
   name: string;
@@ -449,18 +446,9 @@ function rowName(label: string, tool: string, surface: string): string {
   return TOOL_NAMES[`${tool}|${surface}`] ?? label;
 }
 
-function backupLabel(view: ApprovalsView, value: ApprovalValue, choice: ModeChoice): string {
-  const key = `${choice.tool}|${choice.surface}`;
-  if (choice.fallback) {
-    return choice.preferred_label;
-  }
-  if (!CHAIN_SURFACES.includes(key)) {
-    return "-";
-  }
-  if (value === "full-auto") {
-    return view.options.find((item) => item.value === "auto")?.choices.find((item) => `${item.tool}|${item.surface}` === key)?.label ?? "-";
-  }
-  return value === "auto" ? BELOW_AUTO[choice.tool] ?? "-" : "-";
+/** The Backup cell: the struck preferred mode after a fallback, else the engine's own next step in the chain. */
+function backupLabel(choice: ModeChoice): string {
+  return choice.fallback ? choice.preferred_label : choice.backup_label ?? "-";
 }
 
 /** The compact in-panel confirmation: a label, pros and cons, a Tool / Mode / Backup table, and the rest collapsed. */
@@ -472,7 +460,7 @@ export function approvalsConfirmView(view: ApprovalsView, value: ApprovalValue, 
     name: rowName(labels.get(`${choice.tool}|${choice.surface}`) ?? choice.tool, choice.tool, choice.surface),
     mode: choice.label,
     fallback: choice.fallback,
-    backup: backupLabel(view, value, choice),
+    backup: backupLabel(choice),
     ...(choice.fallback && choice.reason ? { needs: needsText(choice.reason) } : {}),
   }));
   if (choices.length === 0) {

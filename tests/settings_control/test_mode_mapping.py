@@ -344,3 +344,50 @@ def test_the_cli_accepts_null_for_an_unset_editor_key() -> None:
     from scripts import nexus_hub_cli as cli
 
     assert cli._settings_editor_state('{"claudeCode.initialPermissionMode": null}') == {INITIAL_KEY: None}
+
+
+# --- Backup and vendor labels ------------------------------------------------
+
+
+def tools_by_mode(machine: Machine, catalog: dict[str, Any], **seams: Any) -> dict[str, dict[str, dict[str, Any]]]:
+    machine.put("claude-user", {})
+    state = apply.approvals_state(person(machine.context(catalog, **seams)))
+    return {mode: {f"{r['tool']}|{r['surface']}": r for r in rows} for mode, rows in state["tools"].items()}
+
+
+def test_every_tool_entry_reports_its_backup_and_the_backup_label(machine: Machine, catalog: dict[str, Any]) -> None:
+    found = tools_by_mode(machine, catalog, editor_state=TOGGLE)
+    expected = {
+        "manual": {key: (None, None) for key in found["manual"]},
+        "auto": {
+            "claude|cli": ("accept-edits", "Edit automatically"),
+            "claude|vscode-host": ("accept-edits", "Edit automatically"),
+            "codex|cli": ("accept-edits", "Ask for approval"),
+            "cursor-cli|cli": (None, None),
+            "antigravity-cli|cli": (None, None),
+        },
+        "full-auto": {
+            "claude|cli": ("auto", "Auto"),
+            "claude|vscode-host": ("auto", "Auto"),
+            "codex|cli": ("auto", "Approve for me"),
+            "cursor-cli|cli": ("auto", "Auto-review"),
+            "antigravity-cli|cli": ("auto", "Auto"),
+        },
+    }
+    for mode, per_tool in expected.items():
+        for key, (backup, label) in per_tool.items():
+            entry = found[mode][key]
+            assert (entry["backup"], entry["backup_label"]) == (backup, label), (mode, key)
+
+
+def test_the_backup_is_the_next_step_after_a_fallback_already_taken(machine: Machine, catalog: dict[str, Any]) -> None:
+    managed(machine, {"permissions": {"disableBypassPermissionsMode": "disable"}})
+    entry = tools_by_mode(machine, catalog)["full-auto"]["claude|cli"]
+    assert (entry["effective"], entry["backup"], entry["backup_label"]) == ("auto", "accept-edits", "Edit automatically")
+    managed(machine, {"permissions": {"disableBypassPermissionsMode": "disable", "disableAutoMode": "disable"}})
+    last = tools_by_mode(machine, catalog)["full-auto"]["claude|cli"]
+    assert (last["effective"], last["backup"], last["backup_label"]) == ("accept-edits", None, None)
+
+
+def test_cursor_cli_uses_the_vendor_ui_names(catalog: dict[str, Any]) -> None:
+    assert catalog["mode_labels"]["cursor-cli|cli"] == {"ask": "Allowlist", "auto": "Auto-review", "full-auto": "Run Everything"}

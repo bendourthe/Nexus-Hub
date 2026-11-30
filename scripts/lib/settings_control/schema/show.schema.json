@@ -33,11 +33,12 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["tool", "surface", "requested", "effective", "label", "preferred_label", "fallback", "reason", "note"],
+              "required": ["tool", "surface", "requested", "effective", "label", "preferred_label", "fallback", "reason", "note", "backup", "backup_label"],
               "properties": {
                 "tool": {"type": "string"}, "surface": {"type": "string"}, "requested": {"type": "string"},
                 "effective": {"type": "string"}, "label": {"type": "string"}, "preferred_label": {"type": "string"},
-                "fallback": {"type": "boolean"}, "reason": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]}
+                "fallback": {"type": "boolean"}, "reason": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]},
+                "backup": {"type": ["string", "null"]}, "backup_label": {"type": ["string", "null"]}
               }
             }
           }

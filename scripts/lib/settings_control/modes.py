@@ -35,6 +35,8 @@ class Choice:
     preferred_label: str
     reason: str | None
     note: str | None
+    backup: str | None = None
+    backup_label: str | None = None
 
     @property
     def fallback(self) -> bool:
@@ -44,7 +46,7 @@ class Choice:
         return {
             "tool": self.tool, "surface": self.surface, "requested": self.requested, "effective": self.effective,
             "label": self.label, "preferred_label": self.preferred_label, "fallback": self.fallback,
-            "reason": self.reason, "note": self.note,
+            "reason": self.reason, "note": self.note, "backup": self.backup, "backup_label": self.backup_label,
         }
 
 
@@ -185,4 +187,9 @@ def choose(ctx: Any, tool: str, surface: str, value: str) -> Choice:
     note = ctx.catalog.get("mode_notes", {}).get(key, {}).get(effective)
     if effective == value:
         reason = None
-    return Choice(tool, surface, value, effective, _label(ctx.catalog, tool, surface, effective), _label(ctx.catalog, tool, surface, value), reason, note)
+    after = chain[chain.index(effective) + 1:]
+    backup = after[0] if after else None
+    return Choice(
+        tool, surface, value, effective, _label(ctx.catalog, tool, surface, effective), _label(ctx.catalog, tool, surface, value), reason, note,
+        backup, _label(ctx.catalog, tool, surface, backup) if backup else None,
+    )

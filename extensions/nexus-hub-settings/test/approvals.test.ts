@@ -214,11 +214,11 @@ describe("approvals compact confirmation", () => {
   it("lists one row per settable tool surface with its mode and backup", () => {
     const rows = confirmFor("auto").rows;
     expect(rows.map((row) => row.name)).toEqual(["Claude Code CLI", "Claude Code in VS Code and Cursor", "Codex CLI", "Cursor CLI", "Antigravity CLI"]);
-    expect(rows.map((row) => [row.mode, row.backup])).toEqual([["Auto", "Edit automatically"], ["Auto", "Edit automatically"], ["Approve for me", "Ask for approval"], ["auto-review", "-"], ["Auto", "-"]]);
+    expect(rows.map((row) => [row.mode, row.backup])).toEqual([["Auto", "Edit automatically"], ["Auto", "Edit automatically"], ["Approve for me", "Ask for approval"], ["Auto-review", "-"], ["Auto", "-"]]);
     const full = confirmFor("full-auto", true).rows;
     expect(full.find((row) => row.name === "Claude Code CLI")).toMatchObject({ mode: "Bypass permissions", backup: "Auto", fallback: false });
     expect(full.find((row) => row.name === "Codex CLI")).toMatchObject({ mode: "Full access", backup: "Approve for me" });
-    expect(full.find((row) => row.name === "Cursor CLI")).toMatchObject({ mode: "unrestricted", backup: "-" });
+    expect(full.find((row) => row.name === "Cursor CLI")).toMatchObject({ mode: "Run Everything", backup: "Auto-review" });
     expect(confirmFor("manual").rows.every((row) => row.backup === "-")).toBe(true);
   });
 

@@ -76,6 +76,9 @@ export interface ModeChoice {
   fallback: boolean;
   reason: string | null;
   note: string | null;
+  /** The next mode in this tool's chain after the chosen one, and its vendor label; null when there is none. */
+  backup?: string | null;
+  backup_label?: string | null;
 }
 
 export interface ShowReport {

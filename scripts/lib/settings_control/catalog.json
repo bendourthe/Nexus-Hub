@@ -2545,9 +2545,9 @@
       "full-auto": "Full access"
     },
     "cursor-cli|cli": {
-      "ask": "allowlist",
-      "auto": "auto-review",
-      "full-auto": "unrestricted"
+      "ask": "Allowlist",
+      "auto": "Auto-review",
+      "full-auto": "Run Everything"
     },
     "antigravity-cli|cli": {
       "ask": "Request Review",
@@ -2580,6 +2580,16 @@
       ],
       "auto": [
         "accept-edits"
+      ]
+    },
+    "cursor-cli|cli": {
+      "full-auto": [
+        "auto"
+      ]
+    },
+    "antigravity-cli|cli": {
+      "full-auto": [
+        "auto"
       ]
     }
   },

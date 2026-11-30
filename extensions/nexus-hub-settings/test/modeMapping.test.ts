@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import * as path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildArgs } from "../src/cliBridge";
 import { applyEditorWrites } from "../src/editorWrites";
@@ -45,18 +43,33 @@ describe("per-tool mode lines", () => {
     expect(approvalsConfirmText(view, "full-auto")).toContain("Allow dangerously skip permissions");
   });
 
-  it("derives the backup labels from the engine's own fallback chains", () => {
-    const catalog = JSON.parse(readFileSync(path.join(__dirname, "..", "..", "..", "scripts", "lib", "settings_control", "catalog.json"), "utf8")) as { mode_fallbacks: Record<string, Record<string, string[]>>; mode_labels: Record<string, Record<string, string>> };
-    const keyOf: Record<string, string> = { "Claude Code CLI": "claude|cli", "Claude Code in VS Code and Cursor": "claude|vscode-host", "Codex CLI": "codex|cli", "Cursor CLI": "cursor-cli|cli", "Antigravity CLI": "antigravity-cli|cli" };
-    const view = approvalsView(report(), true)!;
+  it("reads the Backup column from the engine's backup_label, with no copy of the chains", () => {
+    const base = report();
+    for (const mode of ["auto", "full-auto"] as const) {
+      base.approvals!.tools![mode] = base.approvals!.tools![mode].map((entry) => ({ ...entry, backup_label: `engine says ${entry.tool}` }));
+    }
+    const view = approvalsView(base, true)!;
     for (const value of ["auto", "full-auto"] as const) {
-      for (const row of approvalsConfirmView(view, value, []).rows) {
-        if (row.fallback) { continue; }
-        const key = keyOf[row.name]!;
-        const next = catalog.mode_fallbacks[key]?.[value]?.[0];
-        expect(row.backup).toBe(next ? catalog.mode_labels[key]![next] : "-");
+      for (const row of approvalsConfirmView(view, value, []).rows.filter((item) => !item.fallback)) {
+        expect(row.backup).toMatch(/^engine says /);
       }
     }
+  });
+
+  it("shows a dash when the engine reports no backup, and names the preferred mode after a fallback", () => {
+    const base = report();
+    base.approvals!.tools!["full-auto"] = base.approvals!.tools!["full-auto"].map((entry) => ({ ...entry, backup: null, backup_label: null }));
+    const rows = approvalsConfirmView(approvalsView(base, true)!, "full-auto", []).rows;
+    expect(rows.filter((row) => !row.fallback).every((row) => row.backup === "-")).toBe(true);
+    for (const row of rows.filter((item) => item.fallback)) {
+      expect(row.backup).toBe("Bypass permissions");
+    }
+  });
+
+  it("gives Cursor CLI and Antigravity CLI their backups in Fully automated, from the engine fixture", () => {
+    const rows = approvalsConfirmView(approvalsView(report(), true)!, "full-auto", []).rows;
+    expect(rows.find((row) => row.name === "Cursor CLI")).toMatchObject({ mode: "Run Everything", backup: "Auto-review" });
+    expect(rows.find((row) => row.name === "Antigravity CLI")).toMatchObject({ mode: "Always Proceed", backup: "Auto" });
   });
 
   it("says what VS Code does when the Auto mode leaves its key unset", () => {
