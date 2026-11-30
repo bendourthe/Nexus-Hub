@@ -157,8 +157,7 @@ button.action-button:hover:not([aria-disabled='true']) { border-color: var(--nex
 .switch[aria-checked='mixed'] .switch-thumb { width: 12px; height: 3px; margin: 5px auto; background: var(--vscode-foreground); border-radius: 1px; }
 @media (forced-colors: active) { .alerts-master { border-color: ButtonText; background: Canvas; } }
 
-.confirm-backdrop { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding: 12px; overflow-y: auto; background: color-mix(in srgb, var(--vscode-editor-background) 90%, transparent); }
-.confirm-dialog { width: 100%; max-width: 28rem; min-width: 0; padding: 12px; border: 1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-focusBorder)); border-radius: 6px; background: var(--vscode-editor-background); color: var(--vscode-foreground); box-shadow: 0 4px 16px color-mix(in srgb, var(--vscode-foreground) 25%, transparent); font-size: 12px; overflow-wrap: anywhere; }
+.confirm-dialog { width: 100%; min-width: 0; margin: 8px 0; padding: 12px; border: 1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-focusBorder)); border-radius: 6px; background: var(--vscode-editor-background); color: var(--vscode-foreground); box-shadow: 0 4px 16px color-mix(in srgb, var(--vscode-foreground) 25%, transparent); font-size: 12px; overflow-wrap: anywhere; }
 .confirm-dialog:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .confirm-title { margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 1.35; }
 .confirm-summary { margin-bottom: 10px; }

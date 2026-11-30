@@ -155,6 +155,8 @@
       var tools = (a.options.find(function (option) { return option.value === (selected || a.value); }) || a.options[0]).toolLines || [];
       var children = [el("h2", { id: "approvals-title", text: "Approval mode" }), statusNode];
       if (hostNote) { children.push(hostNote); }
+      var dialog = confirmDialog();
+      if (dialog) { children.push(dialog); group.setAttribute("inert", ""); }
       children.push(group);
       if (!applying && a.applied) {
         var appliedNode = el("p", { id: "approvals-applied", class: "hint approvals-applied", role: "status", text: a.applied });
@@ -170,6 +172,7 @@
       if (tools.length) {
         children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
       }
+      if (dialog) { children.forEach(function (node) { if (node !== dialog && node.setAttribute) { node.setAttribute("inert", ""); } }); }
       return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title", "aria-busy": applying ? "true" : "false" }, children);
     }
     function confirmDetails(key, label, body) {
@@ -247,7 +250,7 @@
         event.preventDefault();
         stops[next].focus();
       });
-      return el("div", { class: "confirm-backdrop" }, [dialog]);
+      return dialog;
     }
     function guardState(c) {
       var row = c.rows.find(function (item) { return item.tool === "internal"; }) || c.rows[0];
@@ -340,6 +343,7 @@
       var hadConfirm = !!(model && model.confirm);
       model = next;
       pending = false;
+      if (model.confirm && shownConfirm !== model.confirm.id) { confirmOpen = {}; answeredConfirm = ""; }
       if (!model.busy) { delete drafts.effort; delete drafts.approvals; }
       app.setAttribute("aria-busy", model.busy ? "true" : "false");
       var children = [header()];
@@ -352,18 +356,19 @@
         if (GUARDS.some(function (spec) { return !control(spec[0]); })) { children.push(el("p", { class: "notice engine-update", "data-level": "warn", text: ENGINE_UPDATE })); }
         children.push(notice(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
       }
-      var dialog = confirmDialog();
-      if (dialog) {
-        children.forEach(function (node) { if (node) { node.setAttribute("inert", ""); } });
-        children.push(dialog);
-        if (shownConfirm !== model.confirm.id) { confirmOpen = {}; answeredConfirm = ""; }
+      var dialog = null;
+      if (model.confirm) {
+        children.forEach(function (node) { if (node && !(node.classList && node.classList.contains("approvals-section"))) { node.setAttribute("inert", ""); } });
       }
       app.replaceChildren.apply(app, children.filter(Boolean));
+      if (model.confirm) { dialog = app.querySelector(".confirm-dialog"); }
       if (dialog) {
         var fresh = shownConfirm !== model.confirm.id;
         shownConfirm = model.confirm.id;
         var again = !fresh && focused && Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused; });
-        (again || dialog.firstChild).focus();
+        if (again) { again.focus(); }
+        else { dialog.focus({ preventScroll: true }); }
+        if (fresh && typeof dialog.scrollIntoView === "function") { dialog.scrollIntoView({ block: "nearest" }); }
       } else if (hadConfirm || shownConfirm) {
         shownConfirm = "";
         var origin = app.querySelector("[data-focus^='approval:'][aria-checked='true']") || app.querySelector("[data-focus^='approval:']");

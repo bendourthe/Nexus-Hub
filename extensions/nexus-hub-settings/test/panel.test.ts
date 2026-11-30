@@ -5,9 +5,9 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ViewModel, buildModel, errorModel, summarizePreferences } from "../src/viewModel";
+import { ViewModel, approvalsView, buildModel, errorModel, summarizePreferences } from "../src/viewModel";
 import { alertProvidersForEditor, readUsageAlerts, writeUsageAlert } from "../src/usageAlerts";
-import { explains, layers, showReport } from "./fixtures";
+import { approvalsReport, explains, layers, showReport } from "./fixtures";
 
 const require = createRequire(import.meta.url);
 const panelModule = require("../media/panel.js") as {
@@ -477,10 +477,33 @@ describe("approvals confirmation dialog", () => {
     manual: ["Codex in VS Code", "Copilot"], why: ["Codex in VS Code: pick it yourself."],
     sections: [{ label: "Still stops", lines: ["Rule one.", "Not prevented: forged run state."] }, { label: "Files and keys", lines: ["Codex: file  key = 1"] }],
   };
+  const approvals = approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false);
   function open(): HTMLElement {
-    panel.render(fresh({ confirm: confirmView } as Partial<ViewModel>));
+    panel.render(fresh({ approvals, confirm: confirmView } as Partial<ViewModel>));
     return app.querySelector<HTMLElement>("[role='dialog']")!;
   }
+  it("renders inside the Approval mode section, under its heading and status, pushing the mode cards down", () => {
+    const scrolled = vi.fn();
+    (HTMLElement.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = scrolled;
+    const dialog = open();
+    const section = app.querySelector(".approvals-section")!;
+    expect(section.contains(dialog)).toBe(true);
+    expect(app.querySelector(".confirm-backdrop")).toBeNull();
+    expect([...section.children].slice(0, 4).map((node) => node.id || node.tagName.toLowerCase() + (node.getAttribute("role") ?? ""))).toEqual(["approvals-title", "approvals-status", "divdialog", "approvals"]);
+    expect(document.activeElement).toBe(dialog);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(app.querySelector("#approvals")!.hasAttribute("inert")).toBe(true);
+    expect(app.querySelector(".effort-section")!.hasAttribute("inert")).toBe(true);
+    expect(dialog.hasAttribute("inert")).toBe(false);
+  });
+  it("puts the cards back and focuses the chosen card when the window closes", () => {
+    open();
+    panel.render(fresh({ approvals }));
+    expect(app.querySelector("[role='dialog']")).toBeNull();
+    expect(app.querySelector("#approvals")!.hasAttribute("inert")).toBe(false);
+    expect(app.querySelector(".effort-section")!.hasAttribute("inert")).toBe(false);
+    expect((document.activeElement as HTMLElement).getAttribute("data-focus")?.startsWith("approval:")).toBe(true);
+  });
   const click = (dialog: HTMLElement, label: string): void => [...dialog.querySelectorAll("button")].find((node) => node.textContent === label)!.click();
   it("renders a labeled dialog, focuses it, and keeps long text collapsed", () => {
     const dialog = open();
@@ -535,7 +558,7 @@ describe("approvals confirmation dialog", () => {
     click(open(), "Cancel");
     expect(posted).toEqual([{ type: "confirm", id: "abcdef0123456789", accepted: false }]);
     posted = [];
-    panel.render(fresh({ confirm: { ...confirmView, id: "1234567890abcdef" } } as Partial<ViewModel>));
+    panel.render(fresh({ approvals, confirm: { ...confirmView, id: "1234567890abcdef" } } as Partial<ViewModel>));
     app.querySelector("[role='dialog']")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(posted).toEqual([{ type: "confirm", id: "1234567890abcdef", accepted: false }]);
   });
