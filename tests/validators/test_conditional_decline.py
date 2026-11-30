@@ -918,6 +918,28 @@ def test_rewritten_merge_that_differs_from_the_signed_merge_is_refused(decline, 
         ck.conditional_request(decline.ctx, decline.view, decline.request)
 
 
+def _body(decline, commit):
+    return subprocess.check_output(["git", "-C", str(decline.work), "cat-file", "commit", commit]).split(b"\n\n", 1)[1]
+
+
+@pytest.mark.parametrize("extra", [b"\n", b"\n\n"])
+def test_rewritten_merge_whose_message_only_gained_trailing_newlines_is_accepted(decline, extra):
+    """BG-18: git normalizes trailing newlines, so a rewrite may add one."""
+    *_, twin = _rewrite(decline, merge_message=_body(decline, decline.request["merge"]) + extra)
+    assert _body(decline, twin) != _body(decline, decline.request["merge"])
+    _land(decline, twin)
+    binding = ck.conditional_request(decline.ctx, decline.view, decline.request)
+    assert binding["request"] == decline.request
+
+
+@pytest.mark.parametrize("suffix", [b" ", b"\n ", b".\n"])
+def test_rewritten_merge_whose_message_gained_more_than_newlines_is_refused(decline, suffix):
+    *_, twin = _rewrite(decline, merge_message=_body(decline, decline.request["merge"]) + suffix)
+    _land(decline, twin)
+    with pytest.raises(ValueError, match="ancestry"):
+        ck.conditional_request(decline.ctx, decline.view, decline.request)
+
+
 def test_faithful_twin_off_the_target_branch_is_refused(decline):
     start, _, twin = _rewrite(decline)
     decline.git("branch", "side", twin)

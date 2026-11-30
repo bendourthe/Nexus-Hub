@@ -1375,8 +1375,12 @@ def _conditional_blob(ctx: Context, commit: str, path: str) -> bytes:
     return proc.stdout
 
 
-def _commit_identity(ctx: Context, commit: str) -> tuple | None:
-    """The fields a history rewrite keeps: tree, author, committer, message, parent trees."""
+def _commit_identity(ctx: RepoContext, commit: str) -> tuple | None:
+    """The fields a history rewrite keeps: tree, author, committer, message, parent trees.
+
+    BG-18: the message is compared without its trailing newlines, because git
+    normalizes them and a rewrite may add or drop one. Every other byte still counts.
+    """
     rc, raw = _run([ctx.git, "-C", str(ctx.root), "cat-file", "commit", commit], ctx.budget)
     if rc != 0 or "\n\n" not in raw:
         return None
@@ -1395,10 +1399,10 @@ def _commit_identity(ctx: Context, commit: str) -> tuple | None:
         if rc != 0 or len(trees.split()) != len(parents):
             return None
         parent_trees = tuple(trees.split())
-    return fields["tree"][0], fields["author"][0], fields["committer"][0], message, parent_trees
+    return fields["tree"][0], fields["author"][0], fields["committer"][0], message.rstrip("\n"), parent_trees
 
 
-def _faithful_twin(ctx: Context, merge: str, tip: str) -> str | None:
+def _faithful_twin(ctx: RepoContext, merge: str, tip: str) -> str | None:
     """BG-17: the single commit on `tip` that a history rewrite made from `merge`.
 
     A rewrite keeps the tree, author and committer (with dates), message and the
