@@ -177,3 +177,40 @@ def test_the_create_first_path_names_the_session_id_and_forbids_auto() -> None:
     assert "CLAUDE_CODE_SESSION_ID" in step and "never `auto`" in step
     skill = SKILL.read_text(encoding="utf-8")
     assert "CLAUDE_CODE_SESSION_ID" in skill and "never `auto`" in skill
+
+
+# ------------------------------------------------------------------ the hint on `--session auto` (b7)
+
+HINT_PARTS = ("full-auto: pass --session <host session id>", "$CLAUDE_CODE_SESSION_ID", "'auto' binds only a captured paste")
+
+
+def test_in_full_auto_create_with_session_auto_keeps_the_two_lines_and_adds_the_hint(before_create) -> None:
+    fx = before_create("full-auto")
+    implement_prompt(fx)
+    result = create(fx, fx.approvals(), "auto")
+    lines = result.stdout.splitlines()
+    assert result.returncode == 3 and not has_record(fx)
+    assert lines[0] == "BLOCKED: approval-not-covered" and lines[1] == "reason: not-rendered"
+    assert len(lines) == 3 and all(part in lines[2] for part in HINT_PARTS), result.stdout
+
+
+@pytest.mark.parametrize("mode", ["manual", "auto"])
+def test_the_hint_is_only_for_full_auto(before_create, mode) -> None:
+    fx = before_create(mode)
+    implement_prompt(fx)
+    lines = create(fx, fx.approvals(), "auto").stdout.splitlines()
+    assert lines[:2] == ["BLOCKED: approval-not-covered", "reason: not-rendered"] and len(lines) == 2
+
+
+def test_an_explicit_session_id_never_gets_the_hint(before_create) -> None:
+    fx = before_create("full-auto")  # no prompt captured for this session, so create is refused for another reason
+    lines = create(fx, fx.approvals(), "some-session").stdout.splitlines()
+    assert lines[0] == "BLOCKED: approval-not-covered"
+    assert not any("--session <host session id>" in line for line in lines)
+
+
+@pytest.mark.parametrize("command", ["create", "render"])
+def test_the_session_help_carries_the_same_hint(command) -> None:
+    help_text = run_checker("record", command, "--help").stdout
+    flat = " ".join(help_text.split())
+    assert "host session id" in flat and "CLAUDE_CODE_SESSION_ID" in flat and "binds only a captured paste" in flat

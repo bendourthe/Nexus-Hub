@@ -3671,6 +3671,22 @@ def _mode_create_route(args: argparse.Namespace, ctx: Context, spec: dict) -> tu
         return ('skip', None, None)
 
 
+def _session_auto_hint(ctx: Context, session: str | None) -> None:
+    """One plain line after the refusal when `--session auto` met full-auto with no captured paste.
+
+    The no-question start needs the host session id; `auto` binds only a captured paste. This changes no
+    binding or authorization: it only says why the refusal happened, after the unchanged BLOCKED lines.
+    """
+    try:
+        if session != "auto" or approval_binding.pending_path(_runs_dir(), _round_key(ctx)).exists():
+            return
+        mode = approval_binding.current_mode()
+        if getattr(mode, "value", None) == "full-auto":
+            print("full-auto: pass --session <host session id>; on Claude Code that is $CLAUDE_CODE_SESSION_ID; 'auto' binds only a captured paste")
+    except Exception:  # noqa: BLE001 - a hint must never change a refusal
+        return
+
+
 def cmd_record_create(args: argparse.Namespace) -> int:
     if _scoped(args):
         return _minor_module().cmd_record_create(sys.modules[__name__], args)
@@ -3693,6 +3709,7 @@ def cmd_record_create(args: argparse.Namespace) -> int:
     else:
         consumed = _consume(ctx, "create", page, args.session, None)
         if isinstance(consumed, int):
+            _session_auto_hint(ctx, args.session)
             return consumed
         pending, session = consumed
     approved_repo = str(page["repo"])
@@ -4426,7 +4443,7 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument(
         "--session",
         required=True,
-        help="session id, or 'auto' to bind whichever session captures the paste",
+        help="session id, or 'auto' to bind whichever session captures the paste. In full-auto the no-question create needs the host session id (on Claude Code $CLAUDE_CODE_SESSION_ID); 'auto' binds only a captured paste",
     )
     render.add_argument(
         "--action", choices=approval_page.ACTIONS, default="create"
@@ -4470,7 +4487,7 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--session",
         required=True,
-        help="session id, or 'auto' to bind the session that captured the paste line",
+        help="session id, or 'auto' to bind the session that captured the paste line. In full-auto the no-question create needs the host session id (on Claude Code $CLAUDE_CODE_SESSION_ID); 'auto' binds only a captured paste",
     )
     create.add_argument(
         "--approvals",
