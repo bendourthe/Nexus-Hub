@@ -250,7 +250,10 @@ def init_default(env: Mapping[str, str] | None = None) -> Mode | None:
 
 
 def _show(args: argparse.Namespace) -> int:
-    mode = effective(args.host, os.environ)
+    # The checker reads the host from the session (CLAUDECODE), so `show` does too unless --host is given;
+    # otherwise a sealed full-auto would always print as `auto (no-guard)`.
+    host = args.host if args.host is not None else approval_binding.detect_host(dict(os.environ))
+    mode = effective(host, os.environ)
     if args.json:
         print(json.dumps(asdict(mode), sort_keys=True))
     else:
@@ -279,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
     show = sub.add_parser("show", help="print the effective mode and its reason")
     show.add_argument("--json", action="store_true")
     show.add_argument(
-        "--host", help="host key (for example claude); decides guard coverage"
+        "--host", help="host key (for example claude); decides guard coverage; default: the session's host"
     )
     show.set_defaults(func=_show)
     default = sub.add_parser(

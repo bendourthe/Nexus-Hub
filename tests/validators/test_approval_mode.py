@@ -279,3 +279,19 @@ def test_show_prints_the_mode_and_reason(env, monkeypatch, capsys) -> None:
     _write(env, "auto")
     assert am.main(["show", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["value"] == "auto"
+
+
+def test_show_reports_full_auto_inside_a_guarded_host_session(env, monkeypatch, capsys) -> None:
+    # `show` must say what the checker would act on in this session: under Claude Code (CLAUDECODE set)
+    # a sealed full-auto is in force, so the runbook's mode check can take the create-first path (DF-107).
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    _write(env, "full-auto")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert am.main(["show"]) == 0
+    assert capsys.readouterr().out.startswith("full-auto (sealed")
+    monkeypatch.delenv("CLAUDECODE")
+    assert am.main(["show"]) == 0
+    assert capsys.readouterr().out.startswith("auto (no-guard")  # no guarded host: runs as auto
+    assert am.main(["show", "--host", "claude"]) == 0
+    assert capsys.readouterr().out.startswith("full-auto (sealed")  # an explicit host still wins
