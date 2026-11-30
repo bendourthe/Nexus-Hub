@@ -112,3 +112,14 @@ it("accepts only known usage-alert providers and rejects read-only writes", () =
   bad({type:"setUsageAlert",provider:"claude",enabled:"false"}, "invalid usage-alert");
   bad({type:"setUsageAlert",provider:"codex",enabled:true}, "read-only", model(false));
 });
+
+describe("confirmation answer", () => {
+  const withConfirm = () => ({ ...model(), confirm: { id: "abcdef0123456789" } }) as never;
+  it("accepts only the open confirmation's id with a boolean", () => {
+    expect(ok({ type: "confirm", id: "abcdef0123456789", accepted: true }, withConfirm())).toEqual({ type: "confirm", id: "abcdef0123456789", accepted: true });
+    bad({ type: "confirm", id: "0000000000000000", accepted: true }, "confirmation", withConfirm());
+    bad({ type: "confirm", id: "abcdef0123456789", accepted: "yes" }, "confirmation", withConfirm());
+    bad({ type: "confirm", id: "abcdef0123456789", accepted: true, extra: 1 }, "unexpected", withConfirm());
+    bad({ type: "confirm", id: "abcdef0123456789", accepted: true }, "confirmation");
+  });
+});

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { EditorCapabilities } from "./editorCapabilities";
 import type { AlertProvider, UsageAlerts } from "./usageAlerts";
 import { ActionOutcome, ActionSpec, BridgeError } from "./cliBridge";
@@ -16,6 +17,7 @@ import type { SessionDefaults } from "./sessionDefaults";
 import { Incoming } from "./messages";
 import { ActionDoc, ActionResult, EditorRestore, EditorWrite, ExplainData, ShowRecord, ShowReport } from "./types";
 import {
+  ConfirmView,
   ErrorCard,
   Notice,
   VSCODE_AUTO_APPROVE_WARNING,
@@ -27,6 +29,7 @@ import {
   summarizePreferences,
   effortApplicationIssues,
   approvalsConfirmText,
+  approvalsConfirmView,
   type ApprovalValue,
 } from "./viewModel";
 
@@ -49,6 +52,8 @@ export interface ConfirmRequest {
   message: string;
   detail: string;
   confirmLabel: string;
+  /** Compact structured form of the same question, drawn in the panel when it is open. */
+  panel?: Omit<ConfirmView, "id">;
 }
 
 export interface UiLike {
@@ -61,6 +66,8 @@ export interface ControllerDeps {
   bridge: BridgeLike;
   ui: UiLike;
   inspect?: (key: string) => EditorLayers;
+  /** True while the panel is visible and can show the approvals confirmation itself. */
+  panelConfirm?: () => boolean;
   isTrusted: () => boolean;
   project: () => string | undefined;
   profile: () => string;
@@ -131,6 +138,7 @@ export class SettingsController {
   private readonly listeners: ((model: ViewModel) => void)[] = [];
   private readonly inspect: (key: string) => EditorLayers;
   private lastReconcile = "";
+  private pendingConfirm: { id: string; resolve: (accepted: boolean) => void } | null = null;
 
   constructor(private readonly deps: ControllerDeps) {
     this.inspect = deps.inspect ?? inspectKey;
@@ -205,7 +213,41 @@ export class SettingsController {
       return this.model;
   }
 
+  /** Ask the person inside the panel. The answer arrives as a "confirm" message, never before a real click. */
+  private askInPanel(view: Omit<ConfirmView, "id">): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const id = randomBytes(8).toString("hex");
+      this.pendingConfirm = { id, resolve };
+      this.model = { ...this.model, confirm: { ...view, id } };
+      this.emit();
+    });
+  }
+
+  private settleConfirm(accepted: boolean): void {
+    const pending = this.pendingConfirm;
+    if (!pending) {
+      return;
+    }
+    this.pendingConfirm = null;
+    const { confirm: _closed, ...rest } = this.model;
+    this.model = rest;
+    this.emit();
+    pending.resolve(accepted);
+  }
+
+  /** The panel was hidden or closed: the question is withdrawn and nothing is written. */
+  cancelConfirm(): void {
+    this.settleConfirm(false);
+  }
+
   handle(message: Incoming): Promise<ViewModel> {
+    if (message.type === "confirm") {
+      // Answered outside the queue: the set that asked is waiting inside it.
+      if (this.pendingConfirm?.id === message.id) {
+        this.settleConfirm(message.accepted);
+      }
+      return Promise.resolve(this.model);
+    }
     return this.enqueue(async () => {
       switch (message.type) {
         case "ready":
@@ -308,7 +350,7 @@ export class SettingsController {
     lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} = ${JSON.stringify(w.value)}`));
     const tools = [...new Set([...(doc.results ?? []).filter((r) => !["not-settable", "tool-not-installed", "refused", "skipped"].includes(r.status)).map((r) => r.tool), ...editor.map((w) => w.tool)])];
     if (control === "approvals" && this.model.approvals) {
-      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n"), confirmLabel: "Apply change" };
+      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n"), confirmLabel: "Apply change", panel: approvalsConfirmView(this.model.approvals, doc.value as ApprovalValue, lines) };
     }
     const parts = ["This change lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
     if (control === "posture") {
@@ -322,6 +364,10 @@ export class SettingsController {
     }
     parts.push("", "A session that is already running keeps its current mode.");
     return { message: "Lower a safety barrier?", detail: parts.join("\n"), confirmLabel: "Apply change" };
+  }
+
+  private confirmed(request: ConfirmRequest): Promise<boolean> {
+    return request.panel && this.deps.panelConfirm?.() ? this.askInPanel(request.panel) : this.deps.ui.confirm(request);
   }
 
   private async doSet(control: string, value: string, tool: string | null): Promise<ViewModel> {
@@ -344,7 +390,7 @@ export class SettingsController {
       return this.done({ level: "warn", text: "Nothing can be written for this choice.", lines: results.map((r) => statusLine(r, (t) => this.label(t))).slice(0, MAX_LINES) });
     }
     const required = plan.doc.confirmation?.required === true;
-    if (required && !(await this.deps.ui.confirm(this.confirmText(control, plan.doc, pre.apply)))) {
+    if (required && !(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {
       return this.done({ level: "info", text: "Cancelled. Nothing was written." });
     }
     const written = await this.attempt({ action: "set", control, value, tool, token: required ? { action: "set", control, value, tool } : undefined });

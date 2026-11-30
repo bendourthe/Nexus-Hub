@@ -155,6 +155,8 @@ export interface ErrorCard {
 
 export interface ViewModel {
   approvals?: ApprovalsView | null;
+  /** Present only while a person is asked to confirm a weaker approval mode inside the panel. */
+  confirm?: ConfirmView;
   status: "ready" | "error";
   readOnly: boolean;
   readOnlyReason: string | null;
@@ -185,7 +187,27 @@ export interface ApprovalOption {
   outcome: string;
   /** What the derived host posture does for each tool, and which tools cannot be set. */
   toolLines: string[];
+  /** The same tools as structured rows, for the compact confirmation. */
+  toolRows: PostureToolRow[];
   weakens: boolean;
+}
+
+export interface PostureToolRow {
+  label: string;
+  settable: boolean;
+  detail: string;
+}
+
+/** What the panel's in-panel confirmation draws; the id ties the answer to this one question. */
+export interface ConfirmView {
+  id: string;
+  title: string;
+  summary: string;
+  running: string;
+  confirmLabel: string;
+  tools: { name: string; text: string; more?: string }[];
+  note?: string;
+  sections: { label: string; lines: string[] }[];
 }
 
 export interface ApprovalsView {
@@ -237,19 +259,24 @@ function surfaceLabel(tool: string, surface: string): string {
   return tool === "claude" ? " in VS Code and Cursor" : " in VS Code";
 }
 
-/** Tools whose derived posture the engine sets or cannot set, one line per tool and surface (from the show report). */
-function postureToolLines(report: ShowReport, value: ApprovalValue, toggle: boolean | null): string[] {
+/** Tools whose derived posture the engine sets or cannot set, one row per tool and surface (from the show report). */
+function postureToolRows(report: ShowReport): PostureToolRow[] {
   const rows = report.records.filter((record) => record.control === "posture" && record.tool !== "internal");
-  const lines: string[] = [];
   const groups = [...new Set(rows.map((row) => `${row.tool}|${row.surface}`))];
-  for (const group of groups) {
+  return groups.map((group) => {
     const [tool = "", surface = ""] = group.split("|");
-    const label = `${report.tools[tool]?.label ?? tool}${surfaceLabel(tool, surface)}`;
     const mine = rows.filter((row) => row.tool === tool && row.surface === surface);
-    const settable = mine.some((row) => row.state !== "not-settable");
-    lines.push(settable ? `${label}: posture becomes ${POSTURE_FOR[value]}` : `${label}: cannot be set (${mine[0]?.detail || "not settable"})`);
-  }
-  if (value === "full-auto" && toggle !== true && rows.some((row) => row.tool === "claude" && row.surface === "vscode-host")) {
+    return { label: `${report.tools[tool]?.label ?? tool}${surfaceLabel(tool, surface)}`, settable: mine.some((row) => row.state !== "not-settable"), detail: mine[0]?.detail || "" };
+  });
+}
+
+function bypassNoteApplies(report: ShowReport, value: ApprovalValue, toggle: boolean | null): boolean {
+  return value === "full-auto" && toggle !== true && report.records.some((record) => record.control === "posture" && record.tool === "claude" && record.surface === "vscode-host");
+}
+
+function postureToolLines(rows: PostureToolRow[], value: ApprovalValue, noteApplies: boolean): string[] {
+  const lines = rows.map((row) => (row.settable ? `${row.label}: posture becomes ${POSTURE_FOR[value]}` : `${row.label}: cannot be set (${row.detail || "not settable"})`));
+  if (noteApplies) {
     lines.push(BYPASS_TOGGLE_NOTE);
   }
   return lines;
@@ -260,11 +287,13 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
   if (!found || !APPROVAL_VALUES.includes(found.value)) {
     return null;
   }
+  const toolRows = postureToolRows(report);
   const options = APPROVAL_VALUES.map((value): ApprovalOption => ({
     value,
     label: APPROVAL_LABELS[value],
     outcome: value === "full-auto" ? `${APPROVAL_OUTCOMES[value]} ${GUARD_NOTE}` : APPROVAL_OUTCOMES[value],
-    toolLines: postureToolLines(report, value, toggle),
+    toolLines: postureToolLines(toolRows, value, bypassNoteApplies(report, value, toggle)),
+    toolRows,
     weakens: value !== "manual",
   }));
   return {
@@ -294,6 +323,50 @@ export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue):
   }
   parts.push("", "What this does not prevent: a process running as you, on a host without the guard or outside its reach, can forge run state.", "A session that is already running keeps its current mode.");
   return parts.join("\n");
+}
+
+const REASON_WORDS = 36;
+const RUNNING_NOTE = "A session that is already running keeps its current mode.";
+const RESIDUAL_RISK = "A process running as you, on a host without the guard or outside its reach, can forge run state.";
+const BYPASS_SHORT = 'Claude Code in VS Code and Cursor also needs your own "Allow dangerously skip permissions" toggle. Nexus-Hub never sets it.';
+
+/** The first clause of a reason (before a colon or semicolon), without the tool's own name, cut at a word boundary. */
+function shortReason(detail: string, label: string): string {
+  const unnamed = detail.startsWith(label) ? detail.slice(label.length).trim() : detail;
+  const first = (unnamed.split(/[:;.(]/)[0] ?? "").trim().toLowerCase();
+  if (!first) {
+    return "not settable";
+  }
+  if (first.length <= REASON_WORDS) {
+    return first;
+  }
+  return first.slice(0, REASON_WORDS).replace(/\s+\S*$/, "") + "...";
+}
+
+/** The compact in-panel confirmation: a label, one sentence, one line per tool, and the rest collapsed. */
+export function approvalsConfirmView(view: ApprovalsView, value: ApprovalValue, fileLines: string[]): Omit<ConfirmView, "id"> {
+  const option = view.options.find((item) => item.value === value);
+  const tools = (option?.toolRows ?? []).map((row) => {
+    if (row.settable) {
+      return { name: row.label, text: POSTURE_FOR[value] };
+    }
+    const short = shortReason(row.detail, row.label);
+    return { name: row.label, text: `not set: ${short}`, ...(row.detail && row.detail !== short ? { more: row.detail } : {}) };
+  });
+  const noted = (option?.toolLines ?? []).some((line) => line.startsWith("Note: "));
+  return {
+    title: `Switch to ${APPROVAL_LABELS[value]}`,
+    summary: APPROVAL_OUTCOMES[value],
+    running: RUNNING_NOTE,
+    confirmLabel: "Apply",
+    tools,
+    ...(noted ? { note: BYPASS_SHORT } : {}),
+    sections: [
+      { label: "Still stops", lines: [...APPROVAL_STOPS] },
+      { label: "What this does not prevent", lines: [RESIDUAL_RISK] },
+      { label: "Files and keys", lines: fileLines },
+    ],
+  };
 }
 
 export interface PreferencesSummary {

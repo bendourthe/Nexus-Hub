@@ -22,6 +22,9 @@
     var announced = "";
     var detailsOpen = false;
     var effortDetailsOpen = false;
+    var shownConfirm = "";
+    var answeredConfirm = "";
+    var confirmOpen = {};
     function el(tag, attrs, children) {
       var node = doc.createElement(tag);
       Object.keys(attrs || {}).forEach(function (key) {
@@ -156,6 +159,53 @@
       }
       return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title" }, children);
     }
+    function confirmDetails(key, label, body) {
+      var node = el("details", { class: "confirm-details", open: confirmOpen[key] || null }, [el("summary", { text: label }), body]);
+      node.addEventListener("toggle", function () { confirmOpen[key] = node.open; });
+      return node;
+    }
+    function confirmDialog() {
+      var c = model.confirm;
+      if (!c) { return null; }
+      function answer(accepted) {
+        if (answeredConfirm === c.id) { return; }
+        answeredConfirm = c.id;
+        post({ type: "confirm", id: c.id, accepted: accepted });
+      }
+      var tools = el("ul", { class: "confirm-tools" }, (c.tools || []).map(function (tool) {
+        return el("li", {}, [el("div", { class: "confirm-tool" }, [text("span", tool.name, "confirm-tool-name"), text("span", tool.text, "confirm-tool-mode")])]);
+      }));
+      var why = (c.tools || []).filter(function (tool) { return tool.more; });
+      var whyNode = why.length ? confirmDetails("why", "Why some are not set", el("ul", {}, why.map(function (tool) { return text("li", tool.name + ": " + tool.more); }))) : null;
+      var sections = (c.sections || []).filter(function (section) { return section.lines && section.lines.length; }).map(function (section) {
+        return confirmDetails(section.label, section.label, el("ul", {}, section.lines.map(function (line) { return text("li", line); })));
+      });
+      var cancel = button("Cancel", "confirm:cancel", function () { answer(false); }, { class: "confirm-button" });
+      var apply = button(c.confirmLabel || "Apply", "confirm:apply", function () { answer(true); }, { class: "confirm-button confirm-primary" });
+      var dialog = el("div", { class: "confirm-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "confirm-title", "aria-describedby": "confirm-summary", tabindex: "-1", "data-confirm": c.id }, [
+        text("h2", c.title, "confirm-title"),
+        text("p", c.summary, "confirm-summary"),
+        tools,
+        c.note ? text("p", c.note, "hint confirm-note") : null,
+        whyNode,
+      ].concat(sections, [
+        text("p", c.running, "hint confirm-running"),
+        el("div", { class: "confirm-actions" }, [cancel, apply]),
+      ]));
+      dialog.querySelector(".confirm-title").setAttribute("id", "confirm-title");
+      dialog.querySelector(".confirm-summary").setAttribute("id", "confirm-summary");
+      dialog.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") { event.preventDefault(); answer(false); return; }
+        if (event.key !== "Tab") { return; }
+        var stops = Array.from(dialog.querySelectorAll("summary, button"));
+        if (!stops.length) { return; }
+        var at = stops.indexOf(doc.activeElement);
+        var next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at < 0 || at === stops.length - 1 ? 0 : at + 1);
+        event.preventDefault();
+        stops[next].focus();
+      });
+      return el("div", { class: "confirm-backdrop" }, [dialog]);
+    }
     function guardState(c) {
       var row = c.rows.find(function (item) { return item.tool === "internal"; }) || c.rows[0];
       if (!row || !c.canApply || ["cannot-detect", "unverified-for-version", "not-covered"].indexOf(row.state) >= 0) { return { known: false, on: false }; }
@@ -244,6 +294,7 @@
     }
     function render(next) {
       var focused = doc.activeElement && app.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-focus") : null;
+      var hadConfirm = !!(model && model.confirm);
       model = next;
       pending = false;
       if (!model.busy) { delete drafts.effort; delete drafts.approvals; }
@@ -258,8 +309,23 @@
         if (GUARDS.some(function (spec) { return !control(spec[0]); })) { children.push(el("p", { class: "notice engine-update", "data-level": "warn", text: ENGINE_UPDATE })); }
         children.push(notice(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
       }
+      var dialog = confirmDialog();
+      if (dialog) {
+        children.forEach(function (node) { if (node) { node.setAttribute("inert", ""); } });
+        children.push(dialog);
+        if (shownConfirm !== model.confirm.id) { confirmOpen = {}; answeredConfirm = ""; }
+      }
       app.replaceChildren.apply(app, children.filter(Boolean));
-      if (focused) {
+      if (dialog) {
+        var fresh = shownConfirm !== model.confirm.id;
+        shownConfirm = model.confirm.id;
+        var again = !fresh && focused && Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused; });
+        (again || dialog.firstChild).focus();
+      } else if (hadConfirm || shownConfirm) {
+        shownConfirm = "";
+        var origin = app.querySelector("[data-focus^='approval:'][aria-checked='true']") || app.querySelector("[data-focus^='approval:']");
+        if (origin) { origin.focus(); }
+      } else if (focused) {
         var target = Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused && !node.disabled; }) || app.querySelector("[data-focus='details']") || app.querySelector("[data-focus='refresh']");
         if (target) { target.focus(); }
       }

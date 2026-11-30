@@ -465,3 +465,50 @@ it("disables unsupported Fast mode without changing the shared preference", () =
   expect(app.querySelector("#description-fast")?.textContent).toBe("Not available in this editor.");
   toggle.click();expect(posted).toEqual([]);
 });
+
+describe("approvals confirmation dialog", () => {
+  const confirmView = {
+    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks.", running: "A session that is already running keeps its current mode.",
+    confirmLabel: "Apply", tools: [{ name: "Claude Code", text: "full-auto" }, { name: "Codex in VS Code", text: "not set: uses its own picker", more: "Codex in VS Code uses its own access picker; OpenAI documents no setting." }],
+    note: "Claude Code in VS Code also needs your own toggle. Nexus-Hub never sets it.",
+    sections: [{ label: "Still stops", lines: ["Rule one."] }, { label: "What this does not prevent", lines: ["Forged run state."] }, { label: "Files and keys", lines: ["Codex: file  key = 1"] }],
+  };
+  function open(): HTMLElement {
+    panel.render(fresh({ confirm: confirmView } as Partial<ViewModel>));
+    return app.querySelector<HTMLElement>("[role='dialog']")!;
+  }
+  const click = (dialog: HTMLElement, label: string): void => [...dialog.querySelectorAll("button")].find((node) => node.textContent === label)!.click();
+  it("renders a labeled dialog, focuses it, and keeps long text collapsed", () => {
+    const dialog = open();
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(app.querySelector("#" + dialog.getAttribute("aria-labelledby"))?.textContent).toBe("Switch to Fully automated");
+    expect(document.activeElement).toBe(dialog);
+    expect(dialog.querySelectorAll(".confirm-tools > li").length).toBe(2);
+    const details = [...dialog.querySelectorAll<HTMLDetailsElement>("details")];
+    expect(details.length).toBe(4);
+    expect(details.every((node) => !node.open)).toBe(true);
+    expect(details.map((node) => node.querySelector("summary")!.textContent)).toEqual(expect.arrayContaining(["Still stops", "What this does not prevent", "Files and keys"]));
+  });
+  it("sends nothing until a button is clicked, then sends confirm with the id", () => {
+    const dialog = open();
+    expect(posted).toEqual([]);
+    click(dialog, "Apply");
+    expect(posted).toEqual([{ type: "confirm", id: "abcdef0123456789", accepted: true }]);
+  });
+  it("Cancel and Escape decline and never send set", () => {
+    click(open(), "Cancel");
+    expect(posted).toEqual([{ type: "confirm", id: "abcdef0123456789", accepted: false }]);
+    posted = [];
+    panel.render(fresh({ confirm: { ...confirmView, id: "1234567890abcdef" } } as Partial<ViewModel>));
+    app.querySelector("[role='dialog']")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(posted).toEqual([{ type: "confirm", id: "1234567890abcdef", accepted: false }]);
+  });
+  it("a repeated render keeps opened details and sends nothing", () => {
+    const first = open();
+    const node = first.querySelector<HTMLDetailsElement>("details")!;
+    node.open = true;
+    node.dispatchEvent(new Event("toggle"));
+    expect(open().querySelector<HTMLDetailsElement>("details")!.open).toBe(true);
+    expect(posted).toEqual([]);
+  });
+});

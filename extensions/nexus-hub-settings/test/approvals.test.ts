@@ -6,7 +6,7 @@ import { BridgeLike, SettingsController } from "../src/controller";
 import { validateMessage } from "../src/messages";
 import { summarize } from "../src/statusBar";
 import type { ActionDoc, ExplainData, ShowReport } from "../src/types";
-import { APPROVAL_STOPS, ViewModel, approvalsConfirmText, approvalsView, buildModel } from "../src/viewModel";
+import { APPROVAL_STOPS, ViewModel, approvalsConfirmText, approvalsConfirmView, approvalsView, buildModel } from "../src/viewModel";
 import { approvalsReport, explains, layers, showReport } from "./fixtures";
 import { stub } from "./vscode-stub";
 
@@ -179,6 +179,31 @@ class Bridge implements BridgeLike {
   describe(): string { return "python nexus_hub_cli.py settings show --json"; }
 }
 
+describe("approvals compact confirmation", () => {
+  it("builds a short label, one sentence, and one short line per tool", () => {
+    const view = approvalsView(report("auto"), false)!;
+    const confirm = approvalsConfirmView(view, "full-auto", []);
+    expect(confirm.title).toBe("Switch to Fully automated");
+    expect(confirm.summary).toBe("Never asks. Stops with a plain message at a fixed limit or an unplanned high-risk action.");
+    expect(confirm.running).toBe("A session that is already running keeps its current mode.");
+    expect(confirm.confirmLabel).toBe("Apply");
+    expect(confirm.tools.length).toBeGreaterThan(0);
+    for (const tool of confirm.tools) { expect(tool.text.length).toBeLessThanOrEqual(60); expect(tool.text).not.toContain("\n"); }
+    expect(confirm.tools.some((tool) => tool.text === "full-auto")).toBe(true);
+  });
+
+  it("puts stops, the residual risk, and the raw lines in sections", () => {
+    const lines = ["Codex: config.toml  approval_policy = \"never\""];
+    const confirm = approvalsConfirmView(approvalsView(report("auto"), false)!, "full-auto", lines);
+    expect(confirm.sections.map((section) => section.label)).toEqual(["Still stops", "What this does not prevent", "Files and keys"]);
+    expect(confirm.sections[0]!.lines).toEqual([...APPROVAL_STOPS]);
+    expect(confirm.sections[1]!.lines.join(" ")).toContain("can forge run state");
+    expect(confirm.sections[2]!.lines).toEqual(lines);
+    expect(confirm.note).toContain("never sets");
+    expect(approvalsConfirmView(approvalsView(report("auto"), true)!, "full-auto", []).note).toBeUndefined();
+  });
+});
+
 describe("approvals controller flow", () => {
   let bridge: Bridge;
   let confirm: ReturnType<typeof vi.fn>;
@@ -197,6 +222,42 @@ describe("approvals controller flow", () => {
     expect(request.detail).toContain("can forge run state");
     expect(bridge.actions.map((a) => [a.dryRun ?? false, a.token ? "token" : "none"])).toEqual([[true, "none"], [false, "token"]]);
     expect(next.notice?.text).toBe("Approval mode saved.");
+  });
+
+  const panelController = (): SettingsController => new SettingsController({
+    bridge, ui: { confirm: confirm as never, openExternal: vi.fn() as never }, inspect: (key) => layers(key), panelConfirm: () => true,
+    isTrusted: () => true, project: () => "C:\\work\\project", profile: () => "Default", platform: "windows",
+  });
+
+  it("asks inside the panel when it is open: nothing is written until the person accepts", async () => {
+    const controller = panelController();
+    await controller.handle({ type: "ready" });
+    let seen: { id: string } | undefined;
+    controller.onChange((m) => { if (m.confirm && !seen) { seen = m.confirm; } });
+    const pending = controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    expect(bridge.actions.map((a) => a.dryRun ?? false)).toEqual([true]);
+    expect(confirm).not.toHaveBeenCalled();
+    await controller.handle({ type: "confirm", id: "0000000000000000", accepted: true });
+    expect(controller.current().confirm?.id).toBe(seen!.id);
+    await controller.handle({ type: "confirm", id: seen!.id, accepted: true });
+    const next = await pending;
+    expect(bridge.actions.map((a) => [a.dryRun ?? false, a.token ? "token" : "none"])).toEqual([[true, "none"], [false, "token"]]);
+    expect(next.confirm).toBeUndefined();
+    expect(next.notice?.text).toBe("Approval mode saved.");
+  });
+
+  it.each(["cancel", "dismiss"])("writes nothing when the panel confirmation ends by %s", async (how) => {
+    const controller = panelController();
+    await controller.handle({ type: "ready" });
+    let seen: { id: string } | undefined;
+    controller.onChange((m) => { if (m.confirm && !seen) { seen = m.confirm; } });
+    const pending = controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    if (how === "cancel") { await controller.handle({ type: "confirm", id: seen!.id, accepted: false }); } else { controller.cancelConfirm(); }
+    const next = await pending;
+    expect(bridge.actions.map((a) => a.dryRun ?? false)).toEqual([true]);
+    expect(next.notice?.text).toBe("Cancelled. Nothing was written.");
   });
 
   it("writes nothing when the confirmation is declined", async () => {
@@ -236,6 +297,14 @@ describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () =>
   it("shows Codex in VS Code as not settable with the plain reason", () => {
     const lines = approvalsView(withCodexVsCode())!.options[0]!.toolLines;
     expect(lines).toContain(`Codex in VS Code: cannot be set (${CODEX_REASON})`);
+  });
+
+  it("shortens a long reason and keeps the full reason behind a details link", () => {
+    const confirm = approvalsConfirmView(approvalsView(withCodexVsCode())!, "full-auto", []);
+    const codex = confirm.tools.find((tool) => tool.name === "Codex in VS Code")!;
+    expect(codex.text).toBe("not set: uses its own access picker");
+    expect(codex.text.length).toBeLessThanOrEqual(60);
+    expect(codex.more).toBe(CODEX_REASON);
   });
 
   it("says in plain words that Fully automated needs the user's own toggle, unless it is already on", () => {

@@ -18,6 +18,7 @@ export type Incoming =
   | { type: "setUsageAlert"; provider: AlertProvider | "all"; enabled: boolean }
   | { type: "setFastMode"; value: boolean }
   | { type: "setCodexTabs"; value: boolean }
+  | { type: "confirm"; id: string; accepted: boolean }
   | { type: "set"; control: string; value: string; tool: string | null }
   | { type: "reset"; control: string; tool: string | null }
   | { type: "removeOverride"; control: string; tool: string }
@@ -35,6 +36,7 @@ const ALLOWED_KEYS: Record<string, readonly string[]> = {
   setUsageAlert: ["type", "provider", "enabled"],
   setFastMode: ["type", "value"],
   setCodexTabs: ["type", "value"],
+  confirm: ["type", "id", "accepted"],
   set: ["type", "control", "value", "tool"],
   reset: ["type", "control", "tool"],
   removeOverride: ["type", "control", "tool"],
@@ -81,6 +83,10 @@ export function validateMessage(raw: unknown, model: ViewModel): Validated {
   }
   if (raw.type === "ready" || raw.type === "refresh") {
     return { ok: true, message: { type: raw.type } };
+  }
+  if (raw.type === "confirm") {
+    // Only the answer to the question the panel is showing now: the id is random per question.
+    return model.confirm && raw.id === model.confirm.id && typeof raw.accepted === "boolean" ? { ok: true, message: { type: "confirm", id: model.confirm.id, accepted: raw.accepted } } : fail("no matching confirmation");
   }
   if (WRITES.has(raw.type) && model.readOnly) {
     return fail("the panel is read-only");
