@@ -46,7 +46,7 @@ If you choose High effort and Full auto through the CLI, the intended result per
 | Tool | Intended result | Today |
 |---|---|---|
 | Claude Code CLI | High effort, `bypassPermissions` | Settable |
-| Claude Code in VS Code | `bypassPermissions` in `~/.claude/settings.json`, which VS Code honors only after you turn on "Allow dangerously skip permissions" yourself; Nexus-Hub never sets that toggle. An existing `claudeCode.initialPermissionMode` value, or a mode you picked in the indicator, outranks `defaultMode` | Posture cell not settable yet: needs a manual observation in a VS Code window |
+| Claude Code in VS Code and Cursor | New conversations start in the mode of `claudeCode.initialPermissionMode` (`default`, `acceptEdits` or `bypassPermissions`), which outranks `permissions.defaultMode`. `bypassPermissions` also needs you to turn on "Allow dangerously skip permissions" yourself; Nexus-Hub never sets that toggle. A mode you picked in the indicator can carry over | Not settable yet: the write is mapped but waits for a manual observation in a VS Code window (`docs/releases/v4/v4.15/development/v4.15.10-vscode-posture-observation.md`). Until then a value you set in `claudeCode.initialPermissionMode` keeps winning over the Approval mode |
 | Codex | High reasoning effort, approval `never`, sandbox `workspace-write` | Settable |
 | VS Code Copilot Chat | No tool-approval prompts | Not settable yet: needs a manual observation in a VS Code window |
 | Copilot CLI | High effort, with `--yolo` accepted | Not settable yet: Copilot CLI was not available to observe |
@@ -68,6 +68,8 @@ A brand-new install starts in Auto. An existing install stays in Manual until a 
 | `/implement` run | Asks for every decision | Asks once at the start, then for a fixed list | Never asks; stops with a plain message |
 | Claude Code (`permissions.defaultMode`) | `default` | `acceptEdits` | `bypassPermissions` |
 | Codex (`approval_policy`) | `on-request` | `on-request` | `never`, with `workspace-write` kept |
+| Claude Code in VS Code and Cursor | Not settable yet: waits for a manual observation | Not settable yet: waits for a manual observation | Not settable yet; also needs your own "Allow dangerously skip permissions" toggle, which Nexus-Hub never sets |
+| Codex in VS Code | Not settable: Codex in VS Code uses its own access picker; OpenAI documents no setting for its default | Same | Same |
 | Copilot CLI | Not settable: no Proof Record yet | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
 | VS Code Copilot Chat | Not settable: no Proof Record yet | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
 

@@ -217,21 +217,45 @@ export const APPROVAL_STOPS: readonly string[] = [
 ];
 const GUARD_NOTE = "Runs as Auto in a tool without the guard hook (only Claude Code has it today).";
 
-/** Editor and CLI tools whose derived posture the engine cannot set (read from the show report). */
-function postureToolLines(report: ShowReport, value: ApprovalValue): string[] {
+const BYPASS_TOGGLE_KEY = "claudeCode.allowDangerouslySkipPermissions";
+const BYPASS_TOGGLE_NOTE =
+  'Note: in VS Code and Cursor, Fully automated starts new Claude Code conversations in bypass mode only after you turn on "Allow dangerously skip permissions" yourself. Nexus-Hub never sets that toggle.';
+
+/** True when the user turned the bypass toggle on, false when it is off or unset, null when it cannot be read. */
+export function bypassToggleState(inspect: (key: string) => EditorLayers): boolean | null {
+  const layers = inspect(BYPASS_TOGGLE_KEY);
+  if (!layers.registered) {
+    return null;
+  }
+  return (layers.globalValue ?? layers.defaultValue) === true;
+}
+
+function surfaceLabel(tool: string, surface: string): string {
+  if (surface !== "vscode-host") {
+    return "";
+  }
+  return tool === "claude" ? " in VS Code and Cursor" : " in VS Code";
+}
+
+/** Tools whose derived posture the engine sets or cannot set, one line per tool and surface (from the show report). */
+function postureToolLines(report: ShowReport, value: ApprovalValue, toggle: boolean | null): string[] {
   const rows = report.records.filter((record) => record.control === "posture" && record.tool !== "internal");
   const lines: string[] = [];
-  const names = [...new Set(rows.map((row) => row.tool))];
-  for (const tool of names) {
-    const label = report.tools[tool]?.label ?? tool;
-    const mine = rows.filter((row) => row.tool === tool);
+  const groups = [...new Set(rows.map((row) => `${row.tool}|${row.surface}`))];
+  for (const group of groups) {
+    const [tool = "", surface = ""] = group.split("|");
+    const label = `${report.tools[tool]?.label ?? tool}${surfaceLabel(tool, surface)}`;
+    const mine = rows.filter((row) => row.tool === tool && row.surface === surface);
     const settable = mine.some((row) => row.state !== "not-settable");
     lines.push(settable ? `${label}: posture becomes ${POSTURE_FOR[value]}` : `${label}: cannot be set (${mine[0]?.detail || "not settable"})`);
+  }
+  if (value === "full-auto" && toggle !== true && rows.some((row) => row.tool === "claude" && row.surface === "vscode-host")) {
+    lines.push(BYPASS_TOGGLE_NOTE);
   }
   return lines;
 }
 
-export function approvalsView(report: ShowReport): ApprovalsView | null {
+export function approvalsView(report: ShowReport, toggle: boolean | null = null): ApprovalsView | null {
   const found = report.approvals;
   if (!found || !APPROVAL_VALUES.includes(found.value)) {
     return null;
@@ -240,7 +264,7 @@ export function approvalsView(report: ShowReport): ApprovalsView | null {
     value,
     label: APPROVAL_LABELS[value],
     outcome: value === "full-auto" ? `${APPROVAL_OUTCOMES[value]} ${GUARD_NOTE}` : APPROVAL_OUTCOMES[value],
-    toolLines: postureToolLines(report, value),
+    toolLines: postureToolLines(report, value, toggle),
     weakens: value !== "manual",
   }));
   return {
@@ -263,6 +287,10 @@ export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue):
   const unsettable = (option?.toolLines ?? []).filter((line) => line.includes("cannot be set"));
   if (unsettable.length > 0) {
     parts.push("", "Tools whose posture cannot be set:", ...unsettable.map((line) => `  - ${line}`));
+  }
+  const notes = (option?.toolLines ?? []).filter((line) => line.startsWith("Note: "));
+  if (notes.length > 0) {
+    parts.push("", ...notes);
   }
   parts.push("", "What this does not prevent: a process running as you, on a host without the guard or outside its reach, can forge run state.", "A session that is already running keeps its current mode.");
   return parts.join("\n");
@@ -618,6 +646,6 @@ export function buildModel(input: BuildInput): ViewModel {
     busy: false,
   };
   model.preferences = summarizePreferences(model);
-  model.approvals = approvalsView(report);
+  model.approvals = approvalsView(report, bypassToggleState(inspect));
   return model;
 }

@@ -51,12 +51,14 @@ from typing import Any, Callable, Iterator, Mapping
 from . import readers, resolve, writers
 from .catalog import (
     MODEL_ID_SEGMENT,
+    NEVER_WRITE_REASON,
     PROFILE_ID_SEGMENT,
     PROJECT_FILES,
     USER_FILE_IDS,
     WEAKENING_NATIVE,
     joined_key,
     load_claude_model_ids,
+    never_written,
     write_groups,
 )
 from .effort import codex_levels, mapped
@@ -608,6 +610,9 @@ def _plan_set(ctx: Context, control: dict[str, Any], value: str, tool: str | Non
             if write["admission"] != "admitted":
                 skipped.append(_result(*where[:3], where[3], "not-settable", write["not_settable_reason"]))
                 continue
+            if never_written(write):
+                skipped.append(_result(*where[:3], where[3], "not-settable", NEVER_WRITE_REASON))
+                continue
             if write["file"] in PROJECT_FILES and (ctx.project is None or not _user_path(ctx, write["file"]).exists()):
                 continue  # a shared default never creates a project override
             if not _installed(ctx, group.tool, installed):
@@ -1059,6 +1064,8 @@ def record_editor_write(ctx: Context, payload: str) -> dict[str, Any]:
     if not isinstance(data, dict) or not isinstance(data.get("write"), str) or not isinstance(data.get("previous"), dict):
         raise UsageError('record-editor-write needs {"write": <catalog write id>, "previous": {"present": bool, "value": ...}, "new": ...}')
     write = next((w for w in ctx.catalog["writes"] if w["id"] == data["write"] and w["surface"] == "vscode-host"), None)
+    if write is not None and never_written(write):
+        raise UsageError(f"{write['id']} is never written by Nexus-Hub, so there is nothing to record")
     if write is None:
         raise UsageError(f"{data['write']!r} is not a VS Code write in the catalog")
     if write["admission"] != "admitted":

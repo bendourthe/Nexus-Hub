@@ -202,6 +202,7 @@
         "claude-vscode.allow_dangerous",
         "codex.posture",
         "codex.sandbox_mode",
+        "codex-vscode.access_picker",
         "copilot-cli.default_permission_mode",
         "copilot-cli.disable_bypass",
         "vscode-copilot.auto_approve",
@@ -1140,7 +1141,7 @@
         "fetched": "2026-10-30"
       },
       "admission": "not-settable",
-      "not_settable_reason": "No Proof Record: the effect is visible only in a VS Code window, and the manual observation has not been made.",
+      "not_settable_reason": "No Proof Record yet: Nexus-Hub has not observed that writing this key changes the mode of a new Claude Code conversation in VS Code or Cursor. The vendor documents that it outranks permissions.defaultMode, so until it is admitted a value you set there keeps winning over the Approval mode.",
       "pending_probe": "W09"
     },
     {
@@ -1170,7 +1171,7 @@
         "fetched": "2026-10-30"
       },
       "admission": "not-settable",
-      "not_settable_reason": "No Proof Record: the effect is visible only in a VS Code window, and the manual observation has not been made.",
+      "not_settable_reason": "Nexus-Hub never sets this toggle. In VS Code and Cursor, Fully automated (bypassPermissions) has no effect until you turn on \"Allow dangerously skip permissions\" yourself.",
       "pending_probe": "W10"
     },
     {
@@ -1325,6 +1326,30 @@
       "applies_only_without": [
         "default_permissions"
       ]
+    },
+    {
+      "id": "codex-vscode.access_picker",
+      "kind": "vendor",
+      "tool": "codex",
+      "surface": "vscode-host",
+      "file": "vscode-config",
+      "key_path": [
+        "<none documented>"
+      ],
+      "values": [],
+      "value_map": {},
+      "override_layers": [],
+      "takes_effect": "New sessions only.",
+      "proven_versions": {},
+      "weakens_safety": false,
+      "weakening_values": [],
+      "source": {
+        "url": "https://learn.chatgpt.com/docs/developer-settings?surface=ide",
+        "fetched": "2026-11-29"
+      },
+      "admission": "not-settable",
+      "not_settable_reason": "Codex in VS Code uses its own access picker; OpenAI documents no setting for its default.",
+      "notes": "The IDE page lists eight chatgpt.* keys and none concerns approvals, sandbox or access; the installed extension manifest (26.1120.50957) has the same eight. The page says only that the CLI and the IDE share configuration layers; it does not say whether approval_policy or sandbox_mode sets the IDE picker, or whether a remembered picker choice overrides config. The agent-approvals page documents defaults by folder type. Re-check at each release through platform-contract-verification."
     },
     {
       "id": "copilot-cli.default_permission_mode",

@@ -1315,6 +1315,8 @@
 - **Migrated from**: v4.14.6#DF-33 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
+**Update (v4.15.10)**: the write is now mapped and wired end to end for VS Code and Cursor (`claude-vscode.initial_permission_mode`: ask to `default`, accept-edits to `acceptEdits`, full-auto to `bypassPermissions`, new sessions only, `bypassPermissions` marked as weakening) and the panel lists it as its own tool line. It stays Not-Settable until the maintainer's observation is recorded (`v4.15.10-vscode-posture-observation.md`). The bypass toggle `claudeCode.allowDangerouslySkipPermissions` is never written: the catalog validator refuses to admit it and the planner skips it. Vendor evidence (fetched 2026-11-29) says the key outranks `permissions.defaultMode`, and that `bypassPermissions` also needs the user's own toggle.
+
 #### DF-28: Planned follow-on: `chat.tools.global.autoApprove: true`
 
 **Disposition**: planned-follow-on (OPEN)
@@ -4471,6 +4473,16 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: found while fixing DF-105. The seal module's `guard_registered` returns true when the host is in `guarded_hosts` and `approval-mode-guard` is not in `NEXUS_DISABLED_HOOKS`; it never reads `~/.claude/settings.json`. If the registration is missing, removed, or has a matcher that omits a shell tool, `full-auto` is still honored and the guard documentation still says the guard is in force. DF-105 was exactly that case.
 
 **Suggested next step**: have `guard_registered` read the host's hook registration and require the guard on every tool the other shell guards cover, falling back to `auto` (reason `no-guard`) when it cannot read the registration or does not find it. Add a test with a settings file that lacks the registration.
+
+#### DF-109: Codex in VS Code has no documented default for its access picker
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: official OpenAI documentation (fetched 2026-11-29) lists eight `chatgpt.*` keys for the IDE, none about approvals, sandbox or access, and the installed extension manifest (26.1120.50957) has the same eight. The page says the CLI and the IDE share configuration layers but not whether `approval_policy` or `sandbox_mode` sets the IDE picker, or whether a remembered picker choice overrides config. The agent-approvals page documents defaults by folder type only. The Approval mode therefore does nothing for Codex in VS Code, and the panel and `set` output say so (catalog row `codex-vscode.access_picker`, not settable). The Codex CLI `approval_policy` write is unchanged.
+
+**Suggested next step**: re-check the IDE configuration page and the extension manifest at each release through `platform-contract-verification`; add a write only when OpenAI documents a key, with a Proof Record from a fresh IDE session.
 
 ### Resolved
 

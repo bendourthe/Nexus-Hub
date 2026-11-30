@@ -216,3 +216,54 @@ describe("approvals controller flow", () => {
     expect(bridge.actions.at(-1)!.token).toBeUndefined();
   });
 });
+
+describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () => {
+  const TOGGLE = "claudeCode.allowDangerouslySkipPermissions";
+  const CODEX_REASON = "Codex in VS Code uses its own access picker; OpenAI documents no setting for its default.";
+
+  function withCodexVsCode(): ShowReport {
+    const base = report("auto");
+    base.records.push({ ...base.records.find((r) => r.control === "posture" && r.tool === "codex")!, surface: "vscode-host", state: "not-settable", detail: CODEX_REASON });
+    return base;
+  }
+
+  it("lists Claude Code in VS Code and Cursor as its own line", () => {
+    const lines = approvalsView(report("auto"))!.options[1]!.toolLines;
+    expect(lines.some((line) => line.startsWith("Claude Code: posture becomes"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("Claude Code in VS Code and Cursor: cannot be set"))).toBe(true);
+  });
+
+  it("shows Codex in VS Code as not settable with the plain reason", () => {
+    const lines = approvalsView(withCodexVsCode())!.options[0]!.toolLines;
+    expect(lines).toContain(`Codex in VS Code: cannot be set (${CODEX_REASON})`);
+  });
+
+  it("says in plain words that Fully automated needs the user's own toggle, unless it is already on", () => {
+    const off = approvalsView(report("auto"), false)!;
+    const unknown = approvalsView(report("auto"), null)!;
+    const on = approvalsView(report("auto"), true)!;
+    for (const view of [off, unknown]) {
+      const note = view.options[2]!.toolLines.find((line) => line.startsWith("Note: "));
+      expect(note).toContain('"Allow dangerously skip permissions" yourself');
+      expect(note).toContain("never sets that toggle");
+    }
+    expect(on.options[2]!.toolLines.some((line) => line.startsWith("Note: "))).toBe(false);
+    expect(off.options[0]!.toolLines.some((line) => line.startsWith("Note: "))).toBe(false);
+    expect(off.options[1]!.toolLines.some((line) => line.startsWith("Note: "))).toBe(false);
+  });
+
+  it("reads the toggle from the editor layers when the model is built", () => {
+    const build = (value: unknown) =>
+      buildModel({ report: report("auto"), explains: explains(), inspect: (key) => layers(key, key === TOGGLE ? { globalValue: value } : {}), trusted: true, profile: "Default" });
+    const noteOf = (value: unknown) => build(value).approvals!.options[2]!.toolLines.some((line) => line.startsWith("Note: "));
+    expect(noteOf(undefined)).toBe(true);
+    expect(noteOf(false)).toBe(true);
+    expect(noteOf(true)).toBe(false);
+  });
+
+  it("puts the note in the Fully automated confirmation", () => {
+    const view = approvalsView(report("auto"), false)!;
+    expect(approvalsConfirmText(view, "full-auto")).toContain("never sets that toggle");
+    expect(approvalsConfirmText(view, "auto")).not.toContain("never sets that toggle");
+  });
+});

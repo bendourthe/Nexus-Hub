@@ -284,7 +284,9 @@ def test_codex_posture_is_skipped_when_the_file_uses_default_permissions(machine
 
     doc = apply.set_control(machine.context(catalog), "posture", "ask", "codex")
 
-    assert {r["status"] for r in doc["results"]} == {"skipped"} and "default_permissions" in doc["results"][0]["detail"]
+    # the Codex VS Code row has no documented key and is always reported not-settable beside the CLI results
+    cli = [r for r in doc["results"] if r["write"] != "codex-vscode.access_picker"]
+    assert {r["status"] for r in cli} == {"skipped"} and "default_permissions" in cli[0]["detail"]
     assert machine.path("codex-user").read_bytes() == before and doc["exit_code"] == 4
 
 
@@ -411,7 +413,8 @@ def test_editor_writes_are_returned_not_written_and_reset_returns_their_restores
     doc = apply.set_control(ctx, "posture", "full-auto", "claude")
 
     keys = {e["key"] for e in doc["editor_writes"]}
-    assert keys == {"claudeCode.initialPermissionMode", "claudeCode.allowDangerouslySkipPermissions"}
+    # the bypass toggle is the user's own choice and is never planned (DF-27)
+    assert keys == {"claudeCode.initialPermissionMode"}
     for write in doc["editor_writes"]:
         payload = {"write": write["write"], "previous": {"present": True, "value": "default"}, "new": write["value"], "profile": "Default"}
         apply.record_editor_write(ctx, json.dumps(payload))

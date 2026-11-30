@@ -74,6 +74,13 @@ ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 MODEL_ID_SEGMENT = "<model-id>"
 NOT_DOCUMENTED = "<none documented>"
+# Keys Nexus-Hub must never write, whatever the catalog says: the user's own safety choice.
+# In VS Code and Cursor, bypassPermissions only takes effect after the user turns this toggle on.
+NEVER_WRITE_KEYS = {("claude", "claudeCode.allowDangerouslySkipPermissions")}
+NEVER_WRITE_REASON = (
+    "Nexus-Hub never sets this toggle. In VS Code and Cursor, Fully automated (bypassPermissions) has no effect "
+    'until you turn on "Allow dangerously skip permissions" yourself.'
+)
 
 
 class CatalogError(Exception):
@@ -97,6 +104,11 @@ class Group:
 def _native_values(write: dict[str, Any]) -> list[Any]:
     values = write["values"]
     return values if isinstance(values, list) else []
+
+
+def never_written(write: dict[str, Any]) -> bool:
+    """True for a key Nexus-Hub must never write (the bypass toggle)."""
+    return (write["tool"], joined_key(write)) in NEVER_WRITE_KEYS
 
 
 def joined_key(write: dict[str, Any]) -> str:
@@ -172,6 +184,8 @@ def validate_structure(catalog: dict[str, Any]) -> list[str]:
                 findings.append(f"{wid}: vendor write needs an https source url and an ISO fetched date")
         elif not str(source.get("decision", "")).strip():
             findings.append(f"{wid}: internal write must cite its decision record")
+        if write["admission"] == "admitted" and never_written(write):
+            findings.append(f"{wid}: this key is the user's own choice and must never be admitted")
         if write["admission"] == "admitted":
             if not write.get("proof"):
                 findings.append(f"{wid}: admitted without a proven proof-matrix row ({write.get('proof') or []})")
