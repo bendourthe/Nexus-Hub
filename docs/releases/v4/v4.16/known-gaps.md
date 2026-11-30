@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 24
+**Open items**: 25
 
 ## v4.16.0
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 21 | 0 |
-| Bugs / regressions (BG) | 1 | 8 |
+| Bugs / regressions (BG) | 2 | 8 |
 | Warnings (WN) | 16 | 0 |
 | Missing tests / coverage gaps (MT) | 3 | 0 |
 | Quality-gate gaps (QG) | 1 | 0 |
@@ -362,6 +362,22 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 **Owner**: coordinator. **Severity**: low. **Source phase**: v4.15.3 review pass (LV-1). **Plan reference**: generic review projection tasks.
 
 **Reason**: A forged projection paired with a matching expected context can inject findings, because the projection carries no seal. **Suggested next step**: optional hardening; add `run_fingerprint` to the expected context. **Acceptance**: a projection whose fingerprint does not match the run is rejected. **Proving command**: a negative test with a forged projection.
+
+#### BG-18: The faithful-twin rule rejects a rewritten merge whose message gained a trailing newline
+
+**Source phase**: 2026-11-29 attempt to close the Nexus-AI v2.16 minor record on Nexus-Hub 4.15.14 (observed downstream, not fixed).
+
+**Plan reference**: none; found while closing a consumer project's minor record after the BG-17 fix.
+
+**Reason**: `scripts/check_plan_completion.py::_commit_identity`, added for BG-17, compares the commit message byte for byte. The consumer's history rewrite kept the tree, author, committer and parent trees of the signed merge `b82b9747` (PR #138), but its rewritten copy `ea60ee52` has one extra trailing newline (182 characters against 181). `_faithful_twin` returns None, so `conditional_request` fails with `conditional outcome merge ancestry cannot be verified`. A related observation with the same root cause: the `minor.close-pr` predicate has no twin rule, so a closing-PR merge lost in a rewrite fails with `merge is not on the target branch after the last release`.
+
+**Owner**: catalog maintainer. **Severity**: medium - a whitespace-only difference from a consumer's history rewrite still strands a finished minor. **Status**: open.
+
+**Suggested next step**: compare messages after stripping trailing newlines only, because git normalizes trailing whitespace in commit messages; consider applying the same faithful-twin rule to `minor.close-pr`.
+
+**Acceptance**: a rewritten twin that differs only by trailing newlines is accepted; any other message change is still refused.
+
+**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py -k "twin or rewritten"` (after adding a trailing-newline twin case and an edited-message refusal case)
 
 ### Resolved
 
