@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import * as path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildArgs } from "../src/cliBridge";
 import { applyEditorWrites } from "../src/editorWrites";
@@ -37,11 +39,24 @@ describe("per-tool mode lines", () => {
   it("keeps the full reason for the details link of the compact confirmation", () => {
     const view = approvalsView(report(), false)!;
     const confirm = approvalsConfirmView(view, "full-auto", []);
-    const row = confirm.tools.find((tool) => tool.name === "Claude Code in VS Code and Cursor")!;
-    expect(row.text).toBe("Auto (Bypass permissions not enabled)");
-    expect(row.more).toContain("Allow dangerously skip permissions");
-    expect(confirm.tools.find((tool) => tool.name === "Claude Code")!.text).toBe("Bypass permissions");
+    expect(confirm.rows.find((row) => row.name === "Claude Code in VS Code and Cursor")!.mode).toBe("Auto");
+    expect(confirm.rows.find((row) => row.name === "Claude Code CLI")!.mode).toBe("Bypass permissions");
+    expect(confirm.why.join(" ")).toContain("Allow dangerously skip permissions");
     expect(approvalsConfirmText(view, "full-auto")).toContain("Allow dangerously skip permissions");
+  });
+
+  it("derives the backup labels from the engine's own fallback chains", () => {
+    const catalog = JSON.parse(readFileSync(path.join(__dirname, "..", "..", "..", "scripts", "lib", "settings_control", "catalog.json"), "utf8")) as { mode_fallbacks: Record<string, Record<string, string[]>>; mode_labels: Record<string, Record<string, string>> };
+    const keyOf: Record<string, string> = { "Claude Code CLI": "claude|cli", "Claude Code in VS Code and Cursor": "claude|vscode-host", "Codex CLI": "codex|cli", "Cursor CLI": "cursor-cli|cli", "Antigravity CLI": "antigravity-cli|cli" };
+    const view = approvalsView(report(), true)!;
+    for (const value of ["auto", "full-auto"] as const) {
+      for (const row of approvalsConfirmView(view, value, []).rows) {
+        if (row.fallback) { continue; }
+        const key = keyOf[row.name]!;
+        const next = catalog.mode_fallbacks[key]?.[value]?.[0];
+        expect(row.backup).toBe(next ? catalog.mode_labels[key]![next] : "-");
+      }
+    }
   });
 
   it("says what VS Code does when the Auto mode leaves its key unset", () => {

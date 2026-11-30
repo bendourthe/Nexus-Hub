@@ -182,3 +182,26 @@ button.confirm-button:hover { filter: brightness(1.1); }
   .confirm-dialog { border-color: CanvasText; background: Canvas; }
   button.confirm-button, button.confirm-primary { border-color: ButtonText; color: ButtonText; background: ButtonFace; }
 }
+
+.confirm-points { list-style: none; margin: 0 0 10px; padding: 0; }
+.confirm-points li { display: flex; gap: 6px; align-items: flex-start; padding: 2px 0; }
+.confirm-icon { flex: 0 0 14px; margin-top: 2px; }
+.confirm-pro .confirm-icon, .confirm-icon-pro { color: var(--vscode-testing-iconPassed, #388a34); }
+.confirm-con .confirm-icon, .confirm-icon-con { color: var(--vscode-errorForeground, #f14c4c); }
+.confirm-icon-warn { color: var(--vscode-editorWarning-foreground, #cca700); }
+.confirm-table, .confirm-table thead, .confirm-table tbody { display: block; width: 100%; }
+.confirm-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 8px; padding: 4px 0; border-top: 1px solid var(--hairline); }
+.confirm-table thead tr { border-top: 0; padding: 0 0 2px; color: var(--vscode-descriptionForeground, var(--vscode-foreground)); font-size: 11px; }
+.confirm-table th { font-weight: 600; text-align: left; }
+.confirm-table tbody th { grid-column: 1 / -1; }
+.confirm-table thead th.visually-hidden { position: absolute; }
+.confirm-table td { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; }
+.confirm-mode .confirm-icon { align-self: center; }
+.confirm-backup { color: var(--vscode-descriptionForeground, var(--vscode-foreground)); }
+.confirm-backup s { text-decoration-thickness: 1px; }
+.confirm-needs { flex-basis: 100%; font-size: 11px; color: var(--vscode-editorWarning-foreground, #cca700); }
+.confirm-manual { margin-top: 8px; }
+@media (forced-colors: active) {
+  .confirm-icon { color: CanvasText; }
+}
+.confirm-table td.confirm-mode { flex-wrap: nowrap; align-items: center; gap: 4px; }

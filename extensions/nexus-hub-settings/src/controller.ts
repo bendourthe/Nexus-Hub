@@ -399,7 +399,14 @@ export class SettingsController {
       return this.done({ level: "warn", text: "Nothing can be written for this choice.", lines: results.map((r) => statusLine(r, (t) => this.label(t))).slice(0, MAX_LINES) });
     }
     const required = plan.doc.confirmation?.required === true;
-    if (required && !(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {
+    // The approval mode always shows its summary window when the panel is open (a mode that is not weaker needs only one click);
+    // the token is still sent only when the engine required a confirmation.
+    const summary = control === "approvals" && !required && this.deps.panelConfirm?.() === true ? this.confirmText(control, plan.doc, pre.apply).panel : undefined;
+    if (summary) {
+      if (!(await this.askInPanel(summary))) {
+        return this.done({ level: "info", text: "Cancelled. Nothing was written." });
+      }
+    } else if (required && !(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {
       return this.done({ level: "info", text: "Cancelled. Nothing was written." });
     }
     const written = await this.attempt({ action: "set", control, value, tool, token: required ? { action: "set", control, value, tool } : undefined });

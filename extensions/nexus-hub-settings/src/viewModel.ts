@@ -194,6 +194,8 @@ export interface ApprovalOption {
   toolRows: PostureToolRow[];
   /** The engine's choice for each row in the same order, or null for an older engine. */
   toolChoices: (ModeChoice | null)[];
+  /** The engine's own choice for every tool surface, in the report's order. */
+  choices: ModeChoice[];
   weakens: boolean;
 }
 
@@ -210,10 +212,15 @@ export interface ConfirmView {
   id: string;
   title: string;
   summary: string;
-  running: string;
   confirmLabel: string;
-  tools: { name: string; text: string; more?: string }[];
-  note?: string;
+  pros: string[];
+  cons: string[];
+  rows: ConfirmRow[];
+  /** Tools Nexus Hub cannot set, by short name. */
+  manual: string[];
+  /** The full reasons behind a fallback or an unsettable tool, one line each. */
+  why: string[];
+  footer: string;
   sections: { label: string; lines: string[] }[];
 }
 
@@ -367,6 +374,7 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
     outcome: value === "full-auto" ? `${APPROVAL_OUTCOMES[value]} ${GUARD_NOTE}` : APPROVAL_OUTCOMES[value],
     toolLines: postureToolLines(report, toolRows, value, bypassNoteApplies(report, value, toggle)),
     toolChoices: toolRows.map((row) => choiceFor(report, value, row) ?? null),
+    choices: (report.approvals?.tools?.[value] ?? []).filter((choice) => !report.records.filter((row) => row.control === "posture" && row.tool === choice.tool && row.surface === choice.surface).every((row) => row.state === "tool-not-installed") || !report.records.some((row) => row.control === "posture" && row.tool === choice.tool && row.surface === choice.surface)),
     toolRows,
     weakens: value !== "manual",
   }));
@@ -402,50 +410,92 @@ export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue):
   return parts.join("\n");
 }
 
-const REASON_WORDS = 36;
-const RUNNING_NOTE = "A session that is already running keeps its current mode.";
-const RESIDUAL_RISK = "A process running as you, on a host without the guard or outside its reach, can forge run state.";
-const BYPASS_SHORT = 'Claude Code in VS Code and Cursor also needs your own "Allow dangerously skip permissions" toggle. Nexus-Hub never sets it.';
+const PROS_CONS: Record<ApprovalValue, { pros: string[]; cons: string[] }> = {
+  manual: { pros: ["You approve every action.", "Safest for unfamiliar work."], cons: ["Many prompts; runs pause until you answer."] },
+  auto: { pros: ["Few prompts; routine work runs on its own.", "Risky actions still ask."], cons: ["The tool decides what counts as risky."] },
+  "full-auto": { pros: ["No prompts; runs can finish unattended.", "Fixed limits still stop a run."], cons: ["Any command can run without asking."] },
+};
+const CODEX_FULL_ACCESS_CON = "Codex runs without its sandbox (Full access).";
+const FOOTER = "Applies to new conversations. Open ones keep their mode.";
+const RESIDUAL_RISK = "Not prevented: a process running as you, on a host without the guard or outside its reach, can forge run state.";
+const TOOL_NAMES: Record<string, string> = {
+  "claude|cli": "Claude Code CLI",
+  "claude|vscode-host": "Claude Code in VS Code and Cursor",
+  "codex|cli": "Codex CLI",
+  "cursor-cli|cli": "Cursor CLI",
+  "antigravity-cli|cli": "Antigravity CLI",
+};
+/** Mirrors the engine's `mode_fallbacks` chains (tests compare it with the catalog): the surfaces that have a backup, and the Edit step below Auto. */
+const CHAIN_SURFACES: readonly string[] = ["claude|cli", "claude|vscode-host", "codex|cli"];
+const BELOW_AUTO: Record<string, string> = { claude: "Edit automatically", codex: "Ask for approval" };
 
-/** The first clause of a reason (before a colon or semicolon), without the tool's own name, cut at a word boundary. */
-function shortReason(detail: string, label: string): string {
-  const unnamed = detail.startsWith(label) ? detail.slice(label.length).trim() : detail;
-  const first = (unnamed.split(/[:;.(]/)[0] ?? "").trim().toLowerCase();
-  if (!first) {
-    return "not settable";
-  }
-  if (first.length <= REASON_WORDS) {
-    return first;
-  }
-  return first.slice(0, REASON_WORDS).replace(/\s+\S*$/, "") + "...";
+export interface ConfirmRow {
+  name: string;
+  mode: string;
+  /** True when the mode shown is already a fallback: the preferred one is struck in the backup cell. */
+  fallback: boolean;
+  backup: string;
+  needs?: string;
 }
 
-/** The compact in-panel confirmation: a label, one sentence, one line per tool, and the rest collapsed. */
+/** What a fallback still needs, in a few words: the part after the colon when short, else the part before it. */
+function needsText(reason: string): string {
+  const [head = "", ...rest] = reason.split(": ");
+  const tail = rest.join(": ").replace(/ in the editor first$/, "").trim();
+  return tail && tail.length <= 60 ? tail : head.trim();
+}
+
+function rowName(label: string, tool: string, surface: string): string {
+  return TOOL_NAMES[`${tool}|${surface}`] ?? label;
+}
+
+function backupLabel(view: ApprovalsView, value: ApprovalValue, choice: ModeChoice): string {
+  const key = `${choice.tool}|${choice.surface}`;
+  if (choice.fallback) {
+    return choice.preferred_label;
+  }
+  if (!CHAIN_SURFACES.includes(key)) {
+    return "-";
+  }
+  if (value === "full-auto") {
+    return view.options.find((item) => item.value === "auto")?.choices.find((item) => `${item.tool}|${item.surface}` === key)?.label ?? "-";
+  }
+  return value === "auto" ? BELOW_AUTO[choice.tool] ?? "-" : "-";
+}
+
+/** The compact in-panel confirmation: a label, pros and cons, a Tool / Mode / Backup table, and the rest collapsed. */
 export function approvalsConfirmView(view: ApprovalsView, value: ApprovalValue, fileLines: string[]): Omit<ConfirmView, "id"> {
   const option = view.options.find((item) => item.value === value);
-  const tools = (option?.toolRows ?? []).map((row, index) => {
-    const choice = option?.toolChoices[index];
-    if (row.settable && choice) {
-      const more = [choice.fallback ? choice.reason : null, choice.note].filter((part): part is string => Boolean(part)).join(" ");
-      return { name: row.label, text: modeText(choice), ...(more ? { more } : {}) };
-    }
-    if (row.settable) {
-      return { name: row.label, text: POSTURE_FOR[value] };
-    }
-    const short = shortReason(row.detail, row.label);
-    return { name: row.label, text: `not set: ${short}`, ...(row.detail && row.detail !== short ? { more: row.detail } : {}) };
-  });
-  const noted = (option?.toolLines ?? []).includes(BYPASS_TOGGLE_NOTE);
+  const labels = new Map((option?.toolRows ?? []).map((row) => [`${row.tool}|${row.surface}`, row.label]));
+  const choices = option?.choices ?? [];
+  const rows: ConfirmRow[] = choices.map((choice) => ({
+    name: rowName(labels.get(`${choice.tool}|${choice.surface}`) ?? choice.tool, choice.tool, choice.surface),
+    mode: choice.label,
+    fallback: choice.fallback,
+    backup: backupLabel(view, value, choice),
+    ...(choice.fallback && choice.reason ? { needs: needsText(choice.reason) } : {}),
+  }));
+  if (choices.length === 0) {
+    rows.push(...(option?.toolRows ?? []).filter((row) => row.settable).map((row) => ({ name: row.label, mode: POSTURE_FOR[value], fallback: false, backup: "-" })));
+  }
+  const manual = (option?.toolRows ?? []).filter((row) => !row.settable);
+  const codexFull = choices.some((choice) => choice.tool === "codex" && choice.effective === "full-auto" && !choice.fallback);
+  const why = [
+    ...choices.filter((choice) => choice.fallback && choice.reason).map((choice) => `${rowName(labels.get(`${choice.tool}|${choice.surface}`) ?? choice.tool, choice.tool, choice.surface)}: ${choice.reason}`),
+    ...manual.map((row) => `${row.label}: ${row.detail || "not settable"}`),
+  ];
   return {
     title: `Switch to ${APPROVAL_LABELS[value]}`,
     summary: APPROVAL_OUTCOMES[value],
-    running: RUNNING_NOTE,
     confirmLabel: "Apply",
-    tools,
-    ...(noted ? { note: BYPASS_SHORT } : {}),
+    pros: PROS_CONS[value].pros,
+    cons: [...PROS_CONS[value].cons, ...(value === "full-auto" && codexFull ? [CODEX_FULL_ACCESS_CON] : [])],
+    rows,
+    manual: manual.map((row) => row.label),
+    why,
+    footer: FOOTER,
     sections: [
-      { label: "Still stops", lines: [...APPROVAL_STOPS] },
-      { label: "What this does not prevent", lines: [RESIDUAL_RISK] },
+      { label: "Still stops", lines: [...APPROVAL_STOPS, RESIDUAL_RISK] },
       { label: "Files and keys", lines: fileLines },
     ],
   };

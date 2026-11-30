@@ -185,11 +185,40 @@
         answeredConfirm = c.id;
         post({ type: "confirm", id: c.id, accepted: accepted });
       }
-      var tools = el("ul", { class: "confirm-tools" }, (c.tools || []).map(function (tool) {
-        return el("li", {}, [el("div", { class: "confirm-tool" }, [text("span", tool.name, "confirm-tool-name"), text("span", tool.text, "confirm-tool-mode")])]);
-      }));
-      var why = (c.tools || []).filter(function (tool) { return tool.more; });
-      var whyNode = why.length ? confirmDetails("why", "Why some are not set", el("ul", {}, why.map(function (tool) { return text("li", tool.name + ": " + tool.more); }))) : null;
+      function icon(kind) {
+        var ns = "http://www.w3.org/2000/svg";
+        var svg = doc.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 16 16");
+        svg.setAttribute("width", "14");
+        svg.setAttribute("height", "14");
+        svg.setAttribute("aria-hidden", "true");
+        svg.setAttribute("focusable", "false");
+        svg.setAttribute("class", "confirm-icon confirm-icon-" + kind);
+        var path = doc.createElementNS(ns, kind === "warn" ? "circle" : "path");
+        if (kind === "warn") { path.setAttribute("cx", "8"); path.setAttribute("cy", "8"); path.setAttribute("r", "4"); path.setAttribute("fill", "currentColor"); }
+        else {
+          path.setAttribute("d", kind === "pro" ? "M3 8.5l3.2 3.2L13 5" : "M4 4l8 8M12 4l-8 8");
+          path.setAttribute("fill", "none"); path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "2"); path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
+        }
+        svg.appendChild(path);
+        return svg;
+      }
+      function point(kind, line) {
+        return el("li", { class: "confirm-" + kind }, [icon(kind), text("span", kind === "pro" ? "Pro: " : "Con: ", "visually-hidden"), text("span", line)]);
+      }
+      var points = el("ul", { class: "confirm-points", "aria-label": "Pros and cons" }, (c.pros || []).map(function (line) { return point("pro", line); }).concat((c.cons || []).map(function (line) { return point("con", line); })));
+      var table = null;
+      if ((c.rows || []).length) {
+        var head = el("tr", {}, [el("th", { scope: "col", class: "visually-hidden", text: "Tool" }), el("th", { scope: "col", text: "Mode" }), el("th", { scope: "col", text: "Backup" })]);
+        var body = (c.rows || []).map(function (row) {
+          var mode = el("td", { class: "confirm-mode" }, row.fallback ? [icon("warn"), text("span", "Fallback in use: ", "visually-hidden"), text("span", row.mode)] : [text("span", row.mode)]);
+          var backup = el("td", { class: "confirm-backup" }, row.fallback ? [el("s", { text: row.backup }), row.needs ? text("span", "needs: " + row.needs, "confirm-needs") : null] : [text("span", row.backup)]);
+          return el("tr", {}, [el("th", { scope: "row", text: row.name }), mode, backup]);
+        });
+        table = el("table", { class: "confirm-table" }, [el("caption", { class: "visually-hidden", text: "Mode and backup mode for each tool" }), el("thead", {}, [head]), el("tbody", {}, body)]);
+      }
+      var manual = (c.manual || []).length ? text("p", "Set it yourself: " + c.manual.join(", "), "hint confirm-manual") : null;
+      var whyNode = (c.why || []).length ? confirmDetails("why", "Why", el("ul", {}, c.why.map(function (line) { return text("li", line); }))) : null;
       var sections = (c.sections || []).filter(function (section) { return section.lines && section.lines.length; }).map(function (section) {
         return confirmDetails(section.label, section.label, el("ul", {}, section.lines.map(function (line) { return text("li", line); })));
       });
@@ -198,11 +227,12 @@
       var dialog = el("div", { class: "confirm-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "confirm-title", "aria-describedby": "confirm-summary", tabindex: "-1", "data-confirm": c.id }, [
         text("h2", c.title, "confirm-title"),
         text("p", c.summary, "confirm-summary"),
-        tools,
-        c.note ? text("p", c.note, "hint confirm-note") : null,
+        points,
+        table,
+        manual,
         whyNode,
+        text("p", c.footer, "hint confirm-running"),
       ].concat(sections, [
-        text("p", c.running, "hint confirm-running"),
         el("div", { class: "confirm-actions" }, [cancel, apply]),
       ]));
       dialog.querySelector(".confirm-title").setAttribute("id", "confirm-title");

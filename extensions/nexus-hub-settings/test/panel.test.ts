@@ -468,10 +468,14 @@ it("disables unsupported Fast mode without changing the shared preference", () =
 
 describe("approvals confirmation dialog", () => {
   const confirmView = {
-    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks.", running: "A session that is already running keeps its current mode.",
-    confirmLabel: "Apply", tools: [{ name: "Claude Code", text: "full-auto" }, { name: "Codex in VS Code", text: "not set: uses its own picker", more: "Pick it yourself in Codex: its access picker ignores the config file, and Nexus-Hub has no setting to change it for now. OpenAI documents no setting." }],
-    note: "Claude Code in VS Code also needs your own toggle. Nexus-Hub never sets it.",
-    sections: [{ label: "Still stops", lines: ["Rule one."] }, { label: "What this does not prevent", lines: ["Forged run state."] }, { label: "Files and keys", lines: ["Codex: file  key = 1"] }],
+    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks.", footer: "Applies to new conversations. Open ones keep their mode.",
+    confirmLabel: "Apply", pros: ["No prompts; runs can finish unattended.", "Fixed limits still stop a run."], cons: ["Any command can run without asking."],
+    rows: [
+      { name: "Claude Code CLI", mode: "Bypass permissions", fallback: false, backup: "Auto" },
+      { name: "Claude Code in VS Code and Cursor", mode: "Auto", fallback: true, backup: "Bypass permissions", needs: "turn on the toggle" },
+    ],
+    manual: ["Codex in VS Code", "Copilot"], why: ["Codex in VS Code: pick it yourself."],
+    sections: [{ label: "Still stops", lines: ["Rule one.", "Not prevented: forged run state."] }, { label: "Files and keys", lines: ["Codex: file  key = 1"] }],
   };
   function open(): HTMLElement {
     panel.render(fresh({ confirm: confirmView } as Partial<ViewModel>));
@@ -483,11 +487,43 @@ describe("approvals confirmation dialog", () => {
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(app.querySelector("#" + dialog.getAttribute("aria-labelledby"))?.textContent).toBe("Switch to Fully automated");
     expect(document.activeElement).toBe(dialog);
-    expect(dialog.querySelectorAll(".confirm-tools > li").length).toBe(2);
     const details = [...dialog.querySelectorAll<HTMLDetailsElement>("details")];
-    expect(details.length).toBe(4);
+    expect(details.map((node) => node.querySelector("summary")!.textContent)).toEqual(["Why", "Still stops", "Files and keys"]);
     expect(details.every((node) => !node.open)).toBe(true);
-    expect(details.map((node) => node.querySelector("summary")!.textContent)).toEqual(expect.arrayContaining(["Still stops", "What this does not prevent", "Files and keys"]));
+  });
+  it("marks pros and cons with icons and words, never color alone", () => {
+    const dialog = open();
+    const pros = [...dialog.querySelectorAll(".confirm-pro")];
+    const cons = [...dialog.querySelectorAll(".confirm-con")];
+    expect([pros.length, cons.length]).toEqual([2, 1]);
+    for (const item of [...pros, ...cons]) { expect(item.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true"); }
+    expect(pros[0]!.querySelector(".visually-hidden")!.textContent).toBe("Pro: ");
+    expect(cons[0]!.querySelector(".visually-hidden")!.textContent).toBe("Con: ");
+  });
+  it("draws a real table with Tool, Mode and Backup, striking the preferred mode when a fallback is in use", () => {
+    const table = open().querySelector("table")!;
+    expect([...table.querySelectorAll("thead th")].map((node) => [node.textContent, node.getAttribute("scope")])).toEqual([["Tool", "col"], ["Mode", "col"], ["Backup", "col"]]);
+    const rows = [...table.querySelectorAll("tbody tr")];
+    expect(rows.map((row) => row.querySelector("th")!.getAttribute("scope"))).toEqual(["row", "row"]);
+    expect(rows[0]!.querySelectorAll("td")[0]!.textContent).toBe("Bypass permissions");
+    expect(rows[0]!.querySelector("s")).toBeNull();
+    expect(rows[1]!.querySelector(".confirm-mode svg")).not.toBeNull();
+    expect(rows[1]!.querySelector(".confirm-backup s")!.textContent).toBe("Bypass permissions");
+    expect(rows[1]!.querySelector(".confirm-needs")!.textContent).toBe("needs: turn on the toggle");
+  });
+  it("names the tools to set yourself and shows the footer", () => {
+    const dialog = open();
+    expect(dialog.querySelector(".confirm-manual")!.textContent).toBe("Set it yourself: Codex in VS Code, Copilot");
+    expect(dialog.querySelector(".confirm-running")!.textContent).toBe("Applies to new conversations. Open ones keep their mode.");
+  });
+  it("keeps Tab inside the dialog", () => {
+    const dialog = open();
+    const stops = [...dialog.querySelectorAll<HTMLElement>("summary, button")];
+    stops.at(-1)!.focus();
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(document.activeElement).toBe(stops[0]);
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }));
+    expect(document.activeElement).toBe(stops.at(-1));
   });
   it("sends nothing until a button is clicked, then sends confirm with the id", () => {
     const dialog = open();
