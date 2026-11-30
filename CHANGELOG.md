@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.14] - 2026-11-29
+
+### Fixed
+
+- **A finished minor record closes after its controller worktree is removed.** The plan-completion checker's record-write lock (`minor_lease` in `scripts/check_plan_completion.py`) now applies the retired-controller rule the read path already used. When a record is completed, shares the git directory, and its controller worktree no longer exists, a blocker answer from the main checkout is accepted instead of stopping at `BLOCKED: controller-mismatch`. The `completed` stamp is a signed field, so a stamp added without the key is still refused and the record bytes stay unchanged (BG-16).
+- **A conditional outcome verifies after a project rewrites its integration history.** When the signed merge is no longer an ancestor of the target branch, `conditional_request` accepts its faithful twin: exactly one commit reachable from the branch tip with the same tree, the same author and committer (names, emails and dates), the same full message, and the same parent trees in order. Zero or several matches still fail with `conditional outcome merge ancestry cannot be verified`, and the twin becomes the baseline for later approved merges. Known limit: the protected-input and evidence checks still read the signed start, head and merge objects, so a clone that never fetched the pre-rewrite commits still fails (BG-17).
+
+### Capability usage
+
+This release changes no opt-in capability, installer flag, managed skill, hook registration or host surface. Both fixes only accept record states the checker refused before, and each keeps its signature check and its refusal cases. Both items are recorded as resolved in `docs/releases/v4/v4.16/known-gaps.md`.
+
 ## [4.15.8] - 2026-11-28
 
 ### Added
