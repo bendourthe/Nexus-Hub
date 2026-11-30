@@ -157,3 +157,15 @@ def test_rendering_first_in_full_auto_turns_the_no_question_start_off(
     assert asked(result) and not has_record(
         fx
     ), "a pending round sends create to the captured-answer flow"
+
+
+SKILL = ROOT / "catalog/skills/workflow/implement-phase/SKILL.md"
+COMMAND = ROOT / "catalog/commands/implement.md"
+
+
+@pytest.mark.parametrize("path", [SKILL, COMMAND], ids=["skill", "command"])
+def test_the_skill_and_the_command_name_the_create_first_path(path: Path) -> None:
+    # An agent that loads the skill or the command does not necessarily read the runbook, so both must say it.
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert "full-auto" in text and "record create" in text and "approval-not-covered" in text
+    assert text.index("record create") < text.index("manual") or "render first" in text
