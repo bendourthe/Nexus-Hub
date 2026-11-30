@@ -1126,7 +1126,11 @@ def approvals_state(ctx: Context, records: list[dict[str, Any]] | None = None, h
     shown = mode.requested if mode.source == "sealed" and mode.requested in APPROVAL_VALUES else mode.value
     derived = APPROVAL_DERIVES[shown]
     rows = [r for r in (records or []) if r.get("control") == "posture" and r.get("tool") != "internal"]
-    applied = bool(rows) and all(r.get("value") == derived for r in rows if r.get("state") not in ("not-settable", "cannot-detect"))
+    # A row shows every control value that maps to its native value, joined with "/" (Codex shows
+    # "ask/accept-edits" for approval_policy "on-request"), so the derived value matches when it is one of them.
+    applied = bool(rows) and all(
+        derived in str(r.get("value")).split("/") for r in rows if r.get("state") not in ("not-settable", "cannot-detect")
+    )
     return {
         "value": mode.value, "requested": mode.requested, "source": mode.source, "reason": mode.reason,
         "label": _APPROVAL_LABELS[mode.value], "derived_posture": derived, "host_tools_match": applied,

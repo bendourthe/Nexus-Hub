@@ -192,6 +192,8 @@ def test_show_reports_host_tools_not_yet_set_after_a_fresh_auto(
 ) -> None:
     ctx = person(machine.context(catalog))
     apply.set_approvals(ctx, "auto")
+    # a host tool whose posture is changed afterwards no longer matches the derived value
+    machine.put("claude-user", {"permissions": {"defaultMode": "default"}})
     state = apply.approvals_state(ctx, list(machine.records(catalog).values()))
     assert state["value"] == "auto" and state["host_tools_match"] is False
     assert state["text"] == "Auto (host tools not yet set)"
@@ -210,3 +212,33 @@ def test_show_names_the_fallback_reason_for_an_invalid_file(
         "unreadable",
     )
     assert state["text"] == "Manual (unreadable)"
+
+
+@pytest.mark.parametrize("value", ["manual", "auto"])
+def test_host_tools_match_after_a_set_even_though_codex_shares_one_native_value(
+    machine: Machine, catalog: dict[str, Any], value: str
+) -> None:
+    # Codex maps both ask and accept-edits to approval_policy "on-request", so its row reads
+    # "ask/accept-edits"; the derived posture must still count as matched (DF-108).
+    machine.put("codex-user", '# Codex config\nmodel = "gpt-6.1-sol"\n')
+    machine.put("claude-user", {})
+    ctx = person(machine.context(catalog))
+    apply.set_approvals(ctx, value)
+    records = machine.records(catalog)
+    codex_row = records[("posture", "codex", "cli")]
+    assert codex_row["value"] == "ask/accept-edits"
+    state = apply.approvals_state(ctx, list(records.values()))
+    assert state["value"] == value and state["host_tools_match"] is True
+    assert "host tools not yet set" not in state["text"]
+
+
+def test_a_codex_row_that_is_not_the_derived_value_still_reports_not_matched(
+    machine: Machine, catalog: dict[str, Any]
+) -> None:
+    machine.put("codex-user", '# Codex config\napproval_policy = "never"\n')
+    machine.put("claude-user", {})
+    ctx = person(machine.context(catalog))
+    apply.set_approvals(ctx, "manual")
+    machine.put("codex-user", '# Codex config\napproval_policy = "never"\n', merge_into=False)
+    state = apply.approvals_state(ctx, list(machine.records(catalog).values()))
+    assert state["host_tools_match"] is False
