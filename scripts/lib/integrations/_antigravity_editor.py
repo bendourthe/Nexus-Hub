@@ -222,10 +222,11 @@ def apply_defaults(text: str, overwrite: bool) -> Tuple[str, List[str], List[str
 
     out = text
     insertion = ""
+    has_comma = False
+    insertion = ""
     if missing:
         indent, newline = _style(text)
         members = [f'{indent}"{k}": {_literal(DEFAULTS[k])}' for k in missing]
-        has_comma = False
         if last_end is not None:
             between = text[last_end:close]
             has_comma = any(between[s] == "," for _, s, _ in _tokens(between))
@@ -265,6 +266,8 @@ def _atomic_write(path: Path, content: str) -> None:
         try:
             os.chmod(temporary, path.stat().st_mode & 0o777)
         except OSError:
+            # Keeping the original mode is best effort (Windows ignores most bits);
+            # the replace below must still happen, so a failed chmod is not an error.
             pass
         os.replace(temporary, path)
     finally:
