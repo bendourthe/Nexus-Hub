@@ -42,7 +42,7 @@ GAP_ID_RE = re.compile(r"^v\d+\.\d+(?:\.\d+)?#[A-Z]{2,4}-[A-Za-z0-9]+(?:-[A-Za-z
 VENDOR_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z", re.ASCII)
 AUTHORITY_BRIDGE_PROTOCOL = 1
 PLAN_AMENDMENT_PROTOCOL = 1
-ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor", "permit-member-execution-paths", "permit-member-paths", "correct-read", "withdraw-implementation", "defer-t027-unmeasured", "reconcile-member-checkpoint", "supplement-v415-authority", "amend-plan", "resolve-legacy-blocker")
+ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor", "permit-member-execution-paths", "permit-member-paths", "correct-read", "withdraw-implementation", "defer-t027-unmeasured", "reconcile-member-checkpoint", "supplement-v415-authority", "amend-plan", "resolve-legacy-blocker", "add-plan-class")
 MAX_PASTE = 300
 # The goal names every step of the run, so it needs more room than an approval line.
 # Claude Code documents a 4,000-character /goal condition; no other platform in
@@ -152,6 +152,8 @@ def plain_line(action: str, scope: str, code: str, blocker: int | None = None) -
         return _fits(f"Approve only the displayed v4.15 authority supplement (approval {code})")
     if action == "amend-plan":
         return _fits(f"Approve the displayed plan amendment for /implement {scope} (approval {code})")
+    if action == "add-plan-class":
+        return _fits(f"Approve the displayed closing approvals for /implement {scope} (approval {code})")
     if action == "resolve-legacy-blocker":
         if not isinstance(blocker, int) or isinstance(blocker, bool) or blocker < 0:
             raise PageError("a legacy blocker resolution names a non-negative blocker index")
@@ -1101,6 +1103,55 @@ def _plan_amendment_page(data: dict, paste: PasteSet) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+PLAN_CLASS_TEXT = {
+    "carry-gaps": (
+        "Carry open gaps forward",
+        "Known gaps still open when this plan finishes may be moved to the next version's gap list: "
+        "the next patch, or the next minor when this is the last plan of its minor. "
+        "Security and high-severity gaps still move only when you name them individually, and this approval names none."),
+    "archive-minor": (
+        "Archive the minor",
+        "When this plan is the last of its minor and every closing condition holds, "
+        "the minor's documents may be moved to the archive folder and empty folders under docs/releases removed."),
+    "minor-close-pr": (
+        "Open the closing pull request",
+        "The archive move may be sent as one closing pull request, which is merged once its required checks pass. "
+        "It is valid only together with the archive approval."),
+}
+
+
+def _plan_class_page(data: dict, paste: PasteSet) -> str:
+    page = data.get("page") or {}
+    scope = data["scope"]
+    names, existing = page.get("classes"), page.get("existing_classes")
+    if (not isinstance(names, list) or not names or any(name not in PLAN_CLASS_TEXT for name in names)
+            or len(set(names)) != len(names) or not isinstance(existing, list)
+            or any(not isinstance(name, str) for name in existing) or set(names) & set(existing)
+            or not isinstance(page.get("record_sha256"), str) or not _SHA256_RE.match(page["record_sha256"])):
+        raise PageError("the closing approvals page needs one to three new closing classes and the saved class list")
+    out = _section("What this will do", [
+        f"This adds the closing approvals listed below to the saved run of /implement {scope}.",
+        "The run was approved without them, so the steps that carry gaps and close the minor are refused today.",
+        "Everything else in the saved run stays as saved: the plan binding, earlier approvals, accepted plan amendments, blockers and history.",
+        "Decline leaves the saved run unchanged and those steps blocked.",
+    ])
+    out += _section("Approvals to add", [f"- {PLAN_CLASS_TEXT[name][0]} ({quoted(name)}): {PLAN_CLASS_TEXT[name][1]}" for name in names])
+    out += _section("Already approved in this run", ["- " + quoted(name) for name in existing] or ["None."])
+    out += _section("What approving does not grant", [
+        "- Releasing, pushing or merging anything beyond what the run already approved.",
+        "- Spending, bypassing a check, changing CI or security settings, or deferring new gaps.",
+        "- Editing the plan, marking a task done, clearing a blocker, or skipping a completion check. Every closing step still needs its normal evidence.",
+        "- Any class not listed above.",
+    ])
+    out += _section("What approving records", [
+        "Each class above is appended to the saved approvals with this approval and the time, and the record is signed again.",
+        "The page is bound to the saved record as it is now. If the record changes before you approve, this page is stale and must be rendered again.",
+    ])
+    out += _section("To approve, paste this line",
+                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
+    return "\n".join(out).rstrip() + "\n"
+
+
 def _legacy_blocker_page(data: dict, paste: PasteSet) -> str:
     page = data.get("page") or {}
     scope = data["scope"]
@@ -1166,6 +1217,8 @@ def _action_page(data: dict, paste: PasteSet) -> str:
     scope = data["scope"]
     if action == "amend-plan":
         return _plan_amendment_page(data, paste)
+    if action == "add-plan-class":
+        return _plan_class_page(data, paste)
     if action == "resolve-legacy-blocker":
         return _legacy_blocker_page(data, paste)
     if action == "reconcile-member-checkpoint":
@@ -1609,6 +1662,7 @@ def question_data(data: dict) -> dict:
         'resume': 'Resume this run in the current session',
         'retire': 'Retire this run record and its authority',
         'amend-plan': 'Re-bind the saved run approval to the displayed plan changes without adding any authority',
+        'add-plan-class': 'Add only the displayed closing approvals to this saved run without changing anything else',
         'resolve-legacy-blocker': 'Close only the displayed saved blocker on your confirmation of the displayed evidence files',
         'supplement-scope': 'Acknowledge only the displayed exact files in the reviewed historical merge',
         'permit-manifest': 'Register only the displayed dormant member publication manifest duty',
@@ -1646,7 +1700,7 @@ def question_data(data: dict) -> dict:
                         {'label': 'Decline', 'description': 'Leave the pending action unapproved.'}],
             'review_page': render_page(data).replace('To approve, paste this line', 'Compatibility paste option').replace('Paste this line as your whole message, with nothing added.', 'For the primary decision, reply Approve, Yes or Continue. Decline leaves the action unapproved.'),
             'action_scope': (conditional.get('request') if conditional is not None
-                             else data.get('page', {}) if action in ('amend-plan', 'resolve-legacy-blocker', 'supplement-scope', 'permit-manifest', 'permit-outputs', 'correct-ci-read', 'amend-minor', 'permit-member-execution-paths', 'permit-member-paths', 'correct-read', 'withdraw-implementation', 'defer-t027-unmeasured', 'reconcile-member-checkpoint', 'supplement-v415-authority')
+                             else data.get('page', {}) if action in ('amend-plan', 'add-plan-class', 'resolve-legacy-blocker', 'supplement-scope', 'permit-manifest', 'permit-outputs', 'correct-ci-read', 'amend-minor', 'permit-member-execution-paths', 'permit-member-paths', 'correct-read', 'withdraw-implementation', 'defer-t027-unmeasured', 'reconcile-member-checkpoint', 'supplement-v415-authority')
                              else blocker.get('request') or {}),
             'purpose': blocker.get('purpose'), 'why': blocker.get('why'),
             'capture': {'direct_question_callback_supported': False,

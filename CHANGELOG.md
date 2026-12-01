@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An existing one-plan run can gain the closing approvals it was created without.** `record render --action add-class <plan> --session ID --class carry-gaps --class archive-minor --class minor-close-pr` and `record add-class <plan> ...` append exactly those classes (any non-empty subset of the three; `minor-close-pr` needs `archive-minor`) to a live schema-1 run record after one genuine captured owner answer. Earlier approvals, accepted plan amendments, blockers and history keep their bytes, and the record is signed again. Before this, such a run refused `carry` and the archive with `approval-not-covered`, and no native route could add the classes.
+
 - **A global Antigravity install keeps agent-edited files out of the tab bar.** When an Antigravity IDE profile already exists (`Antigravity IDE` or the legacy `Antigravity` directory under the OS user-data root), the adapter merges `"antigravity.autoOpenFiles": false` and `"workbench.editor.enablePreview": true` into its `User/settings.json`. The merge is seed-if-absent, keeps comments, other keys and formatting, writes UTF-8 without a BOM atomically, and leaves an unparseable file untouched with a report line. An explicit opposite value is kept with one hint naming the key and the overwrite command; `--overwrite` (also used by `repair`) replaces it. The editor's own directory is never created. Evidence is recorded in `docs/policy/platform-defaults-levers.md` (2026-11-30).
 
 ### Capability usage
@@ -20,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Disable or rollback:** set either key to the opposite value in `settings.json`; a normal install keeps it. To restore the default, run `nexus-hub install --scope global --integrations antigravity2 --overwrite`.
 - **Boundary:** only those two editor keys are touched; no other setting, no editor directory creation, and the file is not removed on uninstall.
 - **Documentation:** `docs/policy/platform-defaults-levers.md`, `docs/decisions/implemented/policy/2026-11-30-antigravity-editor-tab-defaults.md`.
+
+For the closing-class round:
+
+- **Activation:** explicit and owner-approved only: render the round, the owner pastes the displayed line as a whole message in the run's own session, then run `record add-class`.
+- **Validation:** `python -m pytest tests/validators/test_plan_closure_classes.py -q`.
+- **Disable or rollback:** decline the round and nothing changes; an added class cannot be removed by hand, so use `record retire` and a new run only if it was approved by mistake.
+- **Boundary:** it grants no release, push, merge, spend, CI or security change, deferred gap, named security carry or plan edit; unknown or held classes and completed, tampered, other-session or plan-edited records are refused.
+- **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Standalone closing classes) and `docs/decisions/proposed/tooling/2026-12-01-standalone-closing-classes-for-one-plan-runs.md`.
 
 ### Fixed
 

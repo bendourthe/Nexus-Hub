@@ -12437,6 +12437,107 @@ def cmd_record_amend_plan(ck: ModuleType, args: argparse.Namespace) -> int:
     return 0
 
 
+PLAN_ADDABLE_CLASSES = ("carry-gaps", "archive-minor", "minor-close-pr")
+PLAN_CLASS_ACTION = "add-plan-class"
+
+
+def _plan_class_names(ck: ModuleType, args: argparse.Namespace) -> list[str]:
+    """The requested closing classes in canonical order; anything else is refused before any round opens."""
+    names = getattr(args, "added_class", None)
+    names = [names] if isinstance(names, str) else list(names or [])
+    if not names:
+        raise ck.Malformed("--class is required: " + ", ".join(PLAN_ADDABLE_CLASSES))
+    if any(name not in PLAN_ADDABLE_CLASSES for name in names):
+        raise ck.Malformed("--class must be one of " + ", ".join(PLAN_ADDABLE_CLASSES))
+    if len(set(names)) != len(names):
+        raise ck.Malformed("name each --class once")
+    return [name for name in PLAN_ADDABLE_CLASSES if name in names]
+
+
+def _plan_class_record(ck: ModuleType, ctx, session: str) -> dict:
+    """The verified, live schema-1 record, still bound to the current plan file."""
+    record = _plan_repair_record(ck, ctx, session)
+    if not ctx.plan_hash_matches(record["plan_sha256"]):
+        raise PlanRepairRefusal("plan-differs-from-record")
+    return record
+
+
+def _record_classes(record: dict) -> list[str]:
+    classes = (record.get("approvals") or {}).get("classes") or []
+    return [c["class"] for c in classes if isinstance(c, dict) and isinstance(c.get("class"), str)]
+
+
+def plan_class_page(ck: ModuleType, ctx, record: dict, names: list[str]) -> dict:
+    """The canonical page that adds closing classes to a one-plan record."""
+    present = _record_classes(record)
+    if any(name in present for name in names):
+        raise ck.Malformed("the run record already carries a requested class")
+    if "minor-close-pr" in names and "archive-minor" not in {*present, *names}:
+        raise ck.Malformed("minor-close-pr is valid only with archive-minor")
+    return {
+        "action": PLAN_CLASS_ACTION,
+        "scope": {"kind": "plan", "version": ctx.version, "plan": ctx.rel},
+        "record_nonce": str(record.get("nonce", "")),
+        "record_sha256": _record_state_sha256(record),
+        "classes": names,
+        "existing_classes": present,
+    }
+
+
+def plan_class_render_page(ck: ModuleType, ctx, args: argparse.Namespace) -> tuple[dict, None] | int:
+    """The bound page for one `record render --action add-class` of a one-plan run."""
+    names = _plan_class_names(ck, args)
+    try:
+        record = _plan_class_record(ck, ctx, args.session)
+        return plan_class_page(ck, ctx, record, names), None
+    except PlanRepairRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+
+
+def cmd_record_add_plan_class(ck: ModuleType, args: argparse.Namespace) -> int:
+    """Consume one genuine decision; append exactly the named closing classes to a one-plan record."""
+    ctx = ck.Context(args.plan, ck.Budget(ck.BUDGET_SECONDS))
+    names = _plan_class_names(ck, args)
+    try:
+        record = _plan_class_record(ck, ctx, args.session)
+        if all(name in _record_classes(record) for name in names):
+            print(f"ALREADY ADDED {', '.join(names)} plan {ctx.version}")
+            return 0
+        page = plan_class_page(ck, ctx, record, names)
+    except PlanRepairRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+    consumed = ck._consume(ctx, PLAN_CLASS_ACTION, page, args.session, args.text, record["session_id"])
+    if isinstance(consumed, int):
+        return consumed
+    pending, _session = consumed
+    stamp = {
+        "at": ck._now(),
+        "page": page,
+        "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
+        "round_nonce": pending["nonce"],
+        "rendered_at": pending["rendered_at"],
+        "authorization_context": pending.get("capture"),
+    }
+    for name in names:
+        record["approvals"]["classes"].append(
+            {"class": name, "text": approval_binding.pasted(pending), "added": dict(stamp)})
+    approval_binding.retain_transcript_decision(record, pending)
+    record["approvals_hmac"] = ck._sign(
+        record, ck._secret(create=False) or b"",
+        minor_protocol=ck.MINOR_AMENDMENT_PROTOCOL, execution_protocol=ck.MINOR_EXECUTION_PROTOCOL)
+    ck._write_record(ctx.record_path(), record)
+    state = ck.load_record(ctx, args.session)
+    if state.record is None or state.forced == ck.TAMPERED:
+        print("classes written but the record does not verify", file=sys.stderr)
+        return ck._blocked("record-tampered")
+    print(f"ADDED {', '.join(names)} plan {ctx.version}")
+    return 0
+
+
 def _printable(text: str) -> str:
     return "".join(ch if ch in "\n\t" or ord(ch) >= 32 else "?" for ch in text)
 
