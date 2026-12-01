@@ -635,6 +635,21 @@ def test_native_capture_archive_and_recheck(tmp_path, monkeypatch, technical_blo
         cm.close_pr_status(ck, minor.rctx(), archived, "v0.5", "acme/demo", ledgers, [])
         == "unmet"
     )
+    # BG-19: marking the archived plan superseded afterwards keeps the decline verified,
+    # and any further edit makes it unverifiable again.
+    plan_file = minor.work / moved
+    lines = plan_file.read_text(encoding="utf-8").split("\n")
+    at = next(i for i, line in enumerate(lines) if line.startswith("**Status**:"))
+    lines[at:at + 1] = ["**Status**: superseded", "**Superseded by**: v0.5.3"]
+    plan_file.write_text("\n".join(lines), encoding="utf-8")
+    minor.commit("mark v0.5.2 superseded")
+    superseded = ck.Context(str(plan_file), ck.Budget(60))
+    assert superseded.plan_hash() != archived["members"][0]["plan_sha256"]
+    assert ck.conditional_status(superseded, ck.project(archived, "v0.5.2"))[0] == "met"
+    assert cm.completion_anchor(ck, minor.rctx(), archived, archived["members"][0]) == ("met", merge)
+    plan_file.write_text("\n".join(lines).replace("# Plan\n", "# Plan (edited)\n", 1), encoding="utf-8")
+    minor.commit("edit the superseded plan")
+    assert cm.completion_anchor(ck, minor.rctx(), archived, archived["members"][0]) == ("cannot-verify", None)
 
 
 @pytest.fixture
@@ -858,3 +873,138 @@ def test_fresh_queries_real_subprocesses_stop_at_shared_deadline(decline, fresh_
         else:
             with pytest.raises(ProcessLookupError):
                 os.kill(pid, 0)
+
+
+def _copy_commit(decline, commit, parents, *, email=None, message=None):
+    """Re-create `commit` on new parents with the same tree, people and dates."""
+    import os
+
+    def raw(*args):
+        return subprocess.check_output(["git", "-C", str(decline.work), *args])
+
+    fields = raw(
+        "show", "-s", "--date=raw",
+        "--format=%an%x00%ae%x00%ad%x00%cn%x00%ce%x00%cd", commit,
+    ).decode().strip().split("\0")
+    body = raw("cat-file", "commit", commit).split(b"\n\n", 1)[1] if message is None else message
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": fields[0], "GIT_AUTHOR_EMAIL": email or fields[1], "GIT_AUTHOR_DATE": fields[2],
+        "GIT_COMMITTER_NAME": fields[3], "GIT_COMMITTER_EMAIL": fields[4], "GIT_COMMITTER_DATE": fields[5],
+    }
+    argv = ["git", "-C", str(decline.work), "commit-tree", commit + "^{tree}"]
+    for parent in parents:
+        argv += ["-p", parent]
+    return subprocess.check_output(argv, input=body, env=env).decode().strip()
+
+
+def _rewrite(decline, *, email="rewritten@example.invalid", merge_message=None, swap_parents=False):
+    """Give start, head and merge new ids, as a history rewrite does."""
+    start = _copy_commit(decline, decline.view["start_head"], [], email=email)
+    head = _copy_commit(decline, decline.request["head"], [start])
+    parents = [head, start] if swap_parents else [start, head]
+    return start, head, _copy_commit(decline, decline.request["merge"], parents, message=merge_message)
+
+
+def _land(decline, commit):
+    decline.git("reset", "-q", "--hard", commit)
+    decline.git("push", "-q", "-f", "origin", commit + ":refs/heads/develop")
+
+
+def test_rewritten_merge_is_accepted_through_its_faithful_twin(decline):
+    *_, twin = _rewrite(decline)
+    _land(decline, twin)
+    assert twin != decline.request["merge"]
+    with pytest.raises(subprocess.CalledProcessError):
+        decline.git("merge-base", "--is-ancestor", decline.request["merge"], twin)
+    binding = ck.conditional_request(decline.ctx, decline.view, decline.request)
+    assert binding["request"] == decline.request
+
+
+@pytest.mark.parametrize("change", ["message", "parent-order"])
+def test_rewritten_merge_that_differs_from_the_signed_merge_is_refused(decline, change):
+    *_, twin = _rewrite(
+        decline,
+        merge_message=b"merge (edited)\n" if change == "message" else None,
+        swap_parents=change == "parent-order",
+    )
+    _land(decline, twin)
+    with pytest.raises(ValueError, match="ancestry"):
+        ck.conditional_request(decline.ctx, decline.view, decline.request)
+
+
+def _body(decline, commit):
+    return subprocess.check_output(["git", "-C", str(decline.work), "cat-file", "commit", commit]).split(b"\n\n", 1)[1]
+
+
+@pytest.mark.parametrize("extra", [b"\n", b"\n\n"])
+def test_rewritten_merge_whose_message_only_gained_trailing_newlines_is_accepted(decline, extra):
+    """BG-18: git normalizes trailing newlines, so a rewrite may add one."""
+    *_, twin = _rewrite(decline, merge_message=_body(decline, decline.request["merge"]) + extra)
+    assert _body(decline, twin) != _body(decline, decline.request["merge"])
+    _land(decline, twin)
+    binding = ck.conditional_request(decline.ctx, decline.view, decline.request)
+    assert binding["request"] == decline.request
+
+
+@pytest.mark.parametrize("suffix", [b" ", b"\n ", b".\n"])
+def test_rewritten_merge_whose_message_gained_more_than_newlines_is_refused(decline, suffix):
+    *_, twin = _rewrite(decline, merge_message=_body(decline, decline.request["merge"]) + suffix)
+    _land(decline, twin)
+    with pytest.raises(ValueError, match="ancestry"):
+        ck.conditional_request(decline.ctx, decline.view, decline.request)
+
+
+def _freeze_with_status(decline, frozen_text=None):
+    """Commit the plan with a header status and freeze `frozen_text` (default: that plan)."""
+    path = decline.work / decline.ctx.rel
+    text = path.read_text(encoding="utf-8").replace("**Slug**: demo\n", "**Slug**: demo\n**Status**: complete\n", 1)
+    path.write_text(text, encoding="utf-8")
+    decline.git("commit", "-qam", "freeze the plan")
+    frozen = ck.plan_hash_text(text if frozen_text is None else frozen_text(text))
+    return path, text, {**decline.view, "plan_sha256": frozen}, {**decline.request, "plan_sha256": frozen}
+
+
+def _supersede(decline, path, text, extra=None):
+    marked = text.replace("**Status**: complete\n", "**Status**: superseded\n**Superseded by**: v0.2.1\n", 1)
+    if extra:
+        marked = marked.replace(*extra, 1)
+    path.write_text(marked, encoding="utf-8")
+    decline.git("commit", "-qam", "mark the plan superseded")
+    return ck.Context(str(path), ck.Budget(20))
+
+
+def test_superseded_plan_keeps_its_conditional_outcome(decline):
+    """BG-19: a frozen plan marked superseded afterwards still binds its decline."""
+    path, text, view, request = _freeze_with_status(decline)
+    ctx = _supersede(decline, path, text)
+    assert ctx.plan_hash() != request["plan_sha256"]
+    assert ck.conditional_request(ctx, view, request)["request"] == request
+
+
+@pytest.mark.parametrize("change", ["extra-edit", "uncommitted-freeze", "record-differs"])
+def test_superseded_plan_with_any_other_difference_is_refused(decline, change):
+    draft = (lambda text: text.replace("# Plan\n", "# Plan (draft)\n", 1)) if change == "uncommitted-freeze" else None
+    path, text, view, request = _freeze_with_status(decline, draft)
+    if change == "record-differs":
+        view = {**view, "plan_sha256": ck.plan_hash_text(text + "\n")}
+    ctx = _supersede(decline, path, text, ("# Plan\n", "# Plan (edited)\n") if change == "extra-edit" else None)
+    with pytest.raises(ValueError, match="frozen plan"):
+        ck.conditional_request(ctx, view, request)
+
+
+def test_faithful_twin_off_the_target_branch_is_refused(decline):
+    start, _, twin = _rewrite(decline)
+    decline.git("branch", "side", twin)
+    _land(decline, start)
+    with pytest.raises(ValueError, match="ancestry"):
+        ck.conditional_request(decline.ctx, decline.view, decline.request)
+
+
+def test_two_faithful_twins_on_the_target_branch_are_refused(decline):
+    *_, first = _rewrite(decline)
+    *_, second = _rewrite(decline, email="other@example.invalid")
+    tip = decline.git("commit-tree", first + "^{tree}", "-p", first, "-p", second, "-m", "join")
+    _land(decline, tip)
+    with pytest.raises(ValueError, match="ancestry"):
+        ck.conditional_request(decline.ctx, decline.view, decline.request)

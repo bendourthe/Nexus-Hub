@@ -2220,7 +2220,7 @@ def test_add_class_accepts_only_an_addable_class_on_a_minor_record(minor: Minor)
     stray = minor.render(SESSION, "--action", "pause", "--class", "archive-member")
     assert stray.returncode == ck.EXIT_MALFORMED and "--class requires --action add-class" in stray.stderr
     plan = minor.run("record", "render", "--code-line", f"{MINOR_DIR}/v0.5.2-alpha.md", "--session", SESSION, *ADD)
-    assert plan.returncode == ck.EXIT_MALFORMED and "require --minor" in plan.stderr
+    assert plan.returncode == ck.EXIT_MALFORMED and "--class must be one of carry-gaps, archive-minor, minor-close-pr" in plan.stderr
     record = minor.record()
     record["approvals"]["classes"] = [c for c in record["approvals"]["classes"] if c["class"] != "archive-minor"]
     minor.write_record(record, resign=True)

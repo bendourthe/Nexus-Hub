@@ -431,6 +431,7 @@ TESTS_CORE = Group(
             "tests/integrations/test_aider_windsurf.py",
             "tests/integrations/test_antigravity.py",
             "tests/integrations/test_antigravity_commands.py",
+            "tests/integrations/test_antigravity_editor_defaults.py",
             "tests/integrations/test_codex.py",
             "tests/integrations/test_codex_invocation_policy.py",
             "tests/integrations/test_codex_native.py",
@@ -641,6 +642,10 @@ FULL_WINDOWS_VALIDATORS_PR_FILES = (
     "tests/validators/test_patch_migration_identity.py",
     "tests/validators/test_plan_amendment.py",
     "tests/validators/test_plan_carry_and_archive.py",
+    "tests/validators/test_plan_closure_classes.py",
+    "tests/validators/test_plan_rebind.py",
+    "tests/validators/test_plan_rebind_credentials.py",
+    "tests/validators/test_plan_rebind_review.py",
     "tests/validators/test_plan_renumber_references.py",
     "tests/validators/test_plan_status.py",
     "tests/validators/test_plan_worktree_isolation.py",
@@ -657,6 +662,7 @@ FULL_WINDOWS_VALIDATORS_PR_FILES = (
     "tests/validators/test_review_grouping_coverage.py",
     "tests/validators/test_run_plan.py",
     "tests/validators/test_run_trigger_evals.py",
+    "tests/validators/test_task_status_start_ancestry.py",
 )
 
 TESTS_VALIDATORS = Group(

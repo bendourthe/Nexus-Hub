@@ -12,7 +12,7 @@
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 21 | 0 |
-| Bugs / regressions (BG) | 1 | 6 |
+| Bugs / regressions (BG) | 1 | 10 |
 | Warnings (WN) | 16 | 0 |
 | Missing tests / coverage gaps (MT) | 3 | 0 |
 | Quality-gate gaps (QG) | 1 | 0 |
@@ -367,6 +367,77 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+#### BG-19: A conditional outcome cannot verify once its plan is marked superseded
+
+**Source phase**: 2026-11-30 re-check of the Nexus-AI v2.16 minor record after the BG-18 fix, run with the `develop` scripts and a raised time budget (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-17 and BG-18.
+
+**Reason**: `scripts/check_plan_completion.py::conditional_request` requires `request["plan_sha256"]` and the record's `plan_sha256` to equal `ctx.plan_hash()` exactly. Nexus-AI commit `c63d448a` (2026-11-21) marked the archived v2.16.0 plan superseded by v2.16.1 after it was frozen, so the frozen hash `92b407b1` (the plan text just before that commit) no longer matches the current hash `34565c08`, and the check fails with `conditional outcome differs from the frozen plan` before it reaches the merge-ancestry step. BG-13 already accepts exactly this superseded-only edit for member identity (`superseded_only_change` and `member_identity_verified` in `scripts/completion_minor.py`), but `conditional_request` never received that rule. The same run confirmed the BG-18 fix on the real history: the faithful twin of the signed merge `b82b9747` on Nexus-AI `develop` is `ea60ee52`. Because this step is unchanged since 4.15.14, the BG-18 report's merge-ancestry failure was most likely observed under different conditions.
+
+**Owner**: catalog maintainer. **Severity**: medium - a routine superseded mark on a frozen plan strands a finished minor; the check guards a signed approval, so any fix must stay narrow. **Status**: resolved.
+
+**Suggested next step**: in `conditional_request`, accept a current plan whose approved text, found by its frozen hash in the plan's git history, differs from it only by the BG-13 superseded-only change (with the archive path mapping that `plan_hash_matches` already applies); keep every other edit refused. Needs owner approval because it changes a signed-authority check.
+
+**Acceptance**: the Nexus-AI v2.16 record verifies its conditional outcome on the archived, superseded plan; a plan with any other edit, a superseded mark not in the header, or an unknown frozen hash is still refused.
+
+**Resolution**: the owner chose the BG-13 rule. A new `frozen_plan_holds` in `scripts/check_plan_completion.py` accepts the plan when its hash is the frozen hash, or when the text committed at the plan's current path under that frozen hash differs from the current text only by `superseded_only_change`. `conditional_request` now requires the request and record hashes to agree and `frozen_plan_holds` to accept them, and `completion_anchor` in `scripts/completion_minor.py` uses the same rule instead of its exact hash comparison. Any other edit, a frozen hash with no committed text, or a record hash that differs from the request is still refused. Known limit: like BG-13, the approved text is searched only in the history of the plan's current path, so the archive path mapping from `plan_hash_matches` is not applied; a plan whose archive move changed its hash and that was then marked superseded is not covered. Tests: `test_superseded_plan_keeps_its_conditional_outcome`, the three `test_superseded_plan_with_any_other_difference_is_refused` cases, and a superseded and then edited archived plan at the end of `test_native_capture_archive_and_recheck`, all in `tests/validators/test_conditional_decline.py`.
+
+**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py -k "superseded or native_capture_archive"`
+
+#### BG-18: The faithful-twin rule rejects a rewritten merge whose message gained a trailing newline
+
+**Source phase**: 2026-11-29 attempt to close the Nexus-AI v2.16 minor record on Nexus-Hub 4.15.14 (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after the BG-17 fix.
+
+**Reason**: `scripts/check_plan_completion.py::_commit_identity`, added for BG-17, compares the commit message byte for byte. The consumer's history rewrite kept the tree, author, committer and parent trees of the signed merge `b82b9747` (PR #138), but its rewritten copy `ea60ee52` has one extra trailing newline (182 characters against 181). `_faithful_twin` returns None, so `conditional_request` fails with `conditional outcome merge ancestry cannot be verified`. A related observation with the same root cause: the `minor.close-pr` predicate has no twin rule, so a closing-PR merge lost in a rewrite fails with `merge is not on the target branch after the last release`.
+
+**Owner**: catalog maintainer. **Severity**: medium - a whitespace-only difference from a consumer's history rewrite still strands a finished minor. **Status**: resolved.
+
+**Suggested next step**: compare messages after stripping trailing newlines only, because git normalizes trailing whitespace in commit messages; consider applying the same faithful-twin rule to `minor.close-pr`.
+
+**Acceptance**: a rewritten twin that differs only by trailing newlines is accepted; any other message change is still refused.
+
+**Resolution**: `_commit_identity` compares the message with its trailing newlines stripped (`\n` only), so a twin that gained or lost trailing newlines matches and any other message change, including a trailing space, is still refused. `close_pr_status` in `scripts/completion_minor.py` now applies the same faithful-twin rule: when the closing merge is not an ancestor of the target branch, its single faithful twin on that branch counts as landed; the start-head, last-release and carried-content checks still read the original merge. Tests: the trailing-newline accept and refuse cases in `tests/validators/test_conditional_decline.py`, and the two rewritten close-merge cases in `tests/validators/test_completion_minor_verdict.py`.
+
+**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py tests/validators/test_completion_minor_verdict.py -k "twin or rewritten"`
+#### BG-17: A conditional outcome cannot verify after the consumer rewrites its integration history
+
+**Source phase**: 2026-11-28 attempt to close the Nexus-AI v2.16 minor record (observed downstream, not fixed).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-15 and BG-16.
+
+**Reason**: `scripts/check_plan_completion.py::conditional_request` requires the signed `merge` commit to be an ancestor of the remote target tip. Nexus-AI rewrote `develop` after the v2.16.0 merge (same trees and dates, new hashes), so the PR #140 merge `42a4406d` is now `79d06f3e` and is no longer on `develop`. The check fails with `conditional outcome merge ancestry cannot be verified`, and the record reads `INCOMPLETE` although the merged content is unchanged.
+
+**Owner**: catalog maintainer. **Severity**: medium - a consumer's history rewrite permanently strands a finished minor. **Status**: resolved.
+
+**Suggested next step**: the owner-approved design. When the signed merge is not an ancestor of the target tip, `conditional_request` accepts its faithful twin: exactly one commit reachable from the tip with the same tree, author and committer (names, emails and dates), full message and ordered parent trees. Zero or several matches still fail, and the twin becomes the baseline for later approved merges.
+
+**Known limit**: the protected-input and evidence checks still read the signed start, head and merge objects, so a clone that never fetched the pre-rewrite commits still fails. GitHub keeps them reachable under the pull-request refs.
+
+**Acceptance**: the Nexus-AI v2.16 record verifies its conditional outcome on rewritten `develop`; a twin with an edited message or swapped parents, a twin off the target branch, and two matching twins are all refused.
+
+**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py -k "twin or rewritten"`
+
+#### BG-16: A completed minor record cannot be written once its controller worktree is removed
+
+**Source phase**: 2026-11-28 attempt to answer the Nexus-AI v2.16 minor record's blocker with v4.15.12 (observed downstream, not fixed).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-15.
+
+**Reason**: BG-14 lets a completed minor record verify from any checkout that shares its git directory once its controller worktree is removed, but only on the read path. The record-write lock, `scripts/check_plan_completion.py::minor_lease`, still calls `require_controller` with no exception, so every write to such a record is refused with `BLOCKED: controller-mismatch`. With BG-15 the Nexus-AI v2.16 blocker can be rendered from another session, but `record answer` stops at this lock, because cleanup removed the `Nexus-AI-controller` worktree after the release.
+
+**Owner**: catalog maintainer. **Severity**: medium - a finished minor whose controller was cleaned up stays blocked, and no command can close the blocker. **Status**: resolved.
+
+**Suggested next step**: apply the BG-14 retired-controller rule in `minor_lease` for a completed record, keeping the command's own signature check as the authority.
+
+**Acceptance**: from the main checkout, a completed record's blocker can be answered after its controller worktree is removed; a live record still refuses writes, and a `completed` stamp added without the key is still refused with no write.
+
+**Proving command**: `python -m pytest -q tests/validators/test_controller_handoff.py -k controller_worktree_is_removed`
+
+**Resolution**: `minor_lease` accepts `controller-mismatch` when `_retired_controller_ok` holds (the record is completed, shares the git directory, and its controller path no longer exists). The lock is only a first gate: `completed` is a signed minor field, so each command's `_verified` still refuses a forged stamp. Tests in `tests/validators/test_controller_handoff.py`: `test_completed_record_blocker_is_answerable_after_its_controller_worktree_is_removed` (failed with `BLOCKED: controller-mismatch` before the change), `test_live_record_write_lock_still_refuses_after_its_controller_worktree_is_removed` and `test_forged_completion_stamp_does_not_release_a_removed_controller`.
 
 #### BG-15: A blocker on a completed minor record cannot be closed once its owning session is gone
 

@@ -21,6 +21,10 @@ The page leads with what the run will accomplish, the concrete action and its ef
 
 The `amend-plan` page shows what the tool derived, in this order: what the approval does, where the approved text was found, plan text changes, task list changes, the authority check, what approving records, what approving does not grant, and the full difference in a fenced block whose fence is longer than any backtick run inside it. The page refuses to render unless the shown difference hashes to the digest the round binds. The `resolve-legacy-blocker` page shows the blocker exactly as saved, each evidence file's path, size and sha256, and the same two statements about what approving records and does not grant. Matching helpers are required at every reader and writer boundary. Rules: the "Standalone plan amendment" and "Legacy technical blocker resolution" sections of the completion contract.
 
+## Standalone closing-class page
+
+The `add-plan-class` page lists each closing class to add (`carry-gaps`, `archive-minor`, `minor-close-pr`) with one plain sentence, the classes the run already holds, what approving records, and what approving does not grant (no release, push, merge, spend, CI or security change, deferred gap, plan edit or cleared blocker). It refuses to render unless every listed class is one of the three, none is already held, and the record digest is present.
+
 ## The summary file
 
 `record render --summary <file>` passes what only the agent knows, as display data that never binds the approval:

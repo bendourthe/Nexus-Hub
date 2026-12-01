@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_completion_minor_record import Minor, SESSION, _git, ck, cm
+from .test_completion_minor_record import CHECKER, Minor, SESSION, _git, ck, cm
 from .test_completion_minor_record import _no_transport_overrides  # noqa: F401 - autouse fixture
 from .test_check_plan_completion import _isolated_git_config  # noqa: F401 - autouse fixture
 import minor_close
@@ -812,3 +813,58 @@ def test_live_record_still_refuses_after_its_controller_worktree_is_removed(hand
     _git(main, 'worktree', 'remove', str(ctl))
     state = cm.load_minor(ck, ck.RepoContext(main, ck.Budget(60)), 'v0.5', SESSION)
     assert state.forced == (f"BLOCKED: controller-mismatch ({ctl.resolve()})", ck.EXIT_BLOCKED)
+
+
+def _block_in(fixture, cwd):
+    """`record block` run from the controller worktree, which owns the record."""
+    return subprocess.run(
+        [sys.executable, str(CHECKER), 'record', 'block', '--minor', 'v0.5', '--session', SESSION,
+         '--category', 'no-progress', '--evidence', 'Added after completion'],
+        cwd=cwd, env=fixture.env, capture_output=True, text=True, check=False,
+    )
+
+
+def test_completed_record_blocker_is_answerable_after_its_controller_worktree_is_removed(handed_off):
+    """BG-16: the record write lock honors the BG-14 retired-controller rule for a completed record."""
+    fixture, main, ctl, path = handed_off
+    record = fixture.record()
+    record['completed'] = {'at': ck._now(), 'head': record['start_head']}
+    fixture.write_record(record, resign=True)
+    blocked = _block_in(fixture, ctl)
+    assert blocked.returncode == ck.EXIT_BLOCKED, blocked.stdout + blocked.stderr
+    _git(main, 'worktree', 'remove', str(ctl))
+    before = fixture.record()
+    fixture.paste('session-two', '--action', 'answer', '--blocker', '0')
+    result = fixture.run('record', 'answer', '--minor', 'v0.5', '--session', 'session-two', '--blocker', '0')
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = fixture.record()
+    assert after['blockers'][0]['open'] is False
+    assert after['implementation_controller'] == before['implementation_controller']
+    assert after['completed'] == before['completed']
+    assert after['approvals_hmac'] == before['approvals_hmac']
+
+
+def test_live_record_write_lock_still_refuses_after_its_controller_worktree_is_removed(handed_off):
+    """BG-16: a record that is not completed keeps requiring its controller for writes."""
+    fixture, main, ctl, path = handed_off
+    _git(main, 'worktree', 'remove', str(ctl))
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(ck.MinorConflict, match='controller-mismatch'):
+        with ck.minor_lease(path, digest, ck.RepoContext(main, ck.Budget(60))):
+            pass
+
+
+def test_forged_completion_stamp_does_not_release_a_removed_controller(handed_off):
+    """BG-16: a `completed` stamp added without the key is still refused, and nothing is written."""
+    fixture, main, ctl, path = handed_off
+    blocked = _block_in(fixture, ctl)
+    assert blocked.returncode == ck.EXIT_BLOCKED, blocked.stdout + blocked.stderr
+    _git(main, 'worktree', 'remove', str(ctl))
+    record = fixture.record()
+    record['completed'] = {'at': ck._now(), 'head': record['start_head']}
+    fixture.write_record(record, resign=False)
+    before = path.read_bytes()
+    fixture.capture('session-two', '/implement v0.5', at=0.0)
+    result = fixture.run('record', 'answer', '--minor', 'v0.5', '--session', 'session-two', '--blocker', '0')
+    assert result.returncode != 0
+    assert path.read_bytes() == before

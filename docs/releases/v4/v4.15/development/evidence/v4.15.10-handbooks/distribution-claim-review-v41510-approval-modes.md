@@ -48,3 +48,17 @@ No handbook source, model, composition, generated output or rendered evidence ch
 ## Guide Citations
 
 `guides/website/nexus-hub-guide.html` cites installer lines in `data-src` attributes, 47 of them. The installer edits moved lines, so every citation was remapped through a line-exact diff of each installer on `develop` against this branch (difflib matching blocks, no offset guessed). 17 citations changed. Every remapped citation points at a line whose text is identical to the line it cited before, and no cited line sat in a changed region.
+
+## Third delta: merge with develop at v4.15.14
+
+`develop` released v4.15.14 while this branch was open, and merging it (`cae7a7265`) moved both installers again. On `develop` the only installer change is the version line: `NEXUS_HUB_VERSION="4.15.8"` became `"4.15.14"` in `installer.sh`, and the matching line changed in `installer.ps1`.
+
+| Input | From (this branch) | From (develop) | To (merge) |
+|---|---|---|---|
+| `scripts/installer.ps1` | 7cad74d1d96857cbf23685447170fca7f9e62bf258d1085892cb398042d85ad8 | 70dc6a9bd13d20690b54872c2b93e2e840f1592b9c71a078f43078ff05c3eb19 | dd81e254351b46d3336a5ed38ab955cf219d02e296b0ba8d9e0e96899d7863b3 |
+| `scripts/installer.sh` | 46f3ca7707af54b3d579f51061519ed5794058be2f5e9c426a06f1db44965a6a | 3eff6d0f7b4c88b3b59bc6aae462b192a222bd6e48615ef885898324c9165471 | 88794027ef0622db2f5f993d0466e626f2effc5dfd2e5411da49fbe5b24142f8 |
+
+- Claim review: the handbook states no installer version, so the version line makes no sentence false. The approval-mode block reviewed in the first delta is unchanged by the merge.
+- Guide citations: develop's 47 installer citations in `guides/website/nexus-hub-guide.html` were remapped to the merged installers through the same line-exact diff; 17 changed, and each cited line has the same text as before.
+
+No handbook source, model, composition, generated output or rendered evidence changes. Only the two installer digests are refreshed, with this section as the content review.

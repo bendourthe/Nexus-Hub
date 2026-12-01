@@ -1,5 +1,19 @@
 # Nexus-Hub Progress Dashboard
 
+## Bounded Autonomy Comparison
+
+**Status, 2026-11-30:** The maintainer confirmed adoption target v4.22.17. The [comparison](releases/v4/v4.22/comparisons/v4.22.17-comparison-bounded-autonomy-and-ambitious-goals.md) recommends three skill-native teaching additions: optional ambition refinement, an acceptance contract that separates required and stretch outcomes, and current Swarm guidance through existing orchestration owners. Source screening found zero scanner findings; source instructions remain untrusted comparison data. Both queues and the target minor were assessed; existing plans were not edited. No implementation or release work was performed.
+
+- [x] Screen the three sources, compare them against refreshed develop, confirm the adoption target and record prioritized recommendations.
+
+- [x] Select implementation planning from the comparison.
+
+**Planning, 2026-11-30:** The [confirmed v4.22.17 plan](releases/v4/v4.22/plans/v4.22.17-adoption-bounded-autonomy-and-ambitious-goals.md) contains four phases and 20 tasks. Seven independent review lenses found five distinct issues, all corrected and rechecked; the seeded decision review has no unresolved design branch. The maintainer confirmed the package and authorized documentation publication on 2026-11-30. Implementation remains 0/20 tasks and 0/4 phases; no execution, paid evaluation or release was authorized.
+
+- [x] Review and confirm the phased plan after critique and authorize documentation publication only.
+
+- [ ] Obtain separate implementation authority and resolve the plan admission prerequisites before starting the twenty implementation tasks.
+
 ## Current Maintenance
 
 **Status, 2026-11-26:** Progress remains 310/422 tasks, with eight releases remaining, v4.15.5 latest and v4.15.6 next. The ten ordinary source questions were withdrawn as unnecessary and their repairs applied under the original task. The separate `.github/workflows/ci.yml` change was genuinely approved and applied (`ea065` to `de9c5`); other workflow authority is unchanged.

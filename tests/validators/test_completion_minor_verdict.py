@@ -621,6 +621,47 @@ def test_a_close_merge_not_on_the_target_branch_is_not_met(walk: Walk) -> None:
     assert any("not on the target branch" in n for n in notices)
 
 
+def _rewrite_close(walk: Walk, merge: str, suffix: bytes) -> str:
+    """Replace the published close merge with a copy whose message gained `suffix`, as a rewrite does."""
+    fields = _git(walk.work, "show", "-s", "--date=raw",
+                  "--format=%an%x00%ae%x00%ad%x00%cn%x00%ce%x00%cd", merge).split("\0")
+    body = subprocess.run(["git", "cat-file", "commit", merge], cwd=walk.work, capture_output=True,
+                          check=True).stdout.split(b"\n\n", 1)[1]
+    env = {**os.environ,
+           "GIT_AUTHOR_NAME": fields[0], "GIT_AUTHOR_EMAIL": fields[1], "GIT_AUTHOR_DATE": fields[2],
+           "GIT_COMMITTER_NAME": fields[3], "GIT_COMMITTER_EMAIL": fields[4], "GIT_COMMITTER_DATE": fields[5]}
+    twin = subprocess.run(["git", "commit-tree", merge + "^{tree}", "-p", merge + "^"], cwd=walk.work,
+                          input=body + suffix, env=env, capture_output=True, check=True).stdout.decode().strip()
+    _git(walk.work, "reset", "-q", "--hard", twin)
+    walk.publish("+develop")
+    assert twin != merge
+    off = subprocess.run(["git", "merge-base", "--is-ancestor", merge, "origin/develop"], cwd=walk.work)
+    assert off.returncode == 1
+    return twin
+
+
+def test_a_rewritten_close_merge_is_found_through_its_faithful_twin(walk: Walk) -> None:
+    """BG-18: a rewrite that only added a trailing newline keeps the close merge on the target branch."""
+    walk.forge_minor(bound=())
+    walk.both_released()
+    merge = walk.merge_close(ARCHIVE_FILE)
+    expected = _close_status(walk, [])
+    _rewrite_close(walk, merge, b"\n")
+    notices: list[str] = []
+    assert _close_status(walk, notices) == expected
+    assert not any("not on the target branch" in n for n in notices)
+
+
+def test_a_rewritten_close_merge_with_an_edited_message_is_not_met(walk: Walk) -> None:
+    walk.forge_minor(bound=())
+    walk.both_released()
+    merge = walk.merge_close(ARCHIVE_FILE)
+    _rewrite_close(walk, merge, b"(edited)\n")
+    notices: list[str] = []
+    assert _close_status(walk, notices) == "unmet"
+    assert any("not on the target branch" in n for n in notices)
+
+
 def test_an_uncommitted_migration_never_completes_the_minor(walk: Walk) -> None:
     """Review finding 1: gaps.minor reads the integration branch, not the working tree."""
     walk.gaps_ledger()

@@ -42,6 +42,9 @@ def main(argv: list[str]) -> int:
     if log:
         with open(log, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(argv) + "\n")
+    if "--" in argv:  # `gh pr view <flags> -- <branch>`: present the branch where older callers put it
+        split = argv.index("--")
+        argv = argv[:2] + argv[split + 1:] + argv[2:split]
     is_api = argv[:1] == ["api"] and any(a.startswith("repos/") for a in argv[1:])
     if state.get("fail") or ("--repo" not in argv and not is_api):
         print("gh stub: unavailable", file=sys.stderr)

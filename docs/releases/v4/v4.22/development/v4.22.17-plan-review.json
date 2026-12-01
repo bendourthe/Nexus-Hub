@@ -1,0 +1,99 @@
+{
+  "date": "2026-11-30",
+  "scope": "planning-only",
+  "plan_sha256": "02c029d88d93509e520b387bd2abac349c5b3f6c402ec44f5bb8ba2a0517131d",
+  "mode": "full",
+  "lenses": [
+    "coherence",
+    "feasibility",
+    "product",
+    "scope-guardian",
+    "design",
+    "security",
+    "adversarial"
+  ],
+  "skipped_lenses": [],
+  "merge_order": [
+    "fingerprint dedup",
+    "agreement promotion",
+    "late confidence gate"
+  ],
+  "promoted_findings": [],
+  "suppressed_findings": [],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "P1",
+      "persona": "product",
+      "title": "Positive ambition and available-Swarm cases were missing",
+      "confidence": 100,
+      "status": "corrected and rechecked",
+      "disposition": "Added A11/A12, propagated twelve cases and twenty-four minimum sessions; product re-review returned no findings."
+    },
+    {
+      "id": "F2",
+      "severity": "P2",
+      "persona": "coherence",
+      "title": "Phase 2 allowed unqualified retained changes",
+      "confidence": 100,
+      "status": "corrected and rechecked",
+      "disposition": "Retained unqualified changes keep the phase open; evidence-backed unchanged surfaces may close with no-change disposition; coherence re-review clean."
+    },
+    {
+      "id": "F3",
+      "severity": "P2",
+      "persona": "coherence",
+      "title": "Final delivery assumed three references despite no-change dispositions",
+      "confidence": 100,
+      "status": "corrected and rechecked",
+      "disposition": "Creation is conditional and delivery checks retained new/changed artifacts with evidenced N/A for unchanged surfaces; coherence re-review clean."
+    },
+    {
+      "id": "F4",
+      "severity": "P2",
+      "persona": "feasibility",
+      "title": "Final behavioral receipts could predate changed loaded inputs",
+      "confidence": 75,
+      "status": "corrected and rechecked",
+      "disposition": "Require exact loaded-input equivalence or affected replay; uncertainty requires replay and exhausted budget leaves qualification open; feasibility re-review clean."
+    },
+    {
+      "id": "F5",
+      "severity": "P2",
+      "persona": "adversarial",
+      "title": "Expected answers could be readable by evaluated agents",
+      "confidence": 75,
+      "status": "corrected and rechecked",
+      "disposition": "Withhold oracle, scoring answers and prior outputs under a proven host read boundary; denied canary probe required; exposed answers invalidate runs; adversarial re-review clean."
+    }
+  ],
+  "open_p0_p1": 0,
+  "open_findings": 0,
+  "verdict": "READY; maintainer confirmed planning and documentation publication on 2026-11-30",
+  "interview": {
+    "seeded_from": "independent lens findings",
+    "resolved": [
+      "positive acceptance coverage",
+      "qualification gate consistency",
+      "conditional artifact delivery",
+      "fresh final receipts",
+      "oracle read exclusion"
+    ],
+    "pending": [],
+    "parked": [
+      {
+        "topic": "numeric aggregate spend ceiling and paid evaluation authority",
+        "owner": "implementation upfront approval",
+        "reason": "no model-evaluation run is authorized by planning"
+      }
+    ]
+  },
+  "confirmation": {
+    "date": "2026-11-30",
+    "scope": "reviewed documentation package to develop only",
+    "implementation_authorized": false,
+    "paid_evaluation_authorized": false,
+    "release_authorized": false,
+    "model_map_source_baseline": "accepted after inspected diff under genuine maintainer confirmation"
+  }
+}
