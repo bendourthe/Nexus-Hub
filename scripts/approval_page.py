@@ -42,7 +42,8 @@ GAP_ID_RE = re.compile(r"^v\d+\.\d+(?:\.\d+)?#[A-Z]{2,4}-[A-Za-z0-9]+(?:-[A-Za-z
 VENDOR_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z", re.ASCII)
 AUTHORITY_BRIDGE_PROTOCOL = 1
 PLAN_AMENDMENT_PROTOCOL = 1
-ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor", "permit-member-execution-paths", "permit-member-paths", "correct-read", "withdraw-implementation", "defer-t027-unmeasured", "reconcile-member-checkpoint", "supplement-v415-authority", "amend-plan", "resolve-legacy-blocker", "add-plan-class")
+REBIND_PROTOCOL = 1
+ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor", "permit-member-execution-paths", "permit-member-paths", "correct-read", "withdraw-implementation", "defer-t027-unmeasured", "reconcile-member-checkpoint", "supplement-v415-authority", "amend-plan", "resolve-legacy-blocker", "add-plan-class", "rebind")
 MAX_PASTE = 300
 # The goal names every step of the run, so it needs more room than an approval line.
 # Claude Code documents a 4,000-character /goal condition; no other platform in
@@ -154,6 +155,8 @@ def plain_line(action: str, scope: str, code: str, blocker: int | None = None) -
         return _fits(f"Approve the displayed plan amendment for /implement {scope} (approval {code})")
     if action == "add-plan-class":
         return _fits(f"Approve the displayed closing approvals for /implement {scope} (approval {code})")
+    if action == "rebind":
+        return _fits(f"Approve the displayed run rebind for /implement {scope} (approval {code})")
     if action == "resolve-legacy-blocker":
         if not isinstance(blocker, int) or isinstance(blocker, bool) or blocker < 0:
             raise PageError("a legacy blocker resolution names a non-negative blocker index")
@@ -1152,6 +1155,116 @@ def _plan_class_page(data: dict, paste: PasteSet) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+_REBIND_SOURCE_KINDS = ("live", "retired")
+
+
+def _rebind_text(value: object, limit: int = 300) -> str:
+    if not isinstance(value, str) or not value or len(value) > limit:
+        raise PageError("the rebind page needs short text fields")
+    return value
+
+
+def _rebind_page(data: dict, paste: PasteSet) -> str:
+    page = data.get("page") or {}
+    scope = data["scope"]
+    source, branch, moved = page.get("source"), page.get("branch"), page.get("moved")
+    start, replay, displaces = page.get("start"), page.get("replay"), page.get("displaces")
+    if (not isinstance(source, dict) or source.get("kind") not in _REBIND_SOURCE_KINDS
+            or not isinstance(branch, dict) or not isinstance(moved, dict)
+            or not isinstance(page.get("classes"), list)
+            or not isinstance(page.get("record_sha256"), str) or not _SHA256_RE.match(page["record_sha256"])
+            or not isinstance(page.get("plan_state"), dict) or type(page["plan_state"].get("matches_current")) is not bool):
+        raise PageError("the rebind page needs its source, branch, moves and saved class list")
+    for name in ("from", "to", "target"):
+        _rebind_text(branch.get(name))
+    if branch["to"] != branch["from"] and not BRANCH_RE.match(branch["to"]):
+        raise PageError("the rebind branch must be an ordinary branch name")
+    state = page.get("source_state")
+    if (not isinstance(state, dict) or type(state.get("paused")) is not bool
+            or type(state.get("open_blockers")) is not int or type(state.get("newer_record")) is not bool):
+        raise PageError("the rebind page needs the source's pause, blocker and newer-record state")
+    for name in ("repo_root", "plan"):
+        row = moved.get(name)
+        if not isinstance(row, dict):
+            raise PageError("the rebind page needs both location moves")
+        _rebind_text(row.get("from"), 1000)
+        _rebind_text(row.get("to"), 1000)
+    out = _section("What this will do", [
+        f"This moves the saved run of /implement {scope} to the session where you paste the line below.",
+        "The run keeps every approval, blocker, pause, plan amendment and cleanup scope exactly as saved.",
+        "Everything below is computed by the tool. Nothing here was typed in or summarized by an agent.",
+        "Decline leaves the saved run where it is.",
+    ])
+    where = [
+        f"Source record: the {source['kind']} record {quoted(_rebind_text(source.get('file')))}.",
+        "Previous owner session: " + quoted(_rebind_text(page.get("from_session"))) + ".",
+        "Branch: " + (f"unchanged at {quoted(branch['to'])}." if branch["from"] == branch["to"]
+                      else f"the run's push, merge and cleanup approvals move from {quoted(branch['from'])} to {quoted(branch['to'])}."),
+        "Repository and push remote are unchanged: " + quoted(_rebind_text(page.get("repo"))) + ".",
+        f"Checkout moves from {quoted(moved['repo_root']['from'])} to {quoted(moved['repo_root']['to'])}.",
+    ]
+    if source["kind"] == "retired":
+        if not isinstance(source.get("sha256"), str) or not _SHA256_RE.match(source["sha256"]):
+            raise PageError("a retired source page needs the digest of the retired file")
+        where.append("This restores authority that was retired" + (f" at epoch {source['retired_at']}" if type(source.get("retired_at")) is int else "")
+                     + ". The retired file stays where it is; a new record is written from a copy.")
+    count = state["open_blockers"]
+    where.append("The source is " + ("paused" if state["paused"] else "not paused")
+                 + f" and has {count} open blocker" + ("" if count == 1 else "s") + ". A rebind changes neither.")
+    if state["newer_record"]:
+        newer = state.get("newer_state")
+        if (not isinstance(newer, dict) or type(newer.get("completed")) is not bool or type(newer.get("paused")) is not bool
+                or type(newer.get("open_blockers")) is not int):
+            raise PageError("the rebind page needs the newer record's completed, paused and blocker state")
+        count = newer["open_blockers"]
+        where.append("A newer record for this plan exists. Check that this is the run you mean to continue.")
+        where.append("The newer record is " + ("completed" if newer["completed"] else "not completed") + ", is "
+                     + ("paused" if newer["paused"] else "not paused") + f" and has {count} open blocker" + ("" if count == 1 else "s") + ".")
+    if displaces is not None:
+        if not isinstance(displaces, dict) or not isinstance(displaces.get("nonce"), str):
+            raise PageError("the displaced record must name its run")
+        where.append("The newer record now at this plan's location (run " + quoted(displaces["nonce"][:8]) + ") is moved aside to the retired folder, not deleted.")
+    out += _section("What this moves", where)
+    if start is None:
+        out += _section("Start commit", ["Unchanged. Tasks keep counting from the saved start commit."])
+    else:
+        if (not isinstance(start, dict) or start.get("proof") not in ("identity", "equal-tree")
+                or any(not isinstance(start.get(n), str) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", start[n])
+                       for n in ("original", "mapped", "start_tree"))):
+            raise PageError("the start commit mapping must name exact commits and a proof")
+        lines = [
+            "Saved start commit: " + quoted(start["original"]) + ".",
+            "Tasks will count commits made after: " + quoted(start["mapped"]) + ".",
+            ("The saved start is already part of this branch's history, so nothing is mapped." if start["proof"] == "identity"
+             else "That commit has exactly the same file content (tree " + quoted(start["start_tree"]) + ") as the saved start and is part of the history of "
+             + quoted(_rebind_text(start.get("anchor_branch"))) + " on the remote."),
+            "It is checked again on every completion check; if it stops being part of this branch the tasks read unverifiable, never done.",
+        ]
+        if type(start.get("candidates")) is int:
+            lines.append(f"Matching commits found: {start['candidates']}. The latest one is used, which can only credit fewer tasks.")
+        out += _section("Start commit", lines)
+    if replay is not None:
+        if not isinstance(replay, dict) or type(replay.get("commits")) is not int or type(replay.get("final_tree_equal")) is not bool:
+            raise PageError("the replay proof must state its commit count and final tree result")
+        out += _section("Replay proof", [
+            f"{replay['commits']} commits on this branch carry exactly the same file changes as the old branch commits after the saved start.",
+            "The final trees " + ("are identical." if replay["final_tree_equal"] else "differ: the new branch has other changes on top."),
+        ])
+    out += _section("Plan state", [
+        "The plan file matches the saved run." if page["plan_state"]["matches_current"]
+        else "The plan was edited after approval. After this rebind, run the plan amendment decision from the new session.",
+    ])
+    out += _section("What approving does not grant", [
+        "- Any approval class, release or publication scope, spend, exclusion or permission beyond the saved ones: " + ", ".join(quoted(n) for n in page["classes"]) + ".",
+        "- A different repository or push remote.",
+        "- Cleanup of the new branch unless the saved cleanup scope already names it.",
+        "- Marking a task done, accepting evidence, clearing a blocker or ending a pause.",
+    ])
+    out += _section("To approve, paste this line",
+                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
+    return "\n".join(out).rstrip() + "\n"
+
+
 def _legacy_blocker_page(data: dict, paste: PasteSet) -> str:
     page = data.get("page") or {}
     scope = data["scope"]
@@ -1219,6 +1332,8 @@ def _action_page(data: dict, paste: PasteSet) -> str:
         return _plan_amendment_page(data, paste)
     if action == "add-plan-class":
         return _plan_class_page(data, paste)
+    if action == "rebind":
+        return _rebind_page(data, paste)
     if action == "resolve-legacy-blocker":
         return _legacy_blocker_page(data, paste)
     if action == "reconcile-member-checkpoint":
@@ -1663,6 +1778,7 @@ def question_data(data: dict) -> dict:
         'retire': 'Retire this run record and its authority',
         'amend-plan': 'Re-bind the saved run approval to the displayed plan changes without adding any authority',
         'add-plan-class': 'Add only the displayed closing approvals to this saved run without changing anything else',
+        'rebind': 'Move this saved run to the current session (and the displayed branch and start commit) without adding any approval',
         'resolve-legacy-blocker': 'Close only the displayed saved blocker on your confirmation of the displayed evidence files',
         'supplement-scope': 'Acknowledge only the displayed exact files in the reviewed historical merge',
         'permit-manifest': 'Register only the displayed dormant member publication manifest duty',
@@ -1700,7 +1816,7 @@ def question_data(data: dict) -> dict:
                         {'label': 'Decline', 'description': 'Leave the pending action unapproved.'}],
             'review_page': render_page(data).replace('To approve, paste this line', 'Compatibility paste option').replace('Paste this line as your whole message, with nothing added.', 'For the primary decision, reply Approve, Yes or Continue. Decline leaves the action unapproved.'),
             'action_scope': (conditional.get('request') if conditional is not None
-                             else data.get('page', {}) if action in ('amend-plan', 'add-plan-class', 'resolve-legacy-blocker', 'supplement-scope', 'permit-manifest', 'permit-outputs', 'correct-ci-read', 'amend-minor', 'permit-member-execution-paths', 'permit-member-paths', 'correct-read', 'withdraw-implementation', 'defer-t027-unmeasured', 'reconcile-member-checkpoint', 'supplement-v415-authority')
+                             else data.get('page', {}) if action in ('amend-plan', 'add-plan-class', 'rebind', 'resolve-legacy-blocker', 'supplement-scope', 'permit-manifest', 'permit-outputs', 'correct-ci-read', 'amend-minor', 'permit-member-execution-paths', 'permit-member-paths', 'correct-read', 'withdraw-implementation', 'defer-t027-unmeasured', 'reconcile-member-checkpoint', 'supplement-v415-authority')
                              else blocker.get('request') or {}),
             'purpose': blocker.get('purpose'), 'why': blocker.get('why'),
             'capture': {'direct_question_callback_supported': False,

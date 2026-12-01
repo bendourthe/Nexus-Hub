@@ -903,6 +903,7 @@ def _transcript_round_reusable(runs: Path, key: str, secret: bytes, pending: dic
 CHECKPOINT_PROTOCOL = 1
 AUTHORITY_BRIDGE_PROTOCOL = 1
 PLAN_AMENDMENT_PROTOCOL = 1
+REBIND_PROTOCOL = 1
 
 
 def capture_context_valid(context: object, session: str | None = None, prompt_sha256: str | None = None) -> bool:
@@ -1944,7 +1945,7 @@ def continuation_history_valid(record: dict) -> bool:
                 'page', 'round_nonce', 'capture', 'rendered_at'}
                 or not all(isinstance(entry[name], str) and entry[name] for name in ('from_session', 'to_session'))
                 or entry['record_nonce'] != record.get('nonce')
-                or not isinstance(entry['page'], dict) or entry['page'].get('action') != 'resume'
+                or not isinstance(entry['page'], dict) or entry['page'].get('action') not in ('resume', 'rebind')
                 or entry['page'].get('record_nonce') != record.get('nonce')
                 or not re.fullmatch(r'[0-9a-f]{32}', str(entry['round_nonce']))
                 or not capture_context_valid(entry['capture'], entry['to_session'])
@@ -1960,7 +1961,7 @@ def continuation_history_valid(record: dict) -> bool:
         seen.add(identity)
         if context['origin'] == 'codex-host-transcript':
             proof = context['transcript_proof']
-            if (proof['action'] != 'resume' or proof['round_nonce'] != entry['round_nonce']
+            if (proof['action'] != entry['page']['action'] or proof['round_nonce'] != entry['round_nonce']
                     or proof['page_sha256'] != hashlib.sha256(canonical(entry['page'])).hexdigest()
                     or proof['rendered_at'] != entry['rendered_at']):
                 return False
@@ -2122,6 +2123,15 @@ def add_blocker(record: dict, entry: dict) -> int:
     return len(blockers) - 1
 
 
+def effective_source_branch(record: dict | None) -> str | None:
+    """The branch the run's approvals apply to: the last rebind's branch, else the approved one."""
+    record = record or {}
+    for entry in reversed(record.get("rebinds") or []):
+        if isinstance(entry, dict) and isinstance(entry.get("source_branch"), str) and entry["source_branch"]:
+            return entry["source_branch"]
+    return (record.get("approvals") or {}).get("source_branch")
+
+
 def authorization(record: dict, approval_class: str, request: dict, context: dict | None = None) -> dict:
     """Report existing authority only; this probe spends no retry or money budget."""
     if not full_access_authorization(record, context):
@@ -2135,6 +2145,7 @@ def authorization(record: dict, approval_class: str, request: dict, context: dic
         raise ValueError('request must be an object')  # noqa: TRY004 - malformed JSON uses one controlled validation error
     identity = {key: approvals.get(key) for key in ('repo', 'remote_url', 'push_remote_url',
                 'source_branch', 'target_branch', 'release_version', 'tag')}
+    identity['source_branch'] = effective_source_branch(record)  # a rebind re-targets the approvals to one branch
     permitted = set(identity) | {'paths', 'locally_reproduced', 'verified'}
     if not set(request) <= permitted:
         raise ValueError('request contains an unapproved scope field')
