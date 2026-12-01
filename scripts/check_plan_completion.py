@@ -380,6 +380,21 @@ def approved_plan_source(rctx: RepoContext, rels: list[str], frozen: object) -> 
     return None
 
 
+def frozen_plan_holds(ctx: Context, frozen: object) -> bool:
+    """True when the plan is the frozen plan, or that plan only marked superseded since.
+
+    BG-19: the approved text is found by the frozen hash in the history of the plan's
+    current path, and only the BG-13 `superseded_only_change` difference is accepted;
+    any other edit, or a frozen hash with no committed text, still fails.
+    """
+    if not isinstance(frozen, str) or not frozen:
+        return False
+    if frozen == ctx.plan_hash():
+        return True
+    approved = approved_plan_text(ctx, ctx.rel, frozen)
+    return approved is not None and _minor_module().superseded_only_change(approved, ctx.text)
+
+
 class Context(RepoContext):
     def __init__(self, plan_arg: str, budget: Budget) -> None:
         plan = Path(plan_arg).expanduser()
@@ -1437,7 +1452,8 @@ def conditional_request(ctx: Context, record: dict, request: object) -> dict:
     origin = (existing.get("origin") or {}).get("plan_path")
     if not ctx.rel.startswith(active) and not (ctx.rel.startswith(archived) and origin == ctx.rel.replace("docs/archives/", "docs/releases/", 1)):
         raise ValueError("conditional outcome requires its canonical active plan or authenticated archive binding")
-    if (request["plan_sha256"] != ctx.plan_hash() or record.get("plan_sha256") != ctx.plan_hash()
+    # BG-19: a frozen plan marked superseded afterwards still holds.
+    if (request["plan_sha256"] != record.get("plan_sha256") or not frozen_plan_holds(ctx, request["plan_sha256"])
             or not isinstance(request["condition"], str) or not 1 <= len(request["condition"]) <= 500):
         raise ValueError("conditional outcome differs from the frozen plan")
     if not re.search(r"(?i)On a full decline, stop after the merge: no tag\b", ctx.text):

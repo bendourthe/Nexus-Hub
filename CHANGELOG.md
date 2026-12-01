@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A rewritten merge whose message only gained a trailing newline is recognized as the same merge.** The faithful-twin rule from BG-17 compared commit messages byte for byte, so a history rewrite that added one trailing newline (which git normalizes) stranded a finished minor with `conditional outcome merge ancestry cannot be verified`. Messages are now compared with trailing newlines stripped; any other message change, including a trailing space, is still refused. The `minor.close-pr` predicate now applies the same rule, so a closing merge replaced by its faithful twin on the target branch no longer fails with `merge is not on the target branch after the last release` (BG-18).
+- **A declined minor member still verifies after its plan is marked superseded.** The conditional outcome and its completion anchor compared the frozen plan hash exactly, so marking an already frozen plan `**Status**: superseded` stranded a finished minor with `conditional outcome differs from the frozen plan`. Both now accept the plan when the text committed under the frozen hash differs from it only by the BG-13 superseded mark (the header status line plus at most one `**Superseded by**:` line). Any other edit is still refused (BG-19).
 
 ## [4.15.14] - 2026-11-29
 

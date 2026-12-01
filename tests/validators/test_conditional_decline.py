@@ -635,6 +635,21 @@ def test_native_capture_archive_and_recheck(tmp_path, monkeypatch, technical_blo
         cm.close_pr_status(ck, minor.rctx(), archived, "v0.5", "acme/demo", ledgers, [])
         == "unmet"
     )
+    # BG-19: marking the archived plan superseded afterwards keeps the decline verified,
+    # and any further edit makes it unverifiable again.
+    plan_file = minor.work / moved
+    lines = plan_file.read_text(encoding="utf-8").split("\n")
+    at = next(i for i, line in enumerate(lines) if line.startswith("**Status**:"))
+    lines[at:at + 1] = ["**Status**: superseded", "**Superseded by**: v0.5.3"]
+    plan_file.write_text("\n".join(lines), encoding="utf-8")
+    minor.commit("mark v0.5.2 superseded")
+    superseded = ck.Context(str(plan_file), ck.Budget(60))
+    assert superseded.plan_hash() != archived["members"][0]["plan_sha256"]
+    assert ck.conditional_status(superseded, ck.project(archived, "v0.5.2"))[0] == "met"
+    assert cm.completion_anchor(ck, minor.rctx(), archived, archived["members"][0]) == ("met", merge)
+    plan_file.write_text("\n".join(lines).replace("# Plan\n", "# Plan (edited)\n", 1), encoding="utf-8")
+    minor.commit("edit the superseded plan")
+    assert cm.completion_anchor(ck, minor.rctx(), archived, archived["members"][0]) == ("cannot-verify", None)
 
 
 @pytest.fixture
@@ -938,6 +953,44 @@ def test_rewritten_merge_whose_message_gained_more_than_newlines_is_refused(decl
     _land(decline, twin)
     with pytest.raises(ValueError, match="ancestry"):
         ck.conditional_request(decline.ctx, decline.view, decline.request)
+
+
+def _freeze_with_status(decline, frozen_text=None):
+    """Commit the plan with a header status and freeze `frozen_text` (default: that plan)."""
+    path = decline.work / decline.ctx.rel
+    text = path.read_text(encoding="utf-8").replace("**Slug**: demo\n", "**Slug**: demo\n**Status**: complete\n", 1)
+    path.write_text(text, encoding="utf-8")
+    decline.git("commit", "-qam", "freeze the plan")
+    frozen = ck.plan_hash_text(text if frozen_text is None else frozen_text(text))
+    return path, text, {**decline.view, "plan_sha256": frozen}, {**decline.request, "plan_sha256": frozen}
+
+
+def _supersede(decline, path, text, extra=None):
+    marked = text.replace("**Status**: complete\n", "**Status**: superseded\n**Superseded by**: v0.2.1\n", 1)
+    if extra:
+        marked = marked.replace(*extra, 1)
+    path.write_text(marked, encoding="utf-8")
+    decline.git("commit", "-qam", "mark the plan superseded")
+    return ck.Context(str(path), ck.Budget(20))
+
+
+def test_superseded_plan_keeps_its_conditional_outcome(decline):
+    """BG-19: a frozen plan marked superseded afterwards still binds its decline."""
+    path, text, view, request = _freeze_with_status(decline)
+    ctx = _supersede(decline, path, text)
+    assert ctx.plan_hash() != request["plan_sha256"]
+    assert ck.conditional_request(ctx, view, request)["request"] == request
+
+
+@pytest.mark.parametrize("change", ["extra-edit", "uncommitted-freeze", "record-differs"])
+def test_superseded_plan_with_any_other_difference_is_refused(decline, change):
+    draft = (lambda text: text.replace("# Plan\n", "# Plan (draft)\n", 1)) if change == "uncommitted-freeze" else None
+    path, text, view, request = _freeze_with_status(decline, draft)
+    if change == "record-differs":
+        view = {**view, "plan_sha256": ck.plan_hash_text(text + "\n")}
+    ctx = _supersede(decline, path, text, ("# Plan\n", "# Plan (edited)\n") if change == "extra-edit" else None)
+    with pytest.raises(ValueError, match="frozen plan"):
+        ck.conditional_request(ctx, view, request)
 
 
 def test_faithful_twin_off_the_target_branch_is_refused(decline):

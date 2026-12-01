@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 25
+**Open items**: 24
 
 ## v4.16.0
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 21 | 0 |
-| Bugs / regressions (BG) | 2 | 9 |
+| Bugs / regressions (BG) | 1 | 10 |
 | Warnings (WN) | 16 | 0 |
 | Missing tests / coverage gaps (MT) | 3 | 0 |
 | Quality-gate gaps (QG) | 1 | 0 |
@@ -363,26 +363,28 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Reason**: A forged projection paired with a matching expected context can inject findings, because the projection carries no seal. **Suggested next step**: optional hardening; add `run_fingerprint` to the expected context. **Acceptance**: a projection whose fingerprint does not match the run is rejected. **Proving command**: a negative test with a forged projection.
 
+### Resolved
+
+| ID | Title | Resolved in | Notes |
+|---|---|---|---|
+
 #### BG-19: A conditional outcome cannot verify once its plan is marked superseded
 
-**Source phase**: 2026-11-30 re-check of the Nexus-AI v2.16 minor record after the BG-18 fix, run with the `develop` scripts and a raised time budget (observed downstream, not fixed).
+**Source phase**: 2026-11-30 re-check of the Nexus-AI v2.16 minor record after the BG-18 fix, run with the `develop` scripts and a raised time budget (observed downstream).
 
 **Plan reference**: none; found while closing a consumer project's minor record after BG-17 and BG-18.
 
 **Reason**: `scripts/check_plan_completion.py::conditional_request` requires `request["plan_sha256"]` and the record's `plan_sha256` to equal `ctx.plan_hash()` exactly. Nexus-AI commit `c63d448a` (2026-11-21) marked the archived v2.16.0 plan superseded by v2.16.1 after it was frozen, so the frozen hash `92b407b1` (the plan text just before that commit) no longer matches the current hash `34565c08`, and the check fails with `conditional outcome differs from the frozen plan` before it reaches the merge-ancestry step. BG-13 already accepts exactly this superseded-only edit for member identity (`superseded_only_change` and `member_identity_verified` in `scripts/completion_minor.py`), but `conditional_request` never received that rule. The same run confirmed the BG-18 fix on the real history: the faithful twin of the signed merge `b82b9747` on Nexus-AI `develop` is `ea60ee52`. Because this step is unchanged since 4.15.14, the BG-18 report's merge-ancestry failure was most likely observed under different conditions.
 
-**Owner**: catalog maintainer. **Severity**: medium - a routine superseded mark on a frozen plan strands a finished minor; the check guards a signed approval, so any fix must stay narrow. **Status**: open.
+**Owner**: catalog maintainer. **Severity**: medium - a routine superseded mark on a frozen plan strands a finished minor; the check guards a signed approval, so any fix must stay narrow. **Status**: resolved.
 
 **Suggested next step**: in `conditional_request`, accept a current plan whose approved text, found by its frozen hash in the plan's git history, differs from it only by the BG-13 superseded-only change (with the archive path mapping that `plan_hash_matches` already applies); keep every other edit refused. Needs owner approval because it changes a signed-authority check.
 
 **Acceptance**: the Nexus-AI v2.16 record verifies its conditional outcome on the archived, superseded plan; a plan with any other edit, a superseded mark not in the header, or an unknown frozen hash is still refused.
 
-**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py -k "superseded"` (after adding a superseded-only accept case and the refusal cases)
+**Resolution**: the owner chose the BG-13 rule. A new `frozen_plan_holds` in `scripts/check_plan_completion.py` accepts the plan when its hash is the frozen hash, or when the text committed at the plan's current path under that frozen hash differs from the current text only by `superseded_only_change`. `conditional_request` now requires the request and record hashes to agree and `frozen_plan_holds` to accept them, and `completion_anchor` in `scripts/completion_minor.py` uses the same rule instead of its exact hash comparison. Any other edit, a frozen hash with no committed text, or a record hash that differs from the request is still refused. Known limit: like BG-13, the approved text is searched only in the history of the plan's current path, so the archive path mapping from `plan_hash_matches` is not applied; a plan whose archive move changed its hash and that was then marked superseded is not covered. Tests: `test_superseded_plan_keeps_its_conditional_outcome`, the three `test_superseded_plan_with_any_other_difference_is_refused` cases, and a superseded and then edited archived plan at the end of `test_native_capture_archive_and_recheck`, all in `tests/validators/test_conditional_decline.py`.
 
-### Resolved
-
-| ID | Title | Resolved in | Notes |
-|---|---|---|---|
+**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py -k "superseded or native_capture_archive"`
 
 #### BG-18: The faithful-twin rule rejects a rewritten merge whose message gained a trailing newline
 
