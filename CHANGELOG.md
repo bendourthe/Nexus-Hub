@@ -40,6 +40,10 @@ For the run rebind:
 - **Boundary:** it grants no approval class, release, push, merge, spend or permission beyond the saved ones, changes neither repository nor push remote, never writes a completion stamp, ticks a task, accepts evidence or clears a blocker, and refuses a start commit it cannot place in the target branch's history.
 - **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Run rebind) and `docs/decisions/implemented/tooling/2026-12-01-plan-run-rebind.md`. The four completion scripts must be installed together; a reader without the rebind protocol reads a rebound record as tampered.
 
+### Changed
+
+- **An agent must print the full text of anything it names for the user to act on.** The Communication Contract `Action needed` rule now also forbids naming a message, prompt, command, handoff, or steps ("send the handoff", "run the commands", "do step 3") without printing its full text in the latest message, even if shown earlier, and requires the content plus full path for a file the user must paste. The sentence ships in all 14 instruction templates, the agent-communication style guide, skill and response-contract reference, and the session-start reminder. The `action-restatement-guard` Stop hook (`.sh` and `.ps1` share `_action_restatement.py`) now also blocks an `## Action needed` section that names such a thing with no fenced block, blockquote, or code span. Five template word ceilings rose by the measured 42 words.
+
 ### Fixed
 
 - **A planned follow-on still verifies after its plan is marked superseded.** The legacy follow-on check and the gap check's decline proof compared the plan hash exactly, so a frozen plan later marked `**Status**: superseded` left a carried follow-on reading `created-during-run`. Both now use the BG-19 rule, and the follow-on reads its tasks from the frozen text (BG-20).
