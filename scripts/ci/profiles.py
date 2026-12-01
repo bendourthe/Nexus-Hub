@@ -637,6 +637,7 @@ FULL_WINDOWS_VALIDATORS_PR_FILES = (
     "tests/validators/test_patch_migration_identity.py",
     "tests/validators/test_plan_amendment.py",
     "tests/validators/test_plan_carry_and_archive.py",
+    "tests/validators/test_plan_closure_classes.py",
     "tests/validators/test_plan_renumber_references.py",
     "tests/validators/test_plan_status.py",
     "tests/validators/test_plan_worktree_isolation.py",

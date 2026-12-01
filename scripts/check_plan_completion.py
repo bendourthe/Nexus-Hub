@@ -22,6 +22,9 @@ Subcommands:
     record add-class --minor <vX.Y> --session ID --class archive-member [--text LINE]
                                            add one class to a running minor record from the
                                            user's pasted `record render --action add-class` line
+    record add-class <plan> --session ID --class carry-gaps [--class archive-minor --class minor-close-pr]
+                                           add exactly those closing classes to an existing
+                                           one-plan record from the user's pasted line
     check-minor <vX.Y> [--json] [--session ID]
                                            the minor verdict, then per-member and minor lines
     score-minor <vX.Y> [--session ID]      the minor's progress score
@@ -575,6 +578,7 @@ T027_DISPOSITION_PROTOCOL = 1
 CHECKPOINT_PROTOCOL = 1
 PLAN_AMENDMENT_PROTOCOL = 1
 PLAN_REPAIR_ACTIONS = ("amend-plan", "resolve-legacy-blocker")
+PLAN_CLASS_ACTION = "add-plan-class"
 AUTHORITY_BRIDGE_PROTOCOL = 1
 AUTHORITY_BRIDGE_FIELDS = ("v415_authority_format", "v415_authority_receipts", "v415_publication_operations")
 
@@ -3341,6 +3345,13 @@ def plan_owner_results(ctx: Context, record: dict, issued: list[dict]) -> list[d
                         and approval_binding.consumed_capture_valid(_runs_dir(), capture, pending['rendered_at'])):
                     evidence = entry
                     break
+        elif pending.get('action') == PLAN_CLASS_ACTION:
+            for entry in record.get('approvals', {}).get('classes', []):
+                added = entry.get('added') if isinstance(entry, dict) else None
+                if (isinstance(added, dict) and added.get('page') == page and added.get('round_nonce') == pending.get('nonce')
+                        and approval_binding.consumed_capture_valid(_runs_dir(), added.get('authorization_context'), pending['rendered_at'])):
+                    evidence = entry
+                    break
         elif pending.get('action') in {'answer', 'pause'}:
             for entry in record.get('approvals', {}).get('native_owner_results', []):
                 if (entry.get('page') != page or entry.get('round_nonce') != pending.get('nonce')
@@ -3566,6 +3577,22 @@ def _covering_minor(ctx: Context) -> int | None:
     return EXIT_BLOCKED
 
 
+def _single_class(args: argparse.Namespace) -> None:
+    """A minor run adds one class at a time; `--class` repeats only for a one-plan run."""
+    names = getattr(args, "added_class", None)
+    if isinstance(names, list):
+        if len(names) > 1:
+            raise Malformed("a minor run adds one class at a time")
+        args.added_class = names[0] if names else None
+
+
+def cmd_record_add_class(args: argparse.Namespace) -> int:
+    if _scoped(args):
+        _single_class(args)
+        return _minor_module().cmd_record_add_class(sys.modules[__name__], args)
+    return _minor_module().cmd_record_add_plan_class(sys.modules[__name__], args)
+
+
 def cmd_record_render(args: argparse.Namespace) -> int:
     mode = render_mode(args)  # a flag conflict is refused before any round opens
     if (args.action in PLAN_REPAIR_ACTIONS or getattr(args, "evidence", None)) and _scoped(args):
@@ -3575,7 +3602,12 @@ def cmd_record_render(args: argparse.Namespace) -> int:
     if getattr(args, "conditional_outcome", None) and (args.action != "answer" or not _scoped(args) or not args.member):
         raise Malformed("--conditional-outcome requires a minor-member answer")
     if _scoped(args):
+        _single_class(args)
         return _minor_module().cmd_record_render(sys.modules[__name__], args)
+    if args.action in ("add-class", PLAN_CLASS_ACTION):
+        args.action = PLAN_CLASS_ACTION
+    elif getattr(args, "added_class", None) is not None:
+        raise Malformed("--class requires --action add-class")
     if args.action == "reconcile-member-checkpoint" or getattr(args, "checkpoint_scope", None) is not None or getattr(args, "head", None) is not None:
         raise Malformed("reconcile-member-checkpoint requires --minor")
     if args.action == "permit-member-execution-paths" or getattr(args, "execution", None) is not None:
@@ -3594,9 +3626,8 @@ def cmd_record_render(args: argparse.Namespace) -> int:
         raise Malformed("--action defer-t027-unmeasured and --gap require --minor")
     if getattr(args, "member", None) is not None:
         raise Malformed("--member requires --minor with --action answer, supplement-scope or permit-manifest")
-    if (args.action in ("add-class", "supplement-scope", "permit-manifest", "permit-outputs")
-            or getattr(args, "added_class", None) is not None or getattr(args, "outputs", None) is not None):
-        raise Malformed("--action add-class, supplement-scope, permit-manifest, permit-outputs, --outputs and --class require --minor")
+    if args.action in ("supplement-scope", "permit-manifest", "permit-outputs") or getattr(args, "outputs", None) is not None:
+        raise Malformed("--action supplement-scope, permit-manifest, permit-outputs and --outputs require --minor")
     if getattr(args, "merge", None) is not None:
         raise Malformed("--merge requires --minor with --action supplement-scope")
     ctx = Context(args.plan, Budget(BUDGET_SECONDS))
@@ -3618,6 +3649,11 @@ def cmd_record_render(args: argparse.Namespace) -> int:
         if page is None:
             print("no live run record to retire for this plan", file=sys.stderr)
             return EXIT_MALFORMED
+    elif args.action == PLAN_CLASS_ACTION:
+        found = _minor_module().plan_class_render_page(sys.modules[__name__], ctx, args)
+        if isinstance(found, int):
+            return found
+        page, display = found
     elif args.action in PLAN_REPAIR_ACTIONS:
         found = _minor_module().plan_repair_page(sys.modules[__name__], ctx, args)
         if isinstance(found, int):
@@ -4354,7 +4390,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     render.add_argument("--blocker", type=int, help="open blocker index (answer, resolve-legacy-blocker)")
     render.add_argument("--evidence", action="append", help="with resolve-legacy-blocker: one repository evidence file (repeatable)")
-    render.add_argument("--class", dest="added_class", help="with --minor add-class: the class to add")
+    render.add_argument("--class", dest="added_class", action="append", help="with add-class: the class to add (one for a minor; repeat for a one-plan run: carry-gaps, archive-minor, minor-close-pr)")
     render.add_argument("--member", help="with --minor: the member version for the selected member action")
     render.add_argument("--merge", help="with --minor supplement-scope: the exact reviewed merge")
     render.add_argument("--outputs", help="with --minor permit-outputs: exact write_paths JSON file")
@@ -4427,14 +4463,15 @@ def build_parser() -> argparse.ArgumentParser:
     legacy.add_argument("--text", help="when given, must equal the captured decision")
     legacy.set_defaults(func=lambda args: _minor_module().cmd_record_resolve_legacy_blocker(sys.modules[__name__], args))
     add_class = record.add_parser(
-        "add-class", help="add one class to a running minor record from the user's pasted line (minor runs)"
+        "add-class", help="add classes to a running record from the user's pasted line: one class with --minor, or carry-gaps, archive-minor, minor-close-pr to one plan"
     )
-    add_class.add_argument("--minor", required=True)
+    add_class.add_argument("plan", nargs="?")
+    add_class.add_argument("--minor")
     add_class.add_argument("--repo", default=".", help="a path inside the repository")
     add_class.add_argument("--session", required=True)
-    add_class.add_argument("--class", dest="added_class", required=True, help="the class to add: archive-member")
+    add_class.add_argument("--class", dest="added_class", action="append", required=True, help="the class to add: archive-member for a minor; carry-gaps, archive-minor, minor-close-pr (repeatable) for a plan")
     add_class.add_argument("--text", help="when given, must equal the pasted line")
-    add_class.set_defaults(func=lambda args: _minor_module().cmd_record_add_class(sys.modules[__name__], args))
+    add_class.set_defaults(func=cmd_record_add_class)
     checkpoint = record.add_parser("reconcile-member-checkpoint", help="accept only the declared member contribution and prospective T020 file")
     checkpoint.add_argument("--minor", required=True)
     checkpoint.add_argument("--repo", default=".")
