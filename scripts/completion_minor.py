@@ -7782,9 +7782,23 @@ def legacy_planned_followon(rctx: RepoContext, record: dict, source_minor: tuple
     except (MinorMalformed, OSError, ValueError):
         return 'cannot-verify'
     member = members[0]
-    if len(plans) != 1 or plans[0].rel != member.get('plan_path') or ck.plan_hash_text(plans[0].text) != member.get('plan_sha256'):
+    if len(plans) != 1 or plans[0].rel != member.get('plan_path'):
         return 'unmet'
     current_plan = plans[0]
+    try:
+        # BG-20: a frozen plan marked superseded afterwards still holds (the BG-19 rule),
+        # and its tasks are read from the frozen text, never from the superseded mark.
+        plan_ctx = ck.Context(str(rctx.root / current_plan.rel), rctx.budget)
+        frozen = member.get('plan_sha256')
+        if not ck.frozen_plan_holds(plan_ctx, frozen):
+            return 'unmet'
+        if plan_ctx.plan_hash() != frozen:
+            approved = ck.approved_plan_text(plan_ctx, plan_ctx.rel, frozen)
+            if approved is None:
+                return 'unmet'
+            current_plan = replace(current_plan, text=approved)
+    except (ck.Malformed, OSError, TypeError, ObservationUnavailable):
+        return 'cannot-verify'
     original = archived_followon_plan(rctx, record, member, current_plan, ck)
     plan = original or current_plan
     if current_plan.rel.startswith('docs/archives/') and original is None:
@@ -7850,6 +7864,10 @@ def legacy_planned_followon(rctx: RepoContext, record: dict, source_minor: tuple
     for older, newer in [(str(member.get('member_start_head') or member.get('start_head') or record.get('start_head') or ''), oid),
                          (oid, 'refs/remotes/origin/' + str(record.get('approvals', {}).get('target_branch') or member.get('target_branch') or ''))]:
         state = _ancestor(rctx, older, newer)
+        # BG-22: after a history rewrite the anchor is off the target branch, but its
+        # faithful twin (the BG-17 rule, as BG-18 applies it) landed there.
+        if state == 'unmet' and older == oid and ck._faithful_twin(rctx, oid, newer):
+            state = 'met'
         if state != 'met':
             return state
     rc, published_plan = rctx.run(command + ['show', f'{oid}:{plan.rel}'])
@@ -8244,10 +8262,11 @@ def live_branches(ck: ModuleType, rctx: RepoContext, record: dict | None, repo: 
     return names
 
 
-def unmerged_changes(rctx: RepoContext, integration: str, exempt: set[str]) -> dict[str, set[str]] | None:
+def unmerged_changes(rctx: RepoContext, integration: str, exempt: set[str]) -> dict[str, set[str] | None] | None:
     """{branch: paths it changes} for every branch (local, remote-tracking, or live on
     origin) whose tip is not merged into the integration ref, except the exempt ones.
-    None when git cannot tell, including a live remote tip whose history is not local."""
+    None when git cannot tell, including a live remote tip whose history is not local.
+    A branch sharing no history with the integration ref maps to None (changes unknown)."""
     rc, out = rctx.run(
         [rctx.git, "-C", str(rctx.root), "for-each-ref", "--format=%(objectname) %(refname)",
          "refs/heads/", "refs/remotes/origin/"]
@@ -8271,7 +8290,15 @@ def unmerged_changes(rctx: RepoContext, integration: str, exempt: set[str]) -> d
             continue
         rc, out = rctx.run([rctx.git, "-C", str(rctx.root), "diff", "--name-only", f"{integration}...{sha}"])
         if rc != 0:
+            # BG-21: a branch sharing no history with the integration ref (left over
+            # from a history rewrite) has no listable changes; mark them unknown.
+            base_rc, base = rctx.run([rctx.git, "-C", str(rctx.root), "merge-base", integration, sha])
+            if base_rc == 1 and not base.strip():
+                changed[name] = None
+                continue
             return None
+        if name in changed and changed[name] is None:
+            continue
         changed.setdefault(name, set()).update(line.strip() for line in out.splitlines() if line.strip())
     return changed
 
@@ -8330,6 +8357,13 @@ def excluded_ledgers(
     excluded: dict[str, str] = {}
     rels = {l.rel for l in others}
     for name, files in changes.items():
+        if files is None:
+            # BG-21: changes unknown (no shared history). A stale branch excludes
+            # nothing; live work whose changes cannot be read leaves the scope unknown.
+            branches = live()
+            if branches is None or name in branches:
+                return None
+            continue
         if not files & rels:
             continue
         branches = live()
