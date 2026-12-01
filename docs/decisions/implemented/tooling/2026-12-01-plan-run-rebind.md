@@ -13,10 +13,10 @@ A one-plan run started in one host session and continued in another could not be
 - adopts the record into the session that captured the paste, through the existing continuation machinery, and appends one `rebinds` entry signed under `nexus-native-rebind-v1`;
 - verifies the signature and the signed histories but not the plan hash, so the plan amendment can follow from the new session;
 - optionally re-targets the saved push, merge and cleanup approvals to one other branch that is checked out, named explicitly, not protected and not claimed by another live run, in the same repository and push remote;
-- maps the signed start commit onto the current history only with an exact-tree proof anchored on the live remote tip of the target branch (latest match wins), re-verified on every check, with `--replay-of` adding exact per-commit replay evidence;
+- maps the signed start commit onto the current history only with an exact-tree proof anchored on the live tip of the target branch in the approved repository (read through the hosting API after the push route is verified, never through `origin`'s fetch URL), taking the newest match only when it descends from every other match, re-verified on every check, with `--replay-of` adding exact per-commit replay evidence; task credit is counted over `HEAD ^mapped ^signed-start` so a mapping never credits work inside the signed start's own history;
 - revives a retired record from a copy, refusing completed sources, the same run live or completed elsewhere, and a newer record owned by another session.
 
-Approvals, nonce, creation time, cleanup scope, blockers, pause, plan amendments and the signed start commit are never rewritten. A rebind never writes `completed`, marks a task, accepts evidence or clears a blocker. The mapped start changes only where task credit starts counting; a start that cannot be verified makes ticked tasks read `cannot-verify`.
+Every check and `record authorize` read the last rebind's branch, so the old branch stops being authorized and the new one starts. A source is selected by the signed `approvals.plan`, refused when its signed release version or tag disagrees with the plan, when a longer same-run copy contains it, and a completed or foreign-session newer record is never displaced. Approvals, nonce, creation time, cleanup scope, blockers, pause, plan amendments and the signed start commit are never rewritten. A rebind never writes `completed`, marks a task, accepts evidence or clears a blocker. The mapped start changes only where task credit starts counting; a start that cannot be verified makes ticked tasks read `cannot-verify`.
 
 ## Alternatives considered
 
@@ -26,6 +26,7 @@ Approvals, nonce, creation time, cleanup scope, blockers, pause, plan amendments
 - **Trust a start commit the owner names.** A named commit is only as good as the owner's attention; the exact-tree proof ties it to the signed baseline and to reviewed history.
 - **A proof over only the task paths' content.** Rejected by the maintainer for this change: other files may differ, so equivalence would not hold.
 - **Move the retired record back (revive in place).** Loses the evidence that it was retired and lets one record exist in two states; copying keeps the original byte for byte.
+- **Anchor through `git ls-remote origin`.** The fetch URL can be redirected to a repository the agent controls while the push URL stays approved; the hosting API for the signed repository cannot.
 - **Default to the checked-out branch.** A session-only adoption from the wrong checkout would silently change the branch; the branch change is opt-in.
 
 ## Consequences

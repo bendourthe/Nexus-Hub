@@ -1137,13 +1137,16 @@ def _load_schema1(
     return state
 
 
-def effective_source_branch(record: dict | None) -> str | None:
-    """The branch the run's approvals apply to: the last rebind's branch, else the approved one."""
-    record = record or {}
-    for entry in reversed(record.get("rebinds") or []):
-        if isinstance(entry, dict) and isinstance(entry.get("source_branch"), str) and entry["source_branch"]:
-            return entry["source_branch"]
-    return (record.get("approvals") or {}).get("source_branch")
+effective_source_branch = approval_binding.effective_source_branch
+
+
+def _signed_start_exclusion(ctx: RepoContext, record: dict | None, start: str | None, problem: str | None) -> str | None:
+    """The signed start commit when a rebound run counts from another commit and the signed one exists locally."""
+    signed = (record or {}).get("start_head")
+    if problem or not (record or {}).get("rebinds") or not isinstance(signed, str) or signed == start:
+        return None
+    rc, _ = _run([ctx.git, "-C", str(ctx.root), "cat-file", "-e", signed + "^{commit}"], ctx.budget)
+    return signed if rc == 0 else None
 
 
 def run_start(ctx: RepoContext, record: dict | None) -> tuple[str | None, str | None]:
@@ -1292,6 +1295,7 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
     results: list[tuple[str, str]] = []
     approvals = (record or {}).get("approvals", {})
     start, start_problem = run_start(ctx, record)
+    ctx.task_exclude = _signed_start_exclusion(ctx, record, start, start_problem)
     disposition, outcome = conditional_status(ctx, record)
     if disposition != "n/a":
         results.append(("release.disposition", disposition))
@@ -2495,6 +2499,12 @@ def _v415_task_target(ctx: Context, path: str, task_id: str | None,
     return corrected
 
 
+def _task_range(ctx: RepoContext, start: str) -> list[str]:
+    """Revision arguments for "work since the start": a rebound run also excludes the signed start's history."""
+    extra = getattr(ctx, "task_exclude", None)
+    return ["HEAD", f"^{start}", f"^{extra}"] if extra else [f"{start}..HEAD"]
+
+
 def _start_is_ancestor(ctx: Context, start: str) -> bool:
     """True when `start` is an ancestor of HEAD, so `<start>..HEAD` means "work since the start".
 
@@ -2539,7 +2549,7 @@ def _task_status(ctx: Context, checked: bool, path: str, start: str | None, reco
             "log",
             "--full-history",
             "--format=%H",
-            f"{start}..HEAD",
+            *_task_range(ctx, start),
             "--",
             path,
         ],
@@ -2565,7 +2575,7 @@ def _dated_task_status(ctx: Context, path: str, start: str, archives: dict | Non
         return _dated_archive_status(ctx, path, start, archives, pattern, folder)
     rc, out = _run(
         [ctx.git, "-C", str(ctx.root), "log", "--full-history", "--format=", "--name-only", "--no-renames",
-         f"{start}..HEAD", "--", folder],
+         *_task_range(ctx, start), "--", folder],
         ctx.budget,
     )
     if rc != 0:
@@ -2595,7 +2605,7 @@ def _dated_archive_status(ctx: Context, path: str, start: str, archives: dict, p
         folders.append(head.rsplit("/", 1)[0] if "/" in head else ".")
     rc, out = _run(
         [ctx.git, "-c", "core.quotePath=false", "-C", str(ctx.root), "log", "--full-history", "--format=@@%H", "--name-only",
-         "-z", "--no-renames", f"{start}..HEAD", "--", *folders],
+         "-z", "--no-renames", *_task_range(ctx, start), "--", *folders],
         ctx.budget,
     )
     if rc != 0:
@@ -2867,7 +2877,13 @@ _GH_NOT_FOUND_LINES = (
 def _gh_json(ctx: Context, repo: str, *args: str) -> object | None:
     if not ctx.gh or not repo:
         return None
-    rc, out, err = _run_with_stderr([ctx.gh, *args, "--repo", repo], ctx.budget, cwd=ctx.root)
+    tail: list[str] = []
+    if len(args) > 2 and args[0] == "pr" and args[1] in ("view", "checks") and not args[2].startswith("-"):
+        # The branch is the one positional argument: terminate options before it.
+        args, tail = (args[0], args[1], *args[3:]), ["--", args[2]]
+    elif len(args) > 2 and args[0] == "pr" and args[1] in ("view", "checks", "merge") and args[2].startswith("-"):
+        return None
+    rc, out, err = _run_with_stderr([ctx.gh, *args, "--repo", repo, *tail], ctx.budget, cwd=ctx.root)
     if rc == 1 and any(p.fullmatch(err.strip()) for p in _GH_NOT_FOUND_LINES):
         return GH_NOT_FOUND
     if rc != 0:

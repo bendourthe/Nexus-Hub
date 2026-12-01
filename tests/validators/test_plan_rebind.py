@@ -61,13 +61,23 @@ def _rebind(fx: Fixture, session: str = NEW, *extra: str):
     return fx.run("record", "rebind", PLAN_REL, "--session", session, "--text", line, *extra)
 
 
+def _publish_develop(fx: Fixture, commit: str | None) -> None:
+    """Move the protected target branch of the approved repository (the hosting stand-in answers for it)."""
+    if commit is None:
+        fx.state["refs"] = {}
+    else:
+        _git(fx.work, "push", "-q", "-f", str(fx.remote), f"{commit}:refs/heads/develop")
+        fx.state["refs"] = {"develop": commit}
+    fx.save_state()
+
+
 def _replayed(fx: Fixture) -> dict:
     """The Nexus-AI shape: develop is rewritten (same trees, new ids) and the work is replayed onto it."""
     work = fx.work
     start, old_tip = _git(work, "rev-parse", "HEAD~1"), _git(work, "rev-parse", "HEAD")
     tree = _git(work, "rev-parse", f"{start}^{{tree}}")
     rewritten = _git(work, "commit-tree", tree, "-m", "start (rewritten history)")
-    _git(work, "push", "-q", str(fx.remote), f"{rewritten}:refs/heads/develop")
+    _publish_develop(fx, rewritten)
     _git(work, "checkout", "-q", "-b", "codex/replayed", rewritten)
     _git(work, "cherry-pick", old_tip)
     return {"start": start, "old_tip": old_tip, "rewritten": rewritten, "new_tip": _git(work, "rev-parse", "HEAD")}
@@ -242,7 +252,7 @@ def test_a_branch_another_live_run_names_is_refused(run):
 def test_the_start_proof_refuses_unrelated_target_history(run):
     _replayed(run)
     root = _git(run.work, "commit-tree", _git(run.work, "rev-parse", "HEAD^{tree}"), "-m", "unrelated root")
-    _git(run.work, "push", "-q", "-f", str(run.remote), f"{root}:refs/heads/develop")
+    _publish_develop(run, root)
     result = run.run("record", "render", PLAN_REL, "--session", NEW, "--action", "rebind", "--branch", "codex/replayed")
     assert _reason(result) == "rebind-unrelated-history"
 
@@ -250,7 +260,7 @@ def test_the_start_proof_refuses_unrelated_target_history(run):
 def test_the_start_proof_refuses_a_target_without_the_baseline_content(run):
     shape = _replayed(run)
     squashed = _git(run.work, "commit-tree", _git(run.work, "rev-parse", f"{shape['old_tip']}^{{tree}}"), "-m", "squashed base")
-    _git(run.work, "push", "-q", "-f", str(run.remote), f"{squashed}:refs/heads/develop")
+    _publish_develop(run, squashed)
     _git(run.work, "checkout", "-q", "-B", "codex/replayed", squashed)
     run.write("more.txt", "more\n")
     _git(run.work, "add", "-A")
@@ -281,7 +291,7 @@ def _record_start(fx: Fixture, branch: str) -> dict:
 
 def test_the_anchor_must_be_reachable(run):
     _replayed(run)
-    _git(run.work, "push", "-q", str(run.remote), ":refs/heads/develop")
+    _publish_develop(run, None)
     result = run.run("record", "render", PLAN_REL, "--session", NEW, "--action", "rebind", "--branch", "codex/replayed")
     assert _reason(result) == "rebind-anchor-unavailable"
 

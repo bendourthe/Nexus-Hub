@@ -1177,6 +1177,12 @@ def _rebind_page(data: dict, paste: PasteSet) -> str:
         raise PageError("the rebind page needs its source, branch, moves and saved class list")
     for name in ("from", "to", "target"):
         _rebind_text(branch.get(name))
+    if branch["to"] != branch["from"] and not BRANCH_RE.match(branch["to"]):
+        raise PageError("the rebind branch must be an ordinary branch name")
+    state = page.get("source_state")
+    if (not isinstance(state, dict) or type(state.get("paused")) is not bool
+            or type(state.get("open_blockers")) is not int or type(state.get("newer_record")) is not bool):
+        raise PageError("the rebind page needs the source's pause, blocker and newer-record state")
     for name in ("repo_root", "plan"):
         row = moved.get(name)
         if not isinstance(row, dict):
@@ -1202,6 +1208,11 @@ def _rebind_page(data: dict, paste: PasteSet) -> str:
             raise PageError("a retired source page needs the digest of the retired file")
         where.append("This restores authority that was retired" + (f" at epoch {source['retired_at']}" if type(source.get("retired_at")) is int else "")
                      + ". The retired file stays where it is; a new record is written from a copy.")
+    count = state["open_blockers"]
+    where.append("The source is " + ("paused" if state["paused"] else "not paused")
+                 + f" and has {count} open blocker" + ("" if count == 1 else "s") + ". A rebind changes neither.")
+    if state["newer_record"]:
+        where.append("A newer record for this plan exists. Check that this is the run you mean to continue.")
     if displaces is not None:
         if not isinstance(displaces, dict) or not isinstance(displaces.get("nonce"), str):
             raise PageError("the displaced record must name its run")

@@ -2123,6 +2123,15 @@ def add_blocker(record: dict, entry: dict) -> int:
     return len(blockers) - 1
 
 
+def effective_source_branch(record: dict | None) -> str | None:
+    """The branch the run's approvals apply to: the last rebind's branch, else the approved one."""
+    record = record or {}
+    for entry in reversed(record.get("rebinds") or []):
+        if isinstance(entry, dict) and isinstance(entry.get("source_branch"), str) and entry["source_branch"]:
+            return entry["source_branch"]
+    return (record.get("approvals") or {}).get("source_branch")
+
+
 def authorization(record: dict, approval_class: str, request: dict, context: dict | None = None) -> dict:
     """Report existing authority only; this probe spends no retry or money budget."""
     if not full_access_authorization(record, context):
@@ -2136,6 +2145,7 @@ def authorization(record: dict, approval_class: str, request: dict, context: dic
         raise ValueError('request must be an object')  # noqa: TRY004 - malformed JSON uses one controlled validation error
     identity = {key: approvals.get(key) for key in ('repo', 'remote_url', 'push_remote_url',
                 'source_branch', 'target_branch', 'release_version', 'tag')}
+    identity['source_branch'] = effective_source_branch(record)  # a rebind re-targets the approvals to one branch
     permitted = set(identity) | {'paths', 'locally_reproduced', 'verified'}
     if not set(request) <= permitted:
         raise ValueError('request contains an unapproved scope field')

@@ -93,6 +93,9 @@ def main(argv: list[str]) -> int:
     state.setdefault("releases", {})
     with open(os.environ.get("GH_E2E_LOG", os.devnull), "a", encoding="utf-8") as log:
         log.write(json.dumps(argv) + "\n")
+    if "--" in argv:  # `gh pr view <flags> -- <branch>`: present the branch where older callers put it
+        split = argv.index("--")
+        argv = argv[:2] + argv[split + 1:] + argv[2:split]
     is_api = argv[:1] == ["api"] and any(a.startswith("repos/") for a in argv[1:])
     if "--repo" not in argv and not is_api:
         print("gh stand-in: every call must pass --repo", file=sys.stderr)
