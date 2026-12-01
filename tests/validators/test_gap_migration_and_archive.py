@@ -1181,6 +1181,34 @@ def test_ledger_changed_on_a_live_branch_with_open_items_cannot_be_verified(repo
                        f"gaps.minor excluded {OLD04} still holds open items"]
 
 
+def _unrelated_branch(repo: Close, name: str) -> None:
+    """A branch sharing no history with `main`, as a history rewrite leaves behind."""
+    empty = repo.work.parent / "empty-tree"
+    empty.write_bytes(b"")
+    tree = _git(repo.work, "hash-object", "-t", "tree", "-w", str(empty))
+    root = _git(repo.work, "commit-tree", tree, "-m", "pre-rewrite history")
+    _git(repo.work, "branch", name, root)
+
+
+def test_stale_branch_with_no_shared_history_excludes_nothing(repo: Close) -> None:
+    # BG-21: `git diff develop...tip` fails with "no merge base"; that alone must not
+    # make the scope undecidable when no live work owns the branch.
+    _old_ledger(repo)
+    repo.standard("")
+    _unrelated_branch(repo, "backup/pre-rewrite")
+    repo.forge(bound=())
+    assert repo.gaps_minor() == ("unmet", ["gaps.minor open v0.4#WN-1"])
+
+
+def test_live_branch_with_no_shared_history_leaves_the_scope_undecidable(repo: Close, tmp_path: Path) -> None:
+    _old_ledger(repo)
+    repo.standard("")
+    _unrelated_branch(repo, "backup/pre-rewrite")
+    _git(repo.work, "worktree", "add", "-q", str(tmp_path / "live"), "backup/pre-rewrite")
+    repo.forge(bound=())
+    assert repo.gaps_minor() == ("cannot-verify", ["gaps.minor scope undecidable"])
+
+
 def test_ledger_of_a_minor_a_live_run_owns_is_excluded(repo: Close) -> None:
     _old_ledger(repo, "#### WN-1: Old - RESOLVED 2026-09-01\n\n", wn_open=0)
     rel = repo.plan("v0.4.1", "legacy", folder="docs/releases/v0/v0.4/plans")

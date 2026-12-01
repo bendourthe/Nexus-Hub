@@ -130,6 +130,55 @@ def test_legacy_recording_task_requires_bound_identity_and_unchanged_published_b
     assert cm.migration_gate(repo.rctx(), record, (0, 5), gap.gid, gap)[0] != "met"
 
 
+@pytest.mark.parametrize("extra_edit", [False, True])
+def test_legacy_recording_task_survives_a_superseded_mark_only(tmp_path, monkeypatch, extra_edit):
+    """BG-20: the frozen plan marked superseded later still authenticates its recording task."""
+    repo = Close(tmp_path, monkeypatch)
+    repo.write(PLAN, FROZEN_PLAN)
+    inherited = "#### DF-1 - Existing unrelated follow-up\n\n- **Reason**: existing debt.\n\n"
+    repo.write(GAPS05, ledger("v0.5", section("v0.5.2", 0, inherited)))
+    repo.commit("approved start")
+    start = repo.head()
+    repo.write(GAPS05, ledger("v0.5", section("v0.5.2", 0, inherited + ENTRY)))
+    repo.commit("record planned deferral")
+    repo.integrate()
+    repo.ship("v0.5.2")
+    record = repo.forge(bound=("v0.5#DF-2",), start_head=start)
+    marked = FROZEN_PLAN.replace("**Status**: queued\n", "**Status**: superseded\n**Superseded by**: v0.5.3\n", 1)
+    if extra_edit:
+        marked = marked.replace("# Trial\n", "# Trial (edited)\n", 1)
+    repo.write(PLAN, marked)
+    repo.commit("mark the plan superseded")
+    assert ck.plan_hash_text(marked) != ck.plan_hash_text(FROZEN_PLAN)
+    gap = next(i for i in cm.parse_ledger(repo.read(GAPS05)) if i.gid == "DF-2")
+    expected = ("unmet", "created-during-run") if extra_edit else ("met", "planned-follow-on")
+    assert cm.migration_gate(repo.rctx(), record, (0, 5), gap.gid, gap) == expected
+
+
+@pytest.mark.parametrize("twin", ["f" * 40, None])
+def test_legacy_recording_task_accepts_the_faithful_twin_of_a_rewritten_anchor(tmp_path, monkeypatch, twin):
+    """BG-22: a history rewrite moved the anchor off the target; only its single faithful twin counts."""
+    repo = Close(tmp_path, monkeypatch)
+    repo.write(PLAN, FROZEN_PLAN)
+    inherited = "#### DF-1 - Existing unrelated follow-up\n\n- **Reason**: existing debt.\n\n"
+    repo.write(GAPS05, ledger("v0.5", section("v0.5.2", 0, inherited)))
+    repo.commit("approved start")
+    start = repo.head()
+    repo.write(GAPS05, ledger("v0.5", section("v0.5.2", 0, inherited + ENTRY)))
+    repo.commit("record planned deferral")
+    repo.integrate()
+    repo.ship("v0.5.2")
+    record = repo.forge(bound=("v0.5#DF-2",), start_head=start)
+    gap = next(i for i in cm.parse_ledger(repo.read(GAPS05)) if i.gid == "DF-2")
+    ancestor, asked = cm._ancestor, []
+    monkeypatch.setattr(cm, "_ancestor", lambda rctx, older, newer: (
+        "unmet" if newer.startswith("refs/remotes/origin/") else ancestor(rctx, older, newer)))
+    monkeypatch.setattr(ck, "_faithful_twin", lambda rctx, merge, tip: (asked.append((merge, tip)), twin)[1])
+    expected = ("met", "planned-follow-on") if twin else ("unmet", "created-during-run")
+    assert cm.migration_gate(repo.rctx(), record, (0, 5), gap.gid, gap) == expected
+    assert asked and all(tip.startswith("refs/remotes/origin/") for _, tip in asked)
+
+
 def test_wrapped_provenance_cannot_hide_a_second_destination(tmp_path):
     from .test_gap_migration_and_archive import WN3, GAPS06
     source_text = ledger("v0.5", section("v0.5.2", 1, WN3))

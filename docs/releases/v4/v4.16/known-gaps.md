@@ -12,7 +12,7 @@
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 21 | 0 |
-| Bugs / regressions (BG) | 1 | 10 |
+| Bugs / regressions (BG) | 1 | 13 |
 | Warnings (WN) | 16 | 0 |
 | Missing tests / coverage gaps (MT) | 3 | 0 |
 | Quality-gate gaps (QG) | 1 | 0 |
@@ -367,6 +367,60 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+#### BG-22: A planned follow-on cannot verify once a history rewrite moves its anchor off the target branch
+
+**Source phase**: 2026-12-01 re-check of the Nexus-AI v2.16 minor record after the BG-20 fix (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-19.
+
+**Reason**: `scripts/completion_minor.py::legacy_planned_followon` requires its completion anchor to be an ancestor of the target branch. Nexus-AI rewrote `develop`, so the signed merge `b82b9747` is no longer on `origin/develop`; its faithful twin there is `ea60ee52`. BG-17 and BG-18 already accept that twin in `conditional_request` and `minor.close-pr`, but this ancestry test never received the rule, so DF-151 still read `created-during-run`.
+
+**Owner**: catalog maintainer. **Severity**: medium - a consumer's history rewrite strands a planned follow-on of a finished minor; the check guards a signed approval, so the fix reuses an existing rule only. **Status**: resolved.
+
+**Suggested next step**: when the anchor-to-target ancestry test reads `unmet`, accept the anchor's single faithful twin on the target branch, exactly as BG-18 applies it in `minor.close-pr`.
+
+**Acceptance**: the Nexus-AI v2.16 follow-on DF-151 verifies through the twin of `b82b9747`; no twin, or several, still refuses.
+
+**Resolution**: the owner chose to reuse the BG-18 rule. The anchor-to-target pair in `legacy_planned_followon` now accepts `_faithful_twin` on `unmet`; the start-to-anchor pair and every later read still use the signed anchor itself.
+
+**Proving command**: `python -m pytest -q tests/validators/test_legacy_gap_provenance.py -k faithful_twin`
+
+#### BG-21: A branch with no shared history makes the minor gap scope undecidable
+
+**Source phase**: 2026-12-01 re-check of the Nexus-AI v2.16 minor record (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-19.
+
+**Reason**: `scripts/completion_minor.py::unmerged_changes` lists each unmerged branch's changes with `git diff <integration>...<tip>` and returns None when any diff fails. After the consumer's history rewrite, 13 local branches (backups, old agent branches and a stale local `main`) share no history with `origin/develop`, so the diff failed with `no merge base`, `excluded_ledgers` returned None, and `gaps.minor` read `cannot-verify` with `scope undecidable`. The function's own rule says a stale unmerged branch excludes nothing, but it diffed before it asked whether a branch is live.
+
+**Owner**: catalog maintainer. **Severity**: medium - abandoned branches left by a history rewrite block every later minor close in that repository. **Status**: resolved.
+
+**Suggested next step**: when the diff fails, ask `git merge-base` whether the branch shares any history; record such a branch as having unknown changes, skip it when no live work owns it, and keep the scope undecidable when it is live.
+
+**Acceptance**: a stale branch with no shared history excludes nothing; the same branch checked out in a worktree still leaves the scope undecidable; any other git failure still returns None.
+
+**Resolution**: `unmerged_changes` maps a branch with no merge base to None (changes unknown), and `excluded_ledgers` skips it unless `live_branches` names it or cannot be read. On the Nexus-AI repository the scan now completes; the scope stays undecidable only because one such branch, `codex/v216-release-completion`, is still checked out in a kept agent worktree, which is the intended fail-closed result.
+
+**Proving command**: `python -m pytest -q tests/validators/test_gap_migration_and_archive.py -k no_shared_history`
+
+#### BG-20: A planned follow-on and the gap check's decline proof cannot verify once the plan is marked superseded
+
+**Source phase**: 2026-12-01 re-check of the Nexus-AI v2.16 minor record after the BG-19 fix (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-19.
+
+**Reason**: BG-19 taught `conditional_request` and `completion_anchor` to accept a frozen plan later marked superseded, but two more checks still compared the plan hash exactly. `scripts/completion_minor.py::legacy_planned_followon` returned `unmet` at once when the plan hash differed from the signed `plan_sha256`, so the v2.16 planned follow-on DF-151 (recorded by task T003 and carried to v2.17 as DF-264) read `created-during-run`. `scripts/check_plan_completion.py::evaluate` built the gap check's decline proof with the current plan hash, which `completion_anchor` then refused because it differs from the signed hash.
+
+**Owner**: catalog maintainer. **Severity**: medium - a routine superseded mark strands a finished minor's planned follow-on; the check guards a signed approval, so the fix reuses the BG-19 rule only. **Status**: resolved.
+
+**Suggested next step**: apply `frozen_plan_holds` in both places, and read the plan's tasks from the frozen text committed under the signed hash rather than from the superseded current text.
+
+**Acceptance**: the Nexus-AI v2.16 `gaps.version` item verifies; a plan with any other edit still refuses DF-151.
+
+**Resolution**: the owner chose to extend the BG-19 rule. `legacy_planned_followon` now requires `frozen_plan_holds` and, when the plan was only marked superseded, reads the frozen text found by `approved_plan_text`; `evaluate` gives the decline proof the signed hash when `frozen_plan_holds` passes and the current hash otherwise. With BG-21 and BG-22, every Nexus-AI v2.16.0 item except the task checks now reads `met`.
+
+**Proving command**: `python -m pytest -q tests/validators/test_legacy_gap_provenance.py -k superseded_mark` and `python -m pytest -q tests/validators/test_conditional_decline.py -k native_capture_archive`
 
 #### BG-19: A conditional outcome cannot verify once its plan is marked superseded
 

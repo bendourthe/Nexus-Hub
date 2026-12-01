@@ -646,6 +646,14 @@ def test_native_capture_archive_and_recheck(tmp_path, monkeypatch, technical_blo
     superseded = ck.Context(str(plan_file), ck.Budget(60))
     assert superseded.plan_hash() != archived["members"][0]["plan_sha256"]
     assert ck.conditional_status(superseded, ck.project(archived, "v0.5.2"))[0] == "met"
+    # BG-20: the gap check's decline proof carries the frozen hash, so it still verifies.
+    proofs = []
+    real_gaps = ck._gaps_status
+    monkeypatch.setattr(ck, "_gaps_status", lambda ctx, record, proof=None: (proofs.append(proof), real_gaps(ctx, record, proof))[1])
+    ck.evaluate(superseded, ck.project(archived, "v0.5.2"))
+    monkeypatch.setattr(ck, "_gaps_status", real_gaps)
+    assert len(proofs) == 1 and proofs[0][3] == archived["members"][0]["plan_sha256"]
+    assert cm.completion_anchor(ck, superseded, archived, archived["members"][0], _decline_evaluation=proofs[0]) == ("met", merge)
     assert cm.completion_anchor(ck, minor.rctx(), archived, archived["members"][0]) == ("met", merge)
     plan_file.write_text("\n".join(lines).replace("# Plan\n", "# Plan (edited)\n", 1), encoding="utf-8")
     minor.commit("edit the superseded plan")
