@@ -313,3 +313,27 @@ Ubiquitous language for Nexus-Hub design discussions, plans, and reviews. Each t
 **Avoid**: perf review list, bottleneck sweep, optimization pass
 
 **Relationships**: Case table owned by `performance-review`; always run first by `code-optimizer`, which stops for approval on review requests (plan v4.22.11). Narrower than a performance review, which also covers caching correctness and boundary conditions. Not the same as a UI hot path, which concerns perceived time.
+
+## Accepted Outcome
+
+**Definition**: The observable result the user has agreed the task must achieve, with its proving action and preserved constraints.
+
+**Avoid**: stretch target, model score, best effort
+
+**Relationships**: Required for task completion; distinct from an optional stretch outcome and governed by the existing completion contract.
+
+## Stretch Outcome
+
+**Definition**: An optional stronger result explored on the same problem axis without replacing the accepted outcome or expanding task authority.
+
+**Avoid**: new acceptance threshold, automatic scope increase, promised speedup
+
+**Relationships**: May guide exploration; failing to achieve it does not alter whether the separately accepted outcome was met.
+
+## Preserved Constraint
+
+**Definition**: A named behavior or boundary that remains true while the agent pursues the accepted or stretch outcome.
+
+**Avoid**: suggested check, optional safeguard, subjective quality score
+
+**Relationships**: Expressed in independently selected acceptance cases; cannot be weakened to claim success.
