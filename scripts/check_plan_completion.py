@@ -2443,12 +2443,33 @@ def _v415_task_target(ctx: Context, path: str, task_id: str | None,
     return corrected
 
 
+def _start_is_ancestor(ctx: Context, start: str) -> bool:
+    """True when `start` is an ancestor of HEAD, so `<start>..HEAD` means "work since the start".
+
+    A start that is not an ancestor (history rewritten or replaced) or not in the object
+    store makes that range cover most of the history, which would credit any task whose path
+    was ever touched. Such a task reads `cannot-verify`, with one plain notice per start.
+    """
+    seen = ctx.__dict__.setdefault("_start_ancestry", {})
+    if start not in seen:
+        rc, _ = _run([ctx.git, "-C", str(ctx.root), "merge-base", "--is-ancestor", start, "HEAD"], ctx.budget)
+        seen[start] = rc == 0
+        if rc != 0:
+            ctx.notices.append(
+                f"task start commit {start[:12]} is not an ancestor of HEAD or is missing locally; "
+                "tasks cannot be verified against it (the branch history was rewritten or replaced)"
+            )
+    return seen[start]
+
+
 def _task_status(ctx: Context, checked: bool, path: str, start: str | None, record: dict | None = None,
                  *, task_id: str | None = None, task_authority: V415TaskAuthority | None = None) -> str:
     if not checked or not path:
         return "unmet"
     if not start:
         return "met"
+    if not _start_is_ancestor(ctx, start):
+        return "cannot-verify"
     path = _v415_task_target(ctx, path, task_id, task_authority, record)
     # Once any member of the minor carries a signed archived identity, an archive commit
     # (any member's, or the close's) never counts as task work (contract, "Member archive").

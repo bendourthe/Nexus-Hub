@@ -654,6 +654,7 @@ FULL_WINDOWS_VALIDATORS_PR_FILES = (
     "tests/validators/test_review_grouping_coverage.py",
     "tests/validators/test_run_plan.py",
     "tests/validators/test_run_trigger_evals.py",
+    "tests/validators/test_task_status_start_ancestry.py",
 )
 
 TESTS_VALIDATORS = Group(
