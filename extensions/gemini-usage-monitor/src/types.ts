@@ -91,7 +91,8 @@ export const DEFAULT_NOTIFICATION_TIMEOUT_SECONDS = 12;
 export type ColorOption = string;
 
 /** Which usage metric the urgency thresholds are evaluated against. */
-export type ThresholdMetric = "highest" | "session" | "weekly";
+/** "highest" watches the Gemini group only; "highestAll" watches every model group. */
+export type ThresholdMetric = "highest" | "highestAll" | "session" | "weekly";
 
 /** Default hex colors matching the badge colors in the settings panel. */
 export const DEFAULT_URGENCY_COLORS = {
@@ -177,7 +178,7 @@ export function getThresholdMetric(): ThresholdMetric {
   const raw = vscode.workspace
     .getConfiguration("geminiUsage")
     .get<string>("thresholdMetric", "highest");
-  return raw === "session" || raw === "weekly" ? raw : "highest";
+  return raw === "session" || raw === "weekly" || raw === "highestAll" ? raw : "highest";
 }
 
 /**

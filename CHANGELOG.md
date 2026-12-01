@@ -40,6 +40,10 @@ For the run rebind:
 - **Boundary:** it grants no approval class, release, push, merge, spend or permission beyond the saved ones, changes neither repository nor push remote, never writes a completion stamp, ticks a task, accepts evidence or clears a blocker, and refuses a start commit it cannot place in the target branch's history.
 - **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Run rebind) and `docs/decisions/implemented/tooling/2026-12-01-plan-run-rebind.md`. The four completion scripts must be installed together; a reader without the rebind protocol reads a rebound record as tampered.
 
+### Changed
+
+- **Gemini Usage Monitor 0.1.4 alerts on Gemini models only by default.** `geminiUsage.thresholdMetric` `highest` (shown as "Highest Gemini (auto)") now takes the higher of the Gemini 5-hour and Weekly windows and ignores the Claude/GPT group, so a busy Claude/GPT quota no longer colors the status bar or drives the dashboard Recommendation. The previous behavior moved to the new value `highestAll` ("Highest, all models (auto)"). A saved `highest` follows the new meaning; pick `highestAll` to keep watching every group. The advice to switch model groups still considers every group.
+
 ### Fixed
 
 - **A task whose start commit is not an ancestor of HEAD reads `cannot-verify`, not `met`.** The completion checker counted a task when any commit in `<start_head>..HEAD` touched its path. After a history rewrite the start is no longer an ancestor, that range covers almost the whole history, and nearly every task read `met`. The checker now reports `cannot-verify` with a plain notice when the start is not an ancestor or is missing locally. An ancestor start counts exactly as before, and no other status changes.

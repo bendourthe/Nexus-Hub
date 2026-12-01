@@ -83,16 +83,20 @@ export function getActiveUrgency(data: UsageData): UrgencyLevel {
 /**
  * Select the usage metric that threshold notifications and the dashboard
  * suggestion evaluate, honoring the geminiUsage.thresholdMetric setting.
- * "highest" spans BOTH Antigravity model groups, so a Claude/GPT limit running
- * out warns too; "session" and "weekly" follow the headline Gemini group.
+ * "highest" (the default) takes the higher of the two Gemini windows and ignores
+ * the other model groups; "highestAll" spans every Antigravity model group, so a
+ * Claude/GPT limit running out warns too; "session" and "weekly" follow the
+ * headline Gemini group.
  * Shared by the toast policy (extension.ts) and the dashboard (dashboardPanel.ts)
  * so both fire from the same metric under the same conditions.
  */
 export function pickTriggerMetric(data: UsageData): TriggerMetric {
   const group = primaryGroup(data);
   switch (getThresholdMetric()) {
-    case "highest":
+    case "highestAll":
       return highest(allMetrics(data), { ...NO_DATA, group });
+    case "highest":
+      return highest(allMetrics(data).filter((m) => m.group === group), { ...NO_DATA, group });
     case "weekly":
       return { percent: data.weeklyAllModels.percent, resetsIn: data.weeklyAllModels.resetsIn, label: "Weekly", group };
     default:
