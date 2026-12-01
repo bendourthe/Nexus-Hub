@@ -1,0 +1,37 @@
+# Decision: One-plan run records can be rebound to a new session, branch and start commit
+
+Status: implemented - `record rebind` moves a schema-1 record to the capturing session, optionally to one other branch with a proven start commit, from a genuine captured decision, never deleting a record
+
+## Problem
+
+A one-plan run started in one host session and continued in another could not be carried over. `record resume` loads the record through the integrity check, so a record whose plan was edited reads `BLOCKED: record-tampered` and cannot be resumed, while `record amend-plan` (the repair for that state) requires the record's own session. The only exit was `record retire` plus a new `record create`, whose new `start_head` made 128 of 138 finished tasks read `unmet`, because a task is met only when a commit after the start touches its path. When the integration branch was later rewritten upstream and the work replayed on a new branch, the saved branch no longer existed and the saved start commit was not in the new history.
+
+## Decision
+
+`record rebind` (render, consume, `--dry-run`) is one captured decision that:
+
+- adopts the record into the session that captured the paste, through the existing continuation machinery, and appends one `rebinds` entry signed under `nexus-native-rebind-v1`;
+- verifies the signature and the signed histories but not the plan hash, so the plan amendment can follow from the new session;
+- optionally re-targets the saved push, merge and cleanup approvals to one other branch that is checked out, named explicitly, not protected and not claimed by another live run, in the same repository and push remote;
+- maps the signed start commit onto the current history only with an exact-tree proof anchored on the live remote tip of the target branch (latest match wins), re-verified on every check, with `--replay-of` adding exact per-commit replay evidence;
+- revives a retired record from a copy, refusing completed sources, the same run live or completed elsewhere, and a newer record owned by another session.
+
+Approvals, nonce, creation time, cleanup scope, blockers, pause, plan amendments and the signed start commit are never rewritten. A rebind never writes `completed`, marks a task, accepts evidence or clears a blocker. The mapped start changes only where task credit starts counting; a start that cannot be verified makes ticked tasks read `cannot-verify`.
+
+## Alternatives considered
+
+- **Retire and create again.** Already possible, and the cause of the problem: the new start head discards the credit of work done before it.
+- **Let `resume` load a tampered record.** Widens the one command that clears a pause and would adopt a record whose plan binding is broken without a separate, visible decision.
+- **Rewrite `approvals.source_branch` and `start_head` in place.** Both are inside the signed payload, so the original authority and its baseline would be lost; an append-only history keeps both.
+- **Trust a start commit the owner names.** A named commit is only as good as the owner's attention; the exact-tree proof ties it to the signed baseline and to reviewed history.
+- **A proof over only the task paths' content.** Rejected by the maintainer for this change: other files may differ, so equivalence would not hold.
+- **Move the retired record back (revive in place).** Loses the evidence that it was retired and lets one record exist in two states; copying keeps the original byte for byte.
+- **Default to the checked-out branch.** A session-only adoption from the wrong checkout would silently change the branch; the branch change is opt-in.
+
+## Consequences
+
+- A helper without the rebind protocol reads a rebound record as `record-tampered` (fails closed), so the four completion scripts must be installed together.
+- The proof is as strong as the external protection of the target branch, which the contract treats as a verified repository setting.
+- When an upstream rewrite changed file content, no automatic proof exists and the rebind refuses with `rebind-start-unproven`.
+- The new branch is protected from cleanup while the run is live, but is not added to the saved cleanup scope.
+- The pre-existing over-credit for a start that is not an ancestor was fixed separately (task checks read `cannot-verify`).

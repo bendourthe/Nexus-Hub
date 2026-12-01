@@ -579,6 +579,8 @@ CHECKPOINT_PROTOCOL = 1
 PLAN_AMENDMENT_PROTOCOL = 1
 PLAN_REPAIR_ACTIONS = ("amend-plan", "resolve-legacy-blocker")
 PLAN_CLASS_ACTION = "add-plan-class"
+REBIND_PROTOCOL = 1
+PLAN_REBIND_ACTION = "rebind"
 AUTHORITY_BRIDGE_PROTOCOL = 1
 AUTHORITY_BRIDGE_FIELDS = ("v415_authority_format", "v415_authority_receipts", "v415_publication_operations")
 
@@ -678,6 +680,12 @@ def _hmac_payload(record: dict) -> dict:
             raise MinorConflict("plan-amendment-consumer-incompatible")
         payload["plan_amendment_domain"] = "nexus-native-plan-amendment-v1"
         payload["plan_amendments"] = record["plan_amendments"]
+    if "rebinds" in record:
+        if (record.get("schema") != SCHEMA or any(getattr(module, "REBIND_PROTOCOL", None) != REBIND_PROTOCOL
+                                                  for module in (_minor_module(), approval_binding, approval_page))):
+            raise MinorConflict("rebind-consumer-incompatible")
+        payload["rebind_domain"] = "nexus-native-rebind-v1"
+        payload["rebinds"] = record["rebinds"]
     if "member_checkpoint_reconciliations" in record:
         payload["member_checkpoint_domain"] = "nexus-v4159-member-checkpoint-v1"
         payload["member_checkpoint_reconciliations"] = record["member_checkpoint_reconciliations"]
@@ -879,14 +887,19 @@ def _replace_record(tmp: Path, path: Path) -> None:
     os.replace(tmp, path)
 
 
-def _write_record(path: Path, record: dict) -> None:
+def _write_record(path: Path, record: dict, *, lineage: dict | None = None) -> None:
+    """Write a record. `lineage` is the record this one derives from when it is not the file at `path` (a rebind copy)."""
     minor = record.get('schema') == SCHEMA_MINOR and record.get('scope') == 'minor'
     if not minor:
-        if path.is_file():
-            try:
-                previous = json.loads(path.read_bytes())
-            except (OSError, ValueError):
-                previous = None
+        if lineage is not None or path.is_file():
+            if lineage is not None:
+                previous = lineage
+            else:
+                try:
+                    previous = json.loads(path.read_bytes())
+                except (OSError, ValueError):
+                    previous = None
+            _check_rebind_write(previous or {}, record)
             approval_binding.check_continuation_write(_runs_dir(), previous or {}, record)
             _check_plan_owner_write(previous or {}, record, path)
             _check_plan_amendment_write(previous or {}, record)
@@ -1109,6 +1122,9 @@ def _load_schema1(
     if "plan_amendments" in record and not _minor_module().plan_amendments_valid(sys.modules[__name__], ctx, record):
         state.forced = tampered
         return state
+    if ("rebinds" in record or _minor_module().has_rebind_continuation(record)) and not _minor_module().rebinds_valid(sys.modules[__name__], ctx, record):
+        state.forced = tampered
+        return state
     # No expiry: an approval holds until its run completes or the user retires it
     # (completion contract, "Run record lifetime"), however long the run takes.
     state.record = record
@@ -1119,6 +1135,41 @@ def _load_schema1(
     if open_blockers:
         state.forced = (f"BLOCKED: {open_blockers[0]['category']}", EXIT_BLOCKED)
     return state
+
+
+def effective_source_branch(record: dict | None) -> str | None:
+    """The branch the run's approvals apply to: the last rebind's branch, else the approved one."""
+    record = record or {}
+    for entry in reversed(record.get("rebinds") or []):
+        if isinstance(entry, dict) and isinstance(entry.get("source_branch"), str) and entry["source_branch"]:
+            return entry["source_branch"]
+    return (record.get("approvals") or {}).get("source_branch")
+
+
+def run_start(ctx: RepoContext, record: dict | None) -> tuple[str | None, str | None]:
+    """(start commit tasks count from, problem). A rebound run counts from its mapped start commit.
+
+    The mapped commit is checked again on every call: it must exist, be an ancestor of HEAD and
+    still have the recorded tree. Otherwise the problem is set and no task may read `met`.
+    """
+    record = record or {}
+    start = record.get("start_head")
+    mapped = next((e["start"] for e in reversed(record.get("rebinds") or [])
+                   if isinstance(e, dict) and isinstance(e.get("start"), dict)), None)
+    if mapped is None:
+        return start, None
+    commit = mapped.get("mapped")
+    git = [ctx.git, "-C", str(ctx.root)]
+    if (not isinstance(commit, str) or _run([*git, "cat-file", "-e", commit + "^{commit}"], ctx.budget)[0] != 0
+            or _run([*git, "merge-base", "--is-ancestor", commit, "HEAD"], ctx.budget)[0] != 0):
+        problem = True
+    else:
+        rc, tree = _run([*git, "rev-parse", "--verify", "-q", commit + "^{tree}"], ctx.budget)
+        problem = rc != 0 or tree.strip() != mapped.get("start_tree")
+    if problem:
+        ctx.notices.append("the rebound start commit is no longer part of this branch or has changed; tasks cannot be verified against it")
+        return start, "rebind-start-unverifiable"
+    return commit, None
 
 
 def _semver_key(value: object) -> tuple[int, int, int] | None:
@@ -1240,7 +1291,7 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
     """Return ([(predicate id, status)], deferred item count)."""
     results: list[tuple[str, str]] = []
     approvals = (record or {}).get("approvals", {})
-    start = (record or {}).get("start_head")
+    start, start_problem = run_start(ctx, record)
     disposition, outcome = conditional_status(ctx, record)
     if disposition != "n/a":
         results.append(("release.disposition", disposition))
@@ -1250,8 +1301,9 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
         t027 = tid == "T027" and not checked and _minor_module().t027_task_deferred(
             sys.modules[__name__], ctx, record)
         t027_deferred = t027_deferred or t027
-        results.append((f"task.{tid}", "deferred" if t027 else "met" if checked and skipped else _task_status(
-            ctx, checked, path, start, record, task_id=tid, task_authority=task_authority)))
+        results.append((f"task.{tid}", "deferred" if t027 else "met" if checked and skipped else (
+            ("cannot-verify" if checked and path else "unmet") if start_problem else _task_status(
+                ctx, checked, path, start, record, task_id=tid, task_authority=task_authority))))
     # A dependent local proof uses this evaluation's fresh outcome directly.
     # The token is never stored on the record, context, or across evaluate calls.
     if outcome is None:
@@ -1270,7 +1322,7 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
     results.append(("tests.evidence", _tests_status(ctx, evidence, start)))
     results.append(("approval.remote", _approved_remote_status(ctx, record)))
     repo = approvals.get("repo") or ctx.default_repo
-    branch = approvals.get("source_branch") or f"feat/{ctx.version}-{ctx.slug}"
+    branch = effective_source_branch(record) or f"feat/{ctx.version}-{ctx.slug}"
     target = approvals.get("target_branch") or "develop"
     results.append(("integration.merged", _pr_merged(ctx, repo, branch)))
     results.append(("integration.checks", _pr_checks(ctx, repo, branch, target, start)))
@@ -1347,7 +1399,7 @@ def _approved_remote_status(ctx: RepoContext, record: dict | None) -> str:
     expected_url = approvals.get("push_remote_url")
     if not expected_url or ctx.push_remote_url != expected_url:
         return "unmet"
-    branch = str(approvals.get("source_branch") or f"feat/{ctx.version}-{ctx.slug}")
+    branch = str(effective_source_branch(record) or f"feat/{ctx.version}-{ctx.slug}")
     # v4.13.5 WN-2 and WN-3: the push must go to origin, over a route no override
     # can redirect, to a host resolved with the ssh git itself runs.
     status, pushed_repo, reason = repo_host.verify_push_route(
@@ -1512,7 +1564,7 @@ def conditional_request(ctx: Context, record: dict, request: object) -> dict:
     approvals = record.get("approvals") or {}
     if _approved_remote_status(ctx, record) != "met":
         raise ValueError("conditional outcome remote cannot be verified")
-    repo, branch = approvals.get("repo"), approvals.get("source_branch")
+    repo, branch = approvals.get("repo"), effective_source_branch(record)
     target, tag = approvals.get("target_branch") or "develop", approvals.get("tag") or ctx.version
     # Every query stays fresh; only independent I/O overlaps within the shared budget.
     queries = (
@@ -3102,7 +3154,7 @@ def cmd_score(args: argparse.Namespace) -> int:
     head = ctx._git_out("rev-parse", "HEAD") or "-"
     approvals = (state.record or {}).get("approvals", {})
     repo = approvals.get("repo") or ctx.default_repo
-    branch = approvals.get("source_branch") or f"feat/{ctx.version}-{ctx.slug}"
+    branch = effective_source_branch(state.record) or f"feat/{ctx.version}-{ctx.slug}"
     runs = _gh_json(
         ctx,
         repo,
@@ -3366,6 +3418,13 @@ def plan_owner_results(ctx: Context, record: dict, issued: list[dict]) -> list[d
                         and approval_binding.consumed_capture_valid(_runs_dir(), capture, pending['rendered_at'])):
                     evidence = entry
                     break
+        elif pending.get('action') == PLAN_REBIND_ACTION:
+            for entry in record.get('continuations', []):
+                if (entry.get('page') == page and entry.get('round_nonce') == pending.get('nonce')
+                        and entry.get('to_session') == pending.get('session')
+                        and approval_binding.consumed_capture_valid(_runs_dir(), entry.get('capture'), pending['rendered_at'])):
+                    evidence = entry
+                    break
         elif pending.get('action') == PLAN_CLASS_ACTION:
             for entry in record.get('approvals', {}).get('classes', []):
                 added = entry.get('added') if isinstance(entry, dict) else None
@@ -3436,6 +3495,28 @@ def _check_plan_owner_write(previous: dict, record: dict, path: Path) -> None:
         raise ValueError('native plan owner result lacks its exact consumed round')
 
 
+def _check_rebind_write(previous: dict, record: dict) -> None:
+    """Keep the signed rebind history an ordered prefix that grows by one entry with one new continuation."""
+    old, new = previous.get("rebinds", []), record.get("rebinds", [])
+    if (not isinstance(old, list) or not isinstance(new, list) or new[:len(old)] != old
+            or len(new) not in (len(old), len(old) + 1)):
+        raise MinorConflict("rebind-history-removed")
+    if len(new) == len(old) + 1:
+        grown = len(record.get("continuations", [])) == len(previous.get("continuations", [])) + 1
+        if not grown or new[-1].get("continuation_index") != len(record["continuations"]) - 1:
+            raise MinorConflict("rebind-continuation-missing")
+        for name in ("approvals", "nonce", "created", "start_head", "plan_sha256", "blockers", "pause", "plan_amendments", "repo"):
+            if record.get(name) != previous.get(name) and not (name == "approvals" and _approvals_only_gained_decisions(previous, record)):
+                raise MinorConflict("rebind-changed-saved-state")
+
+
+def _approvals_only_gained_decisions(previous: dict, record: dict) -> bool:
+    """A rebind may only append the native transcript decision a Codex capture retains."""
+    old, new = dict(previous.get("approvals") or {}), dict(record.get("approvals") or {})
+    old_rows, new_rows = old.pop("transcript_decisions", []), new.pop("transcript_decisions", [])
+    return old == new and isinstance(old_rows, list) and isinstance(new_rows, list) and new_rows[:len(old_rows)] == old_rows
+
+
 def _check_plan_amendment_write(previous: dict, record: dict) -> None:
     """Keep the signed plan amendment history an ordered prefix that only grows by one entry."""
     old = previous.get("plan_amendments", [])
@@ -3469,8 +3550,14 @@ def _action_page(ctx: Context, record: dict, action: str, blocker: int | None) -
     return page
 
 
-def _round_key(ctx: Context) -> str:
-    """One approval round per record: a newer render replaces the older one."""
+def _round_key(ctx: Context, action: str | None = None) -> str:
+    """One approval round per record: a newer render replaces the older one.
+
+    A rebind round is keyed by the plan's current key, not by whichever file exists now,
+    because the same decision may move a newer record at that key aside.
+    """
+    if action == PLAN_REBIND_ACTION:
+        return ctx.record_paths()[0].stem
     return ctx.record_path().stem
 
 
@@ -3486,7 +3573,7 @@ def _consume(
     try:
         pending, bound = approval_binding.consume(
             _runs_dir(),
-            _round_key(ctx),
+            _round_key(ctx, action),
             _secret(create=False),
             action=action,
             live_page=page,
@@ -3625,6 +3712,10 @@ def cmd_record_render(args: argparse.Namespace) -> int:
     if _scoped(args):
         _single_class(args)
         return _minor_module().cmd_record_render(sys.modules[__name__], args)
+    if (args.action == PLAN_REBIND_ACTION) and _scoped(args):
+        raise Malformed("--action rebind applies to one plan, not --minor")
+    if args.action != PLAN_REBIND_ACTION and any(getattr(args, n, None) for n in ("source", "branch", "replay_of", "map_start")):
+        raise Malformed("--source, --branch, --replay-of and --map-start require --action rebind")
     if args.action in ("add-class", PLAN_CLASS_ACTION):
         args.action = PLAN_CLASS_ACTION
     elif getattr(args, "added_class", None) is not None:
@@ -3670,6 +3761,11 @@ def cmd_record_render(args: argparse.Namespace) -> int:
         if page is None:
             print("no live run record to retire for this plan", file=sys.stderr)
             return EXIT_MALFORMED
+    elif args.action == PLAN_REBIND_ACTION:
+        found = _minor_module().rebind_render_page(sys.modules[__name__], ctx, args)
+        if isinstance(found, int):
+            return found
+        page, display = found
     elif args.action == PLAN_CLASS_ACTION:
         found = _minor_module().plan_class_render_page(sys.modules[__name__], ctx, args)
         if isinstance(found, int):
@@ -3694,7 +3790,7 @@ def cmd_record_render(args: argparse.Namespace) -> int:
     try:
         pending = approval_binding.render(
             _runs_dir(),
-            _round_key(ctx),
+            _round_key(ctx, args.action),
             _secret(create=True) or b"",
             action=args.action,
             scope=ctx.version,
@@ -4412,6 +4508,10 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--blocker", type=int, help="open blocker index (answer, resolve-legacy-blocker)")
     render.add_argument("--evidence", action="append", help="with resolve-legacy-blocker: one repository evidence file (repeatable)")
     render.add_argument("--class", dest="added_class", action="append", help="with add-class: the class to add (one for a minor; repeat for a one-plan run: carry-gaps, archive-minor, minor-close-pr)")
+    render.add_argument("--source", help="with rebind: the run record file name to move (see the candidate list a refusal prints)")
+    render.add_argument("--branch", help="with rebind: re-target the run to this checked-out branch")
+    render.add_argument("--replay-of", dest="replay_of", help="with rebind: also prove the new commits replay this old branch tip exactly")
+    render.add_argument("--map-start", dest="map_start", action="store_true", help="with rebind: map the start commit even when the branch is unchanged")
     render.add_argument("--member", help="with --minor: the member version for the selected member action")
     render.add_argument("--merge", help="with --minor supplement-scope: the exact reviewed merge")
     render.add_argument("--outputs", help="with --minor permit-outputs: exact write_paths JSON file")
@@ -4471,6 +4571,16 @@ def build_parser() -> argparse.ArgumentParser:
     amend_plan.add_argument("--session", required=True)
     amend_plan.add_argument("--text", help="when given, must equal the captured decision")
     amend_plan.set_defaults(func=lambda args: _minor_module().cmd_record_amend_plan(sys.modules[__name__], args))
+    rebind = record.add_parser("rebind", help="move a one-plan run record to this session (and optionally a new branch and start commit) from a genuine decision")
+    rebind.add_argument("plan")
+    rebind.add_argument("--session", required=True, help="session id, or 'auto' to bind whichever session captures the paste")
+    rebind.add_argument("--source", help="the run record file name to move (live or retired)")
+    rebind.add_argument("--branch", help="re-target the run to this checked-out branch")
+    rebind.add_argument("--replay-of", dest="replay_of", help="also prove the new commits replay this old branch tip exactly")
+    rebind.add_argument("--map-start", dest="map_start", action="store_true", help="map the start commit even when the branch is unchanged")
+    rebind.add_argument("--text", help="when given, must equal the captured decision")
+    rebind.add_argument("--dry-run", dest="dry_run", action="store_true", help="print what would change; consume nothing and write nothing")
+    rebind.set_defaults(func=lambda args: _minor_module().cmd_record_rebind(sys.modules[__name__], args))
     plan_diff = record.add_parser("plan-diff", help="read-only: show what amend-plan would ask to approve for one plan")
     plan_diff.add_argument("plan")
     plan_diff.add_argument("--session", required=True)

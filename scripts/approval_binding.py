@@ -903,6 +903,7 @@ def _transcript_round_reusable(runs: Path, key: str, secret: bytes, pending: dic
 CHECKPOINT_PROTOCOL = 1
 AUTHORITY_BRIDGE_PROTOCOL = 1
 PLAN_AMENDMENT_PROTOCOL = 1
+REBIND_PROTOCOL = 1
 
 
 def capture_context_valid(context: object, session: str | None = None, prompt_sha256: str | None = None) -> bool:
@@ -1944,7 +1945,7 @@ def continuation_history_valid(record: dict) -> bool:
                 'page', 'round_nonce', 'capture', 'rendered_at'}
                 or not all(isinstance(entry[name], str) and entry[name] for name in ('from_session', 'to_session'))
                 or entry['record_nonce'] != record.get('nonce')
-                or not isinstance(entry['page'], dict) or entry['page'].get('action') != 'resume'
+                or not isinstance(entry['page'], dict) or entry['page'].get('action') not in ('resume', 'rebind')
                 or entry['page'].get('record_nonce') != record.get('nonce')
                 or not re.fullmatch(r'[0-9a-f]{32}', str(entry['round_nonce']))
                 or not capture_context_valid(entry['capture'], entry['to_session'])
@@ -1960,7 +1961,7 @@ def continuation_history_valid(record: dict) -> bool:
         seen.add(identity)
         if context['origin'] == 'codex-host-transcript':
             proof = context['transcript_proof']
-            if (proof['action'] != 'resume' or proof['round_nonce'] != entry['round_nonce']
+            if (proof['action'] != entry['page']['action'] or proof['round_nonce'] != entry['round_nonce']
                     or proof['page_sha256'] != hashlib.sha256(canonical(entry['page'])).hexdigest()
                     or proof['rendered_at'] != entry['rendered_at']):
                 return False

@@ -12240,6 +12240,8 @@ def _plan_repair_record(ck: ModuleType, ctx, session: str) -> dict:
         raise PlanRepairRefusal("plan-repair-plan-completed")
     if "plan_amendments" in record and not plan_amendments_valid(ck, ctx, record):
         raise PlanRecordTampered
+    if ("rebinds" in record or has_rebind_continuation(record)) and not rebinds_valid(ck, ctx, record):
+        raise PlanRecordTampered
     return record
 
 
@@ -12536,6 +12538,598 @@ def cmd_record_add_plan_class(ck: ModuleType, args: argparse.Namespace) -> int:
         return ck._blocked("record-tampered")
     print(f"ADDED {', '.join(names)} plan {ctx.version}")
     return 0
+
+
+# --------------------------------------------------------------------------- run rebind
+#
+# `record rebind` moves a one-plan run record to the session that genuinely captured the
+# rendered decision and, when the owner asks, to a new source branch with a mapped start
+# commit. It keeps every approval, blocker, pause, plan amendment, nonce, creation time and
+# cleanup scope as saved, appends one signed `rebinds` entry plus one `continuations` entry,
+# and never deletes a record (completion contract, "Run rebind").
+
+REBIND_PROTOCOL = 1
+PLAN_REBIND_ACTION = "rebind"
+REBIND_MAX_ENTRIES = 32
+REBIND_SCAN_CAP = 200_000
+REBIND_REPLAY_CAP = 5_000
+_COMMIT_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
+_RETIRED_STAMP_RE = re.compile(r"^[0-9a-f]{64}\.(\d{9,12})\.[0-9a-f]{16}\.json\Z")
+_REBIND_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,200}\.json\Z")
+_BRANCH_NAME_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}\Z")
+_REF_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._/@-]{0,199}\Z")
+_REBIND_KINDS = ("session", "branch", "start", "branch+start")
+_REBIND_PROTECTED_BRANCHES = frozenset({"main", "master", "develop", "trunk"})
+_REBIND_ENTRY_FIELDS = {
+    "index", "at", "kind", "continuation_index", "page_sha256", "from_session", "to_session",
+    "source_branch", "from_source_branch", "start", "source", "displaced", "moved", "replay",
+}
+_REBIND_START_FIELDS = {"original", "mapped", "proof", "start_tree", "anchor_branch", "anchor_tip", "candidates"}
+_REBIND_PAGE_START_FIELDS = _REBIND_START_FIELDS - {"anchor_tip"}
+
+
+class RebindRefusal(Exception):
+    """A rebind that must not proceed, reported as a fixed reason id."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _rb_git(ctx, *args: str) -> tuple[int, str]:
+    return ctx.run([ctx.git, "-C", str(ctx.root), *args])
+
+
+def _rb_commit(ctx, spec: str) -> str | None:
+    rc, out = _rb_git(ctx, "rev-parse", "--verify", "-q", spec + "^{commit}")
+    if rc == -1:
+        raise RebindRefusal("rebind-proof-unavailable")
+    out = out.strip()
+    return out if rc == 0 and _COMMIT_RE.match(out) else None
+
+
+def _rb_tree(ctx, commit: str) -> str:
+    rc, out = _rb_git(ctx, "rev-parse", "--verify", "-q", commit + "^{tree}")
+    if rc != 0 or not _COMMIT_RE.match(out.strip()):
+        raise RebindRefusal("rebind-proof-unavailable")
+    return out.strip()
+
+
+def _rb_is_ancestor(ctx, older: str, newer: str) -> bool:
+    rc, _ = _rb_git(ctx, "merge-base", "--is-ancestor", older, newer)
+    if rc == -1:
+        raise RebindRefusal("rebind-proof-unavailable")
+    return rc == 0
+
+
+def _rb_target(record: dict) -> str:
+    target = (record.get("approvals") or {}).get("target_branch") or "develop"
+    if not isinstance(target, str) or not _BRANCH_NAME_RE.match(target):
+        raise RebindRefusal("rebind-target-invalid")
+    return target
+
+
+def _rb_remote_tip(ctx, target: str) -> str:
+    """The live remote tip of the protected target branch, required in the local object store."""
+    rc, out = _rb_git(ctx, "ls-remote", "origin", f"refs/heads/{target}")
+    tip = None
+    if rc == 0:
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == f"refs/heads/{target}" and _COMMIT_RE.match(parts[0]):
+                tip = parts[0]
+                break
+    if tip is None:
+        raise RebindRefusal("rebind-anchor-unavailable")
+    if _rb_commit(ctx, tip) is None:
+        raise RebindRefusal("rebind-anchor-not-fetched")
+    return tip
+
+
+def _rb_chain(ctx, *range_args: str) -> list[dict]:
+    """Commits of a range, oldest first, with parents and raw per-commit file changes."""
+    rc, out = _rb_git(ctx, "log", "--reverse", "--topo-order", "--no-renames", "--raw", "-r",
+                      "--format=commit %H %P", *range_args)
+    if rc != 0:
+        raise RebindRefusal("rebind-proof-unavailable")
+    rows: list[dict] = []
+    for line in out.splitlines():
+        if line.startswith("commit "):
+            parts = line.split()
+            rows.append({"id": parts[1], "parents": parts[2:], "raw": []})
+            if len(rows) > REBIND_REPLAY_CAP + 1:
+                raise RebindRefusal("rebind-replay-too-large")
+        elif line.startswith(":") and rows:
+            rows[-1]["raw"].append(line)
+    return rows
+
+
+def _rb_replay(ctx, start: str, mapped: str, head: str, replay_of: str) -> dict:
+    """Exact per-commit replay evidence: the old commits after `start` against the new ones after `mapped`."""
+    old = _rb_commit(ctx, replay_of)
+    if old is None:
+        raise RebindRefusal("rebind-replay-unavailable")
+    if not _rb_is_ancestor(ctx, start, old):
+        raise RebindRefusal("rebind-replay-mismatch")
+    old_rows = _rb_chain(ctx, f"{start}..{old}")
+    previous = start
+    for row in old_rows:
+        if row["parents"] != [previous]:
+            raise RebindRefusal("rebind-replay-nonlinear")
+        previous = row["id"]
+    new_rows = _rb_chain(ctx, "--ancestry-path", f"{mapped}..{head}")
+    if len(new_rows) < len(old_rows):
+        raise RebindRefusal("rebind-replay-mismatch")
+    previous = mapped
+    for old_row, new_row in zip(old_rows, new_rows):
+        if new_row["parents"] != [previous]:
+            raise RebindRefusal("rebind-replay-nonlinear")
+        if new_row["raw"] != old_row["raw"]:
+            raise RebindRefusal("rebind-replay-mismatch")
+        previous = new_row["id"]
+    return {"old_tip": old, "commits": len(old_rows), "final_tree_equal": _rb_tree(ctx, old) == _rb_tree(ctx, previous)}
+
+
+def rebind_start_proof(ctx, record: dict, replay_of: str | None) -> tuple[dict, dict | None]:
+    """Map the signed start commit onto the current history, or refuse; see "Run rebind" in the contract.
+
+    The mapped commit has exactly the signed start's tree and is an ancestor of HEAD and of the
+    remote tip of the target branch. The latest such commit wins, which can only credit fewer tasks.
+    """
+    start = record.get("start_head")
+    if not isinstance(start, str) or not _COMMIT_RE.match(start):
+        raise RebindRefusal("rebind-start-invalid")
+    rc, out = _rb_git(ctx, "rev-parse", "--is-shallow-repository")
+    if rc != 0:
+        raise RebindRefusal("rebind-proof-unavailable")
+    if out.strip() == "true":
+        raise RebindRefusal("rebind-shallow-repository")
+    head = _rb_commit(ctx, "HEAD")
+    if head is None:
+        raise RebindRefusal("rebind-proof-unavailable")
+    target = _rb_target(record)
+    have_start = _rb_commit(ctx, start) is not None
+    if have_start and _rb_is_ancestor(ctx, start, head):
+        proof = {"original": start, "mapped": start, "proof": "identity", "start_tree": _rb_tree(ctx, start),
+                 "anchor_branch": target, "anchor_tip": None, "candidates": 1}
+    else:
+        if not have_start:
+            raise RebindRefusal("rebind-start-unavailable")
+        tree = _rb_tree(ctx, start)
+        tip = _rb_remote_tip(ctx, target)
+        rc, out = _rb_git(ctx, "merge-base", "--all", head, tip)
+        bases = out.split()
+        if rc != 0 or not bases:
+            raise RebindRefusal("rebind-unrelated-history")
+        rc, out = _rb_git(ctx, "log", "--format=%H %T", "--topo-order", f"--max-count={REBIND_SCAN_CAP + 1}", *bases)
+        if rc != 0:
+            raise RebindRefusal("rebind-proof-unavailable")
+        rows = [line.split() for line in out.splitlines() if line.strip()]
+        if len(rows) > REBIND_SCAN_CAP:
+            raise RebindRefusal("rebind-history-too-large")
+        found = [row[0] for row in rows if len(row) == 2 and row[1] == tree]
+        if not found:
+            raise RebindRefusal("rebind-start-unproven")
+        mapped = found[0]
+        if not _rb_is_ancestor(ctx, mapped, head) or _rb_tree(ctx, mapped) != tree:
+            raise RebindRefusal("rebind-start-unproven")
+        proof = {"original": start, "mapped": mapped, "proof": "equal-tree", "start_tree": tree,
+                 "anchor_branch": target, "anchor_tip": tip, "candidates": len(found)}
+    replay = _rb_replay(ctx, start, proof["mapped"], head, replay_of) if replay_of else None
+    return proof, replay
+
+
+def _rb_head_branch(ctx) -> str | None:
+    rc, out = _rb_git(ctx, "symbolic-ref", "--short", "-q", "HEAD")
+    if rc == -1:
+        raise RebindRefusal("rebind-proof-unavailable")
+    return out.strip() or None if rc == 0 else None
+
+
+def _rb_names(value: object, key: str, out: set[str]) -> None:
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _rb_names(v, k, out)
+    elif isinstance(value, list):
+        for v in value:
+            _rb_names(v, key, out)
+    elif isinstance(value, str) and key == "source_branch" and value:
+        out.add(value)
+
+
+def _rb_effective_branch(record: dict) -> str | None:
+    for entry in reversed(record.get("rebinds") or []):
+        if isinstance(entry, dict) and isinstance(entry.get("source_branch"), str) and entry["source_branch"]:
+            return entry["source_branch"]
+    return (record.get("approvals") or {}).get("source_branch")
+
+
+def _rb_check_branch(ck: ModuleType, ctx, record: dict, branch: str, exempt: set[str]) -> None:
+    """A branch change re-targets the saved approvals, so it is held to tight limits."""
+    approvals = record.get("approvals") or {}
+    if not _BRANCH_NAME_RE.match(branch) or _rb_head_branch(ctx) != branch:
+        raise RebindRefusal("rebind-branch-not-checked-out")
+    protected = _REBIND_PROTECTED_BRANCHES | {_rb_target(record)}
+    protected |= {name for name in (approvals.get("tag"), approvals.get("release_version")) if isinstance(name, str)}
+    rc, _ = _rb_git(ctx, "show-ref", "--verify", "-q", f"refs/tags/{branch}")
+    if branch in protected or rc == 0:
+        raise RebindRefusal("rebind-branch-protected")
+    runs = ck._runs_dir()
+    for path in sorted(runs.glob("*.json")) if runs.is_dir() else []:
+        if path.name.endswith(".gate.json") or str(path.resolve()) in exempt:
+            continue
+        try:
+            other = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(other, dict) or other.get("completed"):
+            continue
+        names: set[str] = set()
+        _rb_names(other, "", names)
+        if branch in names:
+            raise RebindRefusal("rebind-branch-claimed")
+
+
+@dataclass
+class _RebindCandidate:
+    kind: str
+    path: Path
+    record: dict
+    raw: bytes
+
+    def completed(self) -> bool:
+        return bool(self.record.get("completed"))
+
+
+def _rb_candidates(ck: ModuleType, ctx) -> list[_RebindCandidate]:
+    """Every schema-1 record of this plan and repository, live or retired, wherever its key points."""
+    runs = ck._runs_dir()
+    rels = {ctx.rel, *ck.archived_plan_origins(ctx.rel)}
+    found: list[_RebindCandidate] = []
+    for kind, directory in (("live", runs), ("retired", runs / "retired")):
+        if not directory.is_dir() or ck._private_reparse(directory):
+            continue
+        for path in sorted(directory.glob("*.json")):
+            if path.name.endswith(".gate.json") or path.is_symlink():
+                continue
+            try:
+                raw = path.read_bytes()
+                record = json.loads(raw)
+            except (OSError, ValueError, UnicodeDecodeError):
+                continue
+            if (isinstance(record, dict) and record.get("schema") == ck.SCHEMA and record.get("plan") in rels
+                    and str(record.get("repo") or "").lower() == ctx.key_repo.lower()):
+                found.append(_RebindCandidate(kind, path, record, raw))
+    return found
+
+
+def _rb_signed(ck: ModuleType, ctx, record: dict) -> bool:
+    key = ck._secret(create=False)
+    if key is None:
+        return False
+    try:
+        if not hmac.compare_digest(str(record.get("approvals_hmac", "")), ck._sign(
+                record, key, minor_protocol=ck.MINOR_AMENDMENT_PROTOCOL, execution_protocol=ck.MINOR_EXECUTION_PROTOCOL)):
+            return False
+        if "plan_amendments" in record and not plan_amendments_valid(ck, ctx, record):
+            return False
+        return ("rebinds" not in record and not has_rebind_continuation(record)) or rebinds_valid(ck, ctx, record)
+    except ObservationUnavailable as exc:
+        raise RebindRefusal("rebind-proof-unavailable") from exc
+    except (ck.Malformed, ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+
+def _rb_listing(ck: ModuleType, ctx, candidates: list[_RebindCandidate]) -> None:
+    for cand in candidates:
+        print("candidate {} {} session {} nonce {} completed {} signed {}".format(
+            cand.kind, cand.path.name, str(cand.record.get("session_id", ""))[:8], str(cand.record.get("nonce", ""))[:8],
+            "yes" if cand.completed() else "no", "yes" if _rb_signed(ck, ctx, cand.record) else "no"))
+
+
+def _rb_select(ck: ModuleType, ctx, candidates: list[_RebindCandidate], name: str | None) -> _RebindCandidate:
+    if name is not None:
+        if not _REBIND_NAME_RE.match(name):
+            raise RebindRefusal("rebind-source-missing")
+        chosen = [c for c in candidates if c.path.name == name]
+    else:
+        chosen = [c for c in candidates if c.kind == "live"]
+    if len(chosen) == 1:
+        return chosen[0]
+    if candidates:
+        _rb_listing(ck, ctx, candidates)
+    raise RebindRefusal("rebind-source-ambiguous" if candidates and (name is None or len(chosen) > 1) else "rebind-source-missing")
+
+
+def _rb_nonce_conflicts(ck: ModuleType, cand: _RebindCandidate, candidates: list[_RebindCandidate]) -> None:
+    for other in candidates:
+        if other.path == cand.path or other.record.get("nonce") != cand.record.get("nonce"):
+            continue
+        if other.completed():
+            raise RebindRefusal("rebind-nonce-completed")
+        if other.kind == "live":
+            raise RebindRefusal("rebind-nonce-live-elsewhere")
+
+
+def _rb_target_plan(ck: ModuleType, ctx, cand: _RebindCandidate, session: str) -> tuple[Path, dict | None]:
+    """Where the new record goes, and the newer record there that the same decision moves aside."""
+    target = ctx.record_paths()[0]
+    if not target.exists() or target.resolve() == cand.path.resolve():
+        return target, None
+    try:
+        raw = target.read_bytes()
+        occupant = json.loads(raw)
+    except (OSError, ValueError, UnicodeDecodeError):
+        raise RebindRefusal("rebind-target-occupied") from None
+    if not isinstance(occupant, dict) or occupant.get("schema") != ck.SCHEMA:
+        raise RebindRefusal("rebind-target-occupied")
+    if ck.lock_live(target):
+        raise RebindRefusal("rebind-source-locked")
+    if not occupant.get("completed"):
+        if session == "auto":
+            raise RebindRefusal("rebind-session-required")
+        if occupant.get("session_id") != session:
+            raise RebindRefusal("rebind-target-occupied")
+    return target, {"path": target, "nonce": str(occupant.get("nonce", "")), "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+def _rb_prepare(ck: ModuleType, ctx, args: argparse.Namespace) -> dict:
+    session = args.session
+    candidates = _rb_candidates(ck, ctx)
+    cand = _rb_select(ck, ctx, candidates, getattr(args, "source", None))
+    record = cand.record
+    if not _rb_signed(ck, ctx, record):
+        raise PlanRecordTampered
+    if cand.completed():
+        raise RebindRefusal("rebind-source-completed")
+    approvals = record.get("approvals")
+    if (not isinstance(approvals, dict) or approvals.get("push_remote_url") != ctx.push_remote_url
+            or str(approvals.get("repo") or "").lower() != ctx.key_repo.lower()):
+        raise RebindRefusal("rebind-remote-mismatch")
+    if ck.lock_live(cand.path):
+        raise RebindRefusal("rebind-source-locked")
+    _rb_nonce_conflicts(ck, cand, candidates)
+    target, displaced = _rb_target_plan(ck, ctx, cand, session)
+    effective = _rb_effective_branch(record)
+    requested = getattr(args, "branch", None)
+    branch_to = requested if requested else effective
+    exempt = {str(cand.path.resolve())} | ({str(displaced["path"].resolve())} if displaced else set())
+    if requested and requested != effective:
+        _rb_check_branch(ck, ctx, record, requested, exempt)
+    replay_of = getattr(args, "replay_of", None)
+    if replay_of is not None and not _REF_NAME_RE.match(replay_of):
+        raise RebindRefusal("rebind-replay-unavailable")
+    start = replay = None
+    if (requested and requested != effective) or replay_of or getattr(args, "map_start", False):
+        start, replay = rebind_start_proof(ctx, record, replay_of)
+    page = {
+        "action": PLAN_REBIND_ACTION,
+        "scope": {"kind": "plan", "version": ctx.version, "plan": ctx.rel},
+        "record_nonce": str(record.get("nonce", "")),
+        "record_sha256": _record_state_sha256(record),
+        "rebind_index": len(record.get("rebinds", [])),
+        "from_session": str(record.get("session_id", "")),
+        "source": {"kind": cand.kind, "file": cand.path.name,
+                   **({"sha256": hashlib.sha256(cand.raw).hexdigest(),
+                       "retired_at": int(m.group(1)) if (m := _RETIRED_STAMP_RE.match(cand.path.name)) else None}
+                      if cand.kind == "retired" else {})},
+        "displaces": {"nonce": displaced["nonce"], "sha256": displaced["sha256"]} if displaced else None,
+        "repo": str(approvals.get("repo")),
+        "push_remote_url": str(approvals.get("push_remote_url")),
+        "classes": _record_classes(record),
+        "branch": {"from": str(effective or ""), "to": str(branch_to or ""), "target": _rb_target(record)},
+        "start": {k: v for k, v in start.items() if k != "anchor_tip"} if start else None,
+        "replay": replay,
+        "plan_state": {"matches_current": bool(ctx.plan_hash_matches(record.get("plan_sha256")))},
+        "moved": {"repo_root": {"from": str(record.get("repo_root", "")), "to": str(ctx.root)},
+                  "plan": {"from": str(record.get("plan", "")), "to": ctx.rel}},
+    }
+    return {"cand": cand, "record": record, "page": page, "target": target, "displaced": displaced,
+            "start": start, "replay": replay, "branch_to": branch_to, "effective": effective}
+
+
+def rebind_render_page(ck: ModuleType, ctx, args: argparse.Namespace) -> tuple[dict, None] | int:
+    """The bound page for one `record render --action rebind`."""
+    try:
+        return _rb_prepare(ck, ctx, args)["page"], None
+    except RebindRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+
+
+def _rb_preview(ctx, prep: dict) -> list[str]:
+    page, cand, record = prep["page"], prep["cand"], prep["record"]
+    start, replay = prep["start"], prep["replay"]
+    lines = [
+        f"rebind-preview {ctx.rel}",
+        "source {} {} sha256 {} nonce {} verified yes".format(
+            cand.kind, cand.path.name, hashlib.sha256(cand.raw).hexdigest()[:12], str(record.get("nonce", ""))[:8]),
+        f"session {str(record.get('session_id', ''))[:12]} -> <the session that captures the paste>",
+        (f"branch {prep['effective']} -> {prep['branch_to']}" if prep["branch_to"] != prep["effective"]
+         else f"branch unchanged ({prep['effective']})"),
+    ]
+    if start is None:
+        lines.append("start unchanged (not mapped)")
+    else:
+        lines.append("start {} -> {} proof {} candidates {} anchor {}{}".format(
+            start["original"][:12], start["mapped"][:12], start["proof"], start["candidates"], start["anchor_branch"],
+            f"@{start['anchor_tip'][:12]}" if start["anchor_tip"] else ""))
+    if replay is not None:
+        lines.append("replay {} commits identical, final trees {}".format(
+            replay["commits"], "equal" if replay["final_tree_equal"] else "differ"))
+    displaced = prep["displaced"]
+    lines.append("displaces " + (f"{displaced['nonce'][:8]} sha256 {displaced['sha256'][:12]} (moved to the retired folder)" if displaced else "none"))
+    for name in ("repo_root", "plan"):
+        move = page["moved"][name]
+        lines.append(f"unsigned-move {name} {move['from']} -> {move['to']}")
+    lines.append("plan-state matches-current " + ("yes" if page["plan_state"]["matches_current"] else "no (run record amend-plan after the rebind)"))
+    lines.append("source-file " + ("kept in place (never moved or deleted)" if cand.kind == "retired" else
+                                   "kept (moved to the retired folder if its path differs from the target)"))
+    lines.append("unchanged approvals nonce created cleanup blockers pause plan_amendments start_head")
+    lines.append("DRY RUN: nothing written")
+    return lines
+
+
+def _rb_verify_written(ck: ModuleType, ctx, path: Path) -> bool:
+    record = ck.read_record(ctx, path)
+    return isinstance(record, dict) and _rb_signed(ck, ctx, record)
+
+
+def cmd_record_rebind(ck: ModuleType, args: argparse.Namespace) -> int:
+    """Consume one genuine decision; write the rebound record, never deleting any record."""
+    ctx = ck.Context(args.plan, ck.Budget(ck.BUDGET_SECONDS))
+    try:
+        prep = _rb_prepare(ck, ctx, args)
+    except RebindRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+    if args.dry_run:
+        for line in _rb_preview(ctx, prep):
+            print(line)
+        return 0
+    page, record, cand, displaced = prep["page"], prep["record"], prep["cand"], prep["displaced"]
+    consumed = ck._consume(ctx, PLAN_REBIND_ACTION, page, args.session, args.text, None)
+    if isinstance(consumed, int):
+        return consumed
+    pending, session = consumed
+    if displaced is not None and not json.loads(displaced["path"].read_bytes()).get("completed") and \
+            json.loads(displaced["path"].read_bytes()).get("session_id") != session:
+        return ck._refused("rebind-target-occupied")
+    new = copy.deepcopy(record)
+    approval_binding.append_continuation(new, pending, session, retain_hook=True)
+    continuation_index = len(new["continuations"]) - 1
+    start = prep["start"]
+    branch_changed = prep["branch_to"] != prep["effective"]
+    start_changed = bool(start) and start["mapped"] != start["original"]
+    new["session_id"] = session
+    new["repo_root"], new["worktree"], new["plan"] = str(ctx.root), str(ctx.root), ctx.rel
+    new["remote_url"] = ctx.remote_url
+    entry = {
+        "index": len(record.get("rebinds", [])),
+        "at": ck._now(),
+        "kind": ("branch+start" if branch_changed and start_changed else "branch" if branch_changed
+                 else "start" if start_changed else "session"),
+        "continuation_index": continuation_index,
+        "page_sha256": hashlib.sha256(approval_binding.canonical(pending["page"])).hexdigest(),
+        "from_session": str(record.get("session_id", "")),
+        "to_session": session,
+        "source_branch": str(prep["branch_to"] or ""),
+        "from_source_branch": str(prep["effective"] or ""),
+        "start": start,
+        "source": page["source"],
+        "displaced": page["displaces"],
+        "moved": page["moved"],
+        "replay": prep["replay"],
+    }
+    new.setdefault("rebinds", []).append(entry)
+    approval_binding.retain_transcript_decision(new, pending)
+    new["approvals_hmac"] = ck._sign(new, ck._secret(create=False) or b"",
+                                      minor_protocol=ck.MINOR_AMENDMENT_PROTOCOL, execution_protocol=ck.MINOR_EXECUTION_PROTOCOL)
+    if displaced is not None:
+        ck._retire(displaced["path"])
+    ck._write_record(prep["target"], new, lineage=record)
+    if not _rb_verify_written(ck, ctx, prep["target"]):
+        print("rebind written but the record does not verify", file=sys.stderr)
+        return ck._blocked("record-tampered")
+    if cand.kind == "live" and cand.path.resolve() != prep["target"].resolve():
+        ck._retire(cand.path)
+    print(f"REBOUND plan {ctx.version} session {entry['from_session'][:12]} -> {session[:12]} kind {entry['kind']}")
+    return 0
+
+
+def _rb_hex(value: object, pattern: re.Pattern = _COMMIT_RE) -> bool:
+    return isinstance(value, str) and bool(pattern.match(value))
+
+
+def _rb_start_valid(start: object, record: dict, *, page_form: bool) -> bool:
+    fields = _REBIND_PAGE_START_FIELDS if page_form else _REBIND_START_FIELDS
+    if not isinstance(start, dict) or set(start) != fields:
+        return False
+    if (start["original"] != record.get("start_head") or not _rb_hex(start["mapped"]) or not _rb_hex(start["start_tree"])
+            or start["proof"] not in ("identity", "equal-tree") or not isinstance(start["anchor_branch"], str)
+            or type(start["candidates"]) is not int or start["candidates"] < 1):
+        return False
+    if page_form:
+        return True
+    tip = start["anchor_tip"]
+    return (tip is None and start["proof"] == "identity" and start["mapped"] == start["original"]) or (
+        _rb_hex(tip) and start["proof"] == "equal-tree")
+
+
+def has_rebind_continuation(record: dict) -> bool:
+    """True when a continuation carries a rebind page, so a `rebinds` history must exist and verify."""
+    return any(isinstance(c, dict) and isinstance(c.get("page"), dict) and c["page"].get("action") == PLAN_REBIND_ACTION
+               for c in record.get("continuations") or [])
+
+
+def rebinds_valid(ck: ModuleType, ctx, record: dict) -> bool:
+    """Structural check of the whole rebind chain; the environment is checked separately on each load."""
+    entries, conts = record.get("rebinds"), record.get("continuations")
+    if (not isinstance(entries, list) or not entries or len(entries) > REBIND_MAX_ENTRIES
+            or not isinstance(conts, list) or not conts):
+        return False
+    branch = (record.get("approvals") or {}).get("source_branch")
+    previous_to, previous_index = None, -1
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict) or set(entry) != _REBIND_ENTRY_FIELDS or entry["index"] != index:
+            return False
+        position = entry["continuation_index"]
+        if type(position) is not int or not previous_index < position < len(conts):
+            return False
+        cont = conts[position]
+        page = cont.get("page") if isinstance(cont, dict) else None
+        if (not isinstance(page, dict) or page.get("action") != PLAN_REBIND_ACTION
+                or hashlib.sha256(approval_binding.canonical(page)).hexdigest() != entry["page_sha256"]
+                or cont.get("from_session") != entry["from_session"] or cont.get("to_session") != entry["to_session"]
+                or page.get("record_nonce") != record.get("nonce") or page.get("rebind_index") != index
+                or not isinstance(page.get("scope"), dict) or page["scope"].get("kind") != "plan"
+                or (previous_to is not None and entry["from_session"] != previous_to)):
+            return False
+        page_branch = page.get("branch")
+        if (not isinstance(page_branch, dict) or entry["from_source_branch"] != branch or page_branch.get("from") != branch
+                or entry["source_branch"] != page_branch.get("to") or not entry["source_branch"]):
+            return False
+        start = entry["start"]
+        if (start is None) != (page.get("start") is None):
+            return False
+        if start is not None:
+            if not _rb_start_valid(start, record, page_form=False) or not _rb_start_valid(page["start"], record, page_form=True):
+                return False
+            if any(start[name] != page["start"][name] for name in _REBIND_PAGE_START_FIELDS):
+                return False
+        replay = entry["replay"]
+        if replay != page.get("replay") or (replay is not None and (
+                not isinstance(replay, dict) or set(replay) != {"old_tip", "commits", "final_tree_equal"}
+                or not _rb_hex(replay["old_tip"]) or type(replay["commits"]) is not int or replay["commits"] < 0
+                or type(replay["final_tree_equal"]) is not bool or start is None)):
+            return False
+        source = entry["source"]
+        if (source != page.get("source") or not isinstance(source, dict) or source.get("kind") not in ("live", "retired")
+                or not isinstance(source.get("file"), str) or not _REBIND_NAME_RE.match(source["file"])
+                or (source["kind"] == "retired" and not _rb_hex(source.get("sha256"), re.compile(r"^[0-9a-f]{64}\Z")))):
+            return False
+        displaced = entry["displaced"]
+        if displaced != page.get("displaces") or (displaced is not None and (
+                not isinstance(displaced, dict) or set(displaced) != {"nonce", "sha256"}
+                or not isinstance(displaced["nonce"], str) or not _rb_hex(displaced["sha256"], re.compile(r"^[0-9a-f]{64}\Z")))):
+            return False
+        moved = entry["moved"]
+        if (moved != page.get("moved") or not isinstance(moved, dict) or set(moved) != {"repo_root", "plan"}
+                or any(not isinstance(row, dict) or set(row) != {"from", "to"} or not all(isinstance(v, str) for v in row.values())
+                       for row in moved.values())):
+            return False
+        branch_changed = entry["source_branch"] != entry["from_source_branch"]
+        start_changed = start is not None and start["mapped"] != start["original"]
+        expected = ("branch+start" if branch_changed and start_changed else "branch" if branch_changed
+                    else "start" if start_changed else "session")
+        if entry["kind"] != expected or entry["kind"] not in _REBIND_KINDS:
+            return False
+        branch, previous_to, previous_index = entry["source_branch"], entry["to_session"], position
+    rebind_positions = {i for i, cont in enumerate(conts) if isinstance(cont, dict)
+                        and isinstance(cont.get("page"), dict) and cont["page"].get("action") == PLAN_REBIND_ACTION}
+    return rebind_positions == {entry["continuation_index"] for entry in entries} and previous_to == record.get("session_id")
 
 
 def _printable(text: str) -> str:

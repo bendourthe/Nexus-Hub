@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A one-plan run record can be rebound to a new session, branch and start commit.** `record render --action rebind <plan> --session ID [--source NAME] [--branch NAME] [--replay-of REF]` prints the line the owner pastes; `record rebind` then moves the record to the capturing session, optionally re-targets its approvals to one checked-out branch, and maps the signed start commit onto the current history only with an exact-tree proof anchored on the remote target branch, so work replayed after an upstream history rewrite still counts against the original start. It works on a record whose plan was edited (so `record amend-plan` can follow from the new session) and can revive a retired record from a copy. Nothing is deleted and no approval, nonce, blocker, pause or cleanup scope changes. `--dry-run` prints exactly what would change.
 - **An existing one-plan run can gain the closing approvals it was created without.** `record render --action add-class <plan> --session ID --class carry-gaps --class archive-minor --class minor-close-pr` and `record add-class <plan> ...` append exactly those classes (any non-empty subset of the three; `minor-close-pr` needs `archive-minor`) to a live schema-1 run record after one genuine captured owner answer. Earlier approvals, accepted plan amendments, blockers and history keep their bytes, and the record is signed again. Before this, such a run refused `carry` and the archive with `approval-not-covered`, and no native route could add the classes.
 
 - **A global Antigravity install keeps agent-edited files out of the tab bar.** When an Antigravity IDE profile already exists (`Antigravity IDE` or the legacy `Antigravity` directory under the OS user-data root), the adapter merges `"antigravity.autoOpenFiles": false` and `"workbench.editor.enablePreview": true` into its `User/settings.json`. The merge is seed-if-absent, keeps comments, other keys and formatting, writes UTF-8 without a BOM atomically, and leaves an unparseable file untouched with a report line. An explicit opposite value is kept with one hint naming the key and the overwrite command; `--overwrite` (also used by `repair`) replaces it. The editor's own directory is never created. Evidence is recorded in `docs/policy/platform-defaults-levers.md` (2026-11-30).
@@ -30,6 +31,14 @@ For the closing-class round:
 - **Disable or rollback:** decline the round and nothing changes; an added class cannot be removed by hand, so use `record retire` and a new run only if it was approved by mistake.
 - **Boundary:** it grants no release, push, merge, spend, CI or security change, deferred gap, named security carry or plan edit; unknown or held classes and completed, tampered, other-session or plan-edited records are refused.
 - **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Standalone closing classes) and `docs/decisions/proposed/tooling/2026-12-01-standalone-closing-classes-for-one-plan-runs.md`.
+
+For the run rebind:
+
+- **Activation:** explicit and owner-approved only: `record rebind <plan> --session ID --dry-run` first, then `record render --action rebind ...`, the owner pastes the displayed line as a whole message in the capturing session, then `record rebind ... --text LINE`.
+- **Validation:** `python -m pytest tests/validators/test_plan_rebind.py -q`.
+- **Disable or rollback:** decline the round and nothing changes; after a rebind, `record retire` moves the rebound record to the retired folder, where the original retired record is also still kept.
+- **Boundary:** it grants no approval class, release, push, merge, spend or permission beyond the saved ones, changes neither repository nor push remote, never writes a completion stamp, ticks a task, accepts evidence or clears a blocker, and refuses a start commit it cannot place in the target branch's history.
+- **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Run rebind) and `docs/decisions/implemented/tooling/2026-12-01-plan-run-rebind.md`. The four completion scripts must be installed together; a reader without the rebind protocol reads a rebound record as tampered.
 
 ### Fixed
 
