@@ -21,7 +21,6 @@ import pytest
 
 from .test_check_plan_completion import (  # noqa: F401
     PLAN_REL,
-    Fixture,
     _build,
     _git,
     _isolated_git_config,

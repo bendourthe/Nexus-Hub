@@ -17,8 +17,6 @@ from .test_check_plan_completion import (  # noqa: F401
     CHECKER,
     PLAN,
     PLAN_REL,
-    SESSION,
-    Fixture,
     _build,
     _git,
     _isolated_git_config,

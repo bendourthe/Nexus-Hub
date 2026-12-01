@@ -12561,7 +12561,6 @@ _REBIND_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,200}\.json\Z")
 _BRANCH_NAME_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}\Z")
 _REF_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._/@-]{0,199}\Z")
 _REBIND_KINDS = ("session", "branch", "start", "branch+start")
-_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 REBIND_CANDIDATE_CAP = 64
 _REBIND_PROTECTED_BRANCHES = frozenset({"main", "master", "develop", "trunk"})
 _REBIND_ENTRY_FIELDS = {
