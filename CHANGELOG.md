@@ -43,6 +43,7 @@ For the run rebind:
 ### Changed
 
 - **Gemini Usage Monitor 0.1.4 alerts on Gemini models only by default.** `geminiUsage.thresholdMetric` `highest` (shown as "Highest Gemini (auto)") now takes the higher of the Gemini 5-hour and Weekly windows and ignores the Claude/GPT group, so a busy Claude/GPT quota no longer colors the status bar or drives the dashboard Recommendation. The previous behavior moved to the new value `highestAll` ("Highest, all models (auto)"). A saved `highest` follows the new meaning; pick `highestAll` to keep watching every group. The advice to switch model groups still considers every group.
+- **Cursor Usage Monitor 0.1.4 alerts on the Cursor Models pool by default.** The default `cursorUsage.alertMetric` is now `cursorModels`, so the Other Models (Claude, GPT and other outside models) pool no longer colors the status bar or raises alerts unless chosen. The all-pools option is still available as `highest`, now labeled "Highest, all models". A value already saved in settings is kept.
 
 ### Fixed
 

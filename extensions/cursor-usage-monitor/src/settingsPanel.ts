@@ -12,7 +12,7 @@ export interface SettingsDraft {
 
 export const SETTINGS_DEFAULTS: SettingsDraft = {
   refreshInterval: 10,
-  alertMetric: "highest",
+  alertMetric: "cursorModels",
   thresholds: { ...DEFAULT_THRESHOLDS },
   compactStatusBar: false
 };
@@ -256,7 +256,7 @@ export function renderSettings(
       <fieldset>
         <legend>Refresh and display</legend>
         <label for="refresh">Refresh interval (minutes)<input id="refresh" type="number" min="1" max="120" value="${values.refreshInterval}"></label>
-        <label for="metric">Apply thresholds to<select id="metric">${option("highest", "Highest (automatic)")}${option("cursorModels", "Cursor Models")}${option("otherModels", "Other Models")}</select></label>
+        <label for="metric">Apply thresholds to<select id="metric">${option("highest", "Highest, all models (automatic)")}${option("cursorModels", "Cursor Models")}${option("otherModels", "Other Models")}</select></label>
         <label class="checkbox" for="compact"><input id="compact" type="checkbox"${values.compactStatusBar ? " checked" : ""}>Compact status bar</label>
       </fieldset>
       <fieldset>
