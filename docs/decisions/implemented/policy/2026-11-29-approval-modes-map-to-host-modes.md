@@ -14,6 +14,7 @@ After a reinstall the maintainer chose Manual and saw no change in a new Claude 
 - A write the vendor documents but Nexus-Hub has not observed is admitted with `admission_basis: "vendor-documented"`. The live check stays a maintainer step.
 - `claudeCode.allowDangerouslySkipPermissions` stays a user choice and is never written.
 - Tools with no documented file key (Cursor IDE, Antigravity IDE, Codex IDE) are listed as known gaps and re-checked at each release.
+- Maintainer decisions 2026-11-30: v4.15.10 ships with new-conversation support only. Open-conversation switching for Claude Code and Codex moves to v4.15.14 (DF-112), which also makes Codex new chats follow the mode through the `setAgentMode` bridge (DF-109) and switches Claude Code Plan-mode conversations too, disclosed in the confirmation window.
 
 ## Alternatives considered
 

@@ -4480,13 +4480,23 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
 
-**Target**: v4.16 (Codex IDE access-picker bridge, maintainer decision 2026-11-30). It would be a native-UI patch of the Codex extension, like the existing effort and Refresh patch. Until then the panel tells the user to pick that mode themselves in Codex.
+**Target**: v4.15.14 (open-conversation switching and Codex new chats via the `setAgentMode` bridge, maintainer decision 2026-11-30). It would be a native-UI patch of the Codex extension, like the existing effort and Refresh patch: the Codex `setAgentMode` setter changes the persisted picker atom, so new chats follow the mode. Until then the panel tells the user to pick that mode themselves in Codex.
 
 **Observed 2026-11-30 (maintainer, not agent-run)**: after the mode mapping was installed (`89488eb0e`), new Codex chats in VS Code stayed on "Full access" in Manual and in Auto although `~/.codex/config.toml` held the Manual and Auto values and `show` reported Codex CLI in effect. The IDE picker does not follow `config.toml`.
 
 **Reason**: official OpenAI documentation (fetched 2026-11-29) lists eight `chatgpt.*` keys for the IDE, none about approvals, sandbox or access, and the installed extension manifest (26.1120.50957) has the same eight. The page says the CLI and the IDE share configuration layers but not whether `approval_policy` or `sandbox_mode` sets the IDE picker, or whether a remembered picker choice overrides config. The agent-approvals page documents defaults by folder type only. The Approval mode therefore does nothing for Codex in VS Code, and the panel and `set` output say so (catalog row `codex-vscode.access_picker`, not settable). The Codex CLI `approval_policy` write is unchanged.
 
 **Suggested next step**: re-check the IDE configuration page and the extension manifest at each release through `platform-contract-verification`; add a write only when OpenAI documents a key, with a Proof Record from a fresh IDE session. Re-checked 2026-11-29 for the mode mapping: no change, the Codex CLI keys are written and the IDE picker stays not settable.
+
+#### DF-112: A mode change never reaches conversations that are already open
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the approval mode sets the mode of NEW Claude Code and Codex conversations only; the vendors change a running session's mode only through their own UI or an in-process call, which the approval mode does not make. Maintainer decision 2026-11-30: v4.15.10 ships with new-conversation support, and switching open conversations moves to v4.15.14.
+
+**Target**: v4.15.14. It also makes Codex new chats follow the mode (DF-109) and switches Claude Code Plan-mode conversations too; the confirmation window will disclose that Plan-mode conversations are switched.
 
 #### DF-110: Cursor IDE run modes have no documented file key
 

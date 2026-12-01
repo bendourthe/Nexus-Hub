@@ -32,6 +32,19 @@ The handbook does not describe the fresh-install default. That behavior is docum
 
 No handbook source, model, composition, generated output or rendered evidence changes. Only the input digests of the three changed files are refreshed, with this record as the content review. The build and rendered receipts stay valid because the handbook output digest is unchanged.
 
+## Second delta: per-tool mode mapping
+
+After the first review, `scripts/nexus_hub_cli.py` changed again. The read-only handbook check reported `distribution: stale evidence -- inputs: scripts/nexus_hub_cli.py`.
+
+| Input | From | To |
+|---|---|---|
+| `scripts/nexus_hub_cli.py` | e8496c2ac5d6abfff2db4cdd146ea3092672ca54579ee6269e3c3fdb15772057 | 2ddab8d7b913a89a1f8ec68bb00b00f2672a8d8492487c96a555400f6e99bd8d |
+
+- `nexus-hub settings show` and `settings set` accept `--editor-state <json>`, a small object of editor setting keys that the panel read, because the command line cannot read VS Code settings. `show --json` adds `tools` and `mismatches` to the `approvals` object. The help text lists the Cursor CLI and Antigravity CLI as `--tool` values.
+- Claim review: the handbook says nothing about the `settings` subcommand arguments or the `approvals` object. "Both installers also distribute nexus_process.py beside native commands" and the other claims named in the first review are unchanged, because the installers did not change in this step. No sentence in the handbook becomes false.
+
+No handbook source, model, composition, generated output or rendered evidence changes. Only the digest of this one input is refreshed, with this section as the content review.
+
 ## Guide Citations
 
 `guides/website/nexus-hub-guide.html` cites installer lines in `data-src` attributes, 47 of them. The installer edits moved lines, so every citation was remapped through a line-exact diff of each installer on `develop` against this branch (difflib matching blocks, no offset guessed). 17 citations changed. Every remapped citation points at a line whose text is identical to the line it cited before, and no cited line sat in a changed region.

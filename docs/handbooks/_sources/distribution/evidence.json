@@ -8,7 +8,7 @@
       "scripts/installer.ps1": "7cad74d1d96857cbf23685447170fca7f9e62bf258d1085892cb398042d85ad8",
       "scripts/installer.sh": "46f3ca7707af54b3d579f51061519ed5794058be2f5e9c426a06f1db44965a6a",
       "scripts/lib/integrations/runner.py": "ccaace954cc159155e97a31ed44c14a6f55c31daa913d968581afd18c02b0cb8",
-      "scripts/nexus_hub_cli.py": "e8496c2ac5d6abfff2db4cdd146ea3092672ca54579ee6269e3c3fdb15772057",
+      "scripts/nexus_hub_cli.py": "2ddab8d7b913a89a1f8ec68bb00b00f2672a8d8492487c96a555400f6e99bd8d",
       "catalog/hooks/usage-guard.py": "2ba753a44b1e19f1e2e919eeef0cac329f9a080dc79268abc0a965433e2f468c",
       "scripts/lib/integrations/claude.py": "be317356bf253d11c54d731bea38687380b65ce29567b3890053200b8f1e1eb5",
       "scripts/lib/integrations/_catalog_adapters.py": "d1ddd0148b512c9140e9e0e556ba623739364493be589e29533cf19eea12548b",
@@ -37,7 +37,7 @@
     "content": {
       "status": "pass",
       "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.10-handbooks/distribution-claim-review-v41510-approval-modes.md",
-      "evidence_sha256": "5bb12bf6fdf612cd855c08b8de51c72ed66faaa55f0b122f1a6ca55b53d766bc"
+      "evidence_sha256": "f9fc3da5190c8dc90cbcd8561443df62fe6b0d62584a4956f31369f15bfc0cae"
     },
     "build": {
       "status": "pass",
