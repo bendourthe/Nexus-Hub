@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -61,14 +62,30 @@ def _rebind(fx: Fixture, session: str = NEW, *extra: str):
     return fx.run("record", "rebind", PLAN_REL, "--session", session, "--text", line, *extra)
 
 
+ANCHOR_SEAM = Path(__file__).resolve().parents[1] / "fixtures" / "anchor_seam"
+APPROVED_URL = "https://github.com/acme/demo.git"
+
+
+def _install_anchor(fx: Fixture, remote: Path | None = None) -> Path:
+    """Answer the anchor lookup for the approved push URL from a local bare repository (see the seam)."""
+    log = fx.tmp / "anchor.log"
+    existing = [p for p in fx.env.get("PYTHONPATH", "").split(os.pathsep) if p]
+    fx.env.update(
+        PYTHONPATH=os.pathsep.join([str(ANCHOR_SEAM), *existing]),
+        NEXUS_TEST_ANCHOR_REMOTE=str(remote or fx.remote),
+        NEXUS_TEST_SCRIPTS_DIR=str(Path(__file__).resolve().parents[2] / "scripts"),
+        NEXUS_TEST_ANCHOR_LOG=str(log),
+    )
+    return log
+
+
 def _publish_develop(fx: Fixture, commit: str | None) -> None:
-    """Move the protected target branch of the approved repository (the hosting stand-in answers for it)."""
+    """Move the protected target branch of the approved repository."""
     if commit is None:
-        fx.state["refs"] = {}
+        _git(fx.work, "push", "-q", str(fx.remote), ":refs/heads/develop")
     else:
         _git(fx.work, "push", "-q", "-f", str(fx.remote), f"{commit}:refs/heads/develop")
-        fx.state["refs"] = {"develop": commit}
-    fx.save_state()
+    _install_anchor(fx)
 
 
 def _replayed(fx: Fixture) -> dict:

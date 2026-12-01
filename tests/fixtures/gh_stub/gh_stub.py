@@ -123,12 +123,6 @@ def _api(state: dict, endpoint: str, fields: dict[str, str]) -> int:
     params = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()} | fields
     if len(parts) == 3:
         print(json.dumps({"default_branch": state.get("default_branch", "main")}))
-    elif parts[3:6] == ["git", "ref", "heads"]:
-        tip = (state.get("refs") or {}).get("/".join(parts[6:]))
-        if tip is None:
-            print("Not Found (HTTP 404)", file=sys.stderr)
-            return 1
-        print(json.dumps({"object": {"sha": tip, "type": "commit"}}))
     elif parts[3:] == ["branches"]:
         print(json.dumps([{"name": n, "protected": True} for n in state.get("protected", [])]))
     elif parts[3:] == ["activity"]:

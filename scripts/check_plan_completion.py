@@ -1145,8 +1145,7 @@ def _signed_start_exclusion(ctx: RepoContext, record: dict | None, start: str | 
     signed = (record or {}).get("start_head")
     if problem or not (record or {}).get("rebinds") or not isinstance(signed, str) or signed == start:
         return None
-    rc, _ = _run([ctx.git, "-C", str(ctx.root), "cat-file", "-e", signed + "^{commit}"], ctx.budget)
-    return signed if rc == 0 else None
+    return signed  # run_start already proved it exists locally
 
 
 def run_start(ctx: RepoContext, record: dict | None) -> tuple[str | None, str | None]:
@@ -1169,6 +1168,11 @@ def run_start(ctx: RepoContext, record: dict | None) -> tuple[str | None, str | 
     else:
         rc, tree = _run([*git, "rev-parse", "--verify", "-q", commit + "^{tree}"], ctx.budget)
         problem = rc != 0 or tree.strip() != mapped.get("start_tree")
+        signed = record.get("start_head")
+        if not problem and signed != commit:
+            # The mapping only counts work after the signed start's own history; without that
+            # history the exclusion cannot be applied, so nothing may read met.
+            problem = not isinstance(signed, str) or _run([*git, "cat-file", "-e", signed + "^{commit}"], ctx.budget)[0] != 0
     if problem:
         ctx.notices.append("the rebound start commit is no longer part of this branch or has changed; tasks cannot be verified against it")
         return start, "rebind-start-unverifiable"

@@ -1212,7 +1212,14 @@ def _rebind_page(data: dict, paste: PasteSet) -> str:
     where.append("The source is " + ("paused" if state["paused"] else "not paused")
                  + f" and has {count} open blocker" + ("" if count == 1 else "s") + ". A rebind changes neither.")
     if state["newer_record"]:
+        newer = state.get("newer_state")
+        if (not isinstance(newer, dict) or type(newer.get("completed")) is not bool or type(newer.get("paused")) is not bool
+                or type(newer.get("open_blockers")) is not int):
+            raise PageError("the rebind page needs the newer record's completed, paused and blocker state")
+        count = newer["open_blockers"]
         where.append("A newer record for this plan exists. Check that this is the run you mean to continue.")
+        where.append("The newer record is " + ("completed" if newer["completed"] else "not completed") + ", is "
+                     + ("paused" if newer["paused"] else "not paused") + f" and has {count} open blocker" + ("" if count == 1 else "s") + ".")
     if displaces is not None:
         if not isinstance(displaces, dict) or not isinstance(displaces.get("nonce"), str):
             raise PageError("the displaced record must name its run")

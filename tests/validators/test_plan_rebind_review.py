@@ -30,6 +30,10 @@ from .test_plan_rebind import (
     _rebind,
     _rebound,
     _record,
+    _publish_develop,
+    _install_anchor,
+    APPROVED_URL,
+    _preds,
     _replayed,
     _retire_and_recreate,
     _retired_original,
@@ -88,23 +92,69 @@ def test_m1_an_unrebound_record_still_authorizes_its_approved_branch(run, monkey
 
 def test_m2_a_redirected_fetch_url_cannot_supply_the_anchor(run):
     shape = _replayed(run)
-    forged_tree = _git(run.work, "rev-parse", f"{shape['start']}^{{tree}}")
-    forged = _git(run.work, "commit-tree", forged_tree, "-m", "forged baseline")
+    forged = _git(run.work, "commit-tree", _git(run.work, "rev-parse", f"{shape['start']}^{{tree}}"), "-m", "forged baseline")
     evil = run.tmp / "evil.git"
     _git(run.tmp, "init", "--bare", "-q", str(evil))
     _git(run.work, "push", "-q", str(evil), f"{forged}:refs/heads/develop")
-    _git(run.work, "remote", "set-url", "origin", str(evil))  # fetch URL points at an attacker repository
-    run.state["refs"] = {}  # the approved repository has no answer for develop
-    run.save_state()
-    assert _reason(_render(run, "--branch", "codex/replayed")) == "rebind-anchor-unavailable"
-    run.state["refs"] = {"develop": shape["rewritten"]}
-    run.save_state()
+    _git(run.work, "remote", "set-url", "origin", str(evil))  # the fetch URL points at an attacker repository
+    log = _install_anchor(run)
     line = run.paste(NEW, "--action", "rebind", "--branch", "codex/replayed")
     done = run.run("record", "rebind", PLAN_REL, "--session", NEW, "--text", line, "--branch", "codex/replayed")
     assert done.returncode == 0, done.stdout + done.stderr
     mapped = _record(run)["rebinds"][0]["start"]
-    assert mapped["mapped"] == shape["rewritten"] and mapped["anchor_tip"] == shape["rewritten"]
-    assert mapped["mapped"] != forged
+    assert mapped["mapped"] == shape["rewritten"] and mapped["mapped"] != forged
+    asked = {json.loads(row)["url"] for row in log.read_text(encoding="utf-8").splitlines()}
+    assert asked == {APPROVED_URL}  # only the signed push URL was queried
+
+
+def test_n1_an_anchor_repository_without_the_target_branch_is_refused(run):
+    _replayed(run)
+    empty = run.tmp / "empty.git"
+    _git(run.tmp, "init", "--bare", "-q", str(empty))
+    _install_anchor(run, empty)
+    assert _reason(_render(run, "--branch", "codex/replayed")) == "rebind-anchor-unavailable"
+
+
+def test_n1_the_anchor_does_not_depend_on_gh(run):
+    _replayed(run)
+    run.state["fail"] = True  # every gh call fails, as for a missing or redirected gh
+    run.save_state()
+    result = _render(run, "--branch", "codex/replayed")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_n1_no_insteadof_or_injected_config_can_change_the_anchor(run, monkeypatch):
+    real, evil = run.remote, run.tmp / "evil2.git"
+    _replayed(run)
+    forged = _git(run.work, "commit-tree", _git(run.work, "rev-parse", "HEAD^{tree}"), "-m", "forged tip")
+    _git(run.tmp, "init", "--bare", "-q", str(evil))
+    _git(run.work, "push", "-q", str(evil), f"{forged}:refs/heads/develop")
+    rule = f"url.{evil}.insteadOf"
+    _git(run.work, "config", rule, str(real))  # repository config
+    global_config = run.tmp / "evil-global.cfg"
+    def escaped(path: Path) -> str:  # config-file string escapes
+        return str(path).replace("\\", "\\\\")
+
+    global_config.write_text(f'[url "{escaped(evil)}"]\n\tinsteadOf = {escaped(real)}\n', encoding="utf-8")
+    ck = _in_process(run, monkeypatch)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))  # an agent-chosen global config
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", rule)
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(real))
+    ctx = ck.Context(str(run.work / PLAN_REL), ck.Budget(20))
+    realtip = _git(real, "rev-parse", "refs/heads/develop")  # read inside the real bare repository, no rewrite involved
+    rc, out = ck._minor_module()._rb_ls_remote(ck, ctx, str(real), "develop")
+    assert rc == 0 and out.split()[0] == realtip and out.split()[0] != forged
+    # Control: git inside the repository with that configuration does follow the rewrite.
+    plain = subprocess_ls_remote(run.work, real)
+    assert plain.split()[0] == forged
+
+
+def subprocess_ls_remote(cwd: Path, url: Path) -> str:
+    import subprocess
+
+    return subprocess.run(["git", "ls-remote", str(url), "refs/heads/develop"], cwd=cwd, capture_output=True,
+                          text=True, check=True).stdout
 
 
 def test_m2_work_before_the_signed_start_is_never_credited(run, monkeypatch):
@@ -123,9 +173,7 @@ def test_m2_work_before_the_signed_start_is_never_credited(run, monkeypatch):
     run.write(PLAN_REL, PLAN.format(a="x", b="x"))
     _git(work, "add", "-A")
     _git(work, "commit", "-q", "-m", "work")
-    _git(work, "push", "-q", str(run.remote), f"{root}:refs/heads/develop")
-    run.state["refs"] = {"develop": root}
-    run.save_state()
+    _publish_develop(run, root)
     record = _record(run)
     record["start_head"] = signed_start
     _resign(run, record, monkeypatch)
@@ -145,9 +193,7 @@ def test_m2_parallel_baseline_matches_without_a_common_descendant_are_refused(ru
     p2 = _git(work, "commit-tree", tree, "-m", "baseline two")
     other = _git(work, "rev-parse", "HEAD^{tree}")
     join = _git(work, "commit-tree", other, "-p", p1, "-p", p2, "-m", "join")
-    _git(work, "push", "-q", str(run.remote), f"{join}:refs/heads/develop")
-    run.state["refs"] = {"develop": join}
-    run.save_state()
+    _publish_develop(run, join)
     _git(work, "checkout", "-q", "-b", "codex/replayed", join)
     assert _reason(_render(run, "--branch", "codex/replayed")) == "rebind-start-ambiguous"
 
@@ -159,9 +205,7 @@ def test_m2_a_common_descendant_with_the_baseline_tree_is_chosen(run):
     p1 = _git(work, "commit-tree", tree, "-m", "baseline one")
     p2 = _git(work, "commit-tree", tree, "-m", "baseline two")
     join = _git(work, "commit-tree", tree, "-p", p1, "-p", p2, "-m", "join keeps the baseline tree")
-    _git(work, "push", "-q", str(run.remote), f"{join}:refs/heads/develop")
-    run.state["refs"] = {"develop": join}
-    run.save_state()
+    _publish_develop(run, join)
     _git(work, "checkout", "-q", "-b", "codex/replayed", join)
     run.write("src/a.txt", "a\n")
     _git(work, "add", "-A")
@@ -239,6 +283,7 @@ def test_m4_a_completed_occupant_is_not_displaced(run, monkeypatch):
     retired = _retire_and_recreate(run)
     replacement = _record(run)
     replacement["completed"] = {"at": "2026-12-01T00:00:00+00:00", "head": "0" * 40}
+    replacement["created"] = "2020-01-01T00:00:00+00:00"  # older than the source, so only the occupancy rule applies
     _resign(run, replacement, monkeypatch)
     assert _reason(_render(run, "--source", retired.name)) == "rebind-target-occupied"
 
@@ -316,3 +361,82 @@ def test_l4_an_unreadable_tag_check_refuses_instead_of_passing(run, monkeypatch,
     monkeypatch.setattr(cm, "_rb_git", flaky)
     rc = ck.main(["record", "render", PLAN_REL, "--session", NEW, "--action", "rebind", "--branch", "codex/replayed"])
     assert rc != 0 and "reason: rebind-proof-unavailable" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- N2, N3 and leftovers
+
+
+def test_n2_a_missing_signed_start_makes_ticked_tasks_unverifiable(run):
+    import subprocess
+
+    _rebound(run)
+    assert _preds(run, NEW)["task.T001"] == "met"
+    work, start = run.work, _record(run)["start_head"]
+    _git(work, "update-ref", "-d", "refs/heads/main")
+    _git(work, "tag", "-d", "v0.2.0")
+    _git(work, "reflog", "expire", "--expire=now", "--all")
+    _git(work, "gc", "-q", "--prune=now")
+    gone = subprocess.run(["git", "cat-file", "-e", start + "^{commit}"], cwd=work, capture_output=True)
+    assert gone.returncode != 0, "the synthetic repository still holds the signed start"
+    preds = _preds(run, NEW)
+    assert preds["task.T001"] == "cannot-verify" and preds["task.T002"] == "cannot-verify"
+    assert "no longer part of this branch or has changed" in run.check(NEW).stderr
+
+
+def _complete_and_retire_the_replacement(run, monkeypatch) -> Path:
+    original = _retired_original(run)
+    approvals = run.approvals()
+    run.paste(NEW, "--approvals", str(approvals))
+    assert run.run("record", "create", PLAN_REL, "--session", NEW, "--approvals", str(approvals)).returncode == 0
+    finished = _record(run)
+    finished["completed"] = {"at": "2026-12-01T00:00:00+00:00", "head": "0" * 40}
+    _resign(run, finished, monkeypatch)
+    assert run.run("record", "retire", PLAN_REL, "--session", NEW).returncode == 0  # a completed record moves at once
+    assert not list(run.runs.glob("*.json"))
+    return original
+
+
+def test_n3_a_completed_plan_is_not_reopened_by_retiring_it_and_rebinding_an_older_run(run, monkeypatch):
+    original = _complete_and_retire_the_replacement(run, monkeypatch)
+    assert _reason(_render(run, "--source", original.name)) == "rebind-plan-completed"
+    dry = run.run("record", "rebind", PLAN_REL, "--session", NEW, "--source", original.name, "--dry-run")
+    assert _reason(dry) == "rebind-plan-completed"
+
+
+def test_n3_the_page_shows_the_newer_records_state(run):
+    retired = _retire_and_recreate(run)
+    newer = _record(run)
+    newer["pause"] = {"at": "2026-12-01T00:00:00+00:00", "text_sha256": "0" * 64}
+    newer["blockers"] = [{"open": True, "category": "x"}]
+    run.record_path().write_text(json.dumps(newer), encoding="utf-8")
+    page = _render(run, "--source", retired.name, "--page").stdout
+    assert "The newer record is not completed, is paused and has 1 open blocker." in page
+
+
+def test_leftover_the_page_reports_the_signed_plan_as_the_move_source(run):
+    record = _record(run)
+    record["plan"] = "docs/elsewhere/plans/other.md"  # unsigned field
+    run.record_path().write_text(json.dumps(record), encoding="utf-8")
+    page = json.loads(_render(run, "--json").stdout)["page"]
+    assert page["moved"]["plan"]["from"] == PLAN_REL
+
+
+def test_leftover_a_failed_replace_keeps_the_staged_record(run, monkeypatch, capsys):
+    retired = _retire_and_recreate(run)
+    line = run.paste(NEW, "--action", "rebind", "--source", retired.name)
+    ck = _in_process(run, monkeypatch)
+
+    real_replace = ck._replace_record
+
+    def broken(tmp, path):
+        if str(path).endswith(".rebind.new"):
+            return real_replace(tmp, path)  # the staged write itself succeeds
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ck, "_replace_record", broken)
+    rc = ck.main(["record", "rebind", PLAN_REL, "--session", NEW, "--source", retired.name, "--text", line])
+    out = capsys.readouterr()
+    assert rc != 0 and "reason: rebind-write-failed" in out.out and ".rebind.new" in out.err
+    staged = list(run.runs.glob("*.rebind.new"))
+    assert len(staged) == 1 and json.loads(staged[0].read_text(encoding="utf-8"))["rebinds"]
+    assert len(list((run.runs / "retired").glob("*.json"))) == 2  # the original and the displaced record are both kept
