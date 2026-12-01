@@ -13020,10 +13020,19 @@ def _rb_nonce_conflicts(ck: ModuleType, cand: _RebindCandidate, candidates: list
 
 
 def _rb_newer(cand: _RebindCandidate, candidates: list[_RebindCandidate]) -> list[_RebindCandidate]:
-    """Other runs of this plan created after the source, live or retired."""
-    created = str(cand.record.get("created", ""))
+    """Other runs of this plan not older than the source, live or retired.
+
+    `created` has one-second resolution, so a tie cannot show which run came first: it counts as
+    newer, and so does a missing or unreadable timestamp. The guards that use this fail closed.
+    """
+    created = cand.record.get("created")
+
+    def not_older(other: _RebindCandidate) -> bool:
+        stamp = other.record.get("created")
+        return not isinstance(stamp, str) or not isinstance(created, str) or stamp >= created
+
     return [other for other in candidates if other.path != cand.path
-            and other.record.get("nonce") != cand.record.get("nonce") and str(other.record.get("created", "")) > created]
+            and other.record.get("nonce") != cand.record.get("nonce") and not_older(other)]
 
 
 def _rb_newer_state(newer: list[_RebindCandidate]) -> dict | None:

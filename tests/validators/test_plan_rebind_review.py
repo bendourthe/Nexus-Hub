@@ -288,8 +288,11 @@ def test_m4_a_completed_occupant_is_not_displaced(run, monkeypatch):
     assert _reason(_render(run, "--source", retired.name)) == "rebind-target-occupied"
 
 
-def test_m4_the_page_shows_pause_blockers_and_newer_records(run):
+def test_m4_the_page_shows_pause_blockers_and_newer_records(run, monkeypatch):
     retired = _retire_and_recreate(run)
+    newer = _record(run)
+    newer["created"] = "2999-01-01T00:00:00+00:00"  # strictly newer, whatever the runner's speed
+    _resign(run, newer, monkeypatch)
     page = _render(run, "--source", retired.name, "--page").stdout
     for text in ("The source is not paused and has 0 open blockers", "A newer record for this plan exists"):
         assert text in page, text
@@ -383,13 +386,21 @@ def test_n2_a_missing_signed_start_makes_ticked_tasks_unverifiable(run):
     assert "no longer part of this branch or has changed" in run.check(NEW).stderr
 
 
-def _complete_and_retire_the_replacement(run, monkeypatch) -> Path:
+def _complete_and_retire_the_replacement(run, monkeypatch, created: str | None = None) -> Path:
+    """Retire the original, then create, complete and retire a replacement.
+
+    `created` pins the replacement's creation time (default: the far future), so no test depends on
+    how quickly the runner executes; pass the original's value to force a one-second tie.
+    """
     original = _retired_original(run)
+    if created == "same":
+        created = json.loads(original.read_text(encoding="utf-8"))["created"]
     approvals = run.approvals()
     run.paste(NEW, "--approvals", str(approvals))
     assert run.run("record", "create", PLAN_REL, "--session", NEW, "--approvals", str(approvals)).returncode == 0
     finished = _record(run)
     finished["completed"] = {"at": "2026-12-01T00:00:00+00:00", "head": "0" * 40}
+    finished["created"] = created or "2999-01-01T00:00:00+00:00"
     _resign(run, finished, monkeypatch)
     assert run.run("record", "retire", PLAN_REL, "--session", NEW).returncode == 0  # a completed record moves at once
     assert not list(run.runs.glob("*.json"))
@@ -403,8 +414,19 @@ def test_n3_a_completed_plan_is_not_reopened_by_retiring_it_and_rebinding_an_old
     assert _reason(dry) == "rebind-plan-completed"
 
 
-def test_n3_the_page_shows_the_newer_records_state(run):
+def test_n3_equal_creation_times_fail_closed(run, monkeypatch):
+    """`created` has one-second resolution: a completed sibling with the same value counts as newer."""
+    original = _complete_and_retire_the_replacement(run, monkeypatch, created="same")
+    stamps = {json.loads(p.read_text(encoding="utf-8"))["created"] for p in (run.runs / "retired").glob("*.json")}
+    assert len(stamps) == 1, "the two records must carry the identical creation time"
+    assert _reason(_render(run, "--source", original.name)) == "rebind-plan-completed"
+
+
+def test_n3_the_page_shows_the_newer_records_state(run, monkeypatch):
     retired = _retire_and_recreate(run)
+    newer = _record(run)
+    newer["created"] = "2999-01-01T00:00:00+00:00"  # strictly newer, whatever the runner's speed
+    _resign(run, newer, monkeypatch)
     newer = _record(run)
     newer["pause"] = {"at": "2026-12-01T00:00:00+00:00", "text_sha256": "0" * 64}
     newer["blockers"] = [{"open": True, "category": "x"}]
