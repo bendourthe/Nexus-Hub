@@ -12617,22 +12617,77 @@ _ANCHOR_ENV_KEEP = ("PATH", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", "CO
                     "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "SSH_AUTH_SOCK")
 
 
+def _rb_scope_matches(scope: str, url: str) -> bool:
+    """True when a `credential.<scope>.helper` key applies to `url`: same scheme and host (and port, when named)."""
+    from urllib.parse import urlsplit
+
+    wanted, given = urlsplit(url), urlsplit(scope)
+    return bool(given.scheme and given.hostname) and given.scheme == wanted.scheme and given.hostname == wanted.hostname \
+        and given.port in (None, wanted.port) and (not given.path.strip("/") or wanted.path.startswith(given.path))
+
+
+def _rb_credential_entries(ck: ModuleType, ctx, url: str) -> list[tuple[str, str]]:
+    """The caller's credential helpers that apply to `url`, in order, as (scope, helper) pairs.
+
+    Only `credential.helper` and `credential.<url>.helper` keys are read (system and global
+    configuration, never the repository's), and only those whose scope covers the signed URL's host.
+    A helper can supply a user name and a login phrase but cannot change the URL, and TLS still
+    authenticates the host, so these are the one kind of configuration safe to keep.
+    """
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="rebind-cred-") as tmp:
+        rc, out, _err = ck._run_with_stderr(
+            [ctx.git, "config", "-z", "--get-regexp", r"^credential\..*helper$"], ctx.budget, cwd=Path(tmp))
+    entries: list[tuple[str, str]] = []
+    if rc != 0:
+        return entries
+    for item in out.split("\0"):
+        key, _, value = item.partition("\n")
+        key = key.strip()
+        if not key.lower().startswith("credential.") or not key.lower().endswith(".helper") \
+                or any(ord(ch) < 32 for ch in value):
+            continue
+        scope = key[len("credential."):-len(".helper")]
+        if key.lower() == "credential.helper":
+            entries.append(("", value))
+        elif scope and _rb_scope_matches(scope, url):
+            entries.append((scope, value))
+    return entries
+
+
+def _rb_credential_config_text(entries: list[tuple[str, str]]) -> str:
+    """A git config holding nothing but the given credential helpers."""
+    def quote(text: str) -> str:
+        return text.replace("\\", "\\\\").replace('"', '\\"')
+
+    lines: list[str] = []
+    for scope, value in entries:
+        lines.append(f'[credential "{quote(scope)}"]' if scope else "[credential]")
+        lines.append(f'\thelper = "{quote(value)}"')
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 def _rb_ls_remote(ck: ModuleType, ctx, url: str, target: str) -> tuple[int, str]:
     """`git ls-remote <url> refs/heads/<target>` where no configuration can rewrite the URL.
 
-    It runs outside every repository (no repository or worktree config), with an empty global
-    config, no system config and none of the caller's GIT_CONFIG_* variables, so no insteadOf,
-    pushInsteadOf or injected rule can send the query to another repository. Only the variables
-    git needs to run (and the ssh agent socket) are passed on.
+    It runs outside every repository (no repository or worktree config), with no system config,
+    none of the caller's GIT_CONFIG_* variables and a temporary global config that holds only the
+    caller's credential helpers for this host, so no insteadOf, pushInsteadOf, url.*, http.*,
+    core.sshCommand or injected rule can send the query to another repository or change how it
+    connects. Only the variables git needs to run (and the ssh agent socket) are passed on.
     """
     import subprocess
     import tempfile
 
+    entries = _rb_credential_entries(ck, ctx, url)
     with tempfile.TemporaryDirectory(prefix="rebind-anchor-") as tmp:
         empty = Path(tmp) / "empty.gitconfig"
         empty.write_text("", encoding="utf-8")
+        isolated = Path(tmp) / "credentials.gitconfig"
+        isolated.write_text(_rb_credential_config_text(entries), encoding="utf-8")
         env = {name: os.environ[name] for name in _ANCHOR_ENV_KEEP if name in os.environ}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM=str(empty), GIT_CONFIG_GLOBAL=str(empty),
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM=str(empty), GIT_CONFIG_GLOBAL=str(isolated),
                    XDG_CONFIG_HOME=tmp, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="echo")
         try:
             proc = subprocess.run(
