@@ -174,3 +174,36 @@ def test_without_a_helper_the_same_remote_is_refused(run, tmp_path, monkeypatch,
     ctx = ck.Context(str(run.work / PLAN_REL), ck.Budget(30))
     rc, out = ck._minor_module()._rb_ls_remote(ck, ctx, url, "develop")
     assert rc != 0 and not out.strip()
+
+
+def test_n4_a_caller_temp_inside_a_repository_cannot_rewrite_the_anchor(run, tmp_path, monkeypatch):
+    """TEMP/TMP point inside a repository whose config rewrites the approved URL and names a helper."""
+    import tempfile
+
+    real, evil, hostile = run.remote, tmp_path / "evil-anchor.git", tmp_path / "hostile"
+    _git(tmp_path, "init", "--bare", "-q", str(evil))
+    _git(run.work, "push", "-q", str(real), "HEAD:refs/heads/develop")
+    _git(run.work, "push", "-q", str(evil), "HEAD~1:refs/heads/develop")  # a different, forged tip
+    realtip = _git(real, "rev-parse", "refs/heads/develop")
+    forged = _git(evil, "rev-parse", "refs/heads/develop")
+    assert realtip != forged
+    hostile.mkdir()
+    _git(hostile, "init", "-q")
+    _git(hostile, "config", f"url.{evil}.insteadOf", str(real))  # the rewrite an enclosing repository would apply
+    _git(hostile, "config", "credential.helper", "hostile-helper")
+    scratch = hostile / "scratch"
+    scratch.mkdir()
+    ck = _in_process(run, monkeypatch)
+    _caller_config(monkeypatch, tmp_path, "[core]\n\tautocrlf = false\n")
+    for name in ("TEMP", "TMP", "TMPDIR"):
+        monkeypatch.setenv(name, str(scratch))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    ctx = ck.Context(str(run.work / PLAN_REL), ck.Budget(20))
+    cm = ck._minor_module()
+    # Control: git started in that folder does discover the enclosing repository and follow its rewrite.
+    control = subprocess.run(["git", "ls-remote", str(real), "refs/heads/develop"], cwd=scratch, capture_output=True,
+                             text=True, check=True, creationflags=NO_WINDOW).stdout
+    assert control.split()[0] == forged
+    rc, out = cm._rb_ls_remote(ck, ctx, str(real), "develop")
+    assert rc == 0 and out.split()[0] == realtip and out.split()[0] != forged
+    assert cm._rb_credential_entries(ck, ctx, str(real)) == []  # the enclosing repository's helper is not read

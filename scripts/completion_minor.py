@@ -12614,7 +12614,31 @@ def _rb_target(record: dict) -> str:
 
 
 _ANCHOR_ENV_KEEP = ("PATH", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "HOME", "USERPROFILE",
-                    "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "SSH_AUTH_SOCK")
+                    "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "SSH_AUTH_SOCK")
+
+
+@contextmanager
+def _rb_scratch(ck: ModuleType) -> Iterator[tuple[Path, dict[str, str]]]:
+    """A private working folder for one git query, and the environment that pins git inside it.
+
+    The folder is made under the runs directory (owner-only), never under the caller's TEMP or TMP,
+    which can lie inside a repository whose config would otherwise apply. `GIT_DIR` names an empty
+    bare repository inside it and `GIT_CEILING_DIRECTORIES` stops any upward discovery, so no
+    enclosing repository's configuration is read.
+    """
+    import tempfile
+
+    root = ck._runs_dir() / "anchor-tmp"
+    root.mkdir(parents=True, exist_ok=True)
+    ck._restrict(root, directory=True)
+    with tempfile.TemporaryDirectory(prefix="q-", dir=root) as tmp:
+        scratch = Path(tmp)
+        gitdir = scratch / "empty.git"
+        (gitdir / "objects").mkdir(parents=True)
+        (gitdir / "refs").mkdir()
+        (gitdir / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        yield scratch, {"GIT_DIR": str(gitdir), "GIT_CEILING_DIRECTORIES": str(scratch.parent),
+                        "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp}
 
 
 def _rb_scope_matches(scope: str, url: str) -> bool:
@@ -12634,11 +12658,18 @@ def _rb_credential_entries(ck: ModuleType, ctx, url: str) -> list[tuple[str, str
     A helper can supply a user name and a login phrase but cannot change the URL, and TLS still
     authenticates the host, so these are the one kind of configuration safe to keep.
     """
-    import tempfile
+    import subprocess
 
-    with tempfile.TemporaryDirectory(prefix="rebind-cred-") as tmp:
-        rc, out, _err = ck._run_with_stderr(
-            [ctx.git, "config", "-z", "--get-regexp", r"^credential\..*helper$"], ctx.budget, cwd=Path(tmp))
+    with _rb_scratch(ck) as (scratch, pin):
+        try:
+            proc = subprocess.run(
+                [ctx.git, "config", "-z", "--get-regexp", r"^credential\..*helper$"], cwd=scratch,
+                env={**ck._env(), **pin}, capture_output=True, text=True, check=False, encoding="utf-8",
+                errors="replace", timeout=max(1.0, ctx.budget.remaining()),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            rc, out = proc.returncode, proc.stdout
+        except (OSError, subprocess.TimeoutExpired):
+            rc, out = -1, ""
     entries: list[tuple[str, str]] = []
     if rc != 0:
         return entries
@@ -12678,15 +12709,16 @@ def _rb_ls_remote(ck: ModuleType, ctx, url: str, target: str) -> tuple[int, str]
     connects. Only the variables git needs to run (and the ssh agent socket) are passed on.
     """
     import subprocess
-    import tempfile
 
     entries = _rb_credential_entries(ck, ctx, url)
-    with tempfile.TemporaryDirectory(prefix="rebind-anchor-") as tmp:
-        empty = Path(tmp) / "empty.gitconfig"
+    with _rb_scratch(ck) as (scratch, pin):
+        tmp = str(scratch)
+        empty = scratch / "empty.gitconfig"
         empty.write_text("", encoding="utf-8")
-        isolated = Path(tmp) / "credentials.gitconfig"
+        isolated = scratch / "credentials.gitconfig"
         isolated.write_text(_rb_credential_config_text(entries), encoding="utf-8")
         env = {name: os.environ[name] for name in _ANCHOR_ENV_KEEP if name in os.environ}
+        env.update(pin)
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM=str(empty), GIT_CONFIG_GLOBAL=str(isolated),
                    XDG_CONFIG_HOME=tmp, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="echo")
         try:
