@@ -8670,7 +8670,7 @@ def completion_anchor(ck: ModuleType, rctx: RepoContext, record: dict | None, me
         return "cannot-verify", None
     try:
         ctx = ck.Context(str(rctx.root / member["plan_path"]), rctx.budget)
-        if ctx.plan_hash() != member["plan_sha256"]:
+        if not ck.frozen_plan_holds(ctx, member["plan_sha256"]):
             return "cannot-verify", None
         view = record if record.get("scope") == "member" and record.get("version") == member["version"] else ck.project(record, member["version"])
         if _decline_evaluation is None:
