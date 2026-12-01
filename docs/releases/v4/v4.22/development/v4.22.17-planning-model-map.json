@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "verified_as_of": "2026-11-30",
+  "tiers": {
+    "frontier": {
+      "Anthropic": "claude-fable-5-2",
+      "OpenAI": "gpt-6.2-astra",
+      "Google": "gemini-4-carbon",
+      "Cursor": "grok-4.7"
+    },
+    "strong": {
+      "Anthropic": "claude-opus-5-5",
+      "OpenAI": "gpt-6.2-sol",
+      "Google": "gemini-4-neon",
+      "Cursor": "grok-4.6"
+    },
+    "standard": {
+      "Anthropic": "claude-sonnet-5-5",
+      "OpenAI": "gpt-5.6-sol",
+      "Google": "gemini-4-hydrogen",
+      "Cursor": "composer-2.5"
+    },
+    "fast": {
+      "Anthropic": "claude-haiku-5-5",
+      "OpenAI": "gpt-6-luna",
+      "Google": "gemini-3.5-flash-lite",
+      "Cursor": "composer-2.5"
+    }
+  },
+  "notes": [
+    "Plan-local refresh from official provider documentation on 2026-11-30; inherited tier semantics. Newer IDs replace predecessors within their existing tiers. OpenAI standard remains host-selectable legacy gpt-5.6-sol, not a current API recommendation. Cursor IDs retained from the official availability page; direct reference-page redirects failed, and account availability remains unverified."
+  ],
+  "sources": {
+    "Anthropic": [
+      "https://platform.claude.com/docs/en/models/overview"
+    ],
+    "OpenAI": [
+      "https://developers.openai.com/api/docs/models",
+      "https://learn.chatgpt.com/docs/models"
+    ],
+    "Google": [
+      "https://ai.google.dev/gemini-api/docs/models"
+    ],
+    "Cursor": [
+      "https://prod.cursor.com/help/models-and-usage/available-models",
+      "https://prod.cursor.com/docs/models/cursor-composer-2-5"
+    ]
+  }
+}
