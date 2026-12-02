@@ -223,6 +223,10 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 
 - [ ] Run v4.15.13 at the v4.15 minor close: re-check and close satisfied items, record one migration reason per remaining item, migrate them with `minor_close.py`, then complete the final phase.
 
+**Approval summary and choice box planning, 2026-12-02:** The maintainer confirmed [v4.15.18 Approval Summary and Choice Box](releases/v4/v4.15/plans/v4.15.18-approval-summary-and-choice-box.md) (five phases, 23 tasks, 0/23). Approval rounds show a short summary in the chat, then an Approve / Decline / Other box. A click approves only where a platform passes a three-part evidence bar; otherwise one approving word answers, and only as the first message after that exact round was shown. Decline can never grant. Long pasted lines are no longer shown or requested. Critiqued by feasibility, adversarial and scope lenses; it releases after v4.15.17 and joins the v4.15 run through amend-minor.
+
+- [ ] Implement v4.15.18 after the v4.15.17 patch, starting with the click-verifiability evidence (Phase 1).
+
 **v4.15 local implementation, 2026-10-31:** The genuine minor approval is recorded for v4.15.0 through v4.15.4. Three isolated workers are admitted; the coordinator owns shared files and publication. The snapshot below counts locally checked task lines, not merged work or release completion. No v4.15 branch has been published or released.
 
 | Plan | Local checked task lines | Current state |
