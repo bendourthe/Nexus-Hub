@@ -12,7 +12,7 @@
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 21 | 0 |
-| Bugs / regressions (BG) | 1 | 8 |
+| Bugs / regressions (BG) | 1 | 13 |
 | Warnings (WN) | 16 | 0 |
 | Missing tests / coverage gaps (MT) | 3 | 0 |
 | Quality-gate gaps (QG) | 1 | 0 |
@@ -368,6 +368,95 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
 
+#### BG-22: A planned follow-on cannot verify once a history rewrite moves its anchor off the target branch
+
+**Source phase**: 2026-12-01 re-check of the Nexus-AI v2.16 minor record after the BG-20 fix (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-19.
+
+**Reason**: `scripts/completion_minor.py::legacy_planned_followon` requires its completion anchor to be an ancestor of the target branch. Nexus-AI rewrote `develop`, so the signed merge `b82b9747` is no longer on `origin/develop`; its faithful twin there is `ea60ee52`. BG-17 and BG-18 already accept that twin in `conditional_request` and `minor.close-pr`, but this ancestry test never received the rule, so DF-151 still read `created-during-run`.
+
+**Owner**: catalog maintainer. **Severity**: medium - a consumer's history rewrite strands a planned follow-on of a finished minor; the check guards a signed approval, so the fix reuses an existing rule only. **Status**: resolved.
+
+**Suggested next step**: when the anchor-to-target ancestry test reads `unmet`, accept the anchor's single faithful twin on the target branch, exactly as BG-18 applies it in `minor.close-pr`.
+
+**Acceptance**: the Nexus-AI v2.16 follow-on DF-151 verifies through the twin of `b82b9747`; no twin, or several, still refuses.
+
+**Resolution**: the owner chose to reuse the BG-18 rule. The anchor-to-target pair in `legacy_planned_followon` now accepts `_faithful_twin` on `unmet`; the start-to-anchor pair and every later read still use the signed anchor itself.
+
+**Proving command**: `python -m pytest -q tests/validators/test_legacy_gap_provenance.py -k faithful_twin`
+
+#### BG-21: A branch with no shared history makes the minor gap scope undecidable
+
+**Source phase**: 2026-12-01 re-check of the Nexus-AI v2.16 minor record (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-19.
+
+**Reason**: `scripts/completion_minor.py::unmerged_changes` lists each unmerged branch's changes with `git diff <integration>...<tip>` and returns None when any diff fails. After the consumer's history rewrite, 13 local branches (backups, old agent branches and a stale local `main`) share no history with `origin/develop`, so the diff failed with `no merge base`, `excluded_ledgers` returned None, and `gaps.minor` read `cannot-verify` with `scope undecidable`. The function's own rule says a stale unmerged branch excludes nothing, but it diffed before it asked whether a branch is live.
+
+**Owner**: catalog maintainer. **Severity**: medium - abandoned branches left by a history rewrite block every later minor close in that repository. **Status**: resolved.
+
+**Suggested next step**: when the diff fails, ask `git merge-base` whether the branch shares any history; record such a branch as having unknown changes, skip it when no live work owns it, and keep the scope undecidable when it is live.
+
+**Acceptance**: a stale branch with no shared history excludes nothing; the same branch checked out in a worktree still leaves the scope undecidable; any other git failure still returns None.
+
+**Resolution**: `unmerged_changes` maps a branch with no merge base to None (changes unknown), and `excluded_ledgers` skips it unless `live_branches` names it or cannot be read. On the Nexus-AI repository the scan now completes; the scope stays undecidable only because one such branch, `codex/v216-release-completion`, is still checked out in a kept agent worktree, which is the intended fail-closed result.
+
+**Proving command**: `python -m pytest -q tests/validators/test_gap_migration_and_archive.py -k no_shared_history`
+
+#### BG-20: A planned follow-on and the gap check's decline proof cannot verify once the plan is marked superseded
+
+**Source phase**: 2026-12-01 re-check of the Nexus-AI v2.16 minor record after the BG-19 fix (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-19.
+
+**Reason**: BG-19 taught `conditional_request` and `completion_anchor` to accept a frozen plan later marked superseded, but two more checks still compared the plan hash exactly. `scripts/completion_minor.py::legacy_planned_followon` returned `unmet` at once when the plan hash differed from the signed `plan_sha256`, so the v2.16 planned follow-on DF-151 (recorded by task T003 and carried to v2.17 as DF-264) read `created-during-run`. `scripts/check_plan_completion.py::evaluate` built the gap check's decline proof with the current plan hash, which `completion_anchor` then refused because it differs from the signed hash.
+
+**Owner**: catalog maintainer. **Severity**: medium - a routine superseded mark strands a finished minor's planned follow-on; the check guards a signed approval, so the fix reuses the BG-19 rule only. **Status**: resolved.
+
+**Suggested next step**: apply `frozen_plan_holds` in both places, and read the plan's tasks from the frozen text committed under the signed hash rather than from the superseded current text.
+
+**Acceptance**: the Nexus-AI v2.16 `gaps.version` item verifies; a plan with any other edit still refuses DF-151.
+
+**Resolution**: the owner chose to extend the BG-19 rule. `legacy_planned_followon` now requires `frozen_plan_holds` and, when the plan was only marked superseded, reads the frozen text found by `approved_plan_text`; `evaluate` gives the decline proof the signed hash when `frozen_plan_holds` passes and the current hash otherwise. With BG-21 and BG-22, every Nexus-AI v2.16.0 item except the task checks now reads `met`.
+
+**Proving command**: `python -m pytest -q tests/validators/test_legacy_gap_provenance.py -k superseded_mark` and `python -m pytest -q tests/validators/test_conditional_decline.py -k native_capture_archive`
+
+#### BG-19: A conditional outcome cannot verify once its plan is marked superseded
+
+**Source phase**: 2026-11-30 re-check of the Nexus-AI v2.16 minor record after the BG-18 fix, run with the `develop` scripts and a raised time budget (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after BG-17 and BG-18.
+
+**Reason**: `scripts/check_plan_completion.py::conditional_request` requires `request["plan_sha256"]` and the record's `plan_sha256` to equal `ctx.plan_hash()` exactly. Nexus-AI commit `c63d448a` (2026-11-21) marked the archived v2.16.0 plan superseded by v2.16.1 after it was frozen, so the frozen hash `92b407b1` (the plan text just before that commit) no longer matches the current hash `34565c08`, and the check fails with `conditional outcome differs from the frozen plan` before it reaches the merge-ancestry step. BG-13 already accepts exactly this superseded-only edit for member identity (`superseded_only_change` and `member_identity_verified` in `scripts/completion_minor.py`), but `conditional_request` never received that rule. The same run confirmed the BG-18 fix on the real history: the faithful twin of the signed merge `b82b9747` on Nexus-AI `develop` is `ea60ee52`. Because this step is unchanged since 4.15.14, the BG-18 report's merge-ancestry failure was most likely observed under different conditions.
+
+**Owner**: catalog maintainer. **Severity**: medium - a routine superseded mark on a frozen plan strands a finished minor; the check guards a signed approval, so any fix must stay narrow. **Status**: resolved.
+
+**Suggested next step**: in `conditional_request`, accept a current plan whose approved text, found by its frozen hash in the plan's git history, differs from it only by the BG-13 superseded-only change (with the archive path mapping that `plan_hash_matches` already applies); keep every other edit refused. Needs owner approval because it changes a signed-authority check.
+
+**Acceptance**: the Nexus-AI v2.16 record verifies its conditional outcome on the archived, superseded plan; a plan with any other edit, a superseded mark not in the header, or an unknown frozen hash is still refused.
+
+**Resolution**: the owner chose the BG-13 rule. A new `frozen_plan_holds` in `scripts/check_plan_completion.py` accepts the plan when its hash is the frozen hash, or when the text committed at the plan's current path under that frozen hash differs from the current text only by `superseded_only_change`. `conditional_request` now requires the request and record hashes to agree and `frozen_plan_holds` to accept them, and `completion_anchor` in `scripts/completion_minor.py` uses the same rule instead of its exact hash comparison. Any other edit, a frozen hash with no committed text, or a record hash that differs from the request is still refused. Known limit: like BG-13, the approved text is searched only in the history of the plan's current path, so the archive path mapping from `plan_hash_matches` is not applied; a plan whose archive move changed its hash and that was then marked superseded is not covered. Tests: `test_superseded_plan_keeps_its_conditional_outcome`, the three `test_superseded_plan_with_any_other_difference_is_refused` cases, and a superseded and then edited archived plan at the end of `test_native_capture_archive_and_recheck`, all in `tests/validators/test_conditional_decline.py`.
+
+**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py -k "superseded or native_capture_archive"`
+
+#### BG-18: The faithful-twin rule rejects a rewritten merge whose message gained a trailing newline
+
+**Source phase**: 2026-11-29 attempt to close the Nexus-AI v2.16 minor record on Nexus-Hub 4.15.14 (observed downstream).
+
+**Plan reference**: none; found while closing a consumer project's minor record after the BG-17 fix.
+
+**Reason**: `scripts/check_plan_completion.py::_commit_identity`, added for BG-17, compares the commit message byte for byte. The consumer's history rewrite kept the tree, author, committer and parent trees of the signed merge `b82b9747` (PR #138), but its rewritten copy `ea60ee52` has one extra trailing newline (182 characters against 181). `_faithful_twin` returns None, so `conditional_request` fails with `conditional outcome merge ancestry cannot be verified`. A related observation with the same root cause: the `minor.close-pr` predicate has no twin rule, so a closing-PR merge lost in a rewrite fails with `merge is not on the target branch after the last release`.
+
+**Owner**: catalog maintainer. **Severity**: medium - a whitespace-only difference from a consumer's history rewrite still strands a finished minor. **Status**: resolved.
+
+**Suggested next step**: compare messages after stripping trailing newlines only, because git normalizes trailing whitespace in commit messages; consider applying the same faithful-twin rule to `minor.close-pr`.
+
+**Acceptance**: a rewritten twin that differs only by trailing newlines is accepted; any other message change is still refused.
+
+**Resolution**: `_commit_identity` compares the message with its trailing newlines stripped (`\n` only), so a twin that gained or lost trailing newlines matches and any other message change, including a trailing space, is still refused. `close_pr_status` in `scripts/completion_minor.py` now applies the same faithful-twin rule: when the closing merge is not an ancestor of the target branch, its single faithful twin on that branch counts as landed; the start-head, last-release and carried-content checks still read the original merge. Tests: the trailing-newline accept and refuse cases in `tests/validators/test_conditional_decline.py`, and the two rewritten close-merge cases in `tests/validators/test_completion_minor_verdict.py`.
+
+**Proving command**: `python -m pytest -q tests/validators/test_conditional_decline.py tests/validators/test_completion_minor_verdict.py -k "twin or rewritten"`
 #### BG-17: A conditional outcome cannot verify after the consumer rewrites its integration history
 
 **Source phase**: 2026-11-28 attempt to close the Nexus-AI v2.16 minor record (observed downstream, not fixed).

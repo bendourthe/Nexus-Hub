@@ -9,6 +9,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.15] - 2026-12-01
+
+### Added
+
+- **A one-plan run record can be rebound to a new session, branch and start commit.** `record render --action rebind <plan> --session ID [--source NAME] [--branch NAME] [--replay-of REF]` prints the line the owner pastes; `record rebind` then moves the record to the capturing session, optionally re-targets its approvals to one checked-out branch, and maps the signed start commit onto the current history only with an exact-tree proof anchored on the remote target branch, so work replayed after an upstream history rewrite still counts against the original start. It works on a record whose plan was edited (so `record amend-plan` can follow from the new session) and can revive a retired record from a copy. Nothing is deleted and no approval, nonce, blocker, pause or cleanup scope changes. `--dry-run` prints exactly what would change. The start anchor is read with an isolated `git ls-remote` on the signed push URL (never the git fetch URL or `gh`; only the caller's credential helpers are kept and the query runs in a private folder with git pinned to an empty repository, so no other configuration, including an enclosing repository's, can rewrite or redirect it), a missing signed start makes tasks unverifiable, a completed newer run is never reopened, the branch is validated and compared after the rebind everywhere including `record authorize`, and an older retired snapshot, a completed newer record or a record whose signed scope disagrees is refused.
+- **An existing one-plan run can gain the closing approvals it was created without.** `record render --action add-class <plan> --session ID --class carry-gaps --class archive-minor --class minor-close-pr` and `record add-class <plan> ...` append exactly those classes (any non-empty subset of the three; `minor-close-pr` needs `archive-minor`) to a live schema-1 run record after one genuine captured owner answer. Earlier approvals, accepted plan amendments, blockers and history keep their bytes, and the record is signed again. Before this, such a run refused `carry` and the archive with `approval-not-covered`, and no native route could add the classes.
+
+- **A global Antigravity install keeps agent-edited files out of the tab bar.** When an Antigravity IDE profile already exists (`Antigravity IDE` or the legacy `Antigravity` directory under the OS user-data root), the adapter merges `"antigravity.autoOpenFiles": false` and `"workbench.editor.enablePreview": true` into its `User/settings.json`. The merge is seed-if-absent, keeps comments, other keys and formatting, writes UTF-8 without a BOM atomically, and leaves an unparseable file untouched with a report line. An explicit opposite value is kept with one hint naming the key and the overwrite command; `--overwrite` (also used by `repair`) replaces it. The editor's own directory is never created. Evidence is recorded in `docs/policy/platform-defaults-levers.md` (2026-11-30).
+
+### Capability usage
+
+For the Antigravity editor defaults:
+
+- **Activation:** automatic on a global install of the `antigravity2` integration when the editor's `User` directory exists.
+- **Validation:** `python -m pytest tests/integrations/test_antigravity_editor_defaults.py -q`.
+- **Rollback:** set either key to the opposite value in `settings.json`; a normal install keeps it. To restore the default, run `nexus-hub install --scope global --integrations antigravity2 --overwrite`.
+- **Boundary:** only those two editor keys are touched; no other setting, no editor directory creation, and the file is not removed on uninstall.
+- **Documentation:** `docs/policy/platform-defaults-levers.md`, `docs/decisions/implemented/policy/2026-11-30-antigravity-editor-tab-defaults.md`.
+
+For the closing-class round:
+
+- **Activation:** explicit and owner-approved only: render the round, the owner pastes the displayed line as a whole message in the run's own session, then run `record add-class`.
+- **Validation:** `python -m pytest tests/validators/test_plan_closure_classes.py -q`.
+- **Rollback:** decline the round and nothing changes; an added class cannot be removed by hand, so use `record retire` and a new run only if it was approved by mistake.
+- **Boundary:** it grants no release, push, merge, spend, CI or security change, deferred gap, named security carry or plan edit; unknown or held classes and completed, tampered, other-session or plan-edited records are refused.
+- **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Standalone closing classes) and `docs/decisions/proposed/tooling/2026-12-01-standalone-closing-classes-for-one-plan-runs.md`.
+
+For the run rebind:
+
+- **Activation:** explicit and owner-approved only: `record rebind <plan> --session ID --dry-run` first, then `record render --action rebind ...`, the owner pastes the displayed line as a whole message in the capturing session, then `record rebind ... --text LINE`.
+- **Validation:** `python -m pytest tests/validators/test_plan_rebind.py -q`.
+- **Rollback:** decline the round and nothing changes; after a rebind, `record retire` moves the rebound record to the retired folder, where the original retired record is also still kept.
+- **Boundary:** it grants no approval class, release, push, merge, spend or permission beyond the saved ones, changes neither repository nor push remote, never writes a completion stamp, ticks a task, accepts evidence or clears a blocker, and refuses a start commit it cannot place in the target branch's history.
+- **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Run rebind) and `docs/decisions/implemented/tooling/2026-12-01-plan-run-rebind.md`. The four completion scripts must be installed together; a reader without the rebind protocol reads a rebound record as tampered.
+
+### Changed
+
+- **The DEVLOG index groups the v3.x releases by minor version.** The index reached 151 lines against its 150-line limit, so the 82 v3.x rows became 22 rows, one per minor, each linking to that minor's archived plans, history and known gaps (a minor with one release keeps its own line). Every release from v4.0.0 onward keeps its own line, and the index is now 91 lines. The index coverage test counts a range row as covering each patch release in it, and the devlog decision record carries the amendment.
+
+### Fixed
+
+- **A planned follow-on still verifies after its plan is marked superseded.** The legacy follow-on check and the gap check's decline proof compared the plan hash exactly, so a frozen plan later marked `**Status**: superseded` left a carried follow-on reading `created-during-run`. Both now use the BG-19 rule, and the follow-on reads its tasks from the frozen text (BG-20).
+- **Branches with no shared history no longer make the minor gap scope undecidable.** A branch left behind by a history rewrite failed `git diff` with `no merge base`, which made `gaps.minor` read `cannot-verify`. Such a branch is now skipped unless live work owns it; a live one still leaves the scope undecidable (BG-21).
+- **A planned follow-on accepts the faithful twin of a rewritten anchor.** After a history rewrite the follow-on's anchor is off the target branch; its single faithful twin there now counts, as BG-18 already allows for `minor.close-pr` (BG-22).
+- **A task whose start commit is not an ancestor of HEAD reads `cannot-verify`, not `met`.** The completion checker counted a task when any commit in `<start_head>..HEAD` touched its path. After a history rewrite the start is no longer an ancestor, that range covers almost the whole history, and nearly every task read `met`. The checker now reports `cannot-verify` with a plain notice when the start is not an ancestor or is missing locally. An ancestor start counts exactly as before, and no other status changes.
+- **A rewritten merge whose message only gained a trailing newline is recognized as the same merge.** The faithful-twin rule from BG-17 compared commit messages byte for byte, so a history rewrite that added one trailing newline (which git normalizes) stranded a finished minor with `conditional outcome merge ancestry cannot be verified`. Messages are now compared with trailing newlines stripped; any other message change, including a trailing space, is still refused. The `minor.close-pr` predicate now applies the same rule, so a closing merge replaced by its faithful twin on the target branch no longer fails with `merge is not on the target branch after the last release` (BG-18).
+- **A declined minor member still verifies after its plan is marked superseded.** The conditional outcome and its completion anchor compared the frozen plan hash exactly, so marking an already frozen plan `**Status**: superseded` stranded a finished minor with `conditional outcome differs from the frozen plan`. Both now accept the plan when the text committed under the frozen hash differs from it only by the BG-13 superseded mark (the header status line plus at most one `**Superseded by**:` line). Any other edit is still refused (BG-19).
+
 ## [4.15.14] - 2026-11-29
 
 ### Fixed

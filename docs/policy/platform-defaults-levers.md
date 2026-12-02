@@ -73,6 +73,13 @@ Antigravity's IDE settings documentation describes only in-app configuration: it
 
 **Important limitation, recorded explicitly**: the page documents **no default-model key and no reasoning-effort key**. The verified lever here is an autonomy policy only. The separate settings reference names `toolPermission`, `artifactReviewPolicy`, `enableTerminalSandbox`, and `allowNonWorkspaceAccess`, but does not provide a stable, safe value domain for automatic seeding, so those keys are deliberately omitted.
 
+**Editor defaults (verified 2026-11-30, seeded outside `configs/platform-defaults.json`)**: when an Antigravity IDE profile already exists, a global install merges two keys into its `User/settings.json` so agent-edited files do not pile up in the tab bar. Evidence: the vendor extension manifest `resources/app/extensions/agy/package.json` of the installed IDE (extension `google-antigravity` 1.12.0) declares `antigravity.autoOpenFiles` as a boolean with default `false` and the description "Automatically open files in the editor when the agent proposes edits."; `workbench.editor.enablePreview` is a standard VS Code setting, documented in the [preview mode section](https://code.visualstudio.com/docs/getstarted/userinterface#_preview-mode) (fetched 2026-11-30). Both seeded values equal the vendor defaults, so on a clean profile the seed pins them; it matters for a user who set `enablePreview` to `false` or `autoOpenFiles` to `true`.
+
+- **Targets**: `%APPDATA%\Antigravity IDE\User\settings.json` and the legacy `%APPDATA%\Antigravity\User\settings.json` on Windows; `~/Library/Application Support/<same names>/User/settings.json` on macOS; `~/.config/<same names>/User/settings.json` on Linux. Only an existing `User` directory is used. The editor's own directory is never created, and `settings.json` is created only when `User` exists without it.
+- **Merge**: seed-if-absent. The file is edited as JSONC text, so comments, other keys, indentation and line endings survive; it is written as UTF-8 without a BOM through an atomic replace. A file that cannot be scanned safely is left untouched and the install report says so. The file is not recorded in the install manifest, so uninstall never removes it.
+- **Opt out**: set either key to the opposite value yourself. A normal install keeps your value and prints one hint line naming the key and the command that applies the default (`nexus-hub install --scope global --integrations antigravity2 --overwrite`). Only that overwrite run, which `repair` also uses, replaces an explicit value.
+- **Code**: `scripts/lib/integrations/_antigravity_editor.py`, called from `Antigravity20Integration.install_global`. Neither installer script changed, because the Python adapter runs under both.
+
 Surface alignment is **Near**: the integration's `global_dir` is `~/.gemini/config`, while the lever file is `~/.gemini/antigravity-cli/settings.json`. Both sit inside the `~/.gemini` home the read contract already records for this platform.
 
 ### claude - VERIFIED
@@ -284,6 +291,10 @@ The current platform discovery pass reuses the genuine October 16 Claude subagen
 ### 2026-10-20 - v4.14.1 release verification
 
 Every lever row was re-fetched from first-party documentation alongside the read-contract pass. All VERIFIED rows MATCH; no key was renamed or removed and no seeded default changes. Antigravity 1.0 remains UI-only (its settings page moved to `docs/settings?tab=ide`). Pi's settings page now shows "Automatic" as the default for `defaultProvider` and `defaultModel`, with the keys unchanged. Nexus-AI's no-lever finding was not re-examined this cycle. This remains an advisory record without a freshness gate.
+
+### 2026-12-01 - v4.15.15 advisory release review
+
+No existing lever row was re-fetched for 4.15.15; the [release platform verification](../releases/v4/v4.15/development/v4.15.15-platform-verification.md) reuses the v4.15.2 review below. One lever was added in this range: the Antigravity editor defaults (`antigravity.autoOpenFiles` and `workbench.editor.enablePreview`), verified 2026-11-30 and recorded in the Antigravity section above. No other lever key, seeded default, source record or gating policy changed.
 
 ### 2026-11-29 - v4.15.14 advisory release review
 
