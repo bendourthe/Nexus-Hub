@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.10 -->
+<!-- nexus-hub-version: 4.15.16 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -10,12 +10,14 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.10
+## What's New in v4.15.16
 
-- Approval modes: `nexus-hub settings set approvals <manual|auto|full-auto>`, or the new Approval mode section in the Nexus Hub panel, sets how often `/implement` asks you. A new install starts in `auto`; an existing install stays in `manual` until you choose. A new `approval-mode-guard` hook stops an agent from changing the mode, and `nexus-hub settings set approvals manual` always rolls it back.
-- This release includes everything in 4.15.15: the plan-completion checker fixes, run record `rebind` and `add-class`, and the Antigravity editor tab defaults.
+- The installers now install the Python packages they need (`tomlkit`, `PyYAML`, `psutil`) themselves, report a Codex config that points at a removed desktop-app folder, and print the legacy instruction report at the end of the install with a ready-to-run review command. Set `NEXUS_HUB_NO_AUTO_PIP=1` to skip the package install.
+- Git worktrees are laid out as `<root>/<project>/<YYYY-MM-DD>-<name>`, and an agent must print the full text of anything it asks you to act on.
+- Gemini Usage Monitor 0.1.4 and Cursor Usage Monitor 0.1.4 alert on their own model pools by default, and the Nexus-Hub Settings extension 0.8.21 patches the Codex and Claude Code editor integration before a vendor update starts.
+- This release includes everything in 4.15.10 (approval modes) and 4.15.15.
 
-[Release details and earlier versions](CHANGELOG.md#41510---2026-12-01)
+[Release details and earlier versions](CHANGELOG.md#41516---2026-12-02)
 
 ## Installation
 
