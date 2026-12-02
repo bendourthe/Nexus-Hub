@@ -18,7 +18,7 @@ What DEVLOG uniquely provided was a single-glance whole-project chronology: 91 t
 - a one-sentence summary,
 - links to that release's plan file (or its version's `plans/` directory where plan filenames predate the version-prefixed convention), its `development/history/` directory, and its `known-gaps.md`.
 
-Every release from v3.0.0 onward gets its own line. Releases before v3.0.0 predate the canonical per-version layout, so they collapse to one line per minor version pointing at the archive and the CHANGELOG. That is what holds the file bounded: the index grows by one line per release, and the pre-canonical era is fixed at 19 lines forever.
+Every release from v3.0.0 onward gets its own line (amended 2026-12-01: from v4.0.0 onward, see below). Releases before v3.0.0 predate the canonical per-version layout, so they collapse to one line per minor version pointing at the archive and the CHANGELOG. That is what holds the file bounded: the index grows by one line per release, and the pre-canonical era is fixed at 19 lines forever.
 
 The prior body is archived verbatim at `docs/archive/DEVLOG-v0-v3.17.md`, byte-identical below a short provenance header. Nothing is deleted.
 
@@ -39,3 +39,9 @@ The prior body is archived verbatim at `docs/archive/DEVLOG-v0-v3.17.md`, byte-i
 - Pre-v3 releases are reachable only through the archive and the CHANGELOG. That is a deliberate asymmetry: those releases have no plan file, no history directory, and no known-gaps file to link, so a per-release line would carry a date, a version, and three dead columns.
 - Anything that described DEVLOG as a narrative log is now wrong and had to be corrected in the same change. The skill and command internals that *write* it are a separate phase, so between the two there is a window where the tooling's instructions and the file's actual format disagree.
 - The archived body is frozen. It will never be appended to again, so a reader looking for v3.18 detail in `DEVLOG-v0-v3.17.md` finds nothing and must follow the index. The archive filename states its own range to make that boundary visible.
+
+## Amendment 2026-12-01 (v4.15.15)
+
+The 150-line ceiling did not hold for years: with the v4.15.15 line the index reached 151 lines, because 141 releases from v3.0.0 onward each had a line. The owner chose to apply this record's own pre-v3 method one era later rather than raise the ceiling. The 82 v3.x rows became 22 rows, one per minor version; a minor with a single release keeps its original line, and every grouped row links to that minor's archived `plans/`, `development/history/` and `known-gaps.md`. Every release from v4.0.0 onward still gets its own line, and `CHANGELOG.md` still carries every release in full. The index dropped to 91 lines.
+
+`tests/validators/test_devlog_index_format.py::test_every_released_version_is_indexed` now counts a range row (`v3.15.0 to v3.15.14`) as covering each patch release of that minor between its two ends. The test still checks only v3: pointing it at v4 would report 13 v4 releases that never received a line (4.0.0, 4.11.2, 4.12.1 and 4.13.1 to 4.13.10), a pre-existing gap left for a separate change.

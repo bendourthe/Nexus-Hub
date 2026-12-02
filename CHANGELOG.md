@@ -44,6 +44,10 @@ For the run rebind:
 - **Boundary:** it grants no approval class, release, push, merge, spend or permission beyond the saved ones, changes neither repository nor push remote, never writes a completion stamp, ticks a task, accepts evidence or clears a blocker, and refuses a start commit it cannot place in the target branch's history.
 - **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Run rebind) and `docs/decisions/implemented/tooling/2026-12-01-plan-run-rebind.md`. The four completion scripts must be installed together; a reader without the rebind protocol reads a rebound record as tampered.
 
+### Changed
+
+- **The DEVLOG index groups the v3.x releases by minor version.** The index reached 151 lines against its 150-line limit, so the 82 v3.x rows became 22 rows, one per minor, each linking to that minor's archived plans, history and known gaps (a minor with one release keeps its own line). Every release from v4.0.0 onward keeps its own line, and the index is now 91 lines. The index coverage test counts a range row as covering each patch release in it, and the devlog decision record carries the amendment.
+
 ### Fixed
 
 - **A planned follow-on still verifies after its plan is marked superseded.** The legacy follow-on check and the gap check's decline proof compared the plan hash exactly, so a frozen plan later marked `**Status**: superseded` left a carried follow-on reading `created-during-run`. Both now use the BG-19 rule, and the follow-on reads its tasks from the frozen text (BG-20).
