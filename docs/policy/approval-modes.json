@@ -186,6 +186,20 @@
       "auto": "ask",
       "full-auto": "stop",
       "note": "Author call A10: closes a saved blocker on evidence files a person reviewed."
+    },
+    {
+      "id": "add-plan-class",
+      "manual": "ask",
+      "auto": "proceed",
+      "full-auto": "proceed",
+      "note": "Author call A10: the one-plan twin of add-class; appends only the fixed closing classes (carry-gaps, archive-minor, minor-close-pr) after one captured owner answer."
+    },
+    {
+      "id": "rebind",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "stop",
+      "note": "Author call A10: re-binds a signed run to a new session, branch and start commit; it adds no approval but changes what the signature covers."
     }
   ],
   "blocker_categories": [

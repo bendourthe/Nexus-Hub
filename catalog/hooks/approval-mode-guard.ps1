@@ -24,10 +24,17 @@ $ErrorActionPreference = "Continue"
 
 $script:NexusTag = "[Nexus-Hub: approval-mode-guard]"
 
+# The one emitter: every message starts with the Nexus-Hub source label. The guard
+# only ever prints fixed text, so no echoed value can forge a second tagged line.
+function Write-NexusMessage {
+    param([string]$Message)
+    [Console]::Error.WriteLine("$script:NexusTag $Message")
+}
+
 function Stop-Blocked {
     param([string]$Message)
-    [Console]::Error.WriteLine("$script:NexusTag BLOCKED: $Message")
-    [Console]::Error.WriteLine("Change the approval mode yourself in a terminal (nexus-hub settings set approvals <mode>) or in the Nexus Hub settings panel; an agent session may not.")
+    Write-NexusMessage "BLOCKED: $Message"
+    Write-NexusMessage "Change the approval mode yourself in a terminal (nexus-hub settings set approvals <mode>) or in the Nexus Hub settings panel; an agent session may not."
     exit 2
 }
 

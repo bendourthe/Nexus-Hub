@@ -114,7 +114,7 @@ Full-auto stops instead of asking in these cases. Each stop prints three lines: 
 | `retire` | Another session retires the run | Retire it from the run's own session |
 | `answer` | Any blocker answer, because the evidence that would let a mode close it is not checked | `record render --action answer`, then answer it |
 | Path and scope actions | `supplement-scope`, `permit-outputs`, `permit-member-paths`, `permit-member-execution-paths`, `reconcile-member-checkpoint` and `amend-minor` | `record render --action <name>`, then answer it |
-| Re-binding actions | `amend-plan`, `supplement-v415-authority`, `defer-t027-unmeasured` and `resolve-legacy-blocker` | `record render --action <name>`, then answer it |
+| Re-binding actions | `amend-plan`, `supplement-v415-authority`, `defer-t027-unmeasured`, `resolve-legacy-blocker` and `rebind` | `record render --action <name>`, then answer it |
 | Blocker categories | `user-edit-guard`, `destructive-outside-approval` and `record-tampered` stop in Auto as well | Fix the cause, then answer the blocker yourself |
 
 Spend caps are shown in the approval page and are not measured: the checker has no record of money spent. The re-push bound is in the runbook and in a recorded class bound; no counter enforces it yet (known gap DF-102).

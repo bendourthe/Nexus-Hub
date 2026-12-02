@@ -25,9 +25,15 @@ set -euo pipefail
 
 readonly _NEXUS_TAG="[Nexus-Hub: approval-mode-guard]"
 
+# The one emitter: every message starts with the Nexus-Hub source label. The guard
+# only ever prints fixed text, so no echoed value can forge a second tagged line.
+_nexus_msg() {
+  printf '%s %s\n' "$_NEXUS_TAG" "$1" >&2
+}
+
 _block() {
-  printf '%s BLOCKED: %s\n' "$_NEXUS_TAG" "$1" >&2
-  printf '%s\n' "Change the approval mode yourself in a terminal (nexus-hub settings set approvals <mode>) or in the Nexus Hub settings panel; an agent session may not." >&2
+  _nexus_msg "BLOCKED: $1"
+  _nexus_msg "Change the approval mode yourself in a terminal (nexus-hub settings set approvals <mode>) or in the Nexus Hub settings panel; an agent session may not."
   exit 2
 }
 

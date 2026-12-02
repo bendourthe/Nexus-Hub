@@ -323,4 +323,3 @@ describe("choosing an approval mode applies every host key through the real engi
     }
   }, 240_000);
 });
-

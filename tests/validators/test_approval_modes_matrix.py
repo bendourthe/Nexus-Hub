@@ -40,6 +40,7 @@ AUTHOR_AUTO_ASKS = {
     "supplement-v415-authority",
     "amend-plan",
     "resolve-legacy-blocker",
+    "rebind",
 }
 
 
