@@ -39,7 +39,7 @@ describe("settings persistence and validation", () => {
   it("preserves the established defaults", () => {
     expect(SETTINGS_DEFAULTS).toEqual({
       refreshInterval: 10,
-      alertMetric: "highest",
+      alertMetric: "cursorModels",
       thresholds: { moderate: 50, high: 75, critical: 95 },
       compactStatusBar: false
     });

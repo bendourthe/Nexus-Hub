@@ -82,7 +82,7 @@ Open Settings (`Ctrl+,`) and search "Gemini Usage":
 | `geminiUsage.showInStatusBar` | `true` | Show/hide the status bar item |
 | `geminiUsage.compactStatusBar` | `true` | Drop the "Gemini Usage: " label |
 | `geminiUsage.thresholds.*` | `50` / `75` / `95` | Moderate / High / Critical urgency thresholds |
-| `geminiUsage.thresholdMetric` | `highest` | `highest` watches every window of every model group; `session` and `weekly` watch the Gemini group only |
+| `geminiUsage.thresholdMetric` | `highest` | `highest` watches the higher of the two Gemini windows; `highestAll` watches every window of every model group; `session` and `weekly` watch one Gemini window |
 | `geminiUsage.colors.*` | `#cca700` / `#f0643c` / `#e05555` | Status bar colors per level, or `none` |
 | `geminiUsage.notificationTimeoutSeconds` | `12` | How long refresh notifications stay on screen |
 
@@ -100,7 +100,7 @@ Antigravity runs a local language server that backs its own Models & Usage scree
 
 The endpoint is cached and rediscovered automatically when Antigravity restarts its server. A manual refresh passes `forceRefresh`, which makes Antigravity re-read your quota from Google exactly as the refresh arrow on its own screen does; automatic refreshes read Antigravity's cached figures.
 
-The Gemini group is the headline pair (status bar, "Current Session" and "Weekly"). Every other group appears as extra rows in the tooltip and dashboard and counts toward alerts when `thresholdMetric` is `highest`.
+The Gemini group is the headline pair (status bar, "Current Session" and "Weekly"). Every other group appears as extra rows in the tooltip and dashboard and counts toward alerts only when `thresholdMetric` is `highestAll`.
 
 **Caveat**: the language server's RPC interface is internal to Antigravity and may change between releases. Field names were recorded from Antigravity IDE 2.5.5 (October 2026) and confirmed unchanged on the `agy` hub on 2026-11-04; the monitor reads them defensively and fails soft if they change.
 
