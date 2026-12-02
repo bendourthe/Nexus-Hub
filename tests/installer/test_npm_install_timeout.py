@@ -118,7 +118,7 @@ def test_both_installers_bound_the_runtime_process_probe() -> None:
     ("python py", "success", "python"),
     ("py", "success", "py"),
 ])
-def test_bash_runtime_probe_is_bounded_advisory_and_never_installs(tmp_path: Path, available: str, mode: str, selected: str | None) -> None:
+def test_bash_runtime_probe_is_bounded_and_installs_nothing_when_opted_out(tmp_path: Path, available: str, mode: str, selected: str | None) -> None:
     # tests/conftest.py owns working Bash selection and Windows PATH repair.
     bash = shutil.which("bash")
     if bash is None:
@@ -165,7 +165,7 @@ pip() { printf 'pip invoked\n' >> "$PRIVATE_PROBE_JOURNAL"; return 98; }
     script.write_text(prelude + "\n" + helper + "\nprobe() {\n" + probe + "\n}\nprobe\nprintf 'advisory-completed\\n'\n", encoding="utf-8", newline="\n")
     env = {key: value for key, value in os.environ.items() if key.upper() in {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "PATH", "PROGRAMFILES"}}
     env.update(HOME=str(tmp_path), USERPROFILE=str(tmp_path), TEMP=str(tmp_path), TMP=str(tmp_path), TMPDIR=str(tmp_path),
-               PRIVATE_AVAILABLE=available, PRIVATE_MODE=mode, PRIVATE_PROBE_JOURNAL=journal.as_posix())
+               NEXUS_HUB_NO_AUTO_PIP="1", PRIVATE_AVAILABLE=available, PRIVATE_MODE=mode, PRIVATE_PROBE_JOURNAL=journal.as_posix())
     started = time.monotonic()
     result = subprocess.run([bash, "--noprofile", "--norc", script.as_posix()], env=env, capture_output=True, text=True, timeout=18,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
