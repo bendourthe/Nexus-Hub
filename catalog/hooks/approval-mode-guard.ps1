@@ -1,0 +1,104 @@
+<#
+.SYNOPSIS
+    PowerShell parity for approval-mode-guard.sh.
+
+.DESCRIPTION
+    PreToolUse hook that blocks an agent tool call which changes the approval mode
+    or writes the files that hold it: `nexus-hub settings set|reset|remove-override`
+    for approvals or posture, a write through approval_mode.py, a change to
+    approvals.json, approvals-counter.dat, runs/.secret or settings-panel-token.json,
+    or setting NEXUS_SETTINGS_PANEL_NONCE. A file-write tool aimed at one of those
+    files is blocked the same way.
+
+    This is a declared exception to docs/policy/permission-mode-contract.md: it does
+    NOT step aside under permission_mode "bypassPermissions", because it protects the
+    switch that decides friction. It does not honor NEXUS_HOOK_PROFILE=minimal or
+    NEXUS_DISABLED_HOOKS. Contract: docs/policy/approval-modes.md.
+
+.NOTES
+    Mirrors the .sh implementation so Windows users who run hooks through
+    PowerShell get the same guardrail. Exit 2 blocks; exit 0 allows.
+#>
+
+$ErrorActionPreference = "Continue"
+
+$script:NexusTag = "[Nexus-Hub: approval-mode-guard]"
+
+# The one emitter: every message starts with the Nexus-Hub source label. The guard
+# only ever prints fixed text, so no echoed value can forge a second tagged line.
+function Write-NexusMessage {
+    param([string]$Message)
+    [Console]::Error.WriteLine("$script:NexusTag $Message")
+}
+
+function Stop-Blocked {
+    param([string]$Message)
+    Write-NexusMessage "BLOCKED: $Message"
+    Write-NexusMessage "Change the approval mode yourself in a terminal (nexus-hub settings set approvals <mode>) or in the Nexus Hub settings panel; an agent session may not."
+    exit 2
+}
+
+if (-not [Console]::IsInputRedirected) { exit 0 }
+# Hook payloads are UTF-8 whatever the console code page is: decode the raw handle.
+$hookUtf8 = New-Object System.Text.UTF8Encoding($false)
+$inputText = (New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $hookUtf8, $true)).ReadToEnd()
+# Windows PowerShell 5.1 without a console drains the raw handle into [Console]::In.
+if (-not $inputText) { $inputText = [Console]::In.ReadToEnd() }
+$utf8Writer = New-Object System.IO.StreamWriter([Console]::OpenStandardError(), $hookUtf8); $utf8Writer.AutoFlush = $true; [Console]::SetError($utf8Writer)
+if (-not $inputText) { exit 0 }
+
+$toolName = ""
+$command = ""
+$filePath = ""
+$parsed = $false
+try {
+    $payload = $inputText | ConvertFrom-Json -ErrorAction Stop
+    if ($payload -is [pscustomobject]) {
+        $parsed = $true
+        if ($payload.tool_name -is [string]) { $toolName = $payload.tool_name }
+        $toolInput = $payload.tool_input
+        if ($toolInput -is [pscustomobject]) {
+            if ($toolInput.command -is [string]) { $command = $toolInput.command }
+            if ($toolInput.file_path -is [string] -and $toolInput.file_path) { $filePath = $toolInput.file_path }
+            elseif ($toolInput.path -is [string]) { $filePath = $toolInput.path }
+        }
+    }
+} catch { $parsed = $false }
+# A payload that cannot be parsed is searched as raw text, so a plainly
+# mode-changing command in it still blocks while unrelated work is not stopped.
+if (-not $parsed) { $command = $inputText }
+
+function Get-Slashed { param([string]$Value) return ($Value -replace '\\', '/') }
+
+$protected = '(approvals\.json|approvals-counter.dat|runs/\.secret|settings-panel-token\.json)'
+$mutation = '(^|[^A-Za-z0-9_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^A-Za-z0-9_-]|$)'
+
+if ($command) {
+    $cmd = Get-Slashed $command
+    if ($cmd -match '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*\ssettings\s[^;&|]*(set|reset|remove-override)\s[^;&|]*(approvals|posture)') {
+        Stop-Blocked "this command changes the approvals or posture setting"
+    }
+    if (($cmd -match 'approval_mode') -and ($cmd -match '(init-default|init_default|\.write\(|(import|from)\s+approval_mode)')) {
+        Stop-Blocked "this command writes the approval mode through approval_mode.py"
+    }
+    if ($cmd -match $protected) {
+        if (($cmd -match $mutation) -or ($cmd -match ">>?\s*\S*$protected") -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]")) {
+            Stop-Blocked "this command changes a file that holds the approval mode or its seal"
+        }
+    }
+    if ($cmd -match 'NEXUS_SETTINGS_PANEL_NONCE') {
+        Stop-Blocked "this command sets the settings panel nonce"
+    }
+}
+
+$writeTools = @('Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'ApplyPatch', 'apply_patch', 'write_file', 'edit_file', 'create_file', 'str_replace_editor')
+if (($writeTools -contains $toolName) -and $filePath) {
+    $target = Get-Slashed $filePath
+    $hubHome = if ($env:NEXUS_HUB_HOME) { (Get-Slashed $env:NEXUS_HUB_HOME) } else { $null }
+    $inHome = ($target -match '(^|/)\.nexus-hub/') -or ($hubHome -and $target.StartsWith("$hubHome/", [System.StringComparison]::OrdinalIgnoreCase))
+    if (($target -match '(^|/)runs/\.secret$') -or (($target -match '(^|/)(approvals\.json|approvals-counter.dat|settings-panel-token\.json)$') -and $inHome)) {
+        Stop-Blocked "refusing to write a file that holds the approval mode or its seal"
+    }
+}
+
+exit 0

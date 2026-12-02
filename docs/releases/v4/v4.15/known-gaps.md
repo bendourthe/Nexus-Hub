@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 155
+**Open items**: 164
 
 ## v4.15.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 38 | 1 |
+| Deferred (DF) | 47 | 1 |
 | Bugs / regressions (BG) | 4 | 3 |
 | Warnings (WN) | 30 | 1 |
 | Missing tests / coverage gaps (MT) | 8 | 0 |
@@ -1161,6 +1161,8 @@
 - **Migrated from**: v4.14.6#DF-25 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
+**v4.15.10 disposition (DF-19 narrowed, not closed)**: the `approval-mode-guard` hook now blocks an agent-issued `nexus-hub settings set|reset|remove-override` for `approvals` or `posture`, a write to `approvals.json`, the counter file, `runs/.secret` or the panel token, and any setting of the panel nonce, on hosts in `guarded_hosts` (today `claude`), and it does not step aside in full access. A weakening change is also refused when `NEXUS_RUNNER_LAUNCH=1`. Still open: the same rule for the other settings controls, the Windows owner check on the panel token file, and a same-user process outside a guarded tool call, which can still read the run secret and forge sealed state. The seal proves integrity, not origin.
+
 #### DF-20: Planned follow-on: Advanced per-tool controls
 
 **Disposition**: planned-follow-on (OPEN)
@@ -1313,6 +1315,8 @@
 - **Migrated from**: v4.14.6#DF-33 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
+**Update (v4.15.10)**: the write is now mapped and wired end to end for VS Code and Cursor (`claude-vscode.initial_permission_mode`: ask to `default`, accept-edits to `acceptEdits`, full-auto to `bypassPermissions`, new sessions only, `bypassPermissions` marked as weakening) and the panel lists it as its own tool line. It stays Not-Settable until the maintainer's observation is recorded (`v4.15.10-vscode-posture-observation.md`). The bypass toggle `claudeCode.allowDangerouslySkipPermissions` is never written: the catalog validator refuses to admit it and the planner skips it. Vendor evidence (fetched 2026-11-29) says the key outranks `permissions.defaultMode`, and that `bypassPermissions` also needs the user's own toggle.
+
 #### DF-28: Planned follow-on: `chat.tools.global.autoApprove: true`
 
 **Disposition**: planned-follow-on (OPEN)
@@ -1369,6 +1373,8 @@
 
 - **Migrated from**: v4.14.6#DF-36 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
+
+**v4.15.10 disposition (DF-30 unchanged for tools without hooks)**: the approval-mode guard reads no host marker, so this gap is not narrowed. Hosts outside `guarded_hosts` run `full-auto` as `auto`.
 
 #### DF-31: Planned follow-on: an absolute Python interpreter
 
@@ -4344,7 +4350,178 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: before the DF-86 pilot runs, add one negative case per hole and tighten `evaluate()` so each fails, apply the wording fixes, and add the T011 freshness rule. Full findings: the v4.15.12 pre-publication review recorded in the release session.
 
+#### DF-94: Several record commands do not follow the approval mode
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: `approval_binding.authority` decides ask, proceed or stop for every action. `record pause`, `record resume`, minor `record add-class`, `permit-manifest`, `correct-ci-read`, plan `record create` (full-auto, baseline only) and the full-auto stop for a foreign `record retire` call it. `permit-manifest` and `correct-ci-read` write a signed mode-authorized member-history entry that their validators and the append guard accept only with a valid record signature, a valid entry seal, a table row that proceeds for the entry mode and the stored mode, and a genuine run start. `answer`, `supplement-scope`, `permit-outputs` and `amend-minor` follow the table's stop rows: in full-auto (and, for `answer`, in auto for the categories that stop) they stop with three plain lines. Their `proceed` rows each depend on a condition the checker cannot prove today (the evidence behind a blocker answer, the approved write paths, the approved plan's literal actions), so the fact is left unevaluated and they never proceed without a captured answer; they have no signed variant. `permit-member-execution-paths`, `permit-member-paths`, `reconcile-member-checkpoint`, `defer-t027-unmeasured`, `supplement-v415-authority`, `amend-plan` and `resolve-legacy-blocker` follow the same stop rows, also with no signed variant. `correct-read` and `withdraw-implementation` follow the table with a signed mode-authorized entry, accepted by their entry validator and native guard only with the same four conditions as `permit-manifest`. Every action in `docs/policy/approval-modes.json` now calls `approval_binding.authority`; what remains is the re-push counter (DF-102) and the stricter-host notice (DF-101).
+
+**Suggested next step**: one command at a time, a failing test per ask, proceed and stop outcome first, and the validators and the append guard taught the mode-authorized variant in the same change.
+
+#### DF-95: Minor `record create` never proceeds without a captured approval
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: a plan `record create` starts a baseline run in `full-auto` without a question (decision D9). A minor run must carry `archive-minor` and `minor-close-pr`, both above the catalog baseline, so `baseline-limits-only` never holds for a minor: minor `record create` asks in manual and auto and stops in `full-auto`, and never starts a run without a captured answer. A minor with no signed start-of-run provenance of its own cannot follow the mode.
+
+**Suggested next step**: none while the minor contract requires those two classes. Revisit only if a baseline-only minor run is ever allowed, and design its signed start-of-run provenance then.
+
+#### DF-96: No per-project approval mode (decision D8)
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the mode is global. A project override should be keyed by the repository's shared git directory so worktrees share one value.
+
+**Suggested next step**: add it with its own decision record once a project asks for a different mode than the user.
+
+#### DF-97: Spend caps are shown and not measured (decision D11)
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the checker has no record of money spent, so no mode stops a run at a spend cap; the panel and the guide say so.
+
+**Suggested next step**: add measured spend to the run record, then let `authority` stop at a cap.
+
+#### DF-98: The approval-mode seal key is readable by a same-user process
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the seal is an HMAC keyed by the run secret, which any process running as the user can read. A key in the operating-system credential store would raise the bar but needs a per-OS store and a recovery path.
+
+**Suggested next step**: evaluate the Windows Credential Manager, macOS Keychain and Secret Service backends in one decision record.
+
+#### DF-99: No clickable approve button
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: `capture.direct_question_callback_supported` stays `false` until a host offers a verified receipt path for a question answer.
+
+**Suggested next step**: re-check each host's question tool at the next platform contract pass.
+
+#### DF-100: The approval mode is not a vendor-catalog row, and its live proof is owed
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the vendor catalog admits a write only with a fresh-session Proof Record (plan T035), so `approvals` is handled beside the catalog in `settings_control/apply.py` and `nexus_hub_cli.py`. The Windows owner check on the panel token file (plan 2.5) is not implemented. `guarded_hosts` lists only `claude`; Cursor, Codex and Copilot receive hooks through other registrations whose delivery of this guard was not verified. The packaged 0.8.13 extension was not installed into an editor.
+
+**Suggested next step**: run T034 and T035 on a quiet machine with a person at the host, then move `approvals` into the catalog with `derives` and widen `guarded_hosts` only where the guard is observed to block.
+
+#### DF-101: Stricter-host notice for the approval mode (plan sub-task 3.5) is not built
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: deferrable: `check` should add one line when the mode is `auto` or `full-auto` and the host reports a prompting permission mode. Unqueued usage-hook work on `completion_gate.py` was not re-checked.
+
+**Suggested next step**: re-check `scripts/completion_gate.py` against `develop`, then add the notice and its test in `catalog/hooks/tests/test_completion_gate.py`.
+
+#### DF-102: No checker-side re-push counter, so no `STOPPED: limit (repush)`
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the plan expects `full-auto` to stop with `STOPPED: limit (repush)` on a fourth re-push. The re-push bound lives in the runbook and in a recorded `repush` class bound; no checker code counts re-pushes, so there is nothing to stop on. A stop that counts without a counter would be invented.
+
+**Suggested next step**: add a signed re-push counter to the run record, then let `authority` stop at the bound with the three-line message. Also decide how a record created in `full-auto` retires from another session: the stop rows apply to the stricter of the recorded and the current mode, so the record's own session is the only way until that is settled.
+
+#### DF-103: A plan file without a `**Version**` line is skipped silently
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: found in the live proof setup. A scratch plan whose `**Version**` and `**Slug**` labels had been overwritten (a PowerShell `-replace` is case-insensitive) was not an error: `check-minor v0.5` found no plans and `/implement v0.5` printed "No queued plans". The checker never says that a file in a plans folder was skipped, or why, so a malformed plan header looks like an empty minor.
+
+**Suggested next step**: have the plan scan name each plans-folder file it skips and the missing header field, in the minor check and in `/implement`'s discovery output. The checker was not changed in v4.15.10.
+
+#### DF-104: The installer keeps registrations of hooks Nexus-Hub has deleted
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: found in the live proof setup. `retire-provider-override.py`, a SessionStart hook deleted in v3.17.4, was still registered in `~/.claude/settings.json` after the installer ran from this branch, so the host kept trying to run a file that no longer exists. The installer adds and updates registrations of the hooks it ships; it does not remove a registration of a hook it used to ship. The registration was removed by hand with the maintainer's approval.
+
+**Suggested next step**: keep a list of retired hook names with the version that deleted each, and have the installer remove a registration only when it names one of them and the command path is under the Nexus-Hub hooks folder, so a user's own hook is never touched. Add a test with a stale registration next to a user-owned one.
+
+**Second case (found after the DF-105 reinstall)**: the installer's merge of the Claude hook template (`Merge-ManagedClaudeHooks` in `installer.ps1`, the matching `jq` block in `installer.sh`) counts a hook as installed only when both the matcher and the managed hook name match. When a release changes a matcher, as DF-105 did, the old entry stays and a second one is added: `~/.claude/settings.json` then held two `approval-mode-guard` entries, `Write|Edit|MultiEdit|NotebookEdit|Bash` and `...|Bash|PowerShell`. Both fire, which is harmless for a guard and wrong for a hook with side effects.
+
+**Proposed fix, not applied**: in both mergers, when an existing managed hook has the same name as a template hook under a different matcher, drop the old hook (and its entry when it is left empty) before adding the new one, and add `retire-provider-override.py` to the retired list beside `completion-gate`. Both merge paths already run under `tests/installer/test_native_hook_json.py`, so the fix can be tested without a reinstall. Cost: two installer edits, which also require a distribution handbook evidence refresh and another line-exact remap of the guide's installer citations. Recommendation: defer to a follow-up release; the duplicate entry is harmless today.
+
+#### DF-106: The mode seal treats the guard as registered without reading the host settings
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: found while fixing DF-105. The seal module's `guard_registered` returns true when the host is in `guarded_hosts` and `approval-mode-guard` is not in `NEXUS_DISABLED_HOOKS`; it never reads `~/.claude/settings.json`. If the registration is missing, removed, or has a matcher that omits a shell tool, `full-auto` is still honored and the guard documentation still says the guard is in force. DF-105 was exactly that case.
+
+**Suggested next step**: have `guard_registered` read the host's hook registration and require the guard on every tool the other shell guards cover, falling back to `auto` (reason `no-guard`) when it cannot read the registration or does not find it. Add a test with a settings file that lacks the registration.
+
+#### DF-109: The Codex IDE access picker ignores config.toml
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Target**: v4.15.14 (open-conversation switching and Codex new chats via the `setAgentMode` bridge, maintainer decision 2026-11-30). It would be a native-UI patch of the Codex extension, like the existing effort and Refresh patch: the Codex `setAgentMode` setter changes the persisted picker atom, so new chats follow the mode. Until then the panel tells the user to pick that mode themselves in Codex.
+
+**Observed 2026-11-30 (maintainer, not agent-run)**: after the mode mapping was installed (`89488eb0e`), new Codex chats in VS Code stayed on "Full access" in Manual and in Auto although `~/.codex/config.toml` held the Manual and Auto values and `show` reported Codex CLI in effect. The IDE picker does not follow `config.toml`.
+
+**Reason**: official OpenAI documentation (fetched 2026-11-29) lists eight `chatgpt.*` keys for the IDE, none about approvals, sandbox or access, and the installed extension manifest (26.1120.50957) has the same eight. The page says the CLI and the IDE share configuration layers but not whether `approval_policy` or `sandbox_mode` sets the IDE picker, or whether a remembered picker choice overrides config. The agent-approvals page documents defaults by folder type only. The Approval mode therefore does nothing for Codex in VS Code, and the panel and `set` output say so (catalog row `codex-vscode.access_picker`, not settable). The Codex CLI `approval_policy` write is unchanged.
+
+**Suggested next step**: re-check the IDE configuration page and the extension manifest at each release through `platform-contract-verification`; add a write only when OpenAI documents a key, with a Proof Record from a fresh IDE session. Re-checked 2026-11-29 for the mode mapping: no change, the Codex CLI keys are written and the IDE picker stays not settable.
+
+#### DF-112: A mode change never reaches conversations that are already open
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the approval mode sets the mode of NEW Claude Code and Codex conversations only; the vendors change a running session's mode only through their own UI or an in-process call, which the approval mode does not make. Maintainer decision 2026-11-30: v4.15.10 ships with new-conversation support, and switching open conversations moves to v4.15.14.
+
+**Target**: v4.15.14. It also makes Codex new chats follow the mode (DF-109) and switches Claude Code Plan-mode conversations too; the confirmation window will disclose that Plan-mode conversations are switched.
+
+#### DF-110: Cursor IDE run modes have no documented file key
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: https://cursor.com/docs/agent/security/run-modes (fetched 2026-11-29) describes the IDE agent run modes as in-app choices and documents no configuration key, so the approval mode cannot change the run mode of a new Cursor IDE agent session. Only the Cursor CLI `approvalMode` in `~/.cursor/cli-config.json` is set. Claude Code and Codex inside Cursor are covered by their own rows.
+
+**Suggested next step**: re-check the run modes page and the CLI configuration reference at each release through `platform-contract-verification`; add a write only when Cursor documents a key.
+
+#### DF-111: Antigravity IDE presets have no documented file key
+
+**Source phase**: v4.15.10
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: the Antigravity IDE presets (Request Review, Default, Auto, Turbo) are documented as in-app choices with no file key (https://antigravity.google/docs/cli/modes and the IDE settings page, fetched 2026-11-29), so the approval mode cannot change the preset of a new IDE session. Only the CLI `agentMode` and `toolPermission` in `~/.gemini/antigravity-cli/settings.json` are set. The settings page lists `always-proceed` as a `toolPermission` value with its `settings.json` key but does not say outright that it persists, so Fully automated for the CLI rests on that listing.
+
+**Suggested next step**: re-check the settings page at each release; confirm `always-proceed` persists in a fresh CLI session when a maintainer can run one.
+
 ### Resolved
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+| DF-108 | The panel's Apply to host tools button stayed visible after a successful set in Manual and Auto | v4.15.10 | `approvals_state` compared each posture row's value with the derived value, but the row joins every control value that maps to the native value with a slash, so Codex `approval_policy` `on-request` read `ask/accept-edits` and never equaled `ask` or `accept-edits`. `host_tools_match` was therefore false outside full-auto. The derived value now matches when it is one of the slash-separated values; `tests/settings_control/test_approvals.py` sets Manual and Auto against a Codex config and asserts the match, and a non-matching Codex value still reports not matched. |
+| DF-107 | The runbook rendered before it created, so a full-auto run never started without a question | v4.15.10 | Runbook step 3 now reads the mode first and, in `full-auto` with baseline classes only and no autonomy policy, runs `record create` before any render, falling back to the render on `STOPPED` or `BLOCKED: approval-not-covered`; the baseline classes come from the new `check_plan_completion.py baseline-classes` helper. `tests/validators/test_runbook_create_before_render.py`. A plain `/implement` session (record b5) did not read the runbook, so the implement-phase skill body and the `/implement` command now name the same rule. Record b6 read the runbook and ran the mode check, but `approval_mode.py show` printed `auto (no-guard)` for a sealed full-auto because it passed no host; `show` now takes the host from the session. Records b7 and b8 closed the remaining gaps (the session id for the create-first path, and a hint on `--session auto`); record b8 (agent-run, plain prompt, full-auto) printed `RECORDED ... (full-auto mode)` with no question and no render, so the path is proven end to end. No instruction template or platform mirror carries the step. |
+| DF-105 | The approval-mode guard was not registered for the PowerShell tool | v4.15.10 | `catalog/hooks/settings.json` now lists `PowerShell` in the guard's matcher; `test_approval_mode_guard.py` derives the shell tools every other guard covers and asserts the guard covers them, and a PowerShell tool call is blocked like a Bash call. Codex derives its registration from the same file and has no PowerShell tool name; Cursor, Antigravity and Copilot do not register this guard. |

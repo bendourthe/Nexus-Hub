@@ -2144,12 +2144,62 @@ def _completed_execution_retry(ck: ModuleType, rctx: RepoContext, record: dict, 
     return False
 
 
+def _mode_stop_plan(ck: ModuleType, ctx: object, args: argparse.Namespace, record: dict, action: str) -> int | None:
+    """The plan-scope repair actions: print the mode's stop and return the blocked exit, else keep the captured flow."""
+    try:
+        pending = approval_binding.pending_path(ck._runs_dir(), ck._round_key(ctx)).exists()
+        kind, _decision, _mode = approval_binding.route_by_mode(
+            action, record, session=args.session, runs=ck._runs_dir(), text=getattr(args, "text", None),
+            pending_exists=pending, facts=_STOP_ONLY_FACTS[action])
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return None
+    if kind != "stop":
+        return None
+    for line in approval_binding.stop_lines(
+        "action", action, "This mode never re-binds or closes a signed run for you, and it never asks.",
+        f"python ~/.nexus-hub/scripts/check_plan_completion.py record render {args.plan} --action {action} "
+        f"--session {args.session}  (or run: nexus-hub settings set approvals manual)",
+    ):
+        print(line)
+    return ck.EXIT_BLOCKED
+
+
+def _mode_create_stop(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, spec: dict) -> int | None:
+    """Print the mode's stop for a minor create and return the blocked exit; None keeps the captured flow.
+
+    A minor run must carry `archive-minor` and `minor-close-pr`, both above the catalog baseline, so the
+    `baseline-limits-only` condition never holds and a minor create never proceeds without a captured answer.
+    """
+    try:
+        pending = approval_binding.pending_path(ck._runs_dir(), _round_key(rctx, token)).exists()
+        baseline = approval_binding.baseline_limits_only([str(c.get("class")) for c in spec["classes"]])
+        if spec.get("autonomy"):
+            baseline = False
+        kind, _decision, _mode = approval_binding.route_by_mode(
+            "create", {}, session=args.session, runs=ck._runs_dir(), pending_exists=pending,
+            facts={"baseline-limits-only": baseline}, has_record=False)
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return None
+    if kind != "stop":
+        return None
+    for line in approval_binding.stop_lines(
+        "action", "create", "Full-auto starts a run only with the baseline limits, and a minor run always asks for more.",
+        f"python ~/.nexus-hub/scripts/check_plan_completion.py record render --minor {token} --action create "
+        f"--session {args.session}  (or run: nexus-hub settings set approvals manual)",
+    ):
+        print(line)
+    return ck.EXIT_BLOCKED
+
+
 @minor_creator
 def cmd_record_create(ck: ModuleType, args: argparse.Namespace) -> int:
     rctx = repo_context(ck, args)
     token = args.minor
     parse_minor(ck, token)
     spec = minor_spec(ck, args.approvals)
+    routed = _mode_create_stop(ck, rctx, token, args, spec)
+    if routed is not None:
+        return routed
     found = _membership_or_exit(ck, rctx, token, spec)
     if isinstance(found, int):
         return found
@@ -2191,6 +2241,8 @@ def cmd_record_create(ck: ModuleType, args: argparse.Namespace) -> int:
             "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
             "authorization_context": pending.get('capture'),
             "autonomy_policy": page.get('autonomy'),
+            # The mode in force when the run was approved: a later weaker mode waits for the next run.
+            "approval_mode": approval_binding.mode_snapshot(),
         },
         "blockers": [],
         "pause": None,
@@ -2232,6 +2284,9 @@ def cmd_record_answer(ck: ModuleType, args: argparse.Namespace) -> int:
     record = _record_for_action(ck, rctx, token, "answer", args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, token, args, record, "answer")
+    if routed is not None:
+        return routed
     page = answer_page(ck, token, record, args.blocker, getattr(args, "member", None), rctx, getattr(args, "conditional_outcome", None))
     selected = record['blockers'][args.blocker]
     if (any(binding.get('blocker') == args.blocker for binding in record.get('approvals', {}).get('condition_probe_bindings', []))
@@ -2273,6 +2328,99 @@ def cmd_record_answer(ck: ModuleType, args: argparse.Namespace) -> int:
     return 0
 
 
+def _mode_route_minor(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, record: dict, action: str,
+                      apply: Callable[[dict, dict, object, str], str] | None = None) -> int | None:
+    """Follow the approval mode for a minor pause or resume; None continues with the captured-answer flow."""
+    if apply is None and action not in ('pause', 'resume'):
+        return None
+    try:
+        pending = approval_binding.pending_path(ck._runs_dir(), _round_key(rctx, token)).exists()
+        kind, decision, mode = approval_binding.route_by_mode(
+            action, record, session=args.session, runs=ck._runs_dir(), text=getattr(args, 'text', None), pending_exists=pending)
+    except Exception:  # noqa: BLE001 - fail closed
+        return None
+    if kind == 'stop':
+        for line in approval_binding.stop_lines(
+            'action', action, 'A pause you recorded is only undone by you, and this mode never asks.',
+            f'python ~/.nexus-hub/scripts/check_plan_completion.py record render --minor {token} --action {action} --session {args.session}'
+            '  (or run: nexus-hub settings set approvals manual)',
+        ):
+            print(line)
+        return ck.EXIT_BLOCKED
+    if kind != 'proceed':
+        return None
+    at = ck._now()
+    previous = str(record.get('session_id') or '')
+    if action == 'pause':
+        approval_binding.record_mode_authorization(record, 'pause', decision, mode, at=at)
+        record['pause'] = {'at': at, 'origin': 'mode-authorized'}
+    elif apply is not None:
+        message = apply(record, decision, mode, at)
+        grant = None
+        if isinstance(message, tuple):
+            message, grant = message
+    else:
+        approval_binding.record_mode_authorization(record, 'resume', decision, mode, at=at, from_session=previous, to_session=args.session)
+        record['pause'] = None
+        record['session_id'] = args.session
+    record['approvals_hmac'] = _sign(ck, record, ck._secret(create=False) or b'')
+    active = ck._MINOR_LEASE.get() if apply is not None and grant else None
+    if active is not None:
+        active[grant[0]] = grant[1]
+    try:
+        ck._write_record(record_file(ck, rctx, token), record)
+    finally:
+        if active is not None:
+            active.pop(grant[0], None)
+    if apply is not None:
+        print(f"{message} ({decision.mode} mode)")
+        return 0
+    print(f"PAUSED minor {token} ({decision.mode} mode)" if action == 'pause' else f"RESUMED minor {token} session bound ({decision.mode} mode)")
+    return 0
+
+
+# The proceed rows of these actions depend on a condition the checker cannot prove today (the evidence behind a
+# blocker answer, the approved write paths, the approved plan's literal actions). Each fact is left unevaluated,
+# so the table falls to its `otherwise` row: ask in auto, stop in full-auto, and ask for every unconditional row.
+_STOP_ONLY_FACTS = {
+    "answer": {},
+    "supplement-scope": {"paths-within-approved-write-paths": None},
+    "permit-outputs": {"paths-within-approved-write-paths": None},
+    "amend-minor": {"named-in-approved-plan": None},
+    "permit-member-execution-paths": {"named-in-approved-plan": None},
+    "permit-member-paths": {"paths-within-approved-write-paths": None},
+    "reconcile-member-checkpoint": {"paths-within-approved-write-paths": None},
+    "defer-t027-unmeasured": {},
+    "supplement-v415-authority": {},
+    "amend-plan": {},
+    "resolve-legacy-blocker": {},
+}
+
+
+def _mode_stop_route(ck: ModuleType, rctx: RepoContext, token: str, args: argparse.Namespace, record: dict,
+                     action: str) -> int | None:
+    """Print the mode's stop and return the blocked exit; None keeps the captured-answer flow unchanged."""
+    try:
+        category = None
+        if action == "answer":
+            category = record["blockers"][args.blocker]["category"]
+        pending = approval_binding.pending_path(ck._runs_dir(), _round_key(rctx, token)).exists()
+        kind, _decision, _mode = approval_binding.route_by_mode(
+            action, record, session=args.session, runs=ck._runs_dir(), text=getattr(args, "text", None),
+            pending_exists=pending, facts=_STOP_ONLY_FACTS[action], category=category)
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return None
+    if kind != "stop":
+        return None
+    for line in approval_binding.stop_lines(
+        "action", action, "This mode cannot confirm what this action needs, and it never asks.",
+        f"python ~/.nexus-hub/scripts/check_plan_completion.py record render --minor {token} --action {action} "
+        f"--session {args.session}  (or run: nexus-hub settings set approvals manual)",
+    ):
+        print(line)
+    return ck.EXIT_BLOCKED
+
+
 @minor_writer
 def cmd_record_action(ck: ModuleType, args: argparse.Namespace, action: str) -> int:
     rctx = repo_context(ck, args)
@@ -2281,6 +2429,9 @@ def cmd_record_action(ck: ModuleType, args: argparse.Namespace, action: str) -> 
     record = _record_for_action(ck, rctx, token, action, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_route_minor(ck, rctx, token, args, record, action)
+    if routed is not None:
+        return routed
     page = action_page(token, action, str(record.get("nonce", "")))
     if action == 'resume':
         secret = ck._secret(create=False)
@@ -3968,6 +4119,9 @@ def cmd_supplement_v415_authority(ck: ModuleType, args: argparse.Namespace) -> i
     record = _record_for_add_class(ck, ctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, ctx, args.minor, args, record, "supplement-v415-authority")
+    if routed is not None:
+        return routed
     value = _bridge_input(args.authority)
     for entry in authority_bridge_history(ck, ctx, record):
         if entry["page"]["kind"] == value["kind"]:
@@ -4272,6 +4426,9 @@ def cmd_defer_t027(ck: ModuleType, args: argparse.Namespace) -> int:
             print(f"ALREADY RECORDED {T027_MEMBER} T027 unmeasured")
             return 0
         raise ck.Malformed("t027-disposition-conflict")
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "defer-t027-unmeasured")
+    if routed is not None:
+        return routed
     page = t027_page(ck, rctx, record, args.minor, args.member, args.gap)
     consumed = _consume(ck, rctx, args.minor, T027_ACTION, page, args.session, record["session_id"], text=args.text)
     if isinstance(consumed, int):
@@ -4798,6 +4955,9 @@ def cmd_reconcile_checkpoint(ck: ModuleType, args: argparse.Namespace) -> int:
     record = _record_for_add_class(ck, ctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, ctx, args.minor, args, record, "reconcile-member-checkpoint")
+    if routed is not None:
+        return routed
     scope = _member_paths_input(ck, args.checkpoint_scope)
     page = checkpoint_page(ck, ctx, args.minor, record, args.member, args.head, scope)
     consumed = _consume(ck, ctx, args.minor, CHECKPOINT_ACTION, page, args.session, record["session_id"], text=args.text)
@@ -5037,6 +5197,9 @@ def cmd_record_amend_minor(ck: ModuleType, args: argparse.Namespace) -> int:
     record = _record_for_add_class(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "amend-minor")
+    if routed is not None:
+        return routed
     page = amendment_page(ck, rctx, args.minor, record, args.amendment)
     # Verify before spending. The approval code is single-use, and this recheck used to run only
     # after it was spent, so a recheck that ran out of budget burned the approval and wrote
@@ -5093,6 +5256,18 @@ def cmd_record_add_class(ck: ModuleType, args: argparse.Namespace) -> int:
         print(f"ALREADY ADDED {name} minor {token}")
         return 0
     page = add_class_page(ck, token, record, name)
+
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> str:
+        approval_binding.record_mode_authorization(rec, 'add-class', decision, mode, at=at, **{'class': name})
+        rec['approvals']['classes'].append({
+            'class': name, 'text': f'Added by the {decision.mode} approval mode; no captured answer.',
+            'added': {'at': at, 'page_sha256': hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
+                      'origin': 'mode-authorized', 'mode': decision.mode}})
+        return f'ADDED {name} minor {token}'
+
+    routed = _mode_route_minor(ck, rctx, token, args, record, 'add-class', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, token, "add-class", page, args.session, str(record.get("session_id") or ""), text=args.text,
                         recovery_record=record)
     if isinstance(consumed, int):
@@ -5474,6 +5649,9 @@ def cmd_record_supplement_scope(ck: ModuleType, args: argparse.Namespace) -> int
     record = _record_for_add_class(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "supplement-scope")
+    if routed is not None:
+        return routed
     page = supplement_scope_page(ck, rctx, args.minor, record, args.member, args.merge)
     consumed = _consume(ck, rctx, args.minor, "supplement-scope", page, args.session, record["session_id"])
     if isinstance(consumed, int):
@@ -5604,8 +5782,10 @@ def _manifest_permission_valid(ck: ModuleType, rctx: RepoContext, record: dict, 
         page, accepted = entry["page"], entry["accepted"]
         page_fields = {"action", "scope", "record_nonce", "repo", "controller", "owner_session", "record_sha256",
                        "member", "path", "plan_sha256", "implementation_sha256", "source_branch", "target_branch"}
-        accepted_fields = {"at", "page_sha256", "round_nonce", "code", "rendered_at", "text",
-                           "allow_short_reply", "authorization_context"}
+        mode_variant = isinstance(accepted, dict) and accepted.get("origin") == "mode-authorized"
+        accepted_fields = approval_binding.MODE_ENTRY_FIELDS if mode_variant else {
+            "at", "page_sha256", "round_nonce", "code", "rendered_at", "text",
+            "allow_short_reply", "authorization_context"}
         if (not isinstance(page, dict) or set(page) != page_fields or not isinstance(accepted, dict)
                 or set(accepted) != accepted_fields):
             return False
@@ -5620,8 +5800,8 @@ def _manifest_permission_valid(ck: ModuleType, rctx: RepoContext, record: dict, 
                 or not re.fullmatch(r"[0-9a-f]{64}", str(page["record_sha256"]))
                 or not isinstance(page["controller"], dict) or not page["controller"].get("repo_root")
                 or not isinstance(accepted["at"], str) or not accepted["at"]
-                or type(accepted["allow_short_reply"]) is not bool
-                or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))):
+                or (not mode_variant and (type(accepted["allow_short_reply"]) is not bool
+                                          or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))))):
             return False
         controller = page["controller"]
         legacy = {"repo_root", "git_common_dir"}
@@ -5641,8 +5821,11 @@ def _manifest_permission_valid(ck: ModuleType, rctx: RepoContext, record: dict, 
         key = ck._secret(create=False)
         if (key is None or not hmac.compare_digest(str(record.get("approvals_hmac", "")), _sign(ck, record, key))
                 or approval_binding.canonical(next((m for m in record.get("members", []) if m.get("version") == member.get("version")), None))
-                   != approval_binding.canonical(member)
-                or accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"])):
+                   != approval_binding.canonical(member)):
+            return False
+        if mode_variant:
+            return approval_binding.mode_accepted_valid(key, record, "permit-manifest", page, accepted)
+        if accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"]):
             return False
         if accepted["page_sha256"] != hashlib.sha256(approval_binding.canonical(page)).hexdigest():
             return False
@@ -5720,6 +5903,19 @@ def cmd_record_permit_manifest(ck: ModuleType, args: argparse.Namespace) -> int:
     if isinstance(record, int):
         return record
     page = manifest_permission_page(ck, rctx, args.minor, record, args.member)
+
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> tuple[str, tuple[str, dict]]:
+        accepted = approval_binding.mode_accepted(ck._secret(create=False) or b'', 'permit-manifest', page, decision, mode, at)
+        entry = {'page': page, 'accepted': accepted}
+        next(m for m in rec['members'] if m['version'] == args.member).setdefault(
+            'manifest_coordinator_permissions', []).append(entry)
+        grant = {'member': args.member, 'entry_sha256': hashlib.sha256(approval_binding.canonical(entry)).hexdigest(),
+                 'record_sha256': page['record_sha256']}
+        return (f'PERMITTED dormant manifest coordinator duty {args.member}', ('manifest_permission_append', grant))
+
+    routed = _mode_route_minor(ck, rctx, args.minor, args, record, 'permit-manifest', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, args.minor, "permit-manifest", page, args.session, record["session_id"])
     if isinstance(consumed, int):
         return consumed
@@ -5858,12 +6054,20 @@ def v415_output_permission_page(ck: ModuleType, rctx: RepoContext, token: str, r
             "coordinator_paths": list(old), "start_head": member.get("start_head"), "write_paths": paths}
 
 
+# Actions whose member-history capture may be a signed mode-authorized entry instead of a captured prompt.
+_MODE_CAPTURE_ACTIONS = frozenset({"correct-ci-read"})
+
+
 def _v415_capture_valid(ck: ModuleType, record: dict, page: dict, accepted: object, action: str,
                          *, verify_capture: bool = False) -> bool:
     """Share the existing historical controller and genuine capture checks across two exact actions."""
     try:
-        if not isinstance(accepted, dict) or set(accepted) != {"at", "page_sha256", "round_nonce", "code",
-                "rendered_at", "text", "allow_short_reply", "authorization_context"}:
+        mode_variant = (action in _MODE_CAPTURE_ACTIONS and isinstance(accepted, dict)
+                        and accepted.get("origin") == "mode-authorized")
+        fields = approval_binding.MODE_ENTRY_FIELDS if mode_variant else {
+            "at", "page_sha256", "round_nonce", "code", "rendered_at", "text",
+            "allow_short_reply", "authorization_context"}
+        if not isinstance(accepted, dict) or set(accepted) != fields:
             return False
         controller = page["controller"]
         current_controller = record.get("implementation_controller") or {"repo_root": record.get("repo_root")}
@@ -5886,6 +6090,9 @@ def _v415_capture_valid(ck: ModuleType, record: dict, page: dict, accepted: obje
                     and approval_binding.canonical(controller) != approval_binding.canonical(current_controller))):
             return False
         key = ck._secret(create=False)
+        if mode_variant:
+            return (key is not None and re.fullmatch(r"[0-9a-f]{64}", str(page["record_sha256"])) is not None
+                    and approval_binding.mode_accepted_valid(key, record, action, page, accepted))
         if (key is None or not isinstance(accepted["text"], str) or not accepted["text"]
                 or not isinstance(accepted["round_nonce"], str) or not re.fullmatch(r"[0-9a-f]{32}", accepted["round_nonce"])
                 or accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"])
@@ -6068,6 +6275,9 @@ def cmd_record_permit_outputs(ck: ModuleType, args: argparse.Namespace) -> int:
     record = _record_for_v415_permission(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "permit-outputs")
+    if routed is not None:
+        return routed
     try:
         value = json.loads(Path(args.outputs).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -6314,6 +6524,20 @@ def cmd_record_correct_ci_read(ck: ModuleType, args: argparse.Namespace) -> int:
     if isinstance(record, int):
         return record
     page = v415_ci_read_correction_page(ck, rctx, args.minor, record, args.member)
+
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> tuple[str, tuple[str, dict]]:
+        accepted = approval_binding.mode_accepted(
+            ck._secret(create=False) or b'', 'correct-ci-read', page, decision, mode, at)
+        entry = {'page': page, 'accepted': accepted}
+        next(m for m in rec['members'] if m['version'] == args.member).setdefault(
+            V415_CI_READ_CORRECTION, []).append(entry)
+        grant = {'member': args.member, 'entry_sha256': hashlib.sha256(approval_binding.canonical(entry)).hexdigest(),
+                 'record_sha256': page['record_sha256']}
+        return (f'CORRECTED dormant CI read reservation {args.member}', ('v415_ci_read_append', grant))
+
+    routed = _mode_route_minor(ck, rctx, args.minor, args, record, 'correct-ci-read', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, args.minor, "correct-ci-read", page, args.session, record["session_id"])
     if isinstance(consumed, int):
         return consumed
@@ -9343,6 +9567,7 @@ def cmd_check_minor(ck: ModuleType, args: argparse.Namespace) -> int:
     verdict = check_minor(ck, rctx, args.minor, args.session)
     for notice in [*verdict.notices, *rctx.notices]:
         print(f"notice: {notice}", file=sys.stderr)
+    ck.mode_notice(verdict.record)
     # Additive: the verdict line, exit code and predicate lines are unchanged; actions come last.
     actions = idle_actions(ck, rctx, args.minor, verdict.record) if verdict.line.startswith("INCOMPLETE") else []
     print(verdict.line)
@@ -11076,6 +11301,9 @@ def cmd_record_permit_member_execution_paths(ck: ModuleType, args: argparse.Name
     record = _record_for_add_class(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "permit-member-execution-paths")
+    if routed is not None:
+        return routed
     try:
         value = _execution_json(Path(args.execution).read_text(encoding="utf-8"))
     except (OSError, MinorMalformed) as exc:
@@ -11218,7 +11446,10 @@ def _read_correction_entry_valid(ck: ModuleType, record: dict, member: dict, ent
         if not isinstance(entry, dict) or set(entry) != {"page", "accepted"}:
             return False
         page, accepted = entry["page"], entry["accepted"]
-        fields = {"at", "page_sha256", "round_nonce", "code", "rendered_at", "text", "allow_short_reply", "authorization_context"}
+        mode_variant = isinstance(accepted, dict) and accepted.get("origin") == "mode-authorized"
+        fields = approval_binding.MODE_ENTRY_FIELDS if mode_variant else {
+            "at", "page_sha256", "round_nonce", "code", "rendered_at", "text", "allow_short_reply",
+            "authorization_context"}
         implementation = member.get("implementation")
         if (not isinstance(page, dict) or set(page) != _READ_CORRECTION_PAGE_FIELDS
                 or not isinstance(accepted, dict) or set(accepted) != fields or not isinstance(implementation, dict)):
@@ -11235,10 +11466,13 @@ def _read_correction_entry_valid(ck: ModuleType, record: dict, member: dict, ent
                 or not isinstance(page["owner_session"], str) or not page["owner_session"]
                 or not re.fullmatch(r"[0-9a-f]{64}", str(page["record_sha256"]))
                 or not isinstance(page["controller"], dict) or not page["controller"].get("repo_root")
-                or not isinstance(accepted["at"], str) or not accepted["at"] or type(accepted["allow_short_reply"]) is not bool
-                or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))):
+                or not isinstance(accepted["at"], str) or not accepted["at"]
+                or (not mode_variant and (type(accepted["allow_short_reply"]) is not bool
+                                          or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))))):
             return False
         key = ck._secret(create=False)
+        if mode_variant:
+            return approval_binding.mode_accepted_valid(key, record, _READ_CORRECTION_ACTION, page, accepted)
         if (key is None or accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"])
                 or accepted["page_sha256"] != hashlib.sha256(approval_binding.canonical(page)).hexdigest()):
             return False
@@ -11356,6 +11590,19 @@ def cmd_record_correct_read(ck: ModuleType, args: argparse.Namespace) -> int:
     if page is None:
         print(f"ALREADY corrected the read reservation of {args.member}")
         return 0
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> tuple[str, tuple[str, dict]]:
+        accepted = approval_binding.mode_accepted(
+            ck._secret(create=False) or b'', _READ_CORRECTION_ACTION, page, decision, mode, at)
+        entry = {'page': page, 'accepted': accepted}
+        next(m for m in ordered_members(rec) if m['version'] == args.member).setdefault(
+            _READ_CORRECTION_FIELD, []).append(entry)
+        grant = {'member': args.member, 'entry_sha256': hashlib.sha256(approval_binding.canonical(entry)).hexdigest(),
+                 'record_sha256': page['record_sha256']}
+        return (f'CORRECTED {args.member} read reservation for one exact file; ordinary reservation resumes at its publication start', ('read_correction_append', grant))
+
+    routed = _mode_route_minor(ck, rctx, args.minor, args, record, 'correct-read', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, args.minor, _READ_CORRECTION_ACTION, page, args.session, record["session_id"])
     if isinstance(consumed, int):
         return consumed
@@ -11589,6 +11836,9 @@ def cmd_record_permit_member_paths(ck: ModuleType, args: argparse.Namespace) -> 
     record = _record_for_add_class(ck, rctx, args.minor, args.session)
     if isinstance(record, int):
         return record
+    routed = _mode_stop_route(ck, rctx, args.minor, args, record, "permit-member-paths")
+    if routed is not None:
+        return routed
     page = member_paths_page(ck, rctx, args.minor, record, args.member, _member_paths_input(ck, args.paths))
     if page is None:
         print(f"PERMITTED {args.member} write paths already present")
@@ -11678,7 +11928,10 @@ def _withdraw_entry_valid(ck: ModuleType, record: dict, member: dict, entry: obj
         if not isinstance(entry, dict) or set(entry) != {"implementation", "page", "accepted"}:
             return False
         removed, page, accepted = entry["implementation"], entry["page"], entry["accepted"]
-        fields = {"at", "page_sha256", "round_nonce", "code", "rendered_at", "text", "allow_short_reply", "authorization_context"}
+        mode_variant = isinstance(accepted, dict) and accepted.get("origin") == "mode-authorized"
+        fields = approval_binding.MODE_ENTRY_FIELDS if mode_variant else {
+            "at", "page_sha256", "round_nonce", "code", "rendered_at", "text", "allow_short_reply",
+            "authorization_context"}
         if (not isinstance(page, dict) or set(page) != _WITHDRAW_PAGE_FIELDS
                 or not isinstance(accepted, dict) or set(accepted) != fields
                 or not isinstance(removed, dict) or set(removed) != _WITHDRAW_IMPLEMENTATION_FIELDS):
@@ -11693,10 +11946,13 @@ def _withdraw_entry_valid(ck: ModuleType, record: dict, member: dict, entry: obj
                 or not isinstance(page["owner_session"], str) or not page["owner_session"]
                 or not re.fullmatch(r"[0-9a-f]{64}", str(page["record_sha256"]))
                 or not isinstance(page["controller"], dict) or not page["controller"].get("repo_root")
-                or not isinstance(accepted["at"], str) or not accepted["at"] or type(accepted["allow_short_reply"]) is not bool
-                or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))):
+                or not isinstance(accepted["at"], str) or not accepted["at"]
+                or (not mode_variant and (type(accepted["allow_short_reply"]) is not bool
+                                          or not re.fullmatch(r"[0-9a-f]{32}", str(accepted["round_nonce"]))))):
             return False
         key = ck._secret(create=False)
+        if mode_variant:
+            return approval_binding.mode_accepted_valid(key, record, _WITHDRAW_ACTION, page, accepted)
         if (key is None or accepted["code"] != approval_binding.compute_code(key, page, accepted["round_nonce"])
                 or accepted["page_sha256"] != hashlib.sha256(approval_binding.canonical(page)).hexdigest()):
             return False
@@ -11784,6 +12040,20 @@ def cmd_record_withdraw_implementation(ck: ModuleType, args: argparse.Namespace)
     if withdrawal_page(ck, rctx, args.minor, record, args.member, check_remote=False) != page:
         return ck._refused("page-changed")
     rctx.budget = ck.Budget(MINOR_BUDGET_SECONDS)
+    def apply(rec: dict, decision: dict, mode: object, at: str) -> tuple[str, tuple[str, dict]]:
+        accepted = approval_binding.mode_accepted(
+            ck._secret(create=False) or b'', _WITHDRAW_ACTION, page, decision, mode, at)
+        entry = {'implementation': json.loads(json.dumps(page['implementation'])), 'page': page, 'accepted': accepted}
+        target = next(m for m in ordered_members(rec) if m['version'] == args.member)
+        target.setdefault(_WITHDRAW_FIELD, []).append(entry)
+        del target['implementation']
+        grant = {'member': args.member, 'entry_sha256': hashlib.sha256(approval_binding.canonical(entry)).hexdigest(),
+                 'record_sha256': page['record_sha256']}
+        return (f'WITHDREW {args.member} implementation claims; branch, worktree and commits are unchanged', ('implementation_withdraw', grant))
+
+    routed = _mode_route_minor(ck, rctx, args.minor, args, record, 'withdraw-implementation', apply)
+    if routed is not None:
+        return routed
     consumed = _consume(ck, rctx, args.minor, _WITHDRAW_ACTION, page, args.session, record["session_id"])
     if isinstance(consumed, int):
         return consumed
@@ -12430,6 +12700,9 @@ def cmd_record_amend_plan(ck: ModuleType, args: argparse.Namespace) -> int:
         return ck._refused(refusal.reason)
     except PlanRecordTampered:
         return ck._blocked("record-tampered")
+    routed = _mode_stop_plan(ck, ctx, args, record, "amend-plan")
+    if routed is not None:
+        return routed
     consumed = ck._consume(
         ctx, "amend-plan", page, args.session, args.text, record["session_id"]
     )
@@ -13635,6 +13908,9 @@ def cmd_record_resolve_legacy_blocker(ck: ModuleType, args: argparse.Namespace) 
         return ck._refused(refusal.reason)
     except PlanRecordTampered:
         return ck._blocked("record-tampered")
+    routed = _mode_stop_plan(ck, ctx, args, record, "resolve-legacy-blocker")
+    if routed is not None:
+        return routed
     consumed = ck._consume(
         ctx,
         "resolve-legacy-blocker",

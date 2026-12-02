@@ -285,7 +285,7 @@ def test_private_native_cli_render_consume_coverage_and_replay(checkpoint, monke
     pathsfile.write_text(json.dumps({"write_paths": [ADOPTED]}), encoding="utf-8")
     for action, flags, reason in (("permit-member-paths", ["--paths", str(pathsfile)], "member-paths-bound-permissions"),
         ("withdraw-implementation", [], "withdraw-bound-entries")):
-        assert ck.main(["record", "render", "--action", action, *ownerargs, *flags]) != 0
+        assert ck.main(["record", "render", "--code-line", "--action", action, *ownerargs, *flags]) != 0
         output = capsys.readouterr()
         assert reason in output.err + output.out
         assert ck.main(["record", action, *ownerargs, *flags]) != 0

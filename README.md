@@ -2,21 +2,20 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.15 -->
+<!-- nexus-hub-version: 4.15.10 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
-**Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 41 registered hooks, and 24 agents.
+**Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 42 registered hooks, and 24 agents.
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.15
+## What's New in v4.15.10
 
-- The plan-completion checker now verifies a finished minor after common repository cleanup: a plan later marked superseded, a merge rewritten into a faithful copy, and stale branches left by a history rewrite. A task whose start commit was lost in a rewrite reads `cannot-verify` instead of a false pass.
-- A one-plan run record can move to a new session, branch and start commit (`record rebind`), and an existing run can gain the closing approvals it lacked (`record add-class`). Both need an owner-approved line pasted in the run's own session.
-- A global install keeps agent-edited files out of the Antigravity tab bar by seeding two editor settings when an Antigravity IDE profile exists. A value you set yourself is kept.
+- Approval modes: `nexus-hub settings set approvals <manual|auto|full-auto>`, or the new Approval mode section in the Nexus Hub panel, sets how often `/implement` asks you. A new install starts in `auto`; an existing install stays in `manual` until you choose. A new `approval-mode-guard` hook stops an agent from changing the mode, and `nexus-hub settings set approvals manual` always rolls it back.
+- This release includes everything in 4.15.15: the plan-completion checker fixes, run record `rebind` and `add-class`, and the Antigravity editor tab defaults.
 
-[Release details and earlier versions](CHANGELOG.md#41515---2026-12-01)
+[Release details and earlier versions](CHANGELOG.md#41510---2026-12-01)
 
 ## Installation
 

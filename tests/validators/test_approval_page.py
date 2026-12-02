@@ -15,6 +15,7 @@ through the real capture core. Nothing launches a real agent.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -1296,3 +1297,56 @@ def test_v415_controller_identity_is_displayed_without_truncation(factory) -> No
                   "previous_root": "C:/fixture/previous", "head": "a" * 40, "at": "2026-10-31T20:00:00Z"}
     data["page"]["controller"] = controller
     assert json.dumps(controller, sort_keys=True) in approval_page.render_page(data)
+
+
+# ----------------------------------------------------- default render (v4.15.10 phase 1)
+
+
+def _render_args(**over: object) -> "argparse.Namespace":
+    base = {"json": False, "page": False, "question": False, "code_line": False, "session": "bound-session"}
+    return argparse.Namespace(**{**base, **over})
+
+
+@pytest.mark.parametrize(
+    ("over", "mode"),
+    [
+        ({}, "question"),
+        ({"question": True}, "question"),
+        ({"session": "auto"}, "question-unbound"),
+        ({"session": None}, "question-unbound"),
+        ({"json": True}, "json"),
+        ({"page": True}, "page"),
+        ({"code_line": True}, "lines"),
+        ({"code_line": True, "session": "auto"}, "lines"),
+    ],
+)
+def test_render_mode_defaults_to_the_short_reply_question(over: dict, mode: str) -> None:
+    assert ck.render_mode(_render_args(**over)) == mode
+
+
+@pytest.mark.parametrize(
+    "over",
+    [{"code_line": True, "json": True}, {"code_line": True, "page": True},
+     {"json": True, "page": True}, {"question": True, "code_line": True},
+     {"question": True, "json": True}],
+)
+def test_render_mode_refuses_conflicting_output_flags(over: dict) -> None:
+    with pytest.raises(ck.Malformed):
+        ck.render_mode(_render_args(**over))
+
+
+def test_unbound_question_prints_no_paste_line_and_names_the_flag(capsys: pytest.CaptureFixture) -> None:
+    data = _supplement_scope_data()
+    assert approval_page.emit(data, "question-unbound") == 0
+    seen = capsys.readouterr()
+    value = json.loads(seen.out)
+    assert "compatibility_paste" not in value and value["options"][0]["label"] == "Approve"
+    assert "--session <your session id>" in seen.err
+
+
+def test_code_line_is_the_only_mode_that_prints_the_paste_line(capsys: pytest.CaptureFixture) -> None:
+    data = _supplement_scope_data()
+    approval_page.emit(data, "question")
+    assert capsys.readouterr().out.lstrip().startswith("{")
+    approval_page.emit(data, "lines")
+    assert capsys.readouterr().out.splitlines() == list(data["paste"])

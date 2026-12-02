@@ -118,7 +118,7 @@ def test_native_ownership_checks_refuse_changed_private_snapshot(execution, monk
     execution.integrate()
     approvals = execution.approvals()
     execution.capture(other_session, "/implement v4.16", at=0.0)
-    page = execution.run("record", "render", "--minor", other_minor, "--session", other_session,
+    page = execution.run("record", "render", "--code-line", "--minor", other_minor, "--session", other_session,
                          "--approvals", str(approvals))
     assert page.returncode == 0, page.stdout + page.stderr
     execution.capture(other_session, page.stdout.splitlines()[0])

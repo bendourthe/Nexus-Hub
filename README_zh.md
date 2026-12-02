@@ -8,13 +8,12 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.15 更新内容
+## v4.15.10 更新内容
 
-- 计划完成检查器现在能在常见的仓库整理之后验证已完成的次版本：计划之后被标记为已取代、合并在历史重写后变为一致的副本，以及历史重写遗留的过期分支。如果任务的起始提交在重写中丢失，结果为 `cannot-verify`，而不是错误地显示通过。
-- 单计划运行记录现在可以迁移到新的会话、分支和起始提交（`record rebind`），已有的运行也可以补上缺少的收尾审批（`record add-class`）。两者都需要在该运行自己的会话中粘贴经所有者批准的一行内容。
-- 当已存在 Antigravity IDE 配置文件时，全局安装会写入两个编辑器设置，使代理编辑的文件不再堆积在 Antigravity 标签栏中。你自己设置的值会被保留。
+- 审批模式：用 `nexus-hub settings set approvals <manual|auto|full-auto>`，或 Nexus Hub 面板中新增的“审批模式”部分，设置 `/implement` 向你提问的频率。全新安装默认为 `auto`；已有安装保持 `manual`，直到你自己选择。新增的 `approval-mode-guard` 钩子会阻止代理更改该模式，`nexus-hub settings set approvals manual` 可随时回退。
+- 本版本包含 4.15.15 的全部内容：计划完成检查器的修复、运行记录的 `rebind` 与 `add-class`，以及 Antigravity 编辑器标签栏默认设置。
 
-[版本详情与早期版本](CHANGELOG.md#41515---2026-12-01)
+[版本详情与早期版本](CHANGELOG.md#41510---2026-12-01)
 
 ## 安装
 

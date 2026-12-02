@@ -55,7 +55,7 @@ def _record(fx: Fixture) -> dict:
 
 def _render(fx: Fixture, session: str = SESSION):
     return fx.run(
-        "record", "render", PLAN_REL, "--session", session, "--action", "amend-plan"
+        "record", "render", "--code-line", PLAN_REL, "--session", session, "--action", "amend-plan"
     )
 
 

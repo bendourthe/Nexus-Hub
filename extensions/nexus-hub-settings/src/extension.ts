@@ -159,8 +159,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   let liveEffort: Awaited<ReturnType<typeof installLiveEffort>>;
   let nativeUi: Awaited<ReturnType<typeof installNativeUi>>;
   const bridge = new CliBridge({ pythonPath: userPythonPath, providerDirectories });
+  let settingsView: SettingsViewProvider | undefined;
   const controller = new SettingsController({
+    panelConfirm: () => settingsView?.visible() === true,
     restartExtension: restartProvider,
+    editorAppName: () => vscode.env.appName,
     editorCapabilities: () => editorCapabilities(vscode.env.appName, !!vscode.extensions?.getExtension("anthropic.claude-code") || !!vscode.extensions?.getExtension("openai.chatgpt")),
     usageAlertProviders: () => alertProvidersForEditor(vscode.env.appName),
     usageAlerts: () => readUsageAlerts(path.join(hub, USAGE_ALERTS_FILE)),
@@ -230,7 +233,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   void controller.synchronizeDefaults().catch((error: unknown) => console.error("Nexus Settings synchronization failed", error));
 
   context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider(SettingsViewProvider.viewType, new SettingsViewProvider(context.extensionUri, controller), {
+    vscode.window.registerWebviewViewProvider(SettingsViewProvider.viewType, (settingsView = new SettingsViewProvider(context.extensionUri, controller)), {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.commands.registerCommand("nexusHubSettings.newCodexAgent", () => controller.handle({ type: "newCodex" })),

@@ -776,7 +776,7 @@ def test_same_session_mutations_retain_only_genuine_signed_source_participation(
         log.now = time.time() - 1
         log.user("Approve")
     else:
-        rendered = case.run("record", "render", *scope, "--session", owner, "--action", action, *options)
+        rendered = case.run("record", "render", "--code-line", *scope, "--session", owner, "--action", action, *options)
         assert rendered.returncode == 0, rendered.stdout + rendered.stderr
         case.capture(owner, rendered.stdout.splitlines()[0])
     result = case.run("record", action, *scope, "--session", owner, *options)
@@ -1050,7 +1050,7 @@ def test_real_render_dispatch_preserves_ordinary_and_minor_deadline_wiring(tmp_p
         raise ReachedBinding
     monkeypatch.setattr(binding, "render", render)
     scope = ["--minor", "v0.2", "--repo", str(fx.work)] if minor_scope else [str(fx.work / PLAN_REL)]
-    args = checker.build_parser().parse_args(["record", "render", *scope, "--session", SESSION, "--action", "pause"])
+    args = checker.build_parser().parse_args(["record", "render", "--code-line", *scope, "--session", SESSION, "--action", "pause"])
     with pytest.raises(ReachedBinding):
         checker.cmd_record_render(args)
     assert len(observed) == 1 and 0 < observed[0] <= seconds

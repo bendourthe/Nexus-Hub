@@ -21,7 +21,7 @@ This is a thin dispatcher over the retained `implement-phase` skill. The full pe
 - `/implement <plan> next` - run one phase: the first not yet marked complete.
 - `/implement <plan> phase-by-phase` - the full loop, but after each non-final phase wait with: (1) commit and continue; (2) commit and pause; (3) other. There is no push option: a non-final phase is commit-only.
 - `/implement <plan> full` and `in-full` - accepted aliases for the default.
-- `/implement pause` - pause the current run at the next safe point. User-only: the pause must come from the user's own prompt (the pause line the checker prints, pasted by the user), is always honored, and the run resumes with `/implement <plan>`.
+- `/implement pause` - pause the current run at the next safe point. User-only: the pause must come from the user's own prompt (the checker renders the pause decision with the run's bound session and the user answers Approve as a whole message; no code line is pasted), is always honored, and the run resumes with `/implement <plan>`.
 
 Mode tokens come after the plan, never first (except `pause`). Match whole tokens only - a slug that contains "full" or "phase" as a substring is not a mode. An unknown later token prints usage and does not start a phase. Preserve the per-phase model-routing pre-flight; Cursor, OpenCode, and Copilot have no scriptable model switch.
 

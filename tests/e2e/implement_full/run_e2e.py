@@ -328,7 +328,8 @@ def isolated(env: dict, home: Path, agent: str) -> dict:
 
 
 def run_condition(
-    agent: str, out: Path, max_cycles: int, runner: bool = True, hooks: bool = True
+    agent: str, out: Path, max_cycles: int, runner: bool = True, hooks: bool = True,
+    approval_mode: str | None = None,
 ) -> dict:
     root = out / f"{agent}-{time.strftime('%Y%m%d-%H%M%S')}"
     root.mkdir(parents=True)
@@ -362,6 +363,16 @@ def run_condition(
         NEXUS_RUNNER_BACKOFF="0",
         GH_PROMPT_DISABLED="1",
     )
+    prompt_log = root / "prompts.jsonl"
+    if approval_mode:
+        # A scratch Nexus-Hub home, never the real one: the checker follows the mode it finds there.
+        mode_env = {"NEXUS_HUB_HOME": str(home / ".nexus-hub"), "NEXUS_HUB_RUNS_DIR": str(runs)}
+        sys.path.insert(0, str(REPO / "scripts"))
+        import approval_mode as _approval_mode
+
+        _approval_mode.write(approval_mode, _approval_mode.Proof("presence"), mode_env)
+        env.update(mode_env, CLAUDECODE="1", E2E_APPROVAL_MODE=approval_mode, E2E_PROMPT_LOG=str(prompt_log))
+        env.pop("NEXUS_RUNNER_LAUNCH", None)
     spend_log = root / "spend.jsonl"
     profile = "stub"
     if agent != "stub":
@@ -472,7 +483,16 @@ def run_condition(
         "spend_usd": _spend(spend_log),
         "permission_profile": profile if agent != "stub" else "stub",
         "runner_stderr_tail": proc.stderr.strip()[-600:],
+        "approval_mode": approval_mode,
+        "prompts": _prompts(prompt_log),
     }
+
+
+def _prompts(path: Path) -> dict:
+    """Prompt counts of a mode scenario: each decision the stub tried, and how many asked."""
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+    return {"decisions": [row["action"] for row in rows], "prompted": [row["action"] for row in rows if row["prompted"]],
+            "count": sum(1 for row in rows if row["prompted"])}
 
 
 def _spend(path: Path) -> float:
@@ -508,6 +528,8 @@ def main() -> int:
                         help="plan-wide spend ledger shared by every paid run")
     parser.add_argument("--cap", type=float, default=50.0, help="USD cap for the ledger (first pass)")
     parser.add_argument("--install-from", help="install Nexus-Hub from this tree (a baseline checkout)")
+    parser.add_argument("--approval-mode", choices=["manual", "auto", "full-auto"],
+                        help="stub only: seal this approval mode in a scratch home and count the prompts")
     args = parser.parse_args()
     Path(args.ledger).parent.mkdir(parents=True, exist_ok=True)
     pilot = {"claude": "NEXUS_PILOT_ANTHROPIC_API_KEY", "opencode": "NEXUS_PILOT_ANTHROPIC_API_KEY",
@@ -529,6 +551,7 @@ def main() -> int:
         args.max_cycles,
         runner=not args.no_runner,
         hooks=not args.no_hooks,
+        approval_mode=args.approval_mode if args.agent == "stub" else None,
     )
     print(json.dumps(result, indent=2))
     return 0 if result["complete"] else 1

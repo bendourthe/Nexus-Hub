@@ -68,6 +68,9 @@ describe("state to badge mapping", () => {
     for (const control of view.controls) {
       for (const row of control.rows) {
         const record = showReport().records.find((r) => r.control === control.id && r.tool === row.tool && r.surface === row.surface)!;
+        if (row.surface === "vscode-host" && record.state === "cannot-detect") {
+          continue; // read from the editor by the panel, so its state differs by design
+        }
         expect(row.state).toBe(record.state);
         expect(row.badge).toEqual(badgeFor(record.state, record.detail, record.layer));
       }
@@ -169,7 +172,7 @@ describe("the what-a-new-session-starts-with table", () => {
     expect(byLabel.Codex).toMatchObject({ effort: "model_reasoning_effort = high", posture: "approval_policy = never; sandbox_mode = workspace-write" });
     expect(byLabel["GitHub Copilot CLI"]!.effort).toBe("Not settable");
     expect(byLabel["VS Code Copilot Chat (VS Code)"]!.posture).toBe("Not settable");
-    expect(byLabel["Claude Code (VS Code)"]!.posture).toBe("Not settable");
+    expect(byLabel["Claude Code (VS Code)"]!.posture).toBe("claudeCode.initialPermissionMode = bypassPermissions");
   });
 
   it("writes each reason once under the table, naming every tool it applies to", () => {

@@ -90,6 +90,7 @@ function fakeController() {
     current: () => model,
     handle: vi.fn(async () => model),
     refresh: vi.fn(async () => model),
+    cancelConfirm: vi.fn(),
     onChange: vi.fn((l: typeof listener) => {
       listener = l;
       return subscription;
@@ -143,8 +144,10 @@ describe("the view provider", () => {
     view.visible = false;
     handlers.visibility!();
     expect(controller.refresh).toHaveBeenCalledTimes(1);
+    expect(controller.cancelConfirm).toHaveBeenCalledTimes(1);
 
     handlers.dispose!();
+    expect(controller.cancelConfirm).toHaveBeenCalledTimes(2);
     expect(subscription.dispose).toHaveBeenCalled();
     expect(disposed.sort()).toEqual(["message", "visibility"]);
     expect(emptyModel("Default", "windows").controls).toEqual([]);

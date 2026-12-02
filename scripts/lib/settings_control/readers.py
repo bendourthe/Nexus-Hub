@@ -37,6 +37,9 @@ FILE_INFO: dict[str, tuple[str, str]] = {
     "copilot-user": ("user", "json"),
     "copilot-repo": ("project", "json"),
     "copilot-repo-local": ("project", "json"),
+    "cursor-cli": ("user", "json"),
+    "antigravity-cli": ("user", "json"),
+    "codex-requirements": ("managed", "toml"),
     "nexus-guardrails": ("user", "json"),
     "nexus-preferences": ("user", "json"),
 }
@@ -92,6 +95,10 @@ def dir_path(dir_id: str, home: Path, env: Mapping[str, str]) -> Path:
         return _env_dir(env, "CODEX_HOME", home, ".codex")
     if dir_id == "copilot-dir":
         return _env_dir(env, "COPILOT_HOME", home, ".copilot")
+    if dir_id == "cursor-dir":
+        return home / ".cursor"
+    if dir_id == "antigravity-cli-dir":
+        return home / ".gemini" / "antigravity-cli"
     raise KeyError(dir_id)
 
 
@@ -104,6 +111,13 @@ def managed_claude_path(platform: str) -> Path:
     return Path("/etc/claude-code/managed-settings.json")
 
 
+def managed_codex_requirements(platform: str, env: Mapping[str, str]) -> Path:
+    """Vendor-documented Codex admin requirements file (managed configuration page); macOS MDM is not a file."""
+    if platform == "windows":
+        return Path(env.get("ProgramData", "C:/ProgramData")) / "OpenAI" / "Codex" / "requirements.toml"
+    return Path("/etc/codex/requirements.toml")
+
+
 def file_path(file_id: str, home: Path, env: Mapping[str, str], project: Path | None, platform: str) -> Path | None:
     """Absolute path of a file id, or None when it needs a project and none is given."""
     if file_id == "claude-user":
@@ -114,6 +128,12 @@ def file_path(file_id: str, home: Path, env: Mapping[str, str], project: Path | 
         return dir_path("codex-dir", home, env) / "config.toml"
     if file_id == "copilot-user":
         return dir_path("copilot-dir", home, env) / "settings.json"
+    if file_id == "cursor-cli":
+        return dir_path("cursor-dir", home, env) / "cli-config.json"
+    if file_id == "antigravity-cli":
+        return dir_path("antigravity-cli-dir", home, env) / "settings.json"
+    if file_id == "codex-requirements":
+        return managed_codex_requirements(platform, env)
     if file_id == "nexus-guardrails":
         return home / ".nexus-hub" / "guardrails.json"
     if file_id == "nexus-preferences":
@@ -274,7 +294,7 @@ def _tool_states(
     states: dict[str, ToolState] = {}
     for tool, info in catalog["tools"].items():
         detect = info["detect"]
-        command = which(detect["command"])
+        command = which(detect["command"]) if detect.get("command") else None
         dir_id = detect.get("config_dir")
         has_dir = dir_id is not None and dir_path(dir_id, home, env).is_dir()
         installed = bool(command) or has_dir

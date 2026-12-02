@@ -8,6 +8,7 @@ Releases from v4.0.0 onward each carry their own line. Releases v3.0.0 to v3.21.
 
 | Date | Version | Summary | Plan | History | Gaps |
 |---|---|---|---|---|---|
+| 2026-12-01 | v4.15.10 | Approval modes: one switch (manual, auto, full-auto) sets how often /implement asks, with an approval-mode-guard hook; includes everything in v4.15.15. | [Plan](releases/v4/v4.15/plans/v4.15.10-approval-modes.md) | [Changelog](../CHANGELOG.md#41510---2026-12-01) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-01 | v4.15.15 | The completion checker verifies finished minors after superseded marks and history rewrites, run records gain rebind and closing-class rounds, and Antigravity installs seed editor tab defaults. | - | [Changelog](../CHANGELOG.md#41515---2026-12-01) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-11-29 | v4.15.14 | The plan-completion checker closes a finished minor record after its controller worktree is removed and verifies a conditional outcome after an integration-history rewrite. | - | [Changelog](../CHANGELOG.md#41514---2026-11-29) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-11-28 | v4.15.8 | Settings extension 0.8.12 qualifies Claude Code 2.1.332 and Codex 26.1120.50957, prompts one reload per window after an install, and applies first-install defaults only to a clean profile. | [Plan](releases/v4/v4.15/plans/v4.15.8-extension-delivery.md) | [History](releases/v4/v4.15/development/history/) | [Gaps](releases/v4/v4.15/known-gaps.md) |

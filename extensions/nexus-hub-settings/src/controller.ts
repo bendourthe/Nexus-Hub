@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
 import type { EditorCapabilities } from "./editorCapabilities";
 import type { AlertProvider, UsageAlerts } from "./usageAlerts";
-import { ActionOutcome, ActionSpec, BridgeError } from "./cliBridge";
+import { ActionOutcome, ActionSpec, BridgeError, EditorState } from "./cliBridge";
 import {
   EditorLayers,
   EditorWriteError,
@@ -16,6 +17,7 @@ import type { SessionDefaults } from "./sessionDefaults";
 import { Incoming } from "./messages";
 import { ActionDoc, ActionResult, EditorRestore, EditorWrite, ExplainData, ShowRecord, ShowReport } from "./types";
 import {
+  ConfirmView,
   ErrorCard,
   Notice,
   VSCODE_AUTO_APPROVE_WARNING,
@@ -26,6 +28,12 @@ import {
   isAllowedSource,
   summarizePreferences,
   effortApplicationIssues,
+  approvalsConfirmText,
+  approvalsConfirmView,
+  editorStateFor,
+  appliedLine,
+  hostNoteFor,
+  type ApprovalValue,
 } from "./viewModel";
 
 /**
@@ -36,10 +44,10 @@ import {
  */
 
 export interface BridgeLike {
-  show(project?: string): Promise<ShowReport>;
+  show(project?: string, editorState?: EditorState): Promise<ShowReport>;
   explain(control: string, project?: string): Promise<ExplainData>;
   action(spec: ActionSpec): Promise<ActionOutcome>;
-  recordEditorWrite(payload: { write: string; previous: { present: boolean; value?: unknown }; new: unknown; profile?: string }): Promise<void>;
+  recordEditorWrite(payload: { write: string; previous: { present: boolean; value?: unknown }; new: unknown; removed?: boolean; profile?: string }): Promise<void>;
   describe(args?: string[]): string;
 }
 
@@ -47,6 +55,8 @@ export interface ConfirmRequest {
   message: string;
   detail: string;
   confirmLabel: string;
+  /** Compact structured form of the same question, drawn in the panel when it is open. */
+  panel?: Omit<ConfirmView, "id">;
 }
 
 export interface UiLike {
@@ -59,6 +69,8 @@ export interface ControllerDeps {
   bridge: BridgeLike;
   ui: UiLike;
   inspect?: (key: string) => EditorLayers;
+  /** True while the panel is visible and can show the approvals confirmation itself. */
+  panelConfirm?: () => boolean;
   isTrusted: () => boolean;
   project: () => string | undefined;
   profile: () => string;
@@ -74,6 +86,8 @@ export interface ControllerDeps {
   usageAlerts?: () => UsageAlerts;
   usageAlertProviders?: () => AlertProvider[];
   editorCapabilities?: () => EditorCapabilities;
+  /** The editor product name (`vscode.env.appName`), for the one line about editors without a vendor setting. */
+  editorAppName?: () => string;
   setUsageAlert?: (provider: AlertProvider | "all", enabled: boolean) => Promise<void>;
   setFastMode?: (value: boolean) => Promise<void>;
   setCodexTabs?: (value: boolean) => Promise<void>;
@@ -129,6 +143,7 @@ export class SettingsController {
   private readonly listeners: ((model: ViewModel) => void)[] = [];
   private readonly inspect: (key: string) => EditorLayers;
   private lastReconcile = "";
+  private pendingConfirm: { id: string; resolve: (accepted: boolean) => void } | null = null;
 
   constructor(private readonly deps: ControllerDeps) {
     this.inspect = deps.inspect ?? inspectKey;
@@ -159,7 +174,8 @@ export class SettingsController {
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
     const run = this.chain.then(async () => {
-      this.model = { ...this.model, busy: true };
+      const approvals = this.model.approvals?.applied ? { ...this.model.approvals, applied: null } : this.model.approvals;
+      this.model = { ...this.model, busy: true, approvals };
       this.emit();
       try {
         return await work();
@@ -203,7 +219,41 @@ export class SettingsController {
       return this.model;
   }
 
+  /** Ask the person inside the panel. The answer arrives as a "confirm" message, never before a real click. */
+  private askInPanel(view: Omit<ConfirmView, "id">): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const id = randomBytes(8).toString("hex");
+      this.pendingConfirm = { id, resolve };
+      this.model = { ...this.model, confirm: { ...view, id } };
+      this.emit();
+    });
+  }
+
+  private settleConfirm(accepted: boolean): void {
+    const pending = this.pendingConfirm;
+    if (!pending) {
+      return;
+    }
+    this.pendingConfirm = null;
+    const { confirm: _closed, ...rest } = this.model;
+    this.model = rest;
+    this.emit();
+    pending.resolve(accepted);
+  }
+
+  /** The panel was hidden or closed: the question is withdrawn and nothing is written. */
+  cancelConfirm(): void {
+    this.settleConfirm(false);
+  }
+
   handle(message: Incoming): Promise<ViewModel> {
+    if (message.type === "confirm") {
+      // Answered outside the queue: the set that asked is waiting inside it.
+      if (this.pendingConfirm?.id === message.id) {
+        this.settleConfirm(message.accepted);
+      }
+      return Promise.resolve(this.model);
+    }
     return this.enqueue(async () => {
       switch (message.type) {
         case "ready":
@@ -258,7 +308,7 @@ export class SettingsController {
     const profile = this.deps.profile();
     const project = this.deps.project();
     try {
-      const report = await this.deps.bridge.show(project);
+      const report = await this.deps.bridge.show(project, editorStateFor(this.inspect));
       const ids = [...new Set(report.records.map((record) => record.control))];
       if (full || ids.some((id) => !this.explains[id])) {
         const fetched = await Promise.all(ids.map(async (id) => [id, await this.deps.bridge.explain(id, project)] as const));
@@ -275,6 +325,9 @@ export class SettingsController {
       this.model.usageAlerts = this.deps.usageAlerts?.();
       this.model.usageAlertProviders = this.deps.usageAlertProviders?.();
       this.model.editorCapabilities = this.deps.editorCapabilities?.();
+      if (this.model.approvals) {
+        this.model.approvals.hostNote = hostNoteFor(this.deps.editorAppName?.());
+      }
     } catch (error) {
       this.report = null;
       this.model = errorModel(profile, this.deps.platform, bridgeCard(error, this.deps.bridge.describe()), notice);
@@ -292,7 +345,7 @@ export class SettingsController {
 
   private async attempt(spec: ActionSpec): Promise<{ outcome: ActionOutcome } | { error: Promise<ViewModel> }> {
     try {
-      return { outcome: await this.deps.bridge.action({ ...spec, project: this.deps.project() }) };
+      return { outcome: await this.deps.bridge.action({ ...spec, project: this.deps.project(), ...(spec.action === "set" ? { editorState: editorStateFor(this.inspect) } : {}) }) };
     } catch (error) {
       this.report = null;
       return { error: Promise.resolve((this.model = errorModel(this.deps.profile(), this.deps.platform, bridgeCard(error, this.deps.bridge.describe())))) };
@@ -303,8 +356,11 @@ export class SettingsController {
     const lines = (doc.results ?? [])
       .filter((r) => ["would-write", "would-keep", "would-remove"].includes(r.status))
       .map((r) => `${this.label(r.tool)}: ${r.file}  ${(r.key_path ?? []).join(".")}${r.new?.present ? ` = ${JSON.stringify(r.new.value)}` : " (removed)"}`);
-    lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} = ${JSON.stringify(w.value)}`));
+    lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} ${w.remove ? "removed" : "= " + JSON.stringify(w.value)}`));
     const tools = [...new Set([...(doc.results ?? []).filter((r) => !["not-settable", "tool-not-installed", "refused", "skipped"].includes(r.status)).map((r) => r.tool), ...editor.map((w) => w.tool)])];
+    if (control === "approvals" && this.model.approvals) {
+      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n"), confirmLabel: "Apply change", panel: approvalsConfirmView(this.model.approvals, doc.value as ApprovalValue, lines) };
+    }
     const parts = ["This change lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
     if (control === "posture") {
       parts.push("", `VS Code's own warning for the auto-approve switch: "${VSCODE_AUTO_APPROVE_WARNING}".`);
@@ -317,6 +373,10 @@ export class SettingsController {
     }
     parts.push("", "A session that is already running keeps its current mode.");
     return { message: "Lower a safety barrier?", detail: parts.join("\n"), confirmLabel: "Apply change" };
+  }
+
+  private confirmed(request: ConfirmRequest): Promise<boolean> {
+    return request.panel && this.deps.panelConfirm?.() ? this.askInPanel(request.panel) : this.deps.ui.confirm(request);
   }
 
   private async doSet(control: string, value: string, tool: string | null): Promise<ViewModel> {
@@ -339,7 +399,14 @@ export class SettingsController {
       return this.done({ level: "warn", text: "Nothing can be written for this choice.", lines: results.map((r) => statusLine(r, (t) => this.label(t))).slice(0, MAX_LINES) });
     }
     const required = plan.doc.confirmation?.required === true;
-    if (required && !(await this.deps.ui.confirm(this.confirmText(control, plan.doc, pre.apply)))) {
+    // The approval mode always shows its summary window when the panel is open (a mode that is not weaker needs only one click);
+    // the token is still sent only when the engine required a confirmation.
+    const summary = control === "approvals" && !required && this.deps.panelConfirm?.() === true ? this.confirmText(control, plan.doc, pre.apply).panel : undefined;
+    if (summary) {
+      if (!(await this.askInPanel(summary))) {
+        return this.done({ level: "info", text: "Cancelled. Nothing was written." });
+      }
+    } else if (required && !(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {
       return this.done({ level: "info", text: "Cancelled. Nothing was written." });
     }
     const written = await this.attempt({ action: "set", control, value, tool, token: required ? { action: "set", control, value, tool } : undefined });
@@ -353,15 +420,18 @@ export class SettingsController {
     const lines = (out.doc.results ?? []).map((r) => statusLine(r, (t) => this.label(t)));
     try {
       await applyEditorWrites(pre.apply, (write, previous) =>
-        this.deps.bridge.recordEditorWrite({ write: write.write, previous, new: write.value, profile: this.deps.profile() }),
+        this.deps.bridge.recordEditorWrite({ write: write.write, previous, new: write.value, ...(write.remove ? { removed: true } : {}), profile: this.deps.profile() }),
       this.inspect);
     } catch (error) {
       return this.rollback(control, tool, error);
     }
     lines.push(...pre.skipped.map((s) => `skipped: ${s.reason}`));
-    const label = this.model.controls.find((item) => item.id === control)?.label ?? control;
+    const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
     let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}`, lines: lines.slice(0, MAX_LINES) });
+    if (control === "approvals" && out.exitCode === 0 && refreshed.approvals && !refreshed.error) {
+      refreshed.approvals.applied = appliedLine(value as ApprovalValue);
+    }
     if (control === "effort" && tool === null && !refreshed.error) {
       const editorSync = await this.deps.syncEditorEffort?.(this.report?.records.filter((row) => row.control === "effort") ?? []);
       if (editorSync?.changed.length) { refreshed = await this.reload(null, false); }

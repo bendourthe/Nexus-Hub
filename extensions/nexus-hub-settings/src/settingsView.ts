@@ -68,7 +68,15 @@ export class SettingsViewProvider implements vscode.WebviewViewProvider {
     private readonly controller: SettingsController,
   ) {}
 
+  private current: vscode.WebviewView | undefined;
+
+  /** True while the panel is on screen, so it can show a confirmation itself. */
+  visible(): boolean {
+    return this.current?.visible === true;
+  }
+
   resolveWebviewView(view: vscode.WebviewView): void {
+    this.current = view;
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     const webview = view.webview;
     webview.options = { enableScripts: true, localResourceRoots: [media] };
@@ -90,9 +98,13 @@ export class SettingsViewProvider implements vscode.WebviewViewProvider {
     const visible = view.onDidChangeVisibility(() => {
       if (view.visible) {
         void this.controller.refresh();
+      } else {
+        this.controller.cancelConfirm();
       }
     });
     view.onDidDispose(() => {
+      this.controller.cancelConfirm();
+      if (this.current === view) { this.current = undefined; }
       subscription.dispose();
       received.dispose();
       visible.dispose();

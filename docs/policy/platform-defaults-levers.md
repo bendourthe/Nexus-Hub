@@ -195,6 +195,20 @@ Qwen is the closest structural analog to Claude in this table: a first-class, to
 
 **Rebrand finding, recorded because it is load-bearing**: `docs.windsurf.com` now issues a **307 redirect to `docs.devin.ai/desktop/...`**. This is first-hand confirmation of the Cognition rebrand that `AGENTS.md` flags as reported-but-unconfirmed in its dated 2026-07-08 roster-verification note. The integration is already marked deprecated-but-served and detection-gated; this finding does not change that posture, but the AGENTS.md note can now cite a first-party observation rather than third-party reporting.
 
+## Approval-mode levers (v4.15.10)
+
+The `approvals` setting maps each Nexus mode to the host tool's own mode through the settings catalog, not through `configs/platform-defaults.json`: these are user-chosen values for new sessions, written with the user's confirmation, never install-time seeds. Each row below was fetched on 2026-11-29 and is admitted on the vendor documentation alone (`admission_basis: "vendor-documented"`); a live check stays a maintainer step. Scope boundary: this section owns the mapping sources, `settings-control-contract.md` owns the engine rules.
+
+| Tool surface | Key written | Manual | Auto | Full-auto | Source |
+|---|---|---|---|---|---|
+| Claude Code CLI | `permissions.defaultMode` in `~/.claude/settings.json` | `default` | `auto` | `bypassPermissions` | [permission-modes](https://code.claude.com/docs/en/permission-modes), [permissions](https://code.claude.com/docs/en/permissions), [settings](https://code.claude.com/docs/en/settings), [managed-settings](https://code.claude.com/docs/en/managed-settings) |
+| Claude Code in VS Code and Cursor | `claudeCode.initialPermissionMode` in the editor user settings | `default` | key removed | `bypassPermissions` | [vs-code](https://code.claude.com/docs/en/vs-code) |
+| Codex CLI | `approval_policy`, `sandbox_mode`, `approvals_reviewer` in `~/.codex/config.toml` | `on-request`, `workspace-write`, `user` | `on-request`, `workspace-write`, `auto_review` | `never`, `danger-full-access`, `user` | [permission-modes](https://learn.chatgpt.com/docs/permission-modes), [managed configuration](https://learn.chatgpt.com/docs/enterprise/managed-configuration) |
+| Cursor CLI | `approvalMode` in `~/.cursor/cli-config.json` | `allowlist` | `auto-review` | `unrestricted` | [configuration](https://cursor.com/docs/cli/reference/configuration), [run modes](https://cursor.com/docs/agent/security/run-modes) |
+| Antigravity CLI | `agentMode`, `toolPermission` in `~/.gemini/antigravity-cli/settings.json` | `""`, `request-review` | `auto`, `request-review` | `""`, `always-proceed` | [modes](https://antigravity.google/docs/cli/modes), [settings](https://www.antigravity.google/docs/settings?tab=cli) |
+
+Not settable, with no documented file key: Cursor IDE run modes (DF-110), Antigravity IDE presets (DF-111), the Codex IDE access picker (DF-109). Recheck all three at each release through `platform-contract-verification`.
+
 ## What this means for the defaults file
 
 Phase 3 declares the VERIFIED levers in `configs/platform-defaults.json`. Three constraints from this pass carry into that work:
@@ -291,6 +305,10 @@ The current platform discovery pass reuses the genuine October 16 Claude subagen
 ### 2026-10-20 - v4.14.1 release verification
 
 Every lever row was re-fetched from first-party documentation alongside the read-contract pass. All VERIFIED rows MATCH; no key was renamed or removed and no seeded default changes. Antigravity 1.0 remains UI-only (its settings page moved to `docs/settings?tab=ide`). Pi's settings page now shows "Automatic" as the default for `defaultProvider` and `defaultModel`, with the keys unchanged. Nexus-AI's no-lever finding was not re-examined this cycle. This remains an advisory record without a freshness gate.
+
+### 2026-12-01 - v4.15.10 advisory release review
+
+No existing lever row was re-fetched for 4.15.10; the [release platform verification](../releases/v4/v4.15/development/v4.15.10-platform-verification.md) reuses the v4.15.2 review below. One lever family was added in this range: the approval-mode mappings for Claude Code, Claude Code in VS Code and Cursor, Codex CLI, Cursor CLI and Antigravity CLI, fetched 2026-11-29 and recorded in the Approval-mode levers section above. The release also carries the Antigravity editor defaults added in 4.15.15. No other lever key, seeded default, source record or gating policy changed.
 
 ### 2026-12-01 - v4.15.15 advisory release review
 

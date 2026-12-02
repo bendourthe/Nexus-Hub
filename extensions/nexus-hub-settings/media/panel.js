@@ -22,6 +22,9 @@
     var announced = "";
     var detailsOpen = false;
     var effortDetailsOpen = false;
+    var shownConfirm = "";
+    var answeredConfirm = "";
+    var confirmOpen = {};
     function el(tag, attrs, children) {
       var node = doc.createElement(tag);
       Object.keys(attrs || {}).forEach(function (key) {
@@ -115,6 +118,140 @@
         effortDetails(),
       ]);
     }
+    function approvalsSection() {
+      var a = model.approvals;
+      if (!a) { return null; }
+      var selected = a.fallback ? "" : a.guardMissing ? a.requested : a.value;
+      if (model.busy && drafts.approvals !== undefined) { selected = drafts.approvals; }
+      var applying = !!model.busy || pending;
+      var status = a.fallback ? "Acting as Manual: " + a.reason + ". Choose Manual to confirm it, or pick another mode." : a.text;
+      var statusNode = el("p", { id: "approvals-status", class: "hint", role: "status", "aria-live": "polite", text: applying && drafts.approvals !== undefined ? "Applying..." : status });
+      var hostNote = a.hostNote ? el("p", { id: "approvals-host-note", class: "hint", text: a.hostNote }) : null;
+      var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title", "aria-describedby": "approvals-status" });
+      a.options.forEach(function (option, index) {
+        var checked = option.value === selected;
+        var label = option.value === "full-auto" && a.guardMissing ? option.label + " (runs as Auto here: no guard)" : option.label;
+        var choice = button("", "approval:" + option.value, function () {
+          if (blocked()) { return; }
+          drafts.approvals = option.value;
+          send({ type: "set", control: "approvals", value: option.value, tool: null });
+        }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (!selected && index === 0) ? "0" : "-1", "aria-describedby": "approval-outcome-" + option.value });
+        choice.appendChild(text("span", applying && drafts.approvals === option.value ? label + " - Applying..." : label, "approval-label"));
+        if (applying) { choice.setAttribute("aria-disabled", "true"); if (drafts.approvals === option.value) { choice.setAttribute("data-applying", "true"); } }
+        choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
+        choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
+        choice.addEventListener("keydown", function (event) {
+          if (blocked()) { return; }
+          var count = a.options.length;
+          var next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index + 1) % count : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index + count - 1) % count : -1;
+          if (next < 0) { return; }
+          event.preventDefault();
+          var target = group.querySelectorAll("button")[next];
+          target.focus();
+          target.click();
+        });
+        group.appendChild(choice);
+      });
+      var tools = (a.options.find(function (option) { return option.value === (selected || a.value); }) || a.options[0]).toolLines || [];
+      var children = [el("h2", { id: "approvals-title", text: "Approval mode" }), statusNode];
+      if (hostNote) { children.push(hostNote); }
+      var dialog = confirmDialog();
+      if (dialog) { children.push(dialog); group.setAttribute("inert", ""); }
+      children.push(group);
+      if (!applying && a.applied) {
+        var appliedNode = el("p", { id: "approvals-applied", class: "hint approvals-applied", role: "status", text: a.applied });
+        children.push(appliedNode);
+        setTimeout(function () { if (appliedNode.parentNode) { appliedNode.parentNode.removeChild(appliedNode); } }, 6000);
+      }
+      if (!applying && !a.fallback && !a.hostToolsMatch) {
+        if (a.mismatches && a.mismatches.length) {
+          children.push(el("ul", { id: "approvals-mismatches", class: "hint" }, a.mismatches.map(function (line) { return text("li", line); })));
+        }
+        children.push(button("Apply to host tools", "approvals-apply", function () { if (!blocked()) { send({ type: "set", control: "approvals", value: a.value, tool: null }); } }, { class: "action-button", "aria-disabled": model.busy || pending ? "true" : null }));
+      }
+      if (tools.length) {
+        children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
+      }
+      if (dialog) { children.forEach(function (node) { if (node !== dialog && node.setAttribute) { node.setAttribute("inert", ""); } }); }
+      return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title", "aria-busy": applying ? "true" : "false" }, children);
+    }
+    function confirmDetails(key, label, body) {
+      var node = el("details", { class: "confirm-details", open: confirmOpen[key] || null }, [el("summary", { text: label }), body]);
+      node.addEventListener("toggle", function () { confirmOpen[key] = node.open; });
+      return node;
+    }
+    function confirmDialog() {
+      var c = model.confirm;
+      if (!c) { return null; }
+      function answer(accepted) {
+        if (answeredConfirm === c.id) { return; }
+        answeredConfirm = c.id;
+        post({ type: "confirm", id: c.id, accepted: accepted });
+      }
+      function icon(kind) {
+        var ns = "http://www.w3.org/2000/svg";
+        var svg = doc.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 16 16");
+        svg.setAttribute("width", "14");
+        svg.setAttribute("height", "14");
+        svg.setAttribute("aria-hidden", "true");
+        svg.setAttribute("focusable", "false");
+        svg.setAttribute("class", "confirm-icon confirm-icon-" + kind);
+        var path = doc.createElementNS(ns, kind === "warn" ? "circle" : "path");
+        if (kind === "warn") { path.setAttribute("cx", "8"); path.setAttribute("cy", "8"); path.setAttribute("r", "4"); path.setAttribute("fill", "currentColor"); }
+        else {
+          path.setAttribute("d", kind === "pro" ? "M3 8.5l3.2 3.2L13 5" : "M4 4l8 8M12 4l-8 8");
+          path.setAttribute("fill", "none"); path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "2"); path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
+        }
+        svg.appendChild(path);
+        return svg;
+      }
+      function point(kind, line) {
+        return el("li", { class: "confirm-" + kind }, [icon(kind), text("span", kind === "pro" ? "Pro: " : "Con: ", "visually-hidden"), text("span", line)]);
+      }
+      var points = el("ul", { class: "confirm-points", "aria-label": "Pros and cons" }, (c.pros || []).map(function (line) { return point("pro", line); }).concat((c.cons || []).map(function (line) { return point("con", line); })));
+      var table = null;
+      if ((c.rows || []).length) {
+        var head = el("tr", {}, [el("th", { scope: "col", class: "visually-hidden", text: "Tool" }), el("th", { scope: "col", text: "Mode" }), el("th", { scope: "col", text: "Backup" })]);
+        var body = (c.rows || []).map(function (row) {
+          var mode = el("td", { class: "confirm-mode" }, row.fallback ? [icon("warn"), text("span", "Fallback in use: ", "visually-hidden"), text("span", row.mode)] : [text("span", row.mode)]);
+          var backup = el("td", { class: "confirm-backup" }, row.fallback ? [el("s", { text: row.backup }), row.needs ? text("span", "needs: " + row.needs, "confirm-needs") : null] : [text("span", row.backup)]);
+          return el("tr", {}, [el("th", { scope: "row", text: row.name }), mode, backup]);
+        });
+        table = el("table", { class: "confirm-table" }, [el("caption", { class: "visually-hidden", text: "Mode and backup mode for each tool" }), el("thead", {}, [head]), el("tbody", {}, body)]);
+      }
+      var manual = (c.manual || []).length ? text("p", "Set it yourself: " + c.manual.join(", "), "hint confirm-manual") : null;
+      var whyNode = (c.why || []).length ? confirmDetails("why", "Why", el("ul", {}, c.why.map(function (line) { return text("li", line); }))) : null;
+      var sections = (c.sections || []).filter(function (section) { return section.lines && section.lines.length; }).map(function (section) {
+        return confirmDetails(section.label, section.label, el("ul", {}, section.lines.map(function (line) { return text("li", line); })));
+      });
+      var cancel = button("Cancel", "confirm:cancel", function () { answer(false); }, { class: "confirm-button" });
+      var apply = button(c.confirmLabel || "Apply", "confirm:apply", function () { answer(true); }, { class: "confirm-button confirm-primary" });
+      var dialog = el("div", { class: "confirm-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "confirm-title", "aria-describedby": "confirm-summary", tabindex: "-1", "data-confirm": c.id }, [
+        text("h2", c.title, "confirm-title"),
+        text("p", c.summary, "confirm-summary"),
+        points,
+        table,
+        manual,
+        whyNode,
+        text("p", c.footer, "hint confirm-running"),
+      ].concat(sections, [
+        el("div", { class: "confirm-actions" }, [cancel, apply]),
+      ]));
+      dialog.querySelector(".confirm-title").setAttribute("id", "confirm-title");
+      dialog.querySelector(".confirm-summary").setAttribute("id", "confirm-summary");
+      dialog.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") { event.preventDefault(); answer(false); return; }
+        if (event.key !== "Tab") { return; }
+        var stops = Array.from(dialog.querySelectorAll("summary, button"));
+        if (!stops.length) { return; }
+        var at = stops.indexOf(doc.activeElement);
+        var next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at < 0 || at === stops.length - 1 ? 0 : at + 1);
+        event.preventDefault();
+        stops[next].focus();
+      });
+      return dialog;
+    }
     function guardState(c) {
       var row = c.rows.find(function (item) { return item.tool === "internal"; }) || c.rows[0];
       if (!row || !c.canApply || ["cannot-detect", "unverified-for-version", "not-covered"].indexOf(row.state) >= 0) { return { known: false, on: false }; }
@@ -203,9 +340,11 @@
     }
     function render(next) {
       var focused = doc.activeElement && app.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-focus") : null;
+      var hadConfirm = !!(model && model.confirm);
       model = next;
       pending = false;
-      if (!model.busy) { delete drafts.effort; }
+      if (model.confirm && shownConfirm !== model.confirm.id) { confirmOpen = {}; answeredConfirm = ""; }
+      if (!model.busy) { delete drafts.effort; delete drafts.approvals; }
       app.setAttribute("aria-busy", model.busy ? "true" : "false");
       var children = [header()];
       if (model.error) {
@@ -215,10 +354,26 @@
       } else {
         if (model.readOnly) { children.push(text("p", "Trust this workspace to change settings.", "read-only")); }
         if (GUARDS.some(function (spec) { return !control(spec[0]); })) { children.push(el("p", { class: "notice engine-update", "data-level": "warn", text: ENGINE_UPDATE })); }
-        children.push(notice(), effortSection(preferences()), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
+        children.push(notice(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
+      }
+      var dialog = null;
+      if (model.confirm) {
+        children.forEach(function (node) { if (node && !(node.classList && node.classList.contains("approvals-section"))) { node.setAttribute("inert", ""); } });
       }
       app.replaceChildren.apply(app, children.filter(Boolean));
-      if (focused) {
+      if (model.confirm) { dialog = app.querySelector(".confirm-dialog"); }
+      if (dialog) {
+        var fresh = shownConfirm !== model.confirm.id;
+        shownConfirm = model.confirm.id;
+        var again = !fresh && focused && Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused; });
+        if (again) { again.focus(); }
+        else { dialog.focus({ preventScroll: true }); }
+        if (fresh && typeof dialog.scrollIntoView === "function") { dialog.scrollIntoView({ block: "nearest" }); }
+      } else if (hadConfirm || shownConfirm) {
+        shownConfirm = "";
+        var origin = app.querySelector("[data-focus^='approval:'][aria-checked='true']") || app.querySelector("[data-focus^='approval:']");
+        if (origin) { origin.focus(); }
+      } else if (focused) {
         var target = Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused && !node.disabled; }) || app.querySelector("[data-focus='details']") || app.querySelector("[data-focus='refresh']");
         if (target) { target.focus(); }
       }
