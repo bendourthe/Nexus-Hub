@@ -118,7 +118,7 @@ def _highest(env: Mapping[str, str], secret: bytes) -> int:
         ):
             return highest
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        pass
+        pass  # a missing or damaged counter reads as 0; the sealed mode file stays authoritative
     return 0
 
 

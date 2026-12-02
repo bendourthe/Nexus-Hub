@@ -14,8 +14,6 @@ import pytest
 
 from .test_permit_member_paths import (  # noqa: F401
     LEDGER,
-    SESSION,
-    Walk,
     ck,
     cm,
     effective,

@@ -16,7 +16,6 @@ from .test_m5_manifest_permission import (  # noqa: F401
     SESSION,
     VERSION,
     _cli,
-    ck,
     permit_case,
 )
 

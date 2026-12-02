@@ -235,13 +235,13 @@ def test_write_needs_a_proof(env) -> None:
 
 
 def test_concurrent_writes_leave_a_valid_sealed_file(env) -> None:
-    errors: list[BaseException] = []
+    errors: list[Exception] = []
 
     def work(value: str) -> None:
         try:
             for _ in range(5):
                 _write(env, value)
-        except BaseException as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - surface any worker failure to the main thread
             errors.append(exc)
 
     threads = [threading.Thread(target=work, args=(v,)) for v in ("auto", "manual")]
