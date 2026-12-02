@@ -130,11 +130,11 @@ The one-line install above follows the `main` branch, which has no publishable c
 |---|---|
 | **Activation** | macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.sh \| bash -s -- --ref v4.7.0`. Windows: `&([scriptblock]::Create((irm https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.ps1))) -Ref v4.7.0`. The `NEXUS_HUB_REF` environment variable does the same. |
 | **Validation** | The bootstrap prints `checksum OK (<sha256>)` before extracting; `nexus-hub --version` reports the installed version; `~/.nexus-hub/PINNED_REF` holds the pinned tag. `gh attestation verify Nexus-Hub-4.7.0.tar.gz -R bendourthe/Nexus-Hub` checks the build-provenance attestation of the published tarball. |
-| **Rollback** | `nexus-hub upgrade --ref v4.6.0` installs an older tag (any tag that carries the published artifact set, v4.7.0 and later); `nexus-hub upgrade --latest` moves a pinned install to the newest release; installing `main` again removes the pin. |
-| **Authority** | Verification proves the download is byte-for-byte what the release workflow published for that tag. It does not audit the catalog's content, grant any platform permission, or protect the host; a pinned install receives no updates until you move it. Tags published before v4.7.0 carry no artifact set and fail closed. |
-| **Docs** | `docs/decisions/implemented/policy/2026-09-05-verifiable-pinnable-installs.md`; the bootstrap headers in `install.sh` and `install.ps1`. |
+| **Rollback** | `nexus-hub upgrade --ref v4.6.0` installs an older tag (any tag that carries the published artifact set, v4.7.0 and later) and keeps the install there on purpose; `nexus-hub upgrade --latest` moves such an install back to the newest release; installing `main` again removes the pin. |
+| **Authority** | Verification proves the download is byte-for-byte what the release workflow published for that tag. It does not audit the catalog's content, grant any platform permission, or protect the host. Tags published before v4.7.0 carry no artifact set and fail closed. |
+| **Docs** | `docs/decisions/implemented/policy/2026-09-05-verifiable-pinnable-installs.md`, `docs/decisions/implemented/policy/2026-12-02-upgrade-offers-the-latest-release.md`; the bootstrap headers in `install.sh` and `install.ps1`. |
 
-`nexus-hub upgrade` on a pinned install refuses to move and prints those options, so an upgrade never quietly unpins you.
+Plain `nexus-hub upgrade` on a release install offers the newest release, downloaded and verified the same way. When you chose the version on purpose with `--ref`, the prompt says so before you answer, and `nexus-hub upgrade --yes` refuses to move it without a person confirming; use `nexus-hub upgrade --latest` to move it unattended.
 
 ### Verifying your install
 
