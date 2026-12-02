@@ -36,6 +36,9 @@ class Malformed(ValueError):
     pass
 
 def resolve_plan_controller(path, session=None):
+    import os
+    if os.environ.get("GATE_STUB_UNVERIFIED"):
+        raise Malformed("unit fixture: record cannot be verified")
     record = json.loads(Path(path).read_text(encoding="utf-8"))
     if record.get("schema") != 1 or record.get("session_id") != session:
         raise Malformed("unit fixture owner mismatch")
@@ -190,6 +193,39 @@ def test_no_progress_releases_and_writes_a_blocker(run, home: Home) -> None:
     assert decisions[3] == ""
     blocks = [c for c in home.calls() if c[:2] == ["record", "block"]]
     assert blocks and "no-progress" in blocks[0]
+
+
+def test_unverifiable_record_blocks_once_then_allows(run, home: Home) -> None:
+    # A record the agent may not edit and the gate cannot verify must never trap
+    # the session: report once, then let every later stop through.
+    first = run("completion-gate", claude_stop(), GATE_STUB_UNVERIFIED="1")
+    assert first.returncode == 0, first.stderr
+    assert json.loads(first.stdout)["decision"] == "block"
+    assert "Plan controller verification failed" in first.stdout
+    for _ in range(2):
+        again = run("completion-gate", claude_stop(stop_hook_active=True), GATE_STUB_UNVERIFIED="1")
+        assert again.returncode == 0, again.stderr
+        assert again.stdout.strip() == "", "a reported unverifiable record must not block again"
+        assert "allowing stop" in again.stderr and "record retire" in again.stderr
+
+
+def test_unverifiable_record_blocks_again_after_it_changes(run, home: Home) -> None:
+    assert json.loads(run("completion-gate", claude_stop(), GATE_STUB_UNVERIFIED="1").stdout)["decision"] == "block"
+    path = home.runs / "abc.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["note"] = "changed"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    changed = run("completion-gate", claude_stop(), GATE_STUB_UNVERIFIED="1")
+    assert json.loads(changed.stdout)["decision"] == "block"
+
+
+def test_unknown_schema_blocks_once_then_allows(run, home: Home) -> None:
+    path = home.runs / "abc.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["schema"] = 9
+    path.write_text(json.dumps(record), encoding="utf-8")
+    assert json.loads(run("completion-gate", claude_stop()).stdout)["decision"] == "block"
+    assert run("completion-gate", claude_stop()).stdout.strip() == ""
 
 
 def test_malformed_plan_writes_record_tampered(run, home: Home) -> None:
