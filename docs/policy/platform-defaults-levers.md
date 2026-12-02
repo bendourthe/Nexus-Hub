@@ -306,6 +306,10 @@ The current platform discovery pass reuses the genuine October 16 Claude subagen
 
 Every lever row was re-fetched from first-party documentation alongside the read-contract pass. All VERIFIED rows MATCH; no key was renamed or removed and no seeded default changes. Antigravity 1.0 remains UI-only (its settings page moved to `docs/settings?tab=ide`). Pi's settings page now shows "Automatic" as the default for `defaultProvider` and `defaultModel`, with the keys unchanged. Nexus-AI's no-lever finding was not re-examined this cycle. This remains an advisory record without a freshness gate.
 
+### 2026-12-01 - v4.15.10 advisory release review
+
+No existing lever row was re-fetched for 4.15.10; the [release platform verification](../releases/v4/v4.15/development/v4.15.10-platform-verification.md) reuses the v4.15.2 review below. One lever family was added in this range: the approval-mode mappings for Claude Code, Claude Code in VS Code and Cursor, Codex CLI, Cursor CLI and Antigravity CLI, fetched 2026-11-29 and recorded in the Approval-mode levers section above. The release also carries the Antigravity editor defaults added in 4.15.15. No other lever key, seeded default, source record or gating policy changed.
+
 ### 2026-12-01 - v4.15.15 advisory release review
 
 No existing lever row was re-fetched for 4.15.15; the [release platform verification](../releases/v4/v4.15/development/v4.15.15-platform-verification.md) reuses the v4.15.2 review below. One lever was added in this range: the Antigravity editor defaults (`antigravity.autoOpenFiles` and `workbench.editor.enablePreview`), verified 2026-11-30 and recorded in the Antigravity section above. No other lever key, seeded default, source record or gating policy changed.

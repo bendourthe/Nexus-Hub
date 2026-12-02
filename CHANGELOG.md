@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.10] - 2026-12-01
+
+This release includes everything in 4.15.15 (see the 4.15.15 section below) plus the approval modes described here.
+
 ### Added
 
 - **Approval modes: one switch for how often `/implement` asks.** `nexus-hub settings set approvals <manual|auto|full-auto>` (and an "Approval mode" section in the Nexus Hub panel, extension 0.8.13) seals the mode in `~/.nexus-hub/approvals.json` and derives the host posture control under one confirmation. `docs/policy/approval-modes.json` is the single table; the checker's copy is generated from it. A missing, invalid, forged or replayed mode file reads as `manual`, a record keeps the mode it was approved in, and the stricter of the recorded and the current mode applies. Today `record pause`, `record resume`, minor `record add-class`, `record permit-manifest`, `record correct-ci-read`, `record correct-read` and `record withdraw-implementation` follow the table with a signed `mode-authorized` entry that never claims a captured answer, `record answer`, `supplement-scope`, `permit-outputs`, `amend-minor`, `permit-member-paths`, `permit-member-execution-paths`, `reconcile-member-checkpoint`, `defer-t027-unmeasured`, `supplement-v415-authority`, `amend-plan` and `resolve-legacy-blocker` follow its stop rows (they never proceed without a captured answer), a plan `record create` starts a baseline run in `full-auto` without a question (and stops above the baseline), a minor `record create` stops in `full-auto` (a minor run always asks for more than the baseline), and `full-auto` stops a foreign session's `record retire`; every other decision still asks. A stub run through a whole plan asks 3, 1 and 0 times in `manual`, `auto` and `full-auto`. Brand-new installs start in `auto`; existing installs stay `manual` until a person chooses.
@@ -39,8 +43,8 @@ For the approval mode:
 - **Surface:** the approval mode (`approvals`), opt-in for existing installs, sealed to `auto` only on a brand-new install.
 - **Activation:** in a terminal run `nexus-hub settings set approvals auto` (or `full-auto`) and type `yes`, or choose the mode in the Nexus Hub panel and confirm. A weaker mode is refused in an agent session and in a runner-launched session.
 - **Validation:** `nexus-hub settings show` ends with `approvals: Auto (...)`, and `python ~/.nexus-hub/scripts/approval_mode.py show` prints `auto (sealed, write 1)`. A damaged file prints `manual (seal-invalid)` and the checker acts as manual.
-- **Disable and rollback:** `nexus-hub settings set approvals manual` (needs no confirmation). Deleting the file also means `manual`. The guard hook ignores `NEXUS_DISABLED_HOOKS`; with it unregistered, `full-auto` runs as `auto`.
-- **What it does not grant:** no mode raises a spend cap, the re-push bound or the deletion rule, or changes the repository, remote, branch, tag or version; spend caps are shown, not measured. Only the actions listed above follow the mode so far, and no `STOPPED: limit (repush)` exists because the checker keeps no re-push counter. The seal detects hand edits and replay but not a process running as you that reads the run secret outside a guarded tool call (known gap DF-19, narrowed). Only Claude Code is in `guarded_hosts`; elsewhere `full-auto` runs as `auto`.
+- **Rollback:** `nexus-hub settings set approvals manual` (needs no confirmation). Deleting the file also means `manual`. The guard hook ignores `NEXUS_DISABLED_HOOKS`; with it unregistered, `full-auto` runs as `auto`.
+- **Boundary:** no mode raises a spend cap, the re-push bound or the deletion rule, or changes the repository, remote, branch, tag or version; spend caps are shown, not measured. Only the actions listed above follow the mode so far, and no `STOPPED: limit (repush)` exists because the checker keeps no re-push counter. The seal detects hand edits and replay but not a process running as you that reads the run secret outside a guarded tool call (known gap DF-19, narrowed). Only Claude Code is in `guarded_hosts`; elsewhere `full-auto` runs as `auto`.
 - **Documentation:** `docs/policy/approval-modes.md`; decision record `docs/decisions/implemented/policy/2026-11-11-approval-modes-one-switch.md`.
 
 ## [4.15.15] - 2026-12-01
