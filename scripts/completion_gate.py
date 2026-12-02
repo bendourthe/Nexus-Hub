@@ -28,6 +28,9 @@ Rules this module keeps:
   - A gate that cannot evaluate (checker missing, too slow) allows the stop and
     says so on stderr. Trapping a session is worse than letting the runner resume.
   - `stop_hook_active` is never a release condition.
+  - A record that cannot be verified (plan or minor controller, or an unknown
+    schema) refuses the stop once per record state, then allows it with a note:
+    the agent may not repair a record, so an endless refusal traps the session.
   - The continuation reason names only predicate ids, never text from the plan.
   - The output shape follows NEXUS_GATE_FORMAT when set, else the payload shape.
   - Usage-limit handoff (v4.13.7): the stop is allowed, with no refusal counted
@@ -597,6 +600,42 @@ def _precreate_stop(payload: dict, session: str) -> int:
         return emit_continue(resolve_format(payload), 'Pre-create native context requires reconciliation: ' + str(exc), 'implementation-state')
 
 
+def _unverified_stop(payload: dict, record_path: Path, reason: str) -> int:
+    """Refuse the stop once per unverifiable record state, then allow it.
+
+    The agent cannot repair a record it may not edit, so blocking every stop
+    traps the session until the host's own cap ends the turn. The first refusal
+    makes the agent report the problem; later stops pass with a note until the
+    record file or the failure changes. The run stays unresolved either way.
+    """
+    try:
+        digest = hashlib.sha256(record_path.read_bytes() + reason.encode("utf-8")).hexdigest()
+    except OSError:
+        digest = "unreadable:" + reason
+    state_path = record_path.with_name(record_path.stem + ".unverified.gate.json")
+    if _load_gate_state(state_path).get("fingerprint") == digest:
+        print(
+            f"[Nexus-Hub: completion-gate] {reason} Already reported for run record "
+            f"{record_path.name}; allowing stop. The run stays unresolved: retire it with "
+            "`check_plan_completion.py record retire <plan>` or resume it with /implement.",
+            file=sys.stderr,
+        )
+        return 0
+    try:
+        _save_gate_state(state_path, {"fingerprint": digest,
+                                      "updated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})
+    except OSError:
+        # Without saved state a refusal would repeat on every stop; allow instead.
+        print(f"[Nexus-Hub: completion-gate] {reason} State not writable; allowing stop.", file=sys.stderr)
+        return 0
+    return emit_continue(
+        resolve_format(payload),
+        f"{reason} Tell the user once, in plain words, that run record {record_path.name} cannot be "
+        "verified and that they can retire it or resume it with /implement; then end the turn. "
+        "Later stops are allowed while the record stays unchanged.",
+    )
+
+
 def _cmd_stop(reconcile_only: bool = False) -> int:
     payload = _read_payload()
     session = _session(payload)
@@ -619,7 +658,7 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
         try:
             repo_root, record = _verified_minor_root(record_path, record, str(record.get("session_id") or ""))
         except ValueError:
-            return emit_continue(resolve_format(payload), 'Minor controller verification failed; keep the run unresolved.')
+            return _unverified_stop(payload, record_path, 'Minor controller verification failed; keep the run unresolved.')
     elif record.get('schema') == 1:
         import check_plan_completion as ck
         try:
@@ -628,9 +667,9 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
             ctx, record = ck.resolve_plan_controller(record_path, session)
             repo_root = ctx.root
         except (ck.Malformed, OSError, ValueError, KeyError, TypeError):
-            return emit_continue(resolve_format(payload), 'Plan controller verification failed; keep the run unresolved.')
+            return _unverified_stop(payload, record_path, 'Plan controller verification failed; keep the run unresolved.')
     else:
-        return emit_continue(resolve_format(payload), 'Unknown native controller schema; keep the run unresolved.')
+        return _unverified_stop(payload, record_path, 'Unknown native controller schema; keep the run unresolved.')
     if not checker.is_file() or _is_inside(checker, repo_root):
         print(
             "[Nexus-Hub: completion-gate] checker not installed outside the working tree; allowing stop",
