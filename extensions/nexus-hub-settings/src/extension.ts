@@ -23,6 +23,8 @@ import { readSessionDefaults, SESSION_DEFAULTS_FILE, writeSessionDefault } from 
 /** What the live check (and other extensions) can call: the panel's current model, freshly read. */
 export interface ExtensionApi {
   getViewModel(): Promise<ViewModel>;
+  /** Settles when the background vendor install pass and its first refresh have finished. */
+  nativeUiReady: Promise<void>;
   setFastMode(value: boolean): Promise<ViewModel>;
   setCodexTabs(value: boolean): Promise<ViewModel>;
   setUsageAlert(provider: AlertProvider | "all", enabled: boolean): Promise<ViewModel>;
@@ -122,6 +124,13 @@ export async function announceStalledStart(providers: string[]): Promise<void> {
   const names = providers.join(" and ");
   const choice = await vscode.window.showWarningMessage(`${names} started before Nexus-Hub repaired ${providers.length > 1 ? "their launchers" : "its launcher"}, so ${providers.length > 1 ? "they cannot" : "it cannot"} connect until this window reloads.`, {}, "Reload Window");
   if (choice === "Reload Window") { await vscode.commands.executeCommand("workbench.action.reloadWindow"); }
+}
+
+/** One notice for the editor-integration change that only a reload applies. */
+export function promptReloadWindow(): void {
+  void vscode.window.showWarningMessage("Nexus Hub updated the editor integration. Reload this window to apply the Codex toolbar routing and native controls.", {}, "Reload Window").then(async (choice) => {
+    if (choice === "Reload Window") { await vscode.commands.executeCommand("workbench.action.reloadWindow"); }
+  });
 }
 
 /** Open the provider's native new-session route beside the current editor. */
@@ -267,27 +276,30 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
         if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
       }
       if (disposed) { context.subscriptions.slice(firstSubscription).forEach(item => item.dispose()); return; }
-      nativeUi ??= await installNativeUi(context);
+      nativeUi ??= await installNativeUi(context, { background: true });
       if (disposed) { context.subscriptions.slice(firstSubscription).forEach(item => item.dispose()); return; }
       schedule();
     }),
   );
 
-  liveEffort = await installLiveEffort(context);
-  if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
-  nativeUi = await installNativeUi(context);
-  if (!disposed) {
-    void announceStalledStart(liveEffort?.stalled ?? []);
-    if (!liveEffort?.stalled.length && nativeUi?.summary().reloadRequired) {
-      void vscode.window.showWarningMessage("Nexus Hub updated the editor integration. Reload this window to apply the Codex toolbar routing and native controls.", {}, "Reload Window").then(async (choice) => {
-        if (choice === "Reload Window") { await vscode.commands.executeCommand("workbench.action.reloadWindow"); }
-      });
-    }
-    schedule();
-  }
+  // The routing context is set before any install work, so no vendor pass can delay it.
   await vscode.commands.executeCommand("setContext", "nexusHubSettings.enabled", true);
   context.subscriptions.push({dispose: () => { void Promise.resolve(vscode.commands.executeCommand("setContext", "nexusHubSettings.enabled", false)).catch(() => undefined); }});
+  liveEffort = await installLiveEffort(context);
+  if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
+  nativeUi = await installNativeUi(context, { background: true, onReloadRequired: () => { if (!disposed) { promptReloadWindow(); } } });
+  if (!disposed) {
+    void announceStalledStart(liveEffort?.stalled ?? []);
+    // The vendor install pass runs in the background; its reload prompt and the first refresh wait for it.
+    void nativeUi?.ready.then(() => {
+      if (disposed) { return; }
+      if (!liveEffort?.stalled.length && nativeUi?.summary().reloadRequired) { promptReloadWindow(); }
+      schedule();
+    }).catch(() => undefined);
+    schedule();
+  }
   return {
+    nativeUiReady: Promise.resolve(nativeUi?.ready).then(() => undefined, () => undefined),
     getViewModel: () => controller.refresh(true),
     setFastMode: (value) => { if (typeof value !== "boolean") { throw new Error("Fast mode must be a boolean."); } return controller.handle({type: "setFastMode", value}); },
     setUsageAlert: (provider, enabled) => { if ((provider !== "all" && !ALERT_PROVIDERS.includes(provider)) || typeof enabled !== "boolean") { throw new Error("Invalid usage-alert preference."); } return controller.handle({type: "setUsageAlert", provider, enabled}); },

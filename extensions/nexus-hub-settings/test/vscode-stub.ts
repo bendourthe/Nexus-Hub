@@ -100,6 +100,7 @@ interface Watcher {
 
 const configEvents = emitter<{ affectsConfiguration(section: string): boolean }>();
 const trustEvents = emitter<void>();
+const extensionEvents = emitter<void>();
 
 export const stub = {
   defaults: {} as Record<string, unknown>,
@@ -153,6 +154,7 @@ export const stub = {
     tabEvents.clear();
     configEvents.clear();
     trustEvents.clear();
+    extensionEvents.clear();
   },
 };
 
@@ -272,4 +274,4 @@ export const env = {
   },
 };
 
-export const extensions = { getExtension: (id: string) => stub.vendorExtensions.get(id) };
+export const extensions = { getExtension: (id: string) => stub.vendorExtensions.get(id), onDidChange: extensionEvents.event, fireChange: () => extensionEvents.fire(undefined) };

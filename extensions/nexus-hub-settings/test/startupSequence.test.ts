@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activate } from "../src/extension";
 import { installNativeUi } from "../src/vendorUi";
 import * as liveEffort from "../src/liveEffort";
-import { Uri, stub } from "./vscode-stub";
+import { Uri, stub, extensions as stubExtensions } from "./vscode-stub";
 
 // These tests run the real installers on synthetic vendor trees and follow what a user sees across an install:
 // first start, reload, second start. A "host start" is the extension-host process start, which the reload rule reads.
@@ -30,6 +30,7 @@ function snapshot(dir: string, out: Record<string, string> = {}): Record<string,
 }
 const changedFiles = (before: Record<string, string>, after: Record<string, string>): string[] => Object.keys({ ...before, ...after }).filter((file) => before[file] !== after[file]).filter((file) => !file.startsWith(hub) || file.includes("native-ui"));
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const until = async (done: () => boolean, ms = 8000): Promise<void> => { const end = Date.now() + ms; while (!done() && Date.now() < end) { await pause(25); } };
 function vendorsRunning(isActive = true): void {
   stub.vendorExtensions.set("anthropic.claude-code", { extensionPath: claude, isActive });
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: codex, isActive });
@@ -55,7 +56,7 @@ describe("one install followed by a reload", () => {
     vendorsRunning();
     const first = context();
     const before = snapshot(scratch);
-    await activate(first as never);
+    await ((await activate(first as never)).nativeUiReady); await pause(50);
     const written = changedFiles(before, snapshot(scratch));
     // Both vendors' recovery layer, effort layer and the Codex menu are all in this one pass.
     for (const expected of [path.join("claude-code-9.9.9-win32-x64", "extension.js"), path.join("claude-code-9.9.9-win32-x64", "webview", "index.js"), path.join("chatgpt-26.9999.1-win32-x64", "out", "extension.js"), path.join("chatgpt-26.9999.1-win32-x64", "webview", "assets", "app-initial-x.js"), path.join("chatgpt-26.9999.1-win32-x64", "package.json")]) {
@@ -67,7 +68,7 @@ describe("one install followed by a reload", () => {
     await pause(40); reloadHost();
     const settled = snapshot(scratch);
     const second = context();
-    await activate(second as never);
+    await ((await activate(second as never)).nativeUiReady); await pause(50);
     expect(changedFiles(settled, snapshot(scratch))).toEqual([]);
     expect(stub.warnings).toHaveLength(1);
     second.subscriptions.forEach((item) => item.dispose());
@@ -76,7 +77,7 @@ describe("one install followed by a reload", () => {
   it("does not prompt for a vendor that has not started yet, because it will load the patched files", async () => {
     stub.vendorExtensions.set("anthropic.claude-code", { extensionPath: claude, isActive: false });
     const context1 = context();
-    await activate(context1 as never);
+    await ((await activate(context1 as never)).nativeUiReady); await pause(50);
     expect(fs.readFileSync(path.join(claude, "extension.js"), "utf8")).toContain("nexusHub.nativeRecovery.v1");
     expect(stub.warnings).toHaveLength(0);
     context1.subscriptions.forEach((item) => item.dispose());
@@ -85,19 +86,19 @@ describe("one install followed by a reload", () => {
   it("prompts again only for a pass that finished after the reload, never for work done before it", async () => {
     vendorsRunning();
     const first = context();
-    await activate(first as never);
+    await ((await activate(first as never)).nativeUiReady); await pause(50);
     first.subscriptions.forEach((item) => item.dispose());
     await pause(40); reloadHost();
     // An update replaces a vendor file after this editor process started: that window needs one more reload, and only that one.
     fs.writeFileSync(path.join(claude, "extension.js"), CLAUDE_EXT + "/*updated*/");
     const second = context();
-    await activate(second as never);
+    await ((await activate(second as never)).nativeUiReady); await pause(50);
     expect(stub.warnings).toHaveLength(2);
     second.subscriptions.forEach((item) => item.dispose());
     await pause(40); reloadHost();
     const third = context();
     const settled = snapshot(scratch);
-    await activate(third as never);
+    await ((await activate(third as never)).nativeUiReady); await pause(50);
     expect(stub.warnings).toHaveLength(2);
     expect(changedFiles(settled, snapshot(scratch))).toEqual([]);
     third.subscriptions.forEach((item) => item.dispose());
@@ -109,7 +110,8 @@ describe("several windows starting together", () => {
     vendorsRunning();
     const subscriptions: { dispose(): unknown }[] = [];
     const windows = await Promise.all([1, 2, 3, 4, 5].map(() => installNativeUi({ subscriptions } as never)));
-    for (const bridge of windows) { expect(bridge!.summary()).toEqual({ reloadRequired: true, errors: [] }); }
+    expect(windows.map((bridge) => bridge!.summary().reloadRequired).filter(Boolean)).toHaveLength(1);
+    for (const bridge of windows) { expect(bridge!.summary().errors).toEqual([]); }
     const patched = fs.readFileSync(path.join(codex, "out", "extension.js"), "utf8");
     expect(patched.split("nexusHub.nativeRecovery.v1:codex").length - 1).toBe(1);
     const backups = fs.readdirSync(path.join(hub, "native-ui", "recovery")).flatMap((directory) => fs.readdirSync(path.join(hub, "native-ui", "recovery", directory)));
@@ -141,5 +143,88 @@ describe("the editor's manifest cache", () => {
     await installNativeUi({ subscriptions } as never);
     expect(fs.statSync(index).mtimeMs).toBe(lowered);
     subscriptions.forEach((item) => item.dispose());
+  });
+});
+
+describe("updates while the editor runs", () => {
+  const nextCodex = (): string => path.join(extensions, "openai.chatgpt-26.9999.2-win32-x64");
+  const patchedCount = (root: string): number => fs.readFileSync(path.join(root, "out", "extension.js"), "utf8").split("nexusHub.nativeRecovery.v1:codex").length - 1;
+
+  it("patches a newer build once and prompts once, then a restart with nothing new stays silent", async () => {
+    vendorsRunning();
+    const first = context();
+    await ((await activate(first as never)).nativeUiReady); await pause(50);
+    await pause(40);
+    expect(stub.warnings).toHaveLength(1);
+    // VS Code unpacks the update next to the running build and marks the old one obsolete.
+    tree(nextCodex(), { "package.json": manifest("openai", "chatgpt", "26.9999.2", true), "out/extension.js": CODEX_EXT, "webview/assets/app-initial-x.js": CODEX_WEB });
+    fs.writeFileSync(path.join(extensions, ".obsolete"), JSON.stringify({ [path.basename(codex)]: true }));
+    const before = snapshot(scratch);
+    (stubExtensions as unknown as { fireChange(): void }).fireChange();
+    await until(() => stub.warnings.length >= 2);
+    const written = changedFiles(before, snapshot(scratch));
+    expect(written.some((file) => file.startsWith(nextCodex()) && file.endsWith(path.join("out", "extension.js")))).toBe(true);
+    expect(patchedCount(nextCodex())).toBe(1);
+    expect(stub.warnings).toHaveLength(2);
+    // The same change reported again finds the build already patched: no write, no prompt.
+    const settled = snapshot(scratch);
+    (stubExtensions as unknown as { fireChange(): void }).fireChange();
+    await pause(1600);
+    expect(changedFiles(settled, snapshot(scratch))).toEqual([]);
+    expect(stub.warnings).toHaveLength(2);
+    first.subscriptions.forEach((item) => item.dispose());
+
+    // After the reload the new build is the running one and was patched before it started.
+    await pause(40); reloadHost();
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: nextCodex(), isActive: true });
+    const second = context();
+    const quiet = snapshot(scratch);
+    await ((await activate(second as never)).nativeUiReady); await pause(50);
+    await pause(100);
+    expect(changedFiles(quiet, snapshot(scratch))).toEqual([]);
+    expect(stub.warnings).toHaveLength(2);
+    second.subscriptions.forEach((item) => item.dispose());
+  });
+
+  it("prompts only one window when five windows see the same update", async () => {
+    vendorsRunning();
+    const subscriptions: { dispose(): unknown }[] = [];
+    let prompts = 0;
+    const handles = await Promise.all([1, 2, 3, 4, 5].map(() => installNativeUi({ subscriptions } as never, { changeDelayMs: 0, onReloadRequired: () => { prompts += 1; } })));
+    await Promise.all(handles.map((handle) => handle!.ready));
+    tree(nextCodex(), { "package.json": manifest("openai", "chatgpt", "26.9999.2", true), "out/extension.js": CODEX_EXT, "webview/assets/app-initial-x.js": CODEX_WEB });
+    (stubExtensions as unknown as { fireChange(): void }).fireChange();
+    await until(() => prompts >= 1);
+    await pause(200);
+    expect(prompts).toBe(1);
+    expect(patchedCount(nextCodex())).toBe(1);
+    subscriptions.forEach((item) => item.dispose());
+  });
+});
+
+describe("activation does not wait for the install pass", () => {
+  it("sets the routing context and returns before a slow pass finishes", async () => {
+    vendorsRunning();
+    // Hold the cross-window pass lock so the install pass cannot start until the test lets it.
+    const lockDir = path.join(hub, "native-ui", "pass");
+    fs.mkdirSync(lockDir, { recursive: true });
+    const { withNativeUiPass } = await import("../src/vendorUiInstall");
+    let release!: () => void;
+    // The lock is taken asynchronously, so wait until the holder has actually started before activating.
+    let acquired!: () => void;
+    const holding = new Promise<void>((resolve) => { acquired = resolve; });
+    const held = withNativeUiPass(path.join(hub, "native-ui"), () => new Promise<void>((resolve) => { release = resolve; acquired(); }));
+    await holding;
+    const subscriptions = context();
+    const started = Date.now();
+    await activate(subscriptions as never);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(stub.executedCalls.some((call) => call.id === "setContext" && call.args[0] === "nexusHubSettings.enabled" && call.args[1] === true)).toBe(true);
+    expect(stub.warnings).toHaveLength(0);
+    expect(fs.readFileSync(path.join(codex, "out", "extension.js"), "utf8")).not.toContain("nexusHub.nativeRecovery.v1");
+    release(); await held; await until(() => stub.warnings.length >= 1);
+    expect(fs.readFileSync(path.join(codex, "out", "extension.js"), "utf8")).toContain("nexusHub.nativeRecovery.v1");
+    expect(stub.warnings).toHaveLength(1);
+    subscriptions.subscriptions.forEach((item) => item.dispose());
   });
 });
