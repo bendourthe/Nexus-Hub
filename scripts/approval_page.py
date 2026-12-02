@@ -1228,14 +1228,26 @@ def _rebind_page(data: dict, paste: PasteSet) -> str:
     if start is None:
         out += _section("Start commit", ["Unchanged. Tasks keep counting from the saved start commit."])
     else:
-        if (not isinstance(start, dict) or start.get("proof") not in ("identity", "equal-tree")
+        if (not isinstance(start, dict) or start.get("proof") not in ("identity", "equal-tree", "merge-twin")
                 or any(not isinstance(start.get(n), str) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", start[n])
                        for n in ("original", "mapped", "start_tree"))):
             raise PageError("the start commit mapping must name exact commits and a proof")
+        hexed = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
+        twin = start.get("twin")
+        if start["proof"] == "merge-twin" and (
+                not isinstance(twin, dict) or set(twin) != {"merge", "second_parent", "pairs"}
+                or any(not isinstance(twin[n], str) or not re.fullmatch(hexed, twin[n]) for n in ("merge", "second_parent"))
+                or not isinstance(twin["pairs"], list) or not 1 <= len(twin["pairs"]) <= 256
+                or any(not isinstance(p, dict) or set(p) != {"old", "new", "tree"}
+                       or any(not isinstance(p[n], str) or not re.fullmatch(hexed, p[n]) for n in p) for p in twin["pairs"])):
+            raise PageError("a merge-twin start mapping must name its merge, its second parent and every commit pair")
         lines = [
             "Saved start commit: " + quoted(start["original"]) + ".",
             "Tasks will count commits made after: " + quoted(start["mapped"]) + ".",
             ("The saved start is already part of this branch's history, so nothing is mapped." if start["proof"] == "identity"
+             else "That commit is the rewritten-history twin of a commit the old branch merged in (see Merge-twin evidence below), with the same file content (tree "
+             + quoted(start["start_tree"]) + "), and is part of the history of " + quoted(_rebind_text(start.get("anchor_branch"))) + " on the remote."
+             if start["proof"] == "merge-twin"
              else "That commit has exactly the same file content (tree " + quoted(start["start_tree"]) + ") as the saved start and is part of the history of "
              + quoted(_rebind_text(start.get("anchor_branch"))) + " on the remote."),
             "It is checked again on every completion check; if it stops being part of this branch the tasks read unverifiable, never done.",
@@ -1243,11 +1255,22 @@ def _rebind_page(data: dict, paste: PasteSet) -> str:
         if type(start.get("candidates")) is int:
             lines.append(f"Matching commits found: {start['candidates']}. The latest one is used, which can only credit fewer tasks.")
         out += _section("Start commit", lines)
+        if start["proof"] == "merge-twin":
+            out += _section("Merge-twin evidence", [
+                "No commit on the remote branch has the saved start's file content, so the tool checked the old branch instead.",
+                "The old branch merged this commit: " + quoted(twin["merge"]) + ".",
+                "The merge took in this second parent: " + quoted(twin["second_parent"]) + ", whose exact twin on the remote branch is the new start above.",
+                f"Each of these {len(twin['pairs'])} new commits has exactly the file content of the old commit beside it, in order, starting right after the new start:",
+                *("- old " + quoted(p["old"][:12]) + " -> new " + quoted(p["new"][:12]) + ", tree " + quoted(p["tree"][:12]) + "." for p in twin["pairs"]),
+                "Any commits after the last one are new work and are not part of this proof.",
+            ])
     if replay is not None:
         if not isinstance(replay, dict) or type(replay.get("commits")) is not int or type(replay.get("final_tree_equal")) is not bool:
             raise PageError("the replay proof must state its commit count and final tree result")
         out += _section("Replay proof", [
-            f"{replay['commits']} commits on this branch carry exactly the same file changes as the old branch commits after the saved start.",
+            (f"{replay['commits']} commits on this branch carry exactly the same file content as the old branch commits from the merge on (see Merge-twin evidence)."
+             if isinstance(start, dict) and start.get("proof") == "merge-twin"
+             else f"{replay['commits']} commits on this branch carry exactly the same file changes as the old branch commits after the saved start."),
             "The final trees " + ("are identical." if replay["final_tree_equal"] else "differ: the new branch has other changes on top."),
         ])
     out += _section("Plan state", [
