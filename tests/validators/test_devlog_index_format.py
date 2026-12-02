@@ -141,12 +141,22 @@ def test_no_root_relative_links(devlog_text: str) -> None:
 def test_every_released_version_is_indexed(rows: list[re.Match]) -> None:
     """Catches a release that shipped without gaining its index line.
 
-    Scoped to the current major, because earlier majors predate the per-version
-    docs layout and are deliberately collapsed into one row per minor.
+    Scoped to v3, because earlier majors predate the per-version docs layout and
+    are collapsed into one row per minor. Since v4.15.15 the v3 releases are also
+    grouped by minor, so a range row ("v3.15.0 to v3.15.14") covers every patch of
+    that minor between its two ends.
     """
     changelog = _CHANGELOG.read_text(encoding="utf-8")
     released = set(re.findall(r"^## \[(3\.\d+\.\d+)\]", changelog, re.M))
-    indexed = {m.group("version").strip().lstrip("v") for m in rows}
+    indexed = set()
+    for m in rows:
+        cell = m.group("version").strip()
+        span = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+) to v\1\.\2\.(\d+)", cell)
+        if span:
+            major, minor, low, high = span.groups()
+            indexed |= {f"{major}.{minor}.{p}" for p in range(int(low), int(high) + 1)}
+        else:
+            indexed.add(cell.lstrip("v"))
     missing = sorted(released - indexed)
     assert not missing, (
         f"released but not in the DEVLOG index: {missing}. "

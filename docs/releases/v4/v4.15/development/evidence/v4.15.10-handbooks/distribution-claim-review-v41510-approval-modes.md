@@ -62,3 +62,17 @@ No handbook source, model, composition, generated output or rendered evidence ch
 - Guide citations: develop's 47 installer citations in `guides/website/nexus-hub-guide.html` were remapped to the merged installers through the same line-exact diff; 17 changed, and each cited line has the same text as before.
 
 No handbook source, model, composition, generated output or rendered evidence changes. Only the two installer digests are refreshed, with this section as the content review.
+
+## Fourth delta: merge with develop at v4.15.15
+
+`develop` released v4.15.15, and merging it moved both installers again. On `develop` the only installer change is the version line (`NEXUS_HUB_VERSION` 4.15.14 to 4.15.15), as in the third delta.
+
+| Input | From (develop) | To (merge) |
+|---|---|---|
+| `scripts/installer.ps1` | 4c6827f05618abee43b6f6c9e49257bb2449ffd8f28c21262f9b0459bab25f05 | 1474ecd3f4fa94d9a4774c602709b59413b37604ed173b11f5118b8c0561499d |
+| `scripts/installer.sh` | 79bb95fb92f3d2f2ebfb12b449cdc15eea2d7d4beaf2d0f90495ac1c17af8f28 | a09387d379cf6c49539a6bd6d3f0af02fe8d6a27ff7043846f55084a5d26e3bf |
+
+- Claim review: the handbook states no installer version, so no sentence becomes false.
+- Guide citations: develop's installer citations were remapped to the merged installers through the same line-exact diff; 17 changed, each to a line with identical text.
+
+No handbook source, model, composition, generated output or rendered evidence changes.

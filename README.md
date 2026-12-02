@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.14 -->
+<!-- nexus-hub-version: 4.15.15 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -10,12 +10,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.14
+## What's New in v4.15.15
 
-- The plan-completion checker can now close a finished minor record after cleanup removed its controller worktree. A blocker answer from the main checkout is accepted when the record is completed, and a forged completion stamp is still refused.
-- A conditional outcome now verifies after a project rewrites its integration history (same trees, new commit hashes). The checker accepts exactly one faithful copy of the signed merge on the target branch and refuses an edited, reordered, off-branch or duplicated copy. No opt-in surface was added.
+- The plan-completion checker now verifies a finished minor after common repository cleanup: a plan later marked superseded, a merge rewritten into a faithful copy, and stale branches left by a history rewrite. A task whose start commit was lost in a rewrite reads `cannot-verify` instead of a false pass.
+- A one-plan run record can move to a new session, branch and start commit (`record rebind`), and an existing run can gain the closing approvals it lacked (`record add-class`). Both need an owner-approved line pasted in the run's own session.
+- A global install keeps agent-edited files out of the Antigravity tab bar by seeding two editor settings when an Antigravity IDE profile exists. A value you set yourself is kept.
 
-[Release details and earlier versions](CHANGELOG.md#41514---2026-11-29)
+[Release details and earlier versions](CHANGELOG.md#41515---2026-12-01)
 
 ## Installation
 
