@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.16] - 2026-12-02
+
+This release includes everything in 4.15.10 (see the 4.15.10 section below), which in turn includes everything in 4.15.15.
+
 ### Added
 
 - **The installers install missing Python packages themselves.** Before any platform adapter runs, `installer.sh` and `installer.ps1` check `tomlkit` and `PyYAML` (and, later, `psutil` for the full-run process observer) and run `python -m pip install --user <package>` with the same interpreter that imports it. Each package gets one line: `[OK] <pkg> already present`, `[OK] <pkg> installed (...)`, `[SKIPPED] ...` when opted out, or `[FAILED] <pkg>: <last pip error line>. Install it manually with: ...`. The pip child runs without a console window and stops after 300 seconds (`NEXUS_HUB_PIP_TIMEOUT`). Inside a virtual environment `--user` is left out because pip refuses it there. The installer never uses `sudo` or `--break-system-packages`. The Codex permission sync no longer fails on a fresh machine for want of `tomlkit`.
