@@ -40,6 +40,6 @@ The follow-ups were merged into the v4.15.16 integration branch on top of `devel
 | `scripts/lib/integrations/runner.py` | ccaace954cc159155e97a31ed44c14a6f55c31daa913d968581afd18c02b0cb8 | f5405835264d971ecb6248fa2a3df31755a43bcb56b009ebe5bacc41adea2a7f |
 
 - Claim review: the changes between `develop` and the merged installers are the behaviors listed above, so the same four claims were re-read against them and none becomes false.
-- Guide citations: develop's installer citations were remapped to the merged installers through a line-exact diff; 17 of 47 changed, each to a line with identical text.
+- Guide citations: develop's guide citations to the changed files (the installers and `scripts/lib/integrations/runner.py`) were remapped through a line-exact diff; 23 of 65 changed, each to a line with identical text.
 
 No handbook source, model, composition, generated output or rendered evidence changes.

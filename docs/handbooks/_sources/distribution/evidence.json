@@ -37,7 +37,7 @@
     "content": {
       "status": "pass",
       "evidence": "docs/releases/v4/v4.15/development/evidence/installer-auto-followups-handbooks/distribution-claim-review-installer-auto-followups.md",
-      "evidence_sha256": "0870a90113a48e225dad85b09fd4d0a9a50cfcf048d16310a4af7fdc70bea7bf"
+      "evidence_sha256": "2d85fb88ad119a8a39d6c7b06428e4d7b1efa423a9bb60cca8409671f088532c"
     },
     "build": {
       "status": "pass",
