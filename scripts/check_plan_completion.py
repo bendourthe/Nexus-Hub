@@ -1313,7 +1313,10 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
     if outcome is None:
         gaps_status, deferred = _gaps_status(ctx, record)
     else:
-        proof = (ctx, hashlib.sha256(_canonical(outcome)).hexdigest(), (record or {}).get('nonce'), ctx.plan_hash())
+        # BG-20: a verified outcome on a plan marked superseded since carries the frozen hash.
+        frozen = (record or {}).get('plan_sha256')
+        held = frozen if frozen_plan_holds(ctx, frozen) else ctx.plan_hash()
+        proof = (ctx, hashlib.sha256(_canonical(outcome)).hexdigest(), (record or {}).get('nonce'), held)
         gaps_status, deferred = _gaps_status(ctx, record, proof)
     results.append(("gaps.version", gaps_status))
     if t027_deferred and (gaps_status != "deferred" or not _minor_module().t027_gap_open(sys.modules[__name__], ctx, record)):
