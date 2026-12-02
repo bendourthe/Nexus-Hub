@@ -46,6 +46,12 @@ A numbered-steps section has no lettered options and is never a decision. The bl
 reason names every failed rule, shows the required shape, and tells the agent to ask
 through the host's native question tool when one exists.
 
+Named-without-content (v4.15.13). A third check looks at the text from the last ``Action needed``
+heading on. When it tells the user to send, paste, run, answer or use "the message", "the prompt",
+"the handoff", "the commands" or "the steps", or to "do step N", and the section holds no printed
+text (no fenced block, blockquote line or inline code span), the hook blocks and asks the agent to
+print the full text or commands at the point of use.
+
 Hosts. The guard runs on Claude Code and on Codex, whose Stop payload documents
 ``last_assistant_message`` (https://learn.chatgpt.com/docs/hooks, fetched 2026-11-27).
 Cursor (no message field, unstable transcript) and VS Code Copilot (same) are not
@@ -115,6 +121,24 @@ REASON = (
     "options and your recommendation, and do not refer to earlier messages."
 )
 
+
+# Named-without-content (v4.15.13): an `Action needed` section that tells the user to act on
+# a message, prompt, handoff, commands or steps by name, with no printed text in it. Printed
+# text means a fenced block, a blockquote line, or an inline code span in that section.
+NAMED_RE = re.compile(
+    r"\b(?:send|paste|run|answer|use|execute|reply\s+to)\s+(?:the|my|that|this)\s+(?:[\w-]+\s+){0,2}"
+    r"(?:message|prompt|handoff|commands?|steps?)\b"
+    r"|\b(?:do|follow|complete)\s+steps?\s+\d",
+    re.IGNORECASE,
+)
+PRINTED_RE = re.compile(r"^ {0,3}(?:`{3,}|~{3,})|^\s*>|`[^`\n]+`", re.MULTILINE)
+NAMED_REASON = (
+    "Your `## Action needed` section names a message, prompt, command, handoff, or set of steps "
+    "({phrase!r}) but prints no text for it. The user never scrolls up. Print the full paste-ready "
+    "text or the exact commands (where to run them, expected output) in this message, inside the "
+    "section, even if they appeared earlier; for a file the user must paste, print its content and "
+    "its full path."
+)
 
 MAX_ISSUE_WORDS = 60
 ANY_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s", re.MULTILINE)
@@ -293,6 +317,18 @@ def _options(section: str) -> tuple[dict[str, str], dict[str, str]]:
     return lists, tables
 
 
+def find_named_without_content(text: str) -> str | None:
+    """The named-but-unprinted phrase in the last ``Action needed`` section, or None."""
+    matches = list(HEADING_RE.finditer(text))
+    if not matches:
+        return None
+    raw = text[matches[-1].start() :]
+    named = NAMED_RE.search(_strip_code(raw))
+    if named is None or PRINTED_RE.search(raw):
+        return None
+    return named.group(0).lower()
+
+
 def decision_problems(text: str) -> list[str]:
     """The decision-format rules this message breaks; empty when fine or not a decision."""
     section = action_section(text)
@@ -340,6 +376,9 @@ def evaluate(payload: dict[str, Any]) -> str | None:
         phrase = find_backreference(reply)
         if phrase is not None:
             reasons.append(REASON.format(phrase=phrase))
+    named = find_named_without_content(reply)
+    if named is not None:
+        reasons.append(NAMED_REASON.format(phrase=named))
     problems = decision_problems(reply)
     if problems:
         reasons.append(
