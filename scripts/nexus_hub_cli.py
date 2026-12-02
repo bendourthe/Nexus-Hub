@@ -12,11 +12,10 @@ Subcommands:
 
     nexus-hub --version        Print the installed Nexus-Hub version.
     nexus-hub upgrade          Compare the installed version against the latest
-                               (a pinned install refuses to move unless --latest
-                               or --ref <tag> is given; see Pinned installs below)
                                on the project's own GitHub, show what's new, and
                                offer to upgrade in place by re-running the
-                               install bootstrap.
+                               install bootstrap. A release install moves to the
+                               newest release tag; see cmd_upgrade for locks.
     nexus-hub verify           Recompute SHA-256 of the installed catalog and
                                diff it against the published MANIFEST.sha256,
                                reporting OK / MODIFIED / MISSING / EXTRA and a
@@ -458,20 +457,48 @@ def _bootstrap_command(script_path: str | None = None) -> list[str]:
 
 
 PINNED_REF_FILE = "PINNED_REF"
+# Second line of PINNED_REF when the user chose the version with `upgrade --ref`.
+# A marker without it (every marker before v4.15.17, and every `upgrade` or
+# `--latest` move) follows the newest release.
+EXPLICIT_PIN = "explicit"
+_RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+
+
+def _read_pin() -> tuple[str | None, bool]:
+    """(tag, chosen_on_purpose) from `~/.nexus-hub/PINNED_REF`, or (None, False)."""
+    try:
+        lines = (install_home() / PINNED_REF_FILE).read_text(encoding="utf-8").split()
+    except OSError:
+        return None, False
+    if not lines:
+        return None, False
+    return lines[0], EXPLICIT_PIN in lines[1:]
 
 
 def pinned_ref() -> str | None:
-    """The tag the install bootstrap pinned this install to, or None when unpinned.
+    """The release tag this install came from, or None for a branch install.
 
     The bootstrap writes `~/.nexus-hub/PINNED_REF` when it installs a release tag
-    (v4.7.0) and removes it when it installs a branch, so `upgrade` can tell a
-    deliberately pinned install from one that follows tip-of-branch.
+    (v4.7.0) and removes it when it installs a branch, so `upgrade` keeps a
+    release install on verified release tags instead of tip-of-branch.
     """
+    return _read_pin()[0]
+
+
+def _mark_explicit_pin(tag: str) -> None:
+    """Record that the user chose `tag` on purpose (after a successful `--ref`)."""
+    if not _RELEASE_TAG.match(tag):
+        return  # A branch install has no marker to mark.
+    if os.environ.get("NEXUS_HUB_UPGRADE_DRY_RUN") == "1":
+        print(f"[dry-run] would mark {tag} as chosen on purpose")
+        return
+    path = install_home() / PINNED_REF_FILE
+    if _read_pin()[0] != tag:
+        return  # The bootstrap did not install it; leave the marker as it is.
     try:
-        value = (install_home() / PINNED_REF_FILE).read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return value or None
+        path.write_text(f"{tag}\n{EXPLICIT_PIN}\n", encoding="utf-8")
+    except OSError as exc:
+        _eprint(f"nexus-hub: could not record the version lock: {exc}")
 
 
 def run_bootstrap(ref: str | None = None) -> int:
@@ -572,24 +599,30 @@ def _confirm_upgrade(assume_yes: bool) -> bool:
 def cmd_upgrade(assume_yes: bool, to_ref: str | None = None, to_latest: bool = False) -> int:
     """Compare installed vs latest; show what's new; offer the in-place upgrade.
 
-    Pinned installs (v4.7.0): when the bootstrap pinned this install to a tag,
-    `upgrade` REFUSES to move it unless told where. `--latest` re-pins to the
-    newest release tag (`v<latest>`, so the download stays verifiable), `--ref`
-    moves to the named tag or branch (which is also the rollback path). Moving
-    silently to tip-of-branch was rejected: a user who asked to pin and was
-    quietly unpinned by `upgrade` is worse off than one who received a refusal.
+    Release installs (v4.7.0, revised v4.15.17): an install from a release tag
+    moves to the newest release TAG (`v<latest>`, so the download stays
+    verifiable), never to tip-of-branch. Plain `upgrade` offers that move; the
+    y/N prompt names the current lock first. Only `--ref` locks a version on
+    purpose (the marker's `explicit` line, also the rollback path); plain
+    `upgrade --yes` refuses to move such a lock, because no person confirmed
+    it, while `--latest` or an answered prompt moves it. Before v4.15.17 every
+    release install refused, and `--latest` locked it again, so each upgrade
+    needed the flag.
     """
     installed = read_installed_version()
     installed_label = installed or "unknown"
-    pinned = pinned_ref()
+    pinned, explicit = _read_pin()
 
     if to_ref:
-        print(f"Installed: {installed_label}" + (f" (pinned to {pinned})" if pinned else ""))
+        print(f"Installed: {installed_label}" + (f" (locked to {pinned})" if pinned else ""))
         print(f"Target:    {to_ref}")
         if not _confirm_upgrade(assume_yes):
             print("\nUpgrade skipped.")
             return 0
-        return run_bootstrap(to_ref)
+        rc = run_bootstrap(to_ref)
+        if rc == 0:
+            _mark_explicit_pin(to_ref)
+        return rc
 
     try:
         latest = fetch_latest_version()
@@ -600,21 +633,20 @@ def cmd_upgrade(assume_yes: bool, to_ref: str | None = None, to_latest: bool = F
         _eprint("Check your network connection and try again.")
         return 2
 
-    print(f"Installed: {installed_label}" + (f" (pinned to {pinned})" if pinned else ""))
+    print(f"Installed: {installed_label}" + (f" (locked to {pinned})" if pinned else ""))
     print(f"Latest:    {latest}")
-
-    if pinned and not to_latest:
-        _eprint(
-            f"nexus-hub upgrade: this install is pinned to {pinned}. Nothing was changed.\n"
-            f"  To move to the latest release:   nexus-hub upgrade --latest\n"
-            f"  To move to another version:      nexus-hub upgrade --ref v{latest}\n"
-            f"  To roll back:                    nexus-hub upgrade --ref <older tag>"
-        )
-        return 3
 
     if installed and compare_semver(installed, latest) >= 0:
         print("\nYou are already on the latest version. Nothing to do.")
         return 0
+
+    if pinned and explicit and assume_yes and not to_latest:
+        _eprint(
+            f"nexus-hub upgrade: this install was locked to {pinned} on purpose with --ref. Nothing was changed.\n"
+            f"  To move to the latest release:   nexus-hub upgrade --latest\n"
+            f"  To move to another version:      nexus-hub upgrade --ref v{latest}"
+        )
+        return 3
 
     # Behind (or unknown installed version): show a short what's-new summary.
     try:
@@ -627,6 +659,9 @@ def cmd_upgrade(assume_yes: bool, to_ref: str | None = None, to_latest: bool = F
     if whats_new:
         print("\nWhat's new:\n")
         print(whats_new)
+
+    if pinned and explicit:
+        print(f"\nThis install was locked to {pinned} on purpose with --ref. Upgrading moves it to v{latest}.")
 
     if not _confirm_upgrade(assume_yes):
         print("\nUpgrade skipped.")
@@ -1597,12 +1632,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     up.add_argument(
         "--ref",
-        help="Install this tag or branch (also the rollback path, e.g. --ref v4.6.0). Required on a pinned install unless --latest is given.",
+        help="Install this tag or branch and keep it there on purpose (also the rollback path, e.g. --ref v4.6.0).",
     )
     up.add_argument(
         "--latest",
         action="store_true",
-        help="On a pinned install, move to the newest release tag (verifiable artifact). Unpinned installs already follow the latest.",
+        help="Move to the newest release even when --ref locked the version (needed with --yes on such an install).",
     )
     # Registered only so `nexus-hub --help` lists it; `verify` is intercepted in
     # main() before parsing and its args are forwarded verbatim to the verifier
