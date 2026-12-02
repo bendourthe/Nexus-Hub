@@ -210,8 +210,11 @@ describe("activation does not wait for the install pass", () => {
     fs.mkdirSync(lockDir, { recursive: true });
     const { withNativeUiPass } = await import("../src/vendorUiInstall");
     let release!: () => void;
-    const held = withNativeUiPass(path.join(hub, "native-ui"), () => new Promise<void>((resolve) => { release = resolve; }));
-    await pause(20);
+    // The lock is taken asynchronously, so wait until the holder has actually started before activating.
+    let acquired!: () => void;
+    const holding = new Promise<void>((resolve) => { acquired = resolve; });
+    const held = withNativeUiPass(path.join(hub, "native-ui"), () => new Promise<void>((resolve) => { release = resolve; acquired(); }));
+    await holding;
     const subscriptions = context();
     const started = Date.now();
     await activate(subscriptions as never);
