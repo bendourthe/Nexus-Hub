@@ -1,25 +1,37 @@
 # Worktree Organization
 
-Summary: how Nexus-Hub places, creates, lists, audits and migrates linked Git worktrees under one configured root. Read it before creating a worktree by hand, when `nexus-hub worktree` refuses a request, when a guard blocks a `git worktree` command, or before moving existing worktrees. Key topics: layout and root policy, commands and exit codes, what the guard covers and does not cover, and the migration contract.
+Summary: how Nexus-Hub places, creates, lists, audits and migrates linked Git worktrees under one configured root. Read it before creating a worktree by hand, when `nexus-hub worktree` refuses a request, when a guard blocks a `git worktree` command, or before moving existing worktrees. Key topics: the dated layout and root policy, project folders and aliases, duplicate and legacy-folder refusals, commands and exit codes, what the guard covers and does not cover, and the migration contract with the MileStone procedure.
 
 ## Layout
 
-New linked worktrees live at `<root>/<repository-identity>/<worktree-name>`. Main repositories stay where they are.
+New linked worktrees live at `<root>/<project>/<YYYY-MM-DD>-<worktree-name>`, for example `C:\Users\<you>\.worktrees\milestone\2026-11-22-merchant-offers`. Main repositories stay where they are.
 
 - **Root:** the `NEXUS_WORKTREE_ROOT` variable, then `config/worktrees.json` (`{"root": "<absolute path>"}`) under the Nexus-Hub home, then `~/.worktrees`.
-- **Identity:** the folder name of the main checkout plus eight hex characters hashed from Git's canonical common directory, so two clones with one name or one remote never share a folder.
-- **Name:** a short readable form of the requested name. A name that changes while it is sanitized (a slash, a space, capitals, a reserved Windows name, Unicode) gets a six-character hash suffix, so `feat/x` and `feat-x` stay apart.
+- **Project:** the main checkout's folder name in lowercase, or an explicit alias (see Project Folders). No hash appears in any folder name.
+- **Date:** the day the worktree was created, in local time. It is part of the folder name and never changes afterward; `create` for an existing worktree reports its original date.
+- **Name:** a short readable form of the requested name, without a date (a name that starts with `YYYY-MM-DD-` is refused because the date is added for you). A name that changes while it is sanitized (a slash, a space, capitals, a reserved Windows name, Unicode) gets a six-character hash suffix, so `feat/x` and `feat-x` stay apart.
+- **Repository identifier:** a hash of Git's canonical common directory. It is kept in `identities.json` under the state directory and in a `.nexus-project.json` marker inside the project folder, so two clones with one name or one remote never share a folder, without showing the hash.
 
 The root is refused when it is relative, a network or UNC path, inside a repository, inside a tool directory (`.claude`, `.cursor`, `.vscode`, `.idea`, `.codex`, `.gemini`, `.windsurf`, `.agents`) or the Nexus-Hub home, in a synchronized folder, a symlink or junction, or on a volume that is not mounted. A repository file never sets it, and an invalid override is an error, never a silent fallback. A root on another local volume is supported.
 
 Shared root and children are not independent clones: a linked worktree still depends on its main repository's Git storage.
 
+## Project Folders
+
+One repository owns one project folder. The resolver never combines two repositories, and never writes into a folder it cannot prove belongs to the repository.
+
+- **Same name, different repositories:** the second repository is refused with `project-name-conflict`. Record a readable alias for it: `nexus-hub worktree project --repo <checkout> --alias <name>`. The alias is saved in `identities.json`, so later `create`, `path`, `list`, `audit` and `migrate` calls use it with no flag. `create` and `path` also accept `--project-alias <name>` (`create` records it). An alias is lowercase letters, digits, `.`, `_` or `-`, at most 32 characters; anything else is refused with a suggested spelling, never rewritten silently. An alias cannot be changed once it is recorded or once a dated worktree exists in the folder.
+- **Folder with legacy or foreign entries:** a project folder that already holds anything this repository does not own (another repository's checkout, a loose file, an unregistered folder) is refused with `project-folder-legacy`, and nothing in it is moved, renamed or overwritten. The alias fixes this the same way. A folder holding only this repository's own registered worktrees, such as undated ones from an older layout, is shared safely: new dated worktrees sit beside them, `project` lists them under `legacy_entries`, and they show as `in_policy: false` until the reviewed migration renames them. A folder with another repository's `.nexus-project.json` is refused with `project-name-conflict`.
+- **Duplicate names:** a descriptive name already used in the project folder under another date is refused with `name-duplicate`, and an existing folder is never overwritten. Asking `create` again for the same branch and name returns the existing worktree (`exists`); a different branch is refused with `destination-registered-other-branch`. Names differing only by letter case are refused with `case-collision`.
+- **Old hashed folders:** worktrees under `<root>/<project>-<hash>/` from the earlier layout are never moved by `create`. They show as `in_policy: false` with their dated destination in `canonical_destination`, and move only through the reviewed migration.
+
 ## Commands
 
 Run these in any terminal where `nexus-hub` is on the path. Every action prints JSON with `--json`.
 
-- `nexus-hub worktree path --repo <checkout> --name <name> --json` resolves the destination and writes nothing.
-- `nexus-hub worktree create --repo <checkout> --branch <branch> --base <commit> --name <name>` creates a new branch and its worktree. It is serialized per repository and rechecks the destination under the lock. Running it again for the same branch and name reports `exists`.
+- `nexus-hub worktree path --repo <checkout> --name <name> --json` resolves the destination and writes nothing. `--project-alias <name>` previews an alias and `--date YYYY-MM-DD` sets the creation date (default today).
+- `nexus-hub worktree create --repo <checkout> --branch <branch> --base <commit> --name <name>` creates a new branch and its worktree. It is serialized per repository and rechecks the destination under the lock. Running it again for the same branch and name reports `exists`. It accepts the same `--project-alias` and `--date`.
+- `nexus-hub worktree project --repo <checkout> [--alias <name>] --json` shows the project folder, whether it is usable, and any legacy entries; with `--alias` it records the alias after the same checks.
 - `nexus-hub worktree list --repo <checkout> --json` shows registered worktrees, their canonical destinations and whether each is in policy.
 - `nexus-hub worktree migrate --dry-run|--approve|--ack|--apply --manifest <file> --expect-sha256 <digest>` runs the reviewed move campaign; `--ack` also takes `--item`, `--token` and `--checkpoint-note` from the notice line. See Migration below. `--approve` belongs to the user and `--ack` to each worktree's owner.
 - `nexus-hub worktree audit --machine --json --output <new-report>` scans every fixed local volume, read-only, and writes a coverage report. `--root <dir>` limits it, `--deep` removes the dependency-folder exclusion hints, `--max-seconds` and `--resume` split a long scan.
@@ -28,7 +40,7 @@ Exit codes: 0 complete, 2 refused before any change, 3 partial or could not veri
 
 ## Enforcement Coverage
 
-The `worktree-policy` guard is a PreToolUse hook for the Bash and PowerShell tools. It reads only the proposed command, never runs it, and refuses a recognized `git worktree add` or `git worktree move` whose destination is not `<root>/<identity>/<name>`. It also refuses a worktree mutation it cannot certify: a destination built from a variable, substitution or wildcard, or a mutation inside `bash -c`, `eval`, `iex` and similar wrappers.
+The `worktree-policy` guard is a PreToolUse hook for the Bash and PowerShell tools. It reads only the proposed command, never runs it, and refuses a recognized `git worktree add` or `git worktree move` whose destination is not `<root>/<project>/<YYYY-MM-DD>-<name>` (a real calendar date). It checks the shape only: it cannot see which repository owns a project folder, so `nexus-hub worktree create` stays the only way to get the ownership and duplicate checks. It also refuses a worktree mutation it cannot certify: a destination built from a variable, substitution or wildcard, or a mutation inside `bash -c`, `eval`, `iex` and similar wrappers.
 
 - **Always on:** it does not honor `NEXUS_HOOK_PROFILE=minimal` or `NEXUS_DISABLED_HOOKS`, and it applies in every host permission mode. The only override is changing the root.
 - **Covered:** Claude Code (through `settings.json`), Cursor (through the imported Claude settings), and Antigravity (through the `run_command` hook group).
@@ -39,7 +51,7 @@ This is organizational enforcement inside supported Nexus-Hub surfaces, not an o
 
 ## Migration
 
-`nexus-hub worktree migrate` moves existing worktrees to their canonical destinations. The only mutation input is one reviewed manifest file. Main repositories, removal and branch deletion are never touched here: removal stays with `scripts/cleanup_merged.py`.
+`nexus-hub worktree migrate` moves existing worktrees to their canonical dated destinations. A worktree that is not already at `<root>/<project>/<YYYY-MM-DD>-<name>` is proposed for a move: its date is the day its folder was created (read from its `.git` pointer file) and its name is its folder name, or its branch when the folder name is not a clean name. Both are shown in the manifest, so review them. `--date <path>=YYYY-MM-DD` and `--name <path>=<name>` on the dry run set a different date or descriptive name for one worktree, and the manifest records the result. The only mutation input is one reviewed manifest file. Main repositories, removal and branch deletion are never touched here: removal stays with `scripts/cleanup_merged.py`.
 
 ### Steps
 
@@ -70,7 +82,54 @@ The proposal lists files that embed the old absolute path: editor settings (`.vs
 
 ### Signed runs
 
-A worktree named by a live signed run record finishes in place. When the run reaches its valid terminal result, propose again and move or retire it. No record or signature is edited. A new owner-specific relocation adapter is out of scope.
+A worktree named by a live signed run record finishes in place. When the run reaches its valid terminal result, propose again and move or retire it. No record or signature is edited, and the run's bound path stays valid until then, so the old and new layouts coexist. A new owner-specific relocation adapter is out of scope.
+
+### MileStone Procedure
+
+How to move the existing MileStone worktrees to `<root>/milestone/<date>-<name>` after this rule is installed. Nothing here runs on its own: the dry run only writes a manifest, and the move needs your approval and each owner's acknowledgment. Run every command in your own PowerShell 5.1 terminal on the machine that holds the worktrees, and replace each `<...>` value: `<MileStone checkout>` is the main MileStone repository folder, and `<parent>` is the folder that holds the sibling worktree folders such as `MileStone-v0.6.0-merchant-offers`.
+
+1. Check the project folder (read-only). Expected: `"project": "milestone"` and `"project_folder_state": "absent"`. A `project-name-conflict` or `project-folder-legacy` refusal means the folder is taken: record an alias such as `milestone-app` with `--alias` and use it from then on.
+
+    ```text
+    nexus-hub worktree project --repo <MileStone checkout> --json
+    ```
+
+2. Audit the folder that holds the sibling worktrees (read-only; the report path must be new).
+
+    ```text
+    nexus-hub worktree audit --root <parent> --json --output $env:TEMP\milestone-audit.json
+    ```
+
+3. Propose (writes the manifest and notices only). Add one `--name` and one `--date` pair for each worktree whose folder name is not the descriptive name you want or whose creation date is wrong; the example below names two.
+
+    ```text
+    nexus-hub worktree migrate --dry-run --inventory $env:TEMP\milestone-audit.json --manifest $env:TEMP\milestone-manifest.json --name "<parent>\MileStone-v0.6.0-merchant-offers=merchant-offers" --date "<parent>\MileStone-v0.6.0-merchant-offers=2026-11-22" --name "<parent>\MileStone-fix-trackers-nav=fix-trackers-nav"
+    ```
+
+    Expected: JSON with `"status": "proposed"` and a `sha256`. The audit covers every repository under that folder, so list only the MileStone items:
+
+    ```text
+    (Get-Content $env:TEMP\milestone-manifest.json -Raw | ConvertFrom-Json).items | Where-Object { $_.repository.main_path -like '*\MileStone' } | ForEach-Object { '{0}  {1}  {2}  {3}' -f $_.id, $_.disposition, $_.destination, $_.reason }
+    ```
+
+    Items with uncommitted changes appear as `exception-pending` and stay where they are; an item bound to a live signed run appears as `pending` with owner `native-run-owner` and also stays.
+
+4. Approve the MileStone `move` items you accept (your own terminal, your own name), repeating `--item` for each id.
+
+    ```text
+    nexus-hub worktree migrate --approve --manifest $env:TEMP\milestone-manifest.json --expect-sha256 <digest> --item <id> --item <id> --approver "<your name>"
+    ```
+
+5. Have each worktree's owner acknowledge it, using the line for that worktree in `<state>/notices/milestone-manifest.txt`.
+
+6. Apply, then check the result. Exit 0 means every approved item moved and verified; exit 3 lists what stayed and why.
+
+    ```text
+    nexus-hub worktree migrate --apply --manifest $env:TEMP\milestone-manifest.json --expect-sha256 <digest>
+    nexus-hub worktree list --repo <MileStone checkout> --json
+    ```
+
+    Expected: every moved worktree shows `"in_policy": true` under `...\.worktrees\milestone\<date>-<name>`. A rerun of step 3 after a partial result proposes only what is left. `tests/validators/test_worktree_dated_layout.py` runs this same flow against a throwaway repository.
 
 ## Agent Notices
 
@@ -89,7 +148,7 @@ Where the bracketed values come from:
 
 ```text
 Worktree move proposed for <old path>.
-New location after approval: <root>/<repository identity>/<name>
+New location after approval: <root>/<project>/<YYYY-MM-DD>-<name>
 (find it with: nexus-hub worktree path --repo <main checkout> --name <name> --json).
 Policy: docs/runbooks/worktree-organization.md and the using-git-worktrees skill.
 What to do now:

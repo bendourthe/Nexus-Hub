@@ -101,7 +101,7 @@ Write-NexusMessage "Implementation status: use implement-phase/scripts/status_re
 # --- Worktree placement notice (v4.15.6) ---
 # Local and read-only: runs the installed nexus_worktrees.py list for the
 # current repository (git only, no network) and prints one line when a linked
-# worktree sits outside <root>/<identity> or is prunable. Silent outside a
+# worktree sits outside <root>/<project> or is prunable. Silent outside a
 # repository, when the helper is not installed, on any error, and when clean.
 $wtHelper = Join-Path (Join-Path $homeDir "scripts") "nexus_worktrees.py"
 if ($inRepo -and ($env:NEXUS_WORKTREE_NOTICE -ne "off") -and (Test-Path -LiteralPath $wtHelper -PathType Leaf)) {
@@ -135,7 +135,7 @@ if ($inRepo -and ($env:NEXUS_WORKTREE_NOTICE -ne "off") -and (Test-Path -Literal
                 $wtOutside = @($wtLinked | Where-Object { $_.in_policy -eq $false }).Count
                 $wtPrunable = @($wtLinked | Where-Object { $_.prunable }).Count
                 if ($wtOutside -or $wtPrunable) {
-                    $wtDest = Join-Path ([string]$wtData.root) ([string]$wtData.identity)
+                    $wtDest = Join-Path ([string]$wtData.root) ([string]$wtData.project)
                     $wtLine = "Worktrees: {0} outside {1}, {2} prunable. Run the worktree hygiene step (using-git-worktrees)." -f $wtOutside, $wtDest, $wtPrunable
                     Write-NexusMessage (ConvertTo-NexusVisible $wtLine)
                 }
