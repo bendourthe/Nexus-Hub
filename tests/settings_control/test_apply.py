@@ -214,7 +214,7 @@ def test_unknown_control_value_and_missing_tool_are_usage_errors(machine: Machin
     ctx = machine.context(catalog)
     with pytest.raises(apply.UsageError, match="known controls"):
         apply.set_control(ctx, "nope", "x")
-    with pytest.raises(apply.UsageError, match="use one of: ask, accept-edits, full-auto"):
+    with pytest.raises(apply.UsageError, match="use one of: ask, accept-edits, auto, full-auto"):
         apply.set_control(ctx, "posture", "yolo")
     with pytest.raises(apply.UsageError, match="chosen per tool"):
         apply.set_control(ctx, "model", "claude-opus-5-5")
@@ -284,7 +284,9 @@ def test_codex_posture_is_skipped_when_the_file_uses_default_permissions(machine
 
     doc = apply.set_control(machine.context(catalog), "posture", "ask", "codex")
 
-    assert {r["status"] for r in doc["results"]} == {"skipped"} and "default_permissions" in doc["results"][0]["detail"]
+    # the Codex VS Code row has no documented key and is always reported not-settable beside the CLI results
+    cli = [r for r in doc["results"] if r["write"] != "codex-vscode.access_picker"]
+    assert {r["status"] for r in cli} == {"skipped"} and "default_permissions" in cli[0]["detail"]
     assert machine.path("codex-user").read_bytes() == before and doc["exit_code"] == 4
 
 
@@ -406,12 +408,13 @@ def test_attribution_off_writes_each_leaf_and_keeps_other_sub_keys(machine: Mach
 
 def test_editor_writes_are_returned_not_written_and_reset_returns_their_restores(machine: Machine, admitted: dict[str, Any]) -> None:
     seed(machine)
-    ctx = person(machine.context(admitted))
+    ctx = person(machine.context(admitted, editor_state={"claudeCode.allowDangerouslySkipPermissions": True}))
 
     doc = apply.set_control(ctx, "posture", "full-auto", "claude")
 
     keys = {e["key"] for e in doc["editor_writes"]}
-    assert keys == {"claudeCode.initialPermissionMode", "claudeCode.allowDangerouslySkipPermissions"}
+    # the bypass toggle is the user's own choice and is never planned (DF-27)
+    assert keys == {"claudeCode.initialPermissionMode"}
     for write in doc["editor_writes"]:
         payload = {"write": write["write"], "previous": {"present": True, "value": "default"}, "new": write["value"], "profile": "Default"}
         apply.record_editor_write(ctx, json.dumps(payload))
@@ -437,7 +440,7 @@ def test_record_editor_write_validates_its_payload(machine: Machine, admitted: d
 
 
 def test_record_editor_write_refuses_a_row_that_is_not_settable(machine: Machine, catalog: dict[str, Any]) -> None:
-    payload = '{"write": "claude-vscode.initial_permission_mode", "previous": {"present": false}, "new": "x"}'
+    payload = '{"write": "codex-vscode.access_picker", "previous": {"present": false}, "new": "x"}'
     with pytest.raises(apply.UsageError, match="not settable"):
         apply.record_editor_write(machine.context(catalog), payload)
 
@@ -706,7 +709,7 @@ def test_owned_keys_lists_the_record_per_catalog_file_for_the_installers(machine
 
     claude_paths = owned["files"]["~/.claude/settings.json"]
     assert ["effortLevel"] in claude_paths and ["modelSettings", "claude-opus-5-5", "effortLevel"] in claude_paths
-    assert owned["files"]["~/.codex/config.toml"] == [["approval_policy"], ["sandbox_mode"]]
+    assert owned["files"]["~/.codex/config.toml"] == [["approval_policy"], ["sandbox_mode"], ["approvals_reviewer"]]
     assert owned["files"]["~/.copilot/settings.json"] == [["permissions", "disableBypassPermissionsMode"]]
 
 

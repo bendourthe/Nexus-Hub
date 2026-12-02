@@ -535,16 +535,12 @@ def _task_path(rest: str) -> str:
 
 
 def _secret(create: bool) -> bytes | None:
-    path = _runs_dir() / ".secret"
-    if path.is_file():
-        return path.read_bytes()
-    if not create:
-        return None
-    _runs_dir().mkdir(parents=True, exist_ok=True)
-    _restrict(_runs_dir(), directory=True)
-    path.write_bytes(secrets.token_bytes(32))
-    _restrict(path, directory=False)
-    return path.read_bytes()
+    reader = getattr(approval_binding, "run_secret", None)
+    if reader is None:
+        # A bundle that mixes this checker with an older approval_binding.py: refuse in plain words
+        # instead of a traceback (the helpers are installed together, never mixed).
+        raise Malformed("approval_binding.py does not match this checker (approval-mode protocol); install the matching helpers together")
+    return reader(_runs_dir(), create)
 
 
 # One owner-only helper for records and pending approval rounds alike.
@@ -3147,6 +3143,31 @@ def verdict(
     return line, EXIT_COMPLETE, results, state
 
 
+def mode_notice(record: dict | None) -> None:
+    """One stderr line with the effective approval mode, its reason and the mode stored in the record.
+
+    Printed only once a mode file exists or a record carries a mode, so a machine that never set a mode
+    sees the same output as before. It decides nothing; the table and `authority` do.
+    """
+    try:
+        import approval_mode  # installed as a sibling in ~/.nexus-hub/scripts/
+
+        home = os.environ.get('NEXUS_HUB_HOME')
+        env = dict(os.environ)
+        if not home:
+            env['NEXUS_HUB_HOME'] = str(_runs_dir().parent)
+        mode = approval_mode.effective('claude' if os.environ.get('CLAUDECODE') else None, env)
+    except Exception:  # noqa: BLE001 - a notice must never change a verdict
+        return
+    stored = approval_binding.mode_from_record(record or {})
+    if mode.reason == 'absent' and stored is None:
+        return
+    print(
+        f"notice: approval mode {mode.value} ({mode.reason}); run record mode {stored or 'not recorded'}",
+        file=sys.stderr,
+    )
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     ctx = Context(args.plan, Budget(BUDGET_SECONDS))
     line, code, results, state = verdict(ctx, args.session)
@@ -3155,6 +3176,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         mark_completed(ctx, record, line.split()[3] if len(line.split()) > 3 else "-")
     for notice in [*state.notices, *ctx.notices]:
         print(f"notice: {notice}", file=sys.stderr)
+    mode_notice(record)
     print(line)
     if args.json:
         print(
@@ -3653,6 +3675,18 @@ def cmd_members(args: argparse.Namespace) -> int:
     return _minor_module().cmd_members(sys.modules[__name__], args)
 
 
+def cmd_baseline_classes(args: argparse.Namespace) -> int:
+    """Print which approval classes a `full-auto` create can start with, from the table the checker enforces."""
+    above = approval_binding.ABOVE_BASELINE_CLASSES
+    print("baseline: " + " ".join(sorted(c for c in APPROVAL_CLASSES if c not in above)))
+    print("above the baseline: " + " ".join(sorted(above)))
+    print(
+        "A full-auto create stops for any class above the baseline, for a spec with an autonomy policy, "
+        "and for every minor run."
+    )
+    return 0
+
+
 def cmd_check_minor(args: argparse.Namespace) -> int:
     return _minor_module().cmd_check_minor(sys.modules[__name__], args)
 
@@ -3840,7 +3874,7 @@ def cmd_record_render(args: argparse.Namespace) -> int:
 
 def emit_approval(data: dict, mode: str, pending: dict) -> int:
     """Describe the actual selected evidence source without claiming a host callback."""
-    if mode == 'question' and pending.get('transcript_source') is not None:
+    if mode in ('question', 'question-unbound') and pending.get('transcript_source') is not None:
         value = approval_page.question_data(data)
         value['capture'].update({'source': 'codex-host-transcript', 'requires_genuine_prompt_submit': False,
                                 'requires_genuine_transcript_user_event': True,
@@ -3851,16 +3885,59 @@ def emit_approval(data: dict, mode: str, pending: dict) -> int:
 
 
 def render_mode(args: argparse.Namespace) -> str:
-    if getattr(args, "question", False):
-        if args.json or args.page:
-            raise Malformed("--question cannot be combined with --json or --page")
-        if args.session == "auto":
-            raise Malformed("--question needs an explicit bound session")
-        return "question"
-    """`record render` prints JSON, the plain-language page, or the bare paste line(s)."""
-    if args.json and args.page:
-        raise Malformed("choose one of --json and --page")
-    return "json" if args.json else "page" if args.page else "lines"
+    """`record render` prints the short-reply question by default (approval-modes plan, phase 1).
+
+    `--json` and `--page` keep their output; `--code-line` is the only way to print
+    the legacy paste line(s). `--question` is accepted and equals the default. With
+    `--session auto` the question prints without enabling short replies.
+    """
+    chosen = [flag for flag in ("json", "page", "code_line") if getattr(args, flag, False)]
+    if len(chosen) > 1:
+        raise Malformed("choose one of --json, --page and --code-line")
+    if getattr(args, "question", False) and chosen:
+        raise Malformed("--question cannot be combined with --json, --page or --code-line")
+    if args.json:
+        return "json"
+    if args.page:
+        return "page"
+    if getattr(args, "code_line", False):
+        return "lines"
+    return "question-unbound" if args.session in (None, "auto") else "question"
+
+
+def _mode_create_route(args: argparse.Namespace, ctx: Context, spec: dict) -> tuple[str, dict | None, object | None]:
+    """`full-auto` starts a baseline run without a captured answer; everything else keeps the captured flow.
+
+    Baseline means the approval classes carry nothing above the catalog baseline and the spec holds no
+    autonomy policy. The target session must hold a genuine captured user prompt (the /implement request),
+    no round may be pending for this plan, and a runner-launched session never takes this route.
+    """
+    try:
+        pending = approval_binding.pending_path(_runs_dir(), _round_key(ctx)).exists()
+        baseline = approval_binding.baseline_limits_only([str(c.get('class')) for c in spec['classes']])
+        if spec.get('autonomy'):
+            baseline = False
+        return approval_binding.route_by_mode(
+            'create', {}, session=args.session, runs=_runs_dir(), pending_exists=pending,
+            facts={'baseline-limits-only': baseline}, has_record=False)
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return ('skip', None, None)
+
+
+def _session_auto_hint(ctx: Context, session: str | None) -> None:
+    """One plain line after the refusal when `--session auto` met full-auto with no captured paste.
+
+    The no-question start needs the host session id; `auto` binds only a captured paste. This changes no
+    binding or authorization: it only says why the refusal happened, after the unchanged BLOCKED lines.
+    """
+    try:
+        if session != "auto" or approval_binding.pending_path(_runs_dir(), _round_key(ctx)).exists():
+            return
+        mode = approval_binding.current_mode()
+        if getattr(mode, "value", None) == "full-auto":
+            print("full-auto: pass --session <host session id>; on Claude Code that is $CLAUDE_CODE_SESSION_ID; 'auto' binds only a captured paste")
+    except Exception:  # noqa: BLE001 - a hint must never change a refusal
+        return
 
 
 def cmd_record_create(args: argparse.Namespace) -> int:
@@ -3872,15 +3949,28 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         return covered
     spec = _approvals_from_file(args.approvals)
     page = _create_page(ctx, spec)
-    consumed = _consume(ctx, "create", page, args.session, None)
-    if isinstance(consumed, int):
-        return consumed
-    pending, session = consumed
+    kind, decision, mode = _mode_create_route(args, ctx, spec)
+    if kind == 'stop':
+        for line in approval_binding.stop_lines(
+            'action', 'create',
+            'Full-auto starts a run only with the baseline limits, and this plan asks for more than the baseline.',
+            f'record render {ctx.rel} --action create --session {args.session} and answer it, or run: nexus-hub settings set approvals manual'):
+            print(line)
+        return EXIT_BLOCKED
+    if kind == 'proceed':
+        pending, session = None, args.session
+    else:
+        consumed = _consume(ctx, "create", page, args.session, None)
+        if isinstance(consumed, int):
+            _session_auto_hint(ctx, args.session)
+            return consumed
+        pending, session = consumed
     approved_repo = str(page["repo"])
     pushed_repo = ctx.url_repo(ctx.push_remote_url)
     if not pushed_repo or pushed_repo.lower() != approved_repo.lower():
         return _refused("push-remote-outside-approval")
-    paste = approval_binding.pasted(pending)
+    paste = (approval_binding.pasted(pending) if pending is not None
+             else f"Created by the {decision.mode} approval mode; no captured answer.")
     defer = next(
         (c.get("bound") for c in spec["classes"] if c["class"] == "defer-gaps"), []
     ) or []
@@ -3897,8 +3987,10 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         # The user approved the page, and the pasted line is their verbatim text.
         "classes": [{**c, "text": paste} for c in spec["classes"]],
         "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
-        "authorization_context": pending.get('capture'),
+        "authorization_context": pending.get('capture') if pending is not None else None,
         "autonomy_policy": page.get('autonomy'),
+        # The mode in force when the run was approved: a later weaker mode waits for the next run.
+        "approval_mode": approval_binding.mode_snapshot(),
     }
     record = {
         "schema": SCHEMA,
@@ -3911,7 +4003,7 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         "worktree": str(ctx.root),
         "start_head": page["head"],
         # The round nonce the approval was bound to becomes the run's nonce.
-        "nonce": pending["nonce"],
+        "nonce": pending["nonce"] if pending is not None else secrets.token_hex(16),
         "created": _now(),
         "approvals": approvals,
         "deferrable_gap_types": sorted(defer),
@@ -3919,14 +4011,17 @@ def cmd_record_create(args: argparse.Namespace) -> int:
         "blockers": [],
         "pause": None,
     }
-    approval_binding.retain_transcript_decision(record, pending)
+    if pending is not None:
+        approval_binding.retain_transcript_decision(record, pending)
+    else:
+        approval_binding.record_mode_authorization(record, 'create', decision, mode, at=record['created'])
     record["approvals_hmac"] = _sign(record, _secret(create=True) or b"", minor_protocol=MINOR_AMENDMENT_PROTOCOL, execution_protocol=MINOR_EXECUTION_PROTOCOL)
     new_path, legacy_path = ctx.record_paths()
     _write_record(new_path, record)
     if legacy_path.is_file():
         # A new record replaces a pre-v4.13.6 one, which would otherwise still be read.
         _retire(legacy_path)
-    print(f"RECORDED {ctx.rel} nonce={record['nonce']}")
+    print(f"RECORDED {ctx.rel} nonce={record['nonce']}" + (f" ({decision.mode} mode)" if pending is None else ""))
     return 0
 
 
@@ -4006,6 +4101,33 @@ def _retire_page(ctx: Context) -> dict | None:
     )
 
 
+def _mode_retire_stop(ctx: Context, foreign: list[Path], session: str | None) -> int | None:
+    """In `full-auto` a live run of another session is never retired by an agent, and nothing asks.
+
+    The caller's own session, a completed record and a runner-launched session keep their flows. Any
+    failure of the check is read as no stop, so the captured-answer flow (an ask) runs instead.
+    """
+    if os.environ.get(approval_binding.RUNNER_ENV) == "1":
+        return None
+    try:
+        for path in foreign:
+            record = read_record(ctx, path)
+            if not isinstance(record, dict):
+                continue
+            decision = approval_binding.mode_decision("retire", record, {})
+            if decision.result == "stop":
+                for line in approval_binding.stop_lines(
+                    "action", "retire",
+                    "Retiring another session's live run removes its authority, pause and blockers, and this mode never asks.",
+                    "retire it from the record's own session, or set nexus-hub settings set approvals manual for a new run, then record render --action retire",
+                ):
+                    print(line)
+                return EXIT_BLOCKED
+    except Exception:  # noqa: BLE001 - fail closed: the captured-answer flow asks
+        return None
+    return None
+
+
 def cmd_record_retire(args: argparse.Namespace) -> int:
     """Move this plan's per-plan records aside, so a minor run can hold the only authority.
 
@@ -4028,6 +4150,9 @@ def cmd_record_retire(args: argparse.Namespace) -> int:
         if is_live and not own:
             foreign.append(path)
     if foreign:
+        stop = _mode_retire_stop(ctx, foreign, session)
+        if stop is not None:
+            return stop
         page = _retire_page(ctx)
         if not session or page is None:
             return _refused("not-rendered")
@@ -4121,9 +4246,55 @@ def cmd_record_answer(args: argparse.Namespace) -> int:
     return 0
 
 
+def mode_stop(action: str, session: str, plan: str) -> int:
+    """The three lines of a stop (plan call A8): what stopped, why the rule exists, the command that continues."""
+    for line in approval_binding.stop_lines(
+        'action', action, 'A pause you recorded is only undone by you, and this mode never asks.',
+        f'python ~/.nexus-hub/scripts/check_plan_completion.py record render {plan} --action {action} --session {session}'
+        '  (or run: nexus-hub settings set approvals manual)',
+    ):
+        print(line)
+    return EXIT_BLOCKED
+
+
+def _mode_route(args: argparse.Namespace, action: str) -> int | None:
+    """Follow the approval mode for a plan pause or resume; None continues with the captured-answer flow."""
+    try:
+        ctx = Context(args.plan, Budget(BUDGET_SECONDS))
+        state = load_record(ctx, None if action == 'resume' else args.session)
+        record = state.record
+        if record is None:
+            return None
+        pending = approval_binding.pending_path(_runs_dir(), _round_key(ctx)).exists()
+        kind, decision, mode = approval_binding.route_by_mode(
+            action, record, session=args.session, runs=_runs_dir(), text=getattr(args, 'text', None), pending_exists=pending)
+    except Exception:  # noqa: BLE001 - fail closed
+        return None
+    if kind == 'stop':
+        return mode_stop(action, args.session, ctx.rel)
+    if kind != 'proceed':
+        return None
+    at = _now()
+    previous = str(record.get('session_id') or '')
+    if action == 'pause':
+        approval_binding.record_mode_authorization(record, 'pause', decision, mode, at=at)
+        record['pause'] = {'at': at, 'origin': 'mode-authorized'}
+    else:
+        approval_binding.record_mode_authorization(record, 'resume', decision, mode, at=at, from_session=previous, to_session=args.session)
+        record['pause'] = None
+        record['session_id'] = args.session
+    record['approvals_hmac'] = _sign(record, _secret(create=False) or b'', minor_protocol=MINOR_AMENDMENT_PROTOCOL, execution_protocol=MINOR_EXECUTION_PROTOCOL)
+    _write_record(ctx.record_path(), record)
+    print('PAUSED' if action == 'pause' else f'RESUMED {ctx.rel} session bound', f'({decision.mode} mode)')
+    return 0
+
+
 def cmd_record_pause(args: argparse.Namespace) -> int:
     if _scoped(args):
         return _minor_module().cmd_record_action(sys.modules[__name__], args, "pause")
+    routed = _mode_route(args, 'pause')
+    if routed is not None:
+        return routed
     consumed = _consume_action(args, "pause")
     if isinstance(consumed, int):
         return consumed
@@ -4141,6 +4312,9 @@ def cmd_record_pause(args: argparse.Namespace) -> int:
 def cmd_record_resume(args: argparse.Namespace) -> int:
     if _scoped(args):
         return _minor_module().cmd_record_action(sys.modules[__name__], args, "resume")
+    routed = _mode_route(args, 'resume')
+    if routed is not None:
+        return routed
     consumed = _consume_action(args, "resume")
     if isinstance(consumed, int):
         return consumed
@@ -4507,6 +4681,10 @@ def build_parser() -> argparse.ArgumentParser:
     members.add_argument("--integration-branch", default="develop")
     members.add_argument("--repo", default=".", help="a path inside the repository")
     members.set_defaults(func=cmd_members)
+    baseline = sub.add_parser(
+        "baseline-classes", help="list the approval classes a full-auto create may start with"
+    )
+    baseline.set_defaults(func=cmd_baseline_classes)
     record = sub.add_parser("record", help="write the run record").add_subparsers(
         dest="action", required=True
     )
@@ -4518,7 +4696,7 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument(
         "--session",
         required=True,
-        help="session id, or 'auto' to bind whichever session captures the paste",
+        help="session id, or 'auto' to bind whichever session captures the paste. In full-auto the no-question create needs the host session id (on Claude Code $CLAUDE_CODE_SESSION_ID); 'auto' binds only a captured paste",
     )
     render.add_argument(
         "--action", choices=approval_page.ACTIONS, default="create"
@@ -4548,7 +4726,8 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--gap", help="with defer-t027-unmeasured: the exact new DF gap id")
     render.add_argument("--authority", help="with supplement-v415-authority: one fixed-kind exact payload JSON file")
     render.add_argument("--json", action="store_true", help="print the canonical page data")
-    render.add_argument('--question', action='store_true', help='print an honest concise question and captured short-reply fallback')
+    render.add_argument('--question', action='store_true', help='print the short-reply question (the default; accepted for compatibility)')
+    render.add_argument('--code-line', dest='code_line', action='store_true', help='print the legacy whole-message paste line(s) instead of the question')
     render.add_argument('--host-transcript', help='explicitly bind this new round to the canonical current-session Codex transcript')
     render.add_argument(
         "--page", action="store_true", help="print the plain-language approval page"
@@ -4565,7 +4744,7 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--session",
         required=True,
-        help="session id, or 'auto' to bind the session that captured the paste line",
+        help="session id, or 'auto' to bind the session that captured the paste line. In full-auto the no-question create needs the host session id (on Claude Code $CLAUDE_CODE_SESSION_ID); 'auto' binds only a captured paste",
     )
     create.add_argument(
         "--approvals",

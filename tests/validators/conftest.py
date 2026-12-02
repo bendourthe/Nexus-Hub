@@ -84,3 +84,15 @@ def minor_git_seed(tmp_path_factory: pytest.TempPathFactory) -> Path:
     git(work, "push", "-q", str(remote), "main", "develop")
     git(work, "fetch", "-q", "origin")
     return seed
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_approval_mode(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the checker from reading the real ~/.nexus-hub/approvals.json (v4.15.10).
+
+    The checker follows the approval mode on this machine, so a developer who chose `auto` would
+    otherwise change what unrelated tests observe. A test that exercises the mode sets its own
+    NEXUS_HUB_HOME afterwards, which wins over this default.
+    """
+    monkeypatch.setenv("NEXUS_HUB_HOME", str(tmp_path_factory.mktemp("hermetic-nexus-hub-home")))
+    monkeypatch.delenv("NEXUS_RUNNER_LAUNCH", raising=False)

@@ -41,6 +41,19 @@ Git safety and Git bypass-flag protection are independent. Turning off dangerous
 
 Claude, Codex, Copilot and Antigravity use their existing native hook registrations. Cursor registers the four guard scripts on `preToolUse` and the edit ledger on `postToolUse`, with native JSON permission responses and preserved user registrations. Delivery must refresh the runtime consumers in all five platform directories, including Copilot's `nexus-hub-scripts` subdirectory. Hook protocol exercises prove payload translation and blocking; an actual interactive model tool call remains a separate observation.
 
+## Approval Modes
+
+The approval mode is stored in `~/.nexus-hub/approvals.json` as one of `manual`, `auto` or `full-auto`, sealed with an HMAC over the run secret and a write counter (`runs/approvals-counter.dat`). `nexus-hub settings set approvals <mode>` writes it and, in the same confirmation, the derived `posture` value for each settable host tool. The effective mode is read on every use and never cached.
+
+| Stored value | Effective value | Reason shown |
+|---|---|---|
+| Missing file | `manual` | `absent` |
+| Unreadable, unsealed, a failed seal, an unknown value, a newer schema, or a counter lower than recorded | `manual` | A fixed reason id, for example `unreadable`, `seal-invalid`, `unknown-value`, `newer-schema` or `rolled-back` |
+| `full-auto` on a host without the registered guard | `auto` | `no-guard` |
+| Any valid sealed value | That value | `sealed` |
+
+A run record stores the mode it was approved in. The strictest of the action row, the blocker-category row, the stored mode and the current mode decides each action, with `stop` over `ask` over `proceed`, except that a manual current mode never stops: it asks. The per-action table is `docs/policy/approval-modes.json`; the operating guide is [Nexus-Hub Settings](../../guides/NEXUS_HUB_SETTINGS.md#approval-modes) and the policy is [Approval modes](../policy/approval-modes.md).
+
 ## Change Contract
 
 Changes use the existing `nexus-hub settings` dry-run, confirmation, write, ownership and readback flow. Disabling a blocking protection requires the existing human confirmation. The panel is read-only in an untrusted workspace. Reset restores recorded prior values while retaining values changed independently afterward.

@@ -2,7 +2,7 @@
 
 Summary: how to set the default effort, model, approval posture, commit attribution, and git-guardrails mode once for Claude Code, Codex, and GitHub Copilot, with the `nexus-hub settings` command or the "Nexus-Hub Settings" panel in VS Code, and how to see and undo anything that stops a default from taking effect.
 Read this when: you want every new agent session to start at the same effort or approval posture, a default you chose is not taking effect, you need to undo a change, or you want to know what the panel can never change.
-Covers: the five native controls, the shared effort mapping, guardrail switches, compact status labels and hover, the stepped effort control, override states and synchronization, `remove-override`, human presence, `reset`, uninstall and runtime delivery.
+Covers: the five native controls, approval modes, the shared effort mapping, guardrail switches, compact status labels and hover, the stepped effort control, override states and synchronization, `remove-override`, human presence, `reset`, uninstall and runtime delivery.
 
 Nexus-Hub Settings is the one place where you choose the defaults a new agent session starts with. Each tool keeps its defaults in a different file with a different key and a different set of values, and several other layers (an environment variable, a project file, an organization policy, a mode the tool remembers) can quietly beat the file. The command line writes the files and reports every layer that overrides your choice. The VS Code panel is a thin front end over the same command, so the two always agree.
 
@@ -28,7 +28,7 @@ The five controls, and what each one means for each tool today. Run `nexus-hub s
 |---|---|---|---|---|---|
 | Default effort | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | Authoritative environment effort plus valid persistent fallbacks | Compatible model-aware reasoning effort | Not settable: no Proof Record yet | Not settable: public API omits supported per-model values and setter |
 | Default model | A model name, chosen per tool | The `model` default | The `model` default | Not settable: no Proof Record yet | Not settable: only an organization policy sets it |
-| Approval posture | `ask`, `accept-edits`, `full-auto` | The default permission mode | Approval policy, with the workspace-write sandbox kept | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
+| Approval posture | `ask`, `accept-edits`, `auto`, `full-auto` | The default permission mode | Approval policy, sandbox and reviewer | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
 | Commit attribution off | `off` | Not settable: the vendor documents the key and the default commit trailer was observed, but the empty case was not, so there is no Proof Record yet | Not settable: the vendor documents no key | Not settable: no Proof Record yet | Not settable: no user-level key |
 | Git-guardrails mode | `on`, `off` | Nexus-Hub's own switch, read by the hooks on every command | Same switch | Same switch | Same switch |
 
@@ -46,10 +46,88 @@ If you choose High effort and Full auto through the CLI, the intended result per
 | Tool | Intended result | Today |
 |---|---|---|
 | Claude Code CLI | High effort, `bypassPermissions` | Settable |
-| Claude Code in VS Code | `bypassPermissions`, unless a remembered mode is reported as a note | Posture cell not settable yet: needs a manual observation in a VS Code window |
-| Codex | High reasoning effort, approval `never`, sandbox `workspace-write` | Settable |
+| Claude Code in VS Code and Cursor | New conversations start in the mode of `claudeCode.initialPermissionMode` (`default`, `acceptEdits` or `bypassPermissions`), which outranks `permissions.defaultMode`. `bypassPermissions` also needs you to turn on "Allow dangerously skip permissions" yourself; Nexus-Hub never sets that toggle. A mode you picked in the indicator can carry over | Settable on the vendor documentation (decided 2026-11-29); a live check in a VS Code window stays a maintainer step (`docs/releases/v4/v4.15/development/v4.15.10-vscode-posture-observation.md`) |
+| Codex | High reasoning effort, approval `never`, sandbox `danger-full-access` | Settable |
 | VS Code Copilot Chat | No tool-approval prompts | Not settable yet: needs a manual observation in a VS Code window |
 | Copilot CLI | High effort, with `--yolo` accepted | Not settable yet: Copilot CLI was not available to observe |
+
+## Approval Modes
+
+One setting, `approvals`, decides how often an `/implement` run asks you for a decision. It has three values and it also derives the `posture` control for the host tools Nexus-Hub can set, so there is a single switch.
+
+- **Manual:** the run asks for every decision. Example: starting the run, resuming a paused run, and adding a plan to a minor each ask. This is the value for every existing install, and for a missing, unreadable or invalid mode file.
+- **Auto:** the run asks once at the start and afterwards only for a fixed list of cases. Example: rebinding a live, unpaused run to a new session proceeds, and adding a plan to a minor still asks.
+- **Full-auto:** the run never asks. It stops with three plain lines where a fixed limit or an unplanned high-risk action is reached. Example: a minor `record create` stops with `STOPPED: action (create)`, the reason, and the command that continues.
+
+A brand-new install starts in Auto. An existing install stays in Manual until a person picks a mode once.
+
+### What each mode changes
+
+Each Nexus mode becomes the host tool's own mode for NEW sessions, where the vendor documents a setting. The column shows the vendor's label and the key Nexus-Hub writes. A fallback is chosen from your files each time you apply a mode, and the panel and `settings set approvals` report it per tool.
+
+| Where | Manual | Auto | Full-auto |
+|---|---|---|---|
+| `/implement` run | Asks for every decision | Asks once at the start, then for a fixed list | Never asks; stops with a plain message |
+| Claude Code CLI (`permissions.defaultMode` in `~/.claude/settings.json`) | Manual (`default`) | Auto (`auto`); falls back to Edit automatically (`acceptEdits`) | Bypass permissions (`bypassPermissions`); falls back to Auto, then Edit automatically |
+| Claude Code in VS Code and Cursor (`claudeCode.initialPermissionMode` in the editor user settings) | `default` (observed 2026-11-30: a new conversation started in Manual) | Key removed (observed 2026-11-30: a new conversation started in Auto), so VS Code uses the mode you last picked in the conversation indicator, then `permissions.defaultMode` (`auto`); falls back to `acceptEdits` | `bypassPermissions` only when you have turned on "Allow dangerously skip permissions" (Nexus-Hub never sets that toggle); otherwise as Auto |
+| Codex CLI (`approval_policy`, `sandbox_mode`, `approvals_reviewer` in `~/.codex/config.toml`) | Ask for approval: `on-request`, `workspace-write`, reviewer `user` | Approve for me: `on-request`, `workspace-write`, reviewer `auto_review`; falls back to Ask for approval | Full access: `never`, `danger-full-access`, reviewer `user`; falls back to Approve for me |
+| Codex in VS Code | Not settable: you pick the mode yourself in Codex for now. Observed 2026-11-30: new chats stayed on Full access although `config.toml` was written, so the picker ignores it. A bridge is planned for v4.16 (DF-109) | Same | Same |
+| Cursor CLI (`approvalMode` in `~/.cursor/cli-config.json`) | Allowlist (`allowlist`) | Auto-review (`auto-review`) | Run Everything (`unrestricted`); backup Auto-review |
+| Cursor IDE run modes | Not settable: no documented file key | Same | Same |
+| Antigravity CLI (`agentMode`, `toolPermission` in `~/.gemini/antigravity-cli/settings.json`) | Request Review: `agentMode` `""`, `toolPermission` `request-review` | Auto: `agentMode` `auto`, `toolPermission` `request-review` | Always Proceed: `agentMode` `""`, `toolPermission` `always-proceed` |
+| Antigravity IDE presets | Not settable: no documented file key | Same | Same |
+| Copilot CLI | Not settable: no Proof Record yet | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
+| VS Code Copilot Chat | Not settable: no Proof Record yet | Not settable: no Proof Record yet | Not settable: no Proof Record yet |
+
+How a fallback is chosen:
+
+- **Claude Code:** Bypass permissions is skipped when `permissions.disableBypassPermissionsMode` is `"disable"` in any managed source (the managed settings file and its `managed-settings.d` folder, the Windows registry policy) or settings file, when Claude Code runs as root on macOS or Linux, or, in VS Code and Cursor, when the toggle is off. Auto is skipped when `disableAutoMode` or `permissions.disableAutoMode` is `"disable"` in those files, or when the configured `model` is Sonnet 4.5, Opus 4.5, Haiku 4.5 or a `claude-3` model. A plan or server-side limit cannot be read, so Auto may still fall back to Manual inside Claude Code.
+- **Codex:** `requirements.toml` (`%ProgramData%\OpenAI\Codex\requirements.toml` on Windows, `/etc/codex/requirements.toml` elsewhere) can list `allowed_approval_policies`, `allowed_sandbox_modes` and `allowed_approvals_reviewers`. A value missing from a list that is present is unavailable. macOS MDM is not readable.
+- **Cursor CLI and Antigravity CLI:** Nexus-Hub edits the file only when it already exists, keeps every other key (the allow list in `permissions.allow` is never touched), and cannot see administrator restrictions. Antigravity's Auto is unavailable on business and enterprise accounts and needs a terminal sandbox; the vendor then falls back to its default mode.
+- Choosing a mode applies the file keys and the editor key in the one action. The Apply to host tools button appears only when a host key differs afterward, for example after a hand edit, and the panel lists each differing key under it. In Cursor and Antigravity the panel adds one line at the top of the Approval mode section saying the editor has no vendor setting, so only the CLI changes.
+- The mode of a session that is already running does not change. Claude Code in VS Code also keeps the mode you picked in the indicator when the key is removed.
+
+`nexus-hub settings set approvals <mode>` prints each key it would write before it writes anything (add `--dry-run` to see only that list). A tool shown as not settable keeps its own prompts in every mode. A session that is already running keeps its host permission mode; the new value applies to the next session.
+
+### Turn it on
+
+- **Terminal:** run `nexus-hub settings set approvals auto` or `nexus-hub settings set approvals full-auto`. A value that asks less than the current one needs a person at a terminal, and it is refused inside an agent session and when `NEXUS_RUNNER_LAUNCH=1`.
+- **Panel:** open "Nexus-Hub Settings" in the activity bar and use the "Approval mode" section (extension 0.8.13). The panel asks you to confirm and lists every key it will write.
+- **Full-auto needs the guard:** `full-auto` is honored only on a host listed in `guarded_hosts` (Claude Code today) with the `approval-mode-guard` hook registered. Anywhere else the run behaves as Auto and `settings show` says why.
+
+### Check it
+
+Run `nexus-hub settings show`. The last block prints one line for the mode, `approvals: Manual`, `approvals: Auto` or `approvals: Fully automated` once the host tools match, or for example `approvals: Auto (host tools not yet set)` while they do not. Add `--json` and read the `approvals` object (`value`, `reason`, `derived_posture`, `host_tools_match`). Then run `python ~/.nexus-hub/scripts/check_plan_completion.py check-minor <version>` in a repository with a minor run. Its error stream prints `notice: approval mode auto (sealed); run record mode auto`, which names the current mode, why, and the mode the run was approved in. The current mode must equal the mode shown by `settings show`. A run keeps the mode it was approved in, and the stricter of that mode and the current mode applies, so lowering the mode takes effect at once and raising it applies to the next run.
+
+### Turn it off
+
+Run `nexus-hub settings set approvals manual`. A stricter value needs nobody. This writes the sealed mode and restores the derived host posture. A missing or damaged mode file has the same effect: the run asks for everything.
+
+### Stops in full-auto
+
+Full-auto stops instead of asking in these cases. Each stop prints three lines: the action or limit, why the rule exists, and the command that continues.
+
+| Stop | When it happens | Continue |
+|---|---|---|
+| `create` | A minor run, or a plan that asks for more than the catalog baseline, starts without a captured answer | `record render --action create`, then answer it, or `nexus-hub settings set approvals manual` |
+| `resume` | The run was paused by you | `record render --action resume`, then answer it |
+| `retire` | Another session retires the run | Retire it from the run's own session |
+| `answer` | Any blocker answer, because the evidence that would let a mode close it is not checked | `record render --action answer`, then answer it |
+| Path and scope actions | `supplement-scope`, `permit-outputs`, `permit-member-paths`, `permit-member-execution-paths`, `reconcile-member-checkpoint` and `amend-minor` | `record render --action <name>`, then answer it |
+| Re-binding actions | `amend-plan`, `supplement-v415-authority`, `defer-t027-unmeasured`, `resolve-legacy-blocker` and `rebind` | `record render --action <name>`, then answer it |
+| Blocker categories | `user-edit-guard`, `destructive-outside-approval` and `record-tampered` stop in Auto as well | Fix the cause, then answer the blocker yourself |
+
+Spend caps are shown in the approval page and are not measured: the checker has no record of money spent. The re-push bound is in the runbook and in a recorded class bound; no counter enforces it yet (known gap DF-102).
+
+### What it does not grant
+
+- **Limits:** no mode raises a limit or changes the repository, remote, branch, tag, or version. Deletion stays inside the `cleanup_merged.py` rule under a recorded approval; any other deletion stops in every mode.
+- **Host protections:** deny rules, organization policy, managed settings and a Codex sandbox still apply. `full-auto` removes approval prompts, not these barriers (see [Cannot remove](#cannot-remove)).
+- **Agent changes to the switch:** the `approval-mode-guard` hook blocks an agent tool call that sets the mode or writes the mode, counter or secret files, including in a full-access session.
+- **Residual risk:** the seal detects hand edits and corruption, and it does not prove who wrote the file. A process running as you outside a guarded tool call can forge run state (known gap DF-19).
+- **Runner-launched sessions:** a session started by the runner cannot lower the mode, and it follows the mode only for a run whose start you approved.
+
+The table, the fallback rules and the guard limits are in [Approval modes](../docs/policy/approval-modes.md).
 
 ## Commands
 
@@ -150,6 +228,7 @@ If you skip step 1, the values already written stay in the tool files as ordinar
 
 ## Related
 
+- [Approval modes](../docs/policy/approval-modes.md): the table, the fixed limits, the guard and the fallback rules.
 - [Settings control contract](../docs/policy/settings-control-contract.md): the admission rule, the vendor sources, the write rules, and the panel contract.
 - [Platform defaults levers](../docs/policy/platform-defaults-levers.md): the defaults the installer seeds, which the catalog points to where a key is shared.
 - [Panel README](../extensions/nexus-hub-settings/README.md): requirements and the panel's safety properties.

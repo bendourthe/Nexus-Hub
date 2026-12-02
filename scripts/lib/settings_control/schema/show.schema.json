@@ -10,6 +10,41 @@
     "schema_version": {"const": 1},
     "project": {"type": ["string", "null"]},
     "platform": {"enum": ["windows", "macos", "linux"]},
+    "approvals": {
+      "type": "object",
+      "description": "The sealed approval mode (plan v4.15.10): effective value, reason, and whether host tools match its derived posture.",
+      "additionalProperties": false,
+      "required": ["value", "requested", "source", "reason", "label", "derived_posture", "host_tools_match", "text"],
+      "properties": {
+        "value": {"enum": ["manual", "auto", "full-auto"]},
+        "requested": {"enum": ["manual", "auto", "full-auto", null]},
+        "source": {"enum": ["sealed", "fallback"]},
+        "reason": {"type": "string"},
+        "label": {"type": "string"},
+        "derived_posture": {"enum": ["ask", "accept-edits", "auto", "full-auto"]},
+        "host_tools_match": {"type": "boolean"},
+        "text": {"type": "string"},
+        "mismatches": {"type": "array", "items": {"type": "string"}},
+        "tools": {
+          "type": "object",
+          "description": "What each tool surface gets for each mode, with the fallback the files force.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["tool", "surface", "requested", "effective", "label", "preferred_label", "fallback", "reason", "note", "backup", "backup_label"],
+              "properties": {
+                "tool": {"type": "string"}, "surface": {"type": "string"}, "requested": {"type": "string"},
+                "effective": {"type": "string"}, "label": {"type": "string"}, "preferred_label": {"type": "string"},
+                "fallback": {"type": "boolean"}, "reason": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]},
+                "backup": {"type": ["string", "null"]}, "backup_label": {"type": ["string", "null"]}
+              }
+            }
+          }
+        }
+      }
+    },
     "tools": {
       "type": "object",
       "additionalProperties": {

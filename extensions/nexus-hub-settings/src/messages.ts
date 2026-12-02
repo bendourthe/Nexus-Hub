@@ -1,5 +1,5 @@
 import { ALERT_PROVIDERS, type AlertProvider } from "./usageAlerts";
-import type { ViewModel } from "./viewModel";
+import { APPROVAL_VALUES, type ViewModel } from "./viewModel";
 
 /**
  * Every message the webview posts is validated here against the catalog allowlist
@@ -18,6 +18,7 @@ export type Incoming =
   | { type: "setUsageAlert"; provider: AlertProvider | "all"; enabled: boolean }
   | { type: "setFastMode"; value: boolean }
   | { type: "setCodexTabs"; value: boolean }
+  | { type: "confirm"; id: string; accepted: boolean }
   | { type: "set"; control: string; value: string; tool: string | null }
   | { type: "reset"; control: string; tool: string | null }
   | { type: "removeOverride"; control: string; tool: string }
@@ -35,6 +36,7 @@ const ALLOWED_KEYS: Record<string, readonly string[]> = {
   setUsageAlert: ["type", "provider", "enabled"],
   setFastMode: ["type", "value"],
   setCodexTabs: ["type", "value"],
+  confirm: ["type", "id", "accepted"],
   set: ["type", "control", "value", "tool"],
   reset: ["type", "control", "tool"],
   removeOverride: ["type", "control", "tool"],
@@ -82,6 +84,10 @@ export function validateMessage(raw: unknown, model: ViewModel): Validated {
   if (raw.type === "ready" || raw.type === "refresh") {
     return { ok: true, message: { type: raw.type } };
   }
+  if (raw.type === "confirm") {
+    // Only the answer to the question the panel is showing now: the id is random per question.
+    return model.confirm && raw.id === model.confirm.id && typeof raw.accepted === "boolean" ? { ok: true, message: { type: "confirm", id: model.confirm.id, accepted: raw.accepted } } : fail("no matching confirmation");
+  }
   if (WRITES.has(raw.type) && model.readOnly) {
     return fail("the panel is read-only");
   }
@@ -98,6 +104,12 @@ export function validateMessage(raw: unknown, model: ViewModel): Validated {
     return !model.readOnly && model.codexAvailable ? { ok: true, message: { type: "newCodex" } } : fail("Codex is unavailable or the panel is read-only");
   }
   if (raw.type === "applyAll" || raw.type === "upgrade") { return model.readOnly ? fail("the panel is read-only") : { ok: true, message: { type: raw.type } }; }
+  if (raw.type === "set" && raw.control === "approvals") {
+    // The approval mode is not a catalog control: it is allowlisted from the show report's own `approvals` object.
+    return model.approvals && raw.tool == null && typeof raw.value === "string" && (APPROVAL_VALUES as readonly string[]).includes(raw.value)
+      ? { ok: true, message: { type: "set", control: "approvals", value: raw.value, tool: null } }
+      : fail("invalid approval mode");
+  }
   const control = model.controls.find((c) => c.id === raw.control);
   if (!control) {
     return fail("unknown control");

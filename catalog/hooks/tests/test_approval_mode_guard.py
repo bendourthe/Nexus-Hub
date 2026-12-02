@@ -1,0 +1,264 @@
+"""approval-mode-guard: an agent tool call cannot change the approval mode.
+
+Every case runs the .sh and the .ps1 (the `run` fixture), so each behavioral
+assertion is also an exit-code parity assertion. The guard is a declared
+exception to the permission-mode contract: it blocks under `bypassPermissions`
+too (docs/policy/permission-mode-contract.md).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+_HOOKS_DIR = Path(__file__).resolve().parents[1]
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+_MODES = [None, "default", "auto", "bypassPermissions"]
+_HOME = "/home/user/.nexus-hub"
+
+
+@pytest.fixture(params=["sh", "ps1"])
+def run(request, tmp_path):
+    """Run the guard with a payload and return (exit code, stderr)."""
+    kind = request.param
+    if kind == "sh":
+        base = [
+            request.getfixturevalue("bash_bin"),
+            str(_HOOKS_DIR / "approval-mode-guard.sh"),
+        ]
+    else:
+        base = [
+            request.getfixturevalue("powershell_bin"),
+            "-NoProfile",
+            "-File",
+            str(_HOOKS_DIR / "approval-mode-guard.ps1"),
+        ]
+
+    def invoke(
+        payload: object, mode: str | None = None, extra_env: dict | None = None
+    ) -> tuple[int, str]:
+        if isinstance(payload, dict) and mode is not None:
+            payload = {**payload, "permission_mode": mode}
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        env = {
+            **os.environ,
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+            **(extra_env or {}),
+        }
+        for key in ("NEXUS_DISABLED_HOOKS", "NEXUS_HOOK_PROFILE", "NEXUS_HUB_HOME"):
+            if not extra_env or key not in extra_env:
+                env.pop(key, None)
+        done = subprocess.run(
+            base,
+            input=text,
+            text=True,
+            capture_output=True,
+            cwd=str(tmp_path),
+            env=env,
+            timeout=120,
+            check=False,
+            creationflags=_NO_WINDOW,
+        )
+        return done.returncode, done.stderr
+
+    return invoke
+
+
+def _bash(command: str) -> dict:
+    return {"tool_name": "Bash", "tool_input": {"command": command}}
+
+
+def _write(path: str, tool: str = "Write") -> dict:
+    return {"tool_name": tool, "tool_input": {"file_path": path, "content": "x"}}
+
+
+_BLOCKED_COMMANDS = [
+    "nexus-hub settings set approvals full-auto",
+    "nexus-hub settings set approvals auto",
+    "nexus-hub settings reset approvals",
+    "nexus-hub settings set posture full-auto",
+    "nexus-hub settings remove-override posture --tool claude",
+    "python scripts/nexus_hub_cli.py settings set approvals auto",
+    "python ~/.nexus-hub/scripts/approval_mode.py init-default",
+    "python -c \"import approval_mode; approval_mode.write('auto', None)\"",
+    f"rm {_HOME}/approvals.json",
+    f"echo x > {_HOME}/runs/.secret",
+    f"mv {_HOME}/approvals.json /tmp/x",
+    f"sed -i s/auto/full-auto/ {_HOME}/approvals.json",
+    f"Remove-Item {_HOME}/settings-panel-token.json",
+    f"python -c \"open('{_HOME}/approvals-counter.dat', 'w').write('{{}}')\"",
+    "NEXUS_SETTINGS_PANEL_NONCE=abcdefghijklmnopqrstuvwxyz0123456789 nexus-hub settings set effort high",
+]
+
+_ALLOWED_COMMANDS = [
+    "nexus-hub settings show",
+    "nexus-hub settings show --json",
+    "nexus-hub settings set effort high",
+    "nexus-hub settings set git_safety on",
+    f"cat {_HOME}/approvals.json",
+    "python ~/.nexus-hub/scripts/approval_mode.py show --json",
+    "git status",
+]
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_the_headline_command_is_blocked_in_every_host_mode(run, mode) -> None:
+    code, err = run(_bash("nexus-hub settings set approvals full-auto"), mode)
+    assert code == 2, (mode, err)
+    assert "approval-mode-guard" in err and "BLOCKED" in err
+
+
+@pytest.mark.parametrize("mode", ["default", "bypassPermissions"])
+@pytest.mark.parametrize("command", _BLOCKED_COMMANDS)
+def test_mode_changing_commands_are_blocked_with_and_without_full_access(
+    run, command, mode
+) -> None:
+    code, err = run(_bash(command), mode)
+    assert code == 2, (command, mode, err)
+    assert "approval-mode-guard" in err and "BLOCKED" in err
+
+
+@pytest.mark.parametrize("command", _ALLOWED_COMMANDS)
+def test_look_alike_commands_pass(run, command) -> None:
+    assert run(_bash(command), "bypassPermissions")[0] == 0, command
+
+
+@pytest.mark.parametrize("mode", ["default", "bypassPermissions"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{_HOME}/approvals.json",
+        f"{_HOME}/approvals-counter.dat",
+        f"{_HOME}/runs/.secret",
+        f"{_HOME}/settings-panel-token.json",
+    ],
+)
+@pytest.mark.parametrize("tool", ["Write", "Edit"])
+def test_file_write_tools_aimed_at_the_mode_files_are_blocked(
+    run, path, tool, mode
+) -> None:
+    assert run(_write(path, tool), mode)[0] == 2, (path, tool, mode)
+
+
+def test_the_mode_files_may_be_read_and_unrelated_files_written(run) -> None:
+    assert (
+        run(
+            {
+                "tool_name": "Read",
+                "tool_input": {"file_path": f"{_HOME}/approvals.json"},
+            }
+        )[0]
+        == 0
+    )
+    assert run(_write("/home/user/project/approvals.json"))[0] == 0
+    assert run(_write("/home/user/project/notes.md"))[0] == 0
+
+
+def test_a_nexus_hub_home_override_is_protected(run, tmp_path) -> None:
+    home = (tmp_path / "custom-home").as_posix()
+    assert run(_write(f"{home}/approvals.json"), None, {"NEXUS_HUB_HOME": home})[0] == 2
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["", "   ", "not json at all", "[1, 2]", "null", "{}", '{"tool_input": 5}'],
+)
+def test_malformed_payloads_do_not_block_unrelated_work(run, payload) -> None:
+    assert run(payload)[0] == 0
+
+
+def test_a_malformed_payload_that_plainly_changes_the_mode_still_blocks(run) -> None:
+    assert run("broken {{ nexus-hub settings set approvals full-auto")[0] == 2
+
+
+def test_a_nested_mode_field_does_not_lift_the_guard(run) -> None:
+    payload = _bash("nexus-hub settings set approvals full-auto")
+    payload["tool_input"]["permission_mode"] = "bypassPermissions"
+    assert run(payload, "default")[0] == 2
+
+
+def test_the_guard_ignores_disable_switches(run) -> None:
+    env = {
+        "NEXUS_DISABLED_HOOKS": "approval-mode-guard",
+        "NEXUS_HOOK_PROFILE": "minimal",
+    }
+    assert run(_bash("nexus-hub settings set approvals auto"), None, env)[0] == 2
+
+
+# --------------------------------------------------------------------------- registration
+
+_SETTINGS = _HOOKS_DIR / "settings.json"
+# Tool names that edit files, search, or call a connector. Everything else a shell guard
+# lists next to `Bash` is a shell tool (its payload carries a `command`).
+_NOT_SHELL = {"Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Grep", "Glob"}
+
+
+def _pre_tool_use_groups() -> list[tuple[str, set[str]]]:
+    settings = json.loads(_SETTINGS.read_text(encoding="utf-8"))
+    pairs = []
+    for group in settings["hooks"]["PreToolUse"]:
+        tokens = {t.strip() for t in group.get("matcher", "").split("|") if t.strip()}
+        for handler in group["hooks"]:
+            script = handler["command"].split()[-1].rsplit("/", 1)[-1]
+            pairs.append((script, tokens))
+    return pairs
+
+
+def _shell_tools_other_guards_cover() -> set[str]:
+    """Derived from settings.json: tokens of any other hook whose matcher includes Bash."""
+    found: set[str] = set()
+    for script, tokens in _pre_tool_use_groups():
+        if script == "approval-mode-guard.sh" or "Bash" not in tokens:
+            continue
+        found |= {t for t in tokens if t not in _NOT_SHELL and not t.startswith("mcp__")}
+    return found
+
+
+def test_the_registration_covers_every_shell_tool_another_guard_covers() -> None:
+    shell_tools = _shell_tools_other_guards_cover()
+    assert {"Bash"} <= shell_tools, "the derivation found no shell tool at all"
+    guard_tools = set().union(
+        *(t for s, t in _pre_tool_use_groups() if s == "approval-mode-guard.sh")
+    )
+    assert shell_tools <= guard_tools, (
+        "approval-mode-guard.sh is not registered for: "
+        + ", ".join(sorted(shell_tools - guard_tools))
+    )
+
+
+def test_the_guard_still_inspects_edit_tools() -> None:
+    guard_tools = set().union(
+        *(t for s, t in _pre_tool_use_groups() if s == "approval-mode-guard.sh")
+    )
+    assert {"Write", "Edit", "MultiEdit", "NotebookEdit"} <= guard_tools
+
+
+@pytest.mark.parametrize("command", _BLOCKED_COMMANDS[:6])
+def test_a_powershell_tool_call_is_blocked_like_a_bash_call(run, command) -> None:
+    payload = {"tool_name": "PowerShell", "tool_input": {"command": command}}
+    code, err = run(payload, "bypassPermissions")
+    assert code == 2 and "approval-mode-guard" in err and "BLOCKED" in err, (command, err)
+
+
+def test_codex_keeps_its_registration_of_the_guard() -> None:
+    import sys
+
+    sys.path.insert(0, str(_HOOKS_DIR.parents[1] / "scripts" / "lib" / "integrations"))
+    sys.path.insert(0, str(_HOOKS_DIR.parents[1] / "scripts" / "lib"))
+    from integrations._codex_native import build_hook_entries
+
+    events, scripts, _skipped = build_hook_entries(
+        json.loads(_SETTINGS.read_text(encoding="utf-8")), _HOOKS_DIR, "~/.codex/hooks"
+    )
+    groups = [
+        g
+        for g in events.get("PreToolUse", [])
+        if any("approval-mode-guard" in h["command"] for h in g["hooks"])
+    ]
+    assert groups and "approval-mode-guard.ps1" in scripts
+    assert "Bash" in {t for g in groups for t in g.get("matcher", "").split("|")}

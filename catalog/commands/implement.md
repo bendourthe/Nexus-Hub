@@ -19,7 +19,7 @@ This is a thin dispatcher over the retained `implement-phase` skill. The full pe
 - `/implement <plan> next` - run one phase: the first still needing implementation or focused verification. Use the runbook's deferred-final-validation rule; pending comprehensive test tasks stay unchecked.
 - `/implement <plan> phase-by-phase` - the full loop, but after each non-final phase wait with: (1) commit and continue; (2) commit and pause; (3) other. There is no push option: a non-final phase is commit-only.
 - `/implement <plan> full` and `in-full` - accepted aliases for the default.
-- `/implement pause` - pause the current run at the next safe point. User-only: the pause must come from the user's own prompt (the pause line the checker prints, pasted by the user), is always honored, and the run resumes with `/implement <plan>`.
+- `/implement pause` - pause the current run at the next safe point. User-only: the pause must come from the user's own prompt (the checker renders the pause decision with the run's bound session and the user answers Approve as a whole message; no code line is pasted), is always honored, and the run resumes with `/implement <plan>`.
 
 Mode tokens come after the plan, never first (except `pause`). Match whole tokens only - a slug that contains "full" or "phase" as a substring is not a mode. An unknown later token prints usage and does not start a phase. Preserve the per-phase model-routing pre-flight; Cursor, OpenCode, and Copilot have no scriptable model switch.
 
@@ -34,6 +34,8 @@ Before ending an implementation turn, invoke the controller's `run_plan.py recon
 From run start through completion, follow the shared [progress-reporting contract](../skills/workflow/implement-phase/references/progress-reporting.md): use the bundled `implement-phase/scripts/status_report.py` for compact reports at meaningful checkpoints and full reports at start/resume, new decisions and on request; routine commentary carries no status report. Users can request it at any time with `/progress [version-or-plan]` (`/update status` and the deprecated `/status` still work as aliases). Host delivery limits and unknown observations are explicit.
 
 ## Upfront round and completion (guarantee)
+
+Before the upfront page is rendered, `/implement` reads the approval mode (`implement-phase` runbook, step 3): in `full-auto`, with baseline classes only and no autonomy policy, it runs `record create` first, with no render and no question, and renders only if that prints `STOPPED` or `BLOCKED: approval-not-covered`; `manual` and `auto` render first.
 
 A full run obtains one genuine initial plan approval, then follows the completion contract's "Authorization policy" and "Approval origin" sections. The upfront page names the plan, repository, branches, releases, cleanup, spend caps, exclusions and bounded corrections. Retain a trusted host permission signal only through native capture. When the contract verifies automatic continuation within that signed scope, proceed without another consent prompt; otherwise present the concrete manual decision through the same contract. Repeated observation of an unchanged blocker reuses its pending decision. A consent decision never substitutes for passing checks, preserved user edits or a verified destination.
 

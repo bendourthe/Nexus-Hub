@@ -5,7 +5,7 @@ import type { UiEffortSummary } from "./vendorUi";
 import type { SessionDefaults } from "./sessionDefaults";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorLayers } from "./editorWrites";
-import { ExplainData, ExplainWrite, ShowRecord, ShowReport, State, Surface } from "./types";
+import { ExplainData, ExplainWrite, ModeChoice, ShowRecord, ShowReport, State, Surface } from "./types";
 
 /**
  * Pure mapping from the engine's JSON to what the webview draws. Nothing here talks
@@ -29,6 +29,9 @@ export const SOURCE_HOSTS: readonly string[] = [
   "docs.github.com",
   "developers.openai.com",
   "learn.chatgpt.com",
+  "cursor.com",
+  "antigravity.google",
+  "www.antigravity.google",
 ];
 
 export function isAllowedSource(url: string | undefined): url is string {
@@ -154,6 +157,9 @@ export interface ErrorCard {
 }
 
 export interface ViewModel {
+  approvals?: ApprovalsView | null;
+  /** Present only while a person is asked to confirm a weaker approval mode inside the panel. */
+  confirm?: ConfirmView;
   status: "ready" | "error";
   readOnly: boolean;
   readOnlyReason: string | null;
@@ -173,6 +179,314 @@ export interface ViewModel {
   usageAlertProviders?: AlertProvider[];
   editorCapabilities?: EditorCapabilities;
   applicationIssues?: string[];
+}
+
+export const APPROVAL_VALUES = ["manual", "auto", "full-auto"] as const;
+export type ApprovalValue = (typeof APPROVAL_VALUES)[number];
+
+export interface ApprovalOption {
+  value: ApprovalValue;
+  label: string;
+  outcome: string;
+  /** What the derived host posture does for each tool, and which tools cannot be set. */
+  toolLines: string[];
+  /** The same tools as structured rows, for the compact confirmation. */
+  toolRows: PostureToolRow[];
+  /** The engine's choice for each row in the same order, or null for an older engine. */
+  toolChoices: (ModeChoice | null)[];
+  /** The engine's own choice for every tool surface, in the report's order. */
+  choices: ModeChoice[];
+  weakens: boolean;
+}
+
+export interface PostureToolRow {
+  label: string;
+  settable: boolean;
+  detail: string;
+  tool: string;
+  surface: string;
+}
+
+/** What the panel's in-panel confirmation draws; the id ties the answer to this one question. */
+export interface ConfirmView {
+  id: string;
+  title: string;
+  summary: string;
+  confirmLabel: string;
+  pros: string[];
+  cons: string[];
+  rows: ConfirmRow[];
+  /** Tools Nexus Hub cannot set, by short name. */
+  manual: string[];
+  /** The full reasons behind a fallback or an unsettable tool, one line each. */
+  why: string[];
+  footer: string;
+  sections: { label: string; lines: string[] }[];
+}
+
+export interface ApprovalsView {
+  value: ApprovalValue;
+  requested: ApprovalValue | null;
+  /** True when the sealed file is absent or invalid and the checker acts as Manual. */
+  fallback: boolean;
+  reason: string;
+  text: string;
+  hostToolsMatch: boolean;
+  derivedPosture: string;
+  /** The `full-auto` option runs as Auto where no guard hook is registered. */
+  guardMissing: boolean;
+  /** Host keys that differ from the mode, one plain line each; the apply button shows only when there are some. */
+  mismatches: string[];
+  /** Set when the panel runs in an editor whose own agent has no vendor setting (Cursor, Antigravity). */
+  hostNote: string | null;
+  /** A short success line after a mode was applied; the panel removes it after a few seconds. */
+  applied: string | null;
+  options: ApprovalOption[];
+}
+
+const APPROVAL_LABELS: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
+/** The plain success line after a mode was applied: the file keys and the editor key are both written. */
+export function appliedLine(value: ApprovalValue): string {
+  return `Applied. New conversations start in ${APPROVAL_LABELS[value]}. Open conversations keep their current mode.`;
+}
+
+const APPROVAL_OUTCOMES: Record<ApprovalValue, string> = {
+  manual: "Asks for every decision in an implementation run.",
+  auto: "Asks once at the start of a run, then only for a short fixed list of cases.",
+  "full-auto": "Never asks. Stops with a plain message at a fixed limit or an unplanned high-risk action.",
+};
+const POSTURE_FOR: Record<ApprovalValue, string> = { manual: "ask", auto: "auto", "full-auto": "full-auto" };
+/** Fixed limits that stay in every mode; shown before a weaker mode is confirmed. */
+export const APPROVAL_STOPS: readonly string[] = [
+  "The re-push bound (at most 3) and the deletion rule still stop a run.",
+  "No mode changes the repository, remote, branch, tag, or version.",
+  "Spend caps are shown, not measured: no mode raises one, and none is enforced by a stop.",
+];
+const GUARD_NOTE = "Runs as Auto in a tool without the guard hook (only Claude Code has it today).";
+
+const BYPASS_TOGGLE_KEY = "claudeCode.allowDangerouslySkipPermissions";
+const INITIAL_MODE_KEY = "claudeCode.initialPermissionMode";
+const BYPASS_TOGGLE_NOTE =
+  'Note: in VS Code and Cursor, Fully automated starts new Claude Code conversations in bypass mode only after you turn on "Allow dangerously skip permissions" yourself. Nexus-Hub never sets that toggle.';
+
+/** True when the user turned the bypass toggle on, false when it is off or unset, null when it cannot be read. */
+export function bypassToggleState(inspect: (key: string) => EditorLayers): boolean | null {
+  const layers = inspect(BYPASS_TOGGLE_KEY);
+  if (!layers.registered) {
+    return null;
+  }
+  return (layers.globalValue ?? layers.defaultValue) === true;
+}
+
+/** The editor values the engine cannot read, passed with a show or a set: the bypass toggle, when the extension that owns it is installed. */
+export function editorStateFor(inspect: (key: string) => EditorLayers): Record<string, boolean | string | null> {
+  const state: Record<string, boolean | string | null> = {};
+  const toggle = bypassToggleState(inspect);
+  if (toggle !== null) {
+    state[BYPASS_TOGGLE_KEY] = toggle;
+  }
+  const initial = inspect(INITIAL_MODE_KEY);
+  if (initial.registered) {
+    // Only the user (Global) layer counts: the Claude Code extension ignores workspace values.
+    state[INITIAL_MODE_KEY] = typeof initial.globalValue === "string" ? initial.globalValue : null;
+  }
+  return state;
+}
+
+/** One plain line for the editors whose own agent has no vendor setting; empty for every other editor. */
+export function hostNoteFor(appName: string | undefined): string | null {
+  if (/cursor/i.test(appName ?? "")) {
+    return "Cursor's own agent has no setting for this: Cursor documents none, so only the Cursor CLI changes. Claude Code and Codex inside Cursor follow their own lines.";
+  }
+  if (/antigravity|gemini/i.test(appName ?? "")) {
+    return "The Antigravity editor has no setting for this: Antigravity documents none, so only the Antigravity CLI changes. Claude Code and Codex inside it follow their own lines.";
+  }
+  return null;
+}
+
+function surfaceLabel(tool: string, surface: string): string {
+  if (surface !== "vscode-host") {
+    return "";
+  }
+  return tool === "claude" ? " in VS Code and Cursor" : " in VS Code";
+}
+
+/** Tools whose derived posture the engine sets or cannot set, one row per tool and surface (from the show report). */
+function postureToolRows(report: ShowReport): PostureToolRow[] {
+  const rows = report.records.filter((record) => record.control === "posture" && record.tool !== "internal");
+  const groups = [...new Set(rows.map((row) => `${row.tool}|${row.surface}`))];
+  return groups.map((group) => {
+    const [tool = "", surface = ""] = group.split("|");
+    const mine = rows.filter((row) => row.tool === tool && row.surface === surface);
+    return { label: `${report.tools[tool]?.label ?? tool}${surfaceLabel(tool, surface)}`, settable: mine.some((row) => row.state !== "not-settable"), detail: mine[0]?.detail || "", tool, surface, installed: !mine.every((row) => row.state === "tool-not-installed") };
+  }).filter((row) => row.installed).map(({ installed: _installed, ...row }) => row);
+}
+
+/** The engine's choice for one tool surface and mode, when it reported one. */
+function choiceFor(report: ShowReport, value: ApprovalValue, row: PostureToolRow): ModeChoice | undefined {
+  return report.approvals?.tools?.[value]?.find((choice) => choice.tool === row.tool && choice.surface === row.surface);
+}
+
+/** The reason a preferred mode was skipped, cut at its first colon: "Bypass permissions not enabled". */
+function fallbackWhy(choice: ModeChoice): string {
+  return (choice.reason ?? "").split(":")[0]?.trim() ?? "";
+}
+
+/** The tool's own mode label, with the fallback in brackets: "Auto (Bypass permissions not enabled)". */
+export function modeText(choice: ModeChoice): string {
+  return choice.fallback && choice.reason ? `${choice.label} (${fallbackWhy(choice)})` : choice.label;
+}
+
+function bypassNoteApplies(report: ShowReport, value: ApprovalValue, toggle: boolean | null): boolean {
+  return value === "full-auto" && toggle !== true && report.records.some((record) => record.control === "posture" && record.tool === "claude" && record.surface === "vscode-host");
+}
+
+function toolLine(row: PostureToolRow, choice: ModeChoice | undefined, value: ApprovalValue): string {
+  if (!row.settable) {
+    return `${row.label}: cannot be set (${row.detail || "not settable"})`;
+  }
+  return choice ? `${row.label}: ${modeText(choice)}` : `${row.label}: posture becomes ${POSTURE_FOR[value]}`;
+}
+
+function postureToolLines(report: ShowReport, rows: PostureToolRow[], value: ApprovalValue, noteApplies: boolean): string[] {
+  const lines = rows.map((row) => toolLine(row, choiceFor(report, value, row), value));
+  for (const row of rows) {
+    const note = row.settable ? choiceFor(report, value, row)?.note : null;
+    if (note) {
+      lines.push(`Mode note: ${row.label}: ${note}`);
+    }
+  }
+  if (noteApplies) {
+    lines.push(BYPASS_TOGGLE_NOTE);
+  }
+  return lines;
+}
+
+export function approvalsView(report: ShowReport, toggle: boolean | null = null): ApprovalsView | null {
+  const found = report.approvals;
+  if (!found || !APPROVAL_VALUES.includes(found.value)) {
+    return null;
+  }
+  const toolRows = postureToolRows(report);
+  const options = APPROVAL_VALUES.map((value): ApprovalOption => ({
+    value,
+    label: APPROVAL_LABELS[value],
+    outcome: value === "full-auto" ? `${APPROVAL_OUTCOMES[value]} ${GUARD_NOTE}` : APPROVAL_OUTCOMES[value],
+    toolLines: postureToolLines(report, toolRows, value, bypassNoteApplies(report, value, toggle)),
+    toolChoices: toolRows.map((row) => choiceFor(report, value, row) ?? null),
+    choices: (report.approvals?.tools?.[value] ?? []).filter((choice) => !report.records.filter((row) => row.control === "posture" && row.tool === choice.tool && row.surface === choice.surface).every((row) => row.state === "tool-not-installed") || !report.records.some((row) => row.control === "posture" && row.tool === choice.tool && row.surface === choice.surface)),
+    toolRows,
+    weakens: value !== "manual",
+  }));
+  return {
+    value: found.value,
+    requested: found.requested,
+    fallback: found.source === "fallback",
+    reason: found.reason,
+    text: found.text,
+    hostToolsMatch: found.host_tools_match,
+    derivedPosture: found.derived_posture,
+    guardMissing: found.requested === "full-auto" && found.value === "auto" && found.reason === "no-guard",
+    mismatches: found.mismatches ?? [],
+    hostNote: null,
+    applied: null,
+    options,
+  };
+}
+
+/** The confirmation shown before a weaker mode is written: every stop, every tool that cannot be set, the residual risk. */
+export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue): string {
+  const option = view.options.find((item) => item.value === value);
+  const parts = [`Nexus-Hub will set the approval mode to ${APPROVAL_LABELS[value]}.`, option?.outcome ?? "", "", "Still stops:", ...APPROVAL_STOPS.map((line) => `  - ${line}`)];
+  const unsettable = (option?.toolLines ?? []).filter((line) => line.includes("cannot be set"));
+  if (unsettable.length > 0) {
+    parts.push("", "Tools whose posture cannot be set:", ...unsettable.map((line) => `  - ${line}`));
+  }
+  const notes = (option?.toolLines ?? []).filter((line) => line.startsWith("Note: ") || line.startsWith("Mode note: "));
+  if (notes.length > 0) {
+    parts.push("", ...notes);
+  }
+  parts.push("", "What this does not prevent: a process running as you, on a host without the guard or outside its reach, can forge run state.", "A session that is already running keeps its current mode.");
+  return parts.join("\n");
+}
+
+const PROS_CONS: Record<ApprovalValue, { pros: string[]; cons: string[] }> = {
+  manual: { pros: ["You approve every action.", "Safest for unfamiliar work."], cons: ["Many prompts; runs pause until you answer."] },
+  auto: { pros: ["Few prompts; routine work runs on its own.", "Risky actions still ask."], cons: ["The tool decides what counts as risky."] },
+  "full-auto": { pros: ["No prompts; runs can finish unattended.", "Fixed limits still stop a run."], cons: ["Any command can run without asking."] },
+};
+const CODEX_FULL_ACCESS_CON = "Codex runs without its sandbox (Full access).";
+const FOOTER = "Applies to new conversations. Open ones keep their mode.";
+const RESIDUAL_RISK = "Not prevented: a process running as you, on a host without the guard or outside its reach, can forge run state.";
+const TOOL_NAMES: Record<string, string> = {
+  "claude|cli": "Claude Code CLI",
+  "claude|vscode-host": "Claude Code in VS Code and Cursor",
+  "codex|cli": "Codex CLI",
+  "cursor-cli|cli": "Cursor CLI",
+  "antigravity-cli|cli": "Antigravity CLI",
+};
+
+export interface ConfirmRow {
+  name: string;
+  mode: string;
+  /** True when the mode shown is already a fallback: the preferred one is struck in the backup cell. */
+  fallback: boolean;
+  backup: string;
+  needs?: string;
+}
+
+/** What a fallback still needs, in a few words: the part after the colon when short, else the part before it. */
+function needsText(reason: string): string {
+  const [head = "", ...rest] = reason.split(": ");
+  const tail = rest.join(": ").replace(/ in the editor first$/, "").trim();
+  return tail && tail.length <= 60 ? tail : head.trim();
+}
+
+function rowName(label: string, tool: string, surface: string): string {
+  return TOOL_NAMES[`${tool}|${surface}`] ?? label;
+}
+
+/** The Backup cell: the struck preferred mode after a fallback, else the engine's own next step in the chain. */
+function backupLabel(choice: ModeChoice): string {
+  return choice.fallback ? choice.preferred_label : choice.backup_label ?? "-";
+}
+
+/** The compact in-panel confirmation: a label, pros and cons, a Tool / Mode / Backup table, and the rest collapsed. */
+export function approvalsConfirmView(view: ApprovalsView, value: ApprovalValue, fileLines: string[]): Omit<ConfirmView, "id"> {
+  const option = view.options.find((item) => item.value === value);
+  const labels = new Map((option?.toolRows ?? []).map((row) => [`${row.tool}|${row.surface}`, row.label]));
+  const choices = option?.choices ?? [];
+  const rows: ConfirmRow[] = choices.map((choice) => ({
+    name: rowName(labels.get(`${choice.tool}|${choice.surface}`) ?? choice.tool, choice.tool, choice.surface),
+    mode: choice.label,
+    fallback: choice.fallback,
+    backup: backupLabel(choice),
+    ...(choice.fallback && choice.reason ? { needs: needsText(choice.reason) } : {}),
+  }));
+  if (choices.length === 0) {
+    rows.push(...(option?.toolRows ?? []).filter((row) => row.settable).map((row) => ({ name: row.label, mode: POSTURE_FOR[value], fallback: false, backup: "-" })));
+  }
+  const manual = (option?.toolRows ?? []).filter((row) => !row.settable);
+  const codexFull = choices.some((choice) => choice.tool === "codex" && choice.effective === "full-auto" && !choice.fallback);
+  const why = [
+    ...choices.filter((choice) => choice.fallback && choice.reason).map((choice) => `${rowName(labels.get(`${choice.tool}|${choice.surface}`) ?? choice.tool, choice.tool, choice.surface)}: ${choice.reason}`),
+    ...manual.map((row) => `${row.label}: ${row.detail || "not settable"}`),
+  ];
+  return {
+    title: `Switch to ${APPROVAL_LABELS[value]}`,
+    summary: APPROVAL_OUTCOMES[value],
+    confirmLabel: "Apply",
+    pros: PROS_CONS[value].pros,
+    cons: [...PROS_CONS[value].cons, ...(value === "full-auto" && codexFull ? [CODEX_FULL_ACCESS_CON] : [])],
+    rows,
+    manual: manual.map((row) => row.label),
+    why,
+    footer: FOOTER,
+    sections: [
+      { label: "Still stops", lines: [...APPROVAL_STOPS, RESIDUAL_RISK] },
+      { label: "Files and keys", lines: fileLines },
+    ],
+  };
 }
 
 export interface PreferencesSummary {
@@ -525,5 +839,6 @@ export function buildModel(input: BuildInput): ViewModel {
     busy: false,
   };
   model.preferences = summarizePreferences(model);
+  model.approvals = approvalsView(report, bypassToggleState(inspect));
   return model;
 }

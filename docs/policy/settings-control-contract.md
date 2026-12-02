@@ -82,6 +82,15 @@ Observed in a scratch home against Claude Code 2.1.283 and Codex 0.136.0, record
 - **A real file is read.** With `CLAUDE_CONFIG_DIR`, `HOME`, and `USERPROFILE` all in a scratch home, Claude Code still loaded the user's `~/.claude/CLAUDE.md` as memory; `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` stopped it. A probe that needs the model to answer from its own instructions must set that variable.
 - **Budget flag.** `--max-budget-usd 0.10` stopped a request only after it cost USD 0.1245, so a budget flag is not a per-request ceiling; the harness keeps its own running tally.
 
+## Approvals (v4.15.10)
+
+`approvals` (`manual`, `auto`, `full-auto`) is the one switch for run approvals; its table and limits live in [`approval-modes.md`](approval-modes.md). It is handled beside the vendor catalog, not as a catalog row: `nexus-hub settings set approvals <mode>` seals the mode through `scripts/approval_mode.py` (`~/.nexus-hub/approvals.json`), then runs a normal `posture` set for the derived value (`manual` to `ask`, `auto` to `auto`, `full-auto` to `full-auto`) under the same confirmation, so each write keeps one owner. Each tool surface labeled in the catalog (`mode_labels`) gets its own mode: `scripts/lib/settings_control/modes.py` walks the catalog `mode_fallbacks` chain and picks the first mode that managed files, settings files, the editor toggle (passed with `--editor-state`) and the configured model do not rule out, and every set and `show` reports the chosen mode, the preferred one and the reason. A write the vendor documents but Nexus-Hub has not observed carries `admission_basis: "vendor-documented"` instead of a Proof Record (decided 2026-11-29); each such value is listed in `documented_values` with its source. `show --json` carries an `approvals` object (effective value, reason, whether host tools match).
+
+- A weaker value (`manual` < `auto` < `full-auto`) needs a person: an interactive terminal `yes` or a panel confirmation for that exact change. It is refused in an agent session and when `NEXUS_RUNNER_LAUNCH=1`. A stricter value needs nobody.
+- A derived posture that is Not-Settable for an installed tool is reported per tool and the set exits 1; the sealed mode stays written.
+- A later direct `settings set posture` is allowed: `show` reports the mismatch and the mode is not rewritten. The checker follows the mode table, so a host in full access does not make `manual` automatic.
+- Not covered here: the Windows owner check on the panel token file (the token still fits one nonce, one exact change and 30 seconds; the guard hook blocks an agent write to it) and a vendor-style Proof Record. The fresh-session proof is task T035 of the plan and needs a person on a live host.
+
 ## Not-Settable cells
 
 Each reason lives in the catalog and shows in `nexus-hub settings explain`. A cell moves to a control only after a Proof Record is added and the validator passes.

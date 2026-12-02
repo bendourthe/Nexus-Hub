@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EditorLayers } from "../src/editorWrites";
-import type { ExplainData, ShowReport } from "../src/types";
+import type { ApprovalsReport, ExplainData, ShowReport } from "../src/types";
 
 /**
  * Engine output captured with the real `report` and `explain_data` code on a scratch home
@@ -18,6 +18,11 @@ export const CONTROLS = ["effort", "model", "posture", "attribution", "git_guard
 
 export function showReport(): ShowReport {
   return load<ShowReport>("show.json");
+}
+
+/** The `approvals` object of `settings show --json`, captured from the real engine (sealed auto; absent file). */
+export function approvalsReport(kind: "auto" | "fallback" = "auto"): ApprovalsReport {
+  return load<ApprovalsReport>(`approvals-${kind}.json`);
 }
 
 export function explains(): Record<string, ExplainData> {

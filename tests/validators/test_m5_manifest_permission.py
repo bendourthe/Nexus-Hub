@@ -117,7 +117,7 @@ def _v415_args(case, *, session=SESSION, paths=None):
 def _v415_render(case, capsys, *, session=SESSION, paths=None, flags=()):
     fx = case[0]
     fx.capture(session, "fixture prior v415 output decision", at=0.0)
-    code, out, err = _cli(capsys, "record", "render", "--action", "permit-outputs",
+    code, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "permit-outputs",
                           *_v415_args(case, session=session, paths=paths), *flags)
     assert code == 0, out + err
     return out.splitlines()[0]
@@ -208,7 +208,7 @@ def _v415_ci_args(case, *, session=SESSION):
 def _v415_ci_grant(v415_ci_case):
     case, run, _probe = v415_ci_case
     case[0].capture(SESSION, "fixture separate CI reservation decision", at=0.0)
-    rendered = run("record", "render", "--action", "correct-ci-read", *_v415_ci_args(case))
+    rendered = run("record", "render", "--code-line", "--action", "correct-ci-read", *_v415_ci_args(case))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     case[0].capture(SESSION, rendered.stdout.splitlines()[0])
     granted = run("record", "correct-ci-read", *_v415_ci_args(case))
@@ -326,7 +326,7 @@ def test_v415_outputs_hidden_prewrite_refuses_new_render_and_consume(v415_output
     target.write_text("unreviewed hidden original-scope prewrite\n", encoding="utf-8")
     assert not _git(root, "status", "--porcelain")
     flags, content, before = _git(root, "ls-files", "-v", "--", "MANIFEST.sha256"), target.read_bytes(), path.read_bytes()
-    rendered, out, err = _cli(capsys, "record", "render", "--action", "permit-outputs", *_v415_args(v415_outputs_case))
+    rendered, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "permit-outputs", *_v415_args(v415_outputs_case))
     if rendered == 0:
         fx.capture(SESSION, out.splitlines()[0])  # Real capture even on the pre-fix vulnerable path.
     consumed, consumed_out, consumed_err = _cli(capsys, "record", "permit-outputs", *_v415_args(v415_outputs_case))
@@ -347,14 +347,14 @@ def test_v415_ci_controller_hidden_prewrite_refuses_new_grant(v415_ci_case, flag
     fx.commit("fixture track controller profile before capture")
     fx.publish("develop")
     fx.capture(SESSION, "fixture new read correction decision", at=0.0)
-    rendered = run("record", "render", "--action", "correct-ci-read", *_v415_ci_args(case))
+    rendered = run("record", "render", "--code-line", "--action", "correct-ci-read", *_v415_ci_args(case))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     fx.capture(SESSION, rendered.stdout.splitlines()[0])
     _git(fx.work, "update-index", flag, "--", rel)
     target.write_text("unreviewed hidden controller profile prewrite\n", encoding="utf-8")
     assert not _git(fx.work, "status", "--porcelain")
     flags, content, before = _git(fx.work, "ls-files", "-v", "--", rel), target.read_bytes(), case[4].read_bytes()
-    rendered = run("record", "render", "--action", "correct-ci-read", *_v415_ci_args(case))
+    rendered = run("record", "render", "--code-line", "--action", "correct-ci-read", *_v415_ci_args(case))
     if rendered.returncode == 0:
         fx.capture(SESSION, rendered.stdout.splitlines()[0])
     consumed = run("record", "correct-ci-read", *_v415_ci_args(case))
@@ -411,7 +411,7 @@ def test_v415_ci_capture_freshness_and_compiled_identity_refuse(v415_ci_case, ch
     case, run, _probe = v415_ci_case
     fx = case[0]
     fx.capture(SESSION, "fixture fresh read reservation decision", at=0.0)
-    rendered = run("record", "render", "--action", "correct-ci-read", *_v415_ci_args(case))
+    rendered = run("record", "render", "--code-line", "--action", "correct-ci-read", *_v415_ci_args(case))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     if change != "missing":
         fx.capture("foreign-session" if change == "foreign" else SESSION, rendered.stdout.splitlines()[0])
@@ -440,7 +440,7 @@ def test_v415_ci_capture_freshness_and_compiled_identity_refuse(v415_ci_case, ch
 def test_v415_ci_captured_append_cannot_hide_or_expand_transition(v415_ci_case, hide):
     case, run, probe = v415_ci_case
     case[0].capture(SESSION, "fixture private writer injection control", at=0.0)
-    rendered = run("record", "render", "--action", "correct-ci-read", *_v415_ci_args(case))
+    rendered = run("record", "render", "--code-line", "--action", "correct-ci-read", *_v415_ci_args(case))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     case[0].capture(SESSION, rendered.stdout.splitlines()[0])
     before = case[4].read_bytes()
@@ -500,7 +500,7 @@ def test_v415_ci_history_survives_native_resume_without_reopening_capture(v415_c
     session = "v415-ci-native-continued-owner"
     case[0].capture(session, "fixture native read correction continuation", at=0.0)
     args = ["--minor", "v4.15", "--session", session, "--repo", str(case[0].work)]
-    rendered = run("record", "render", "--action", "resume", *args)
+    rendered = run("record", "render", "--code-line", "--action", "resume", *args)
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     case[0].capture(session, rendered.stdout.splitlines()[0])
     resumed = run("record", "resume", *args)
@@ -705,7 +705,7 @@ def test_v415_started_retry_preserves_large_original_coordinator_membership(v415
     # Use the public CLI for both the captured grant and the later normal retry.
     args = _v415_args(v415_outputs_case)
     fx.capture(SESSION, "fixture large original coordinator scope", at=0.0)
-    rendered = fx.run("record", "render", "--action", "permit-outputs", *args)
+    rendered = fx.run("record", "render", "--code-line", "--action", "permit-outputs", *args)
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     fx.capture(SESSION, rendered.stdout.splitlines()[0])
     granted = fx.run("record", "permit-outputs", *args)
@@ -738,7 +738,7 @@ def test_v415_output_permission_refuses_reparse_ancestor_without_touching_outsid
         assert linked.returncode == 0, linked.stdout + linked.stderr
     else:
         alias.symlink_to(outside, target_is_directory=True)
-    code, out, err = _cli(capsys, "record", "render", "--action", "permit-outputs",
+    code, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "permit-outputs",
                           *_v415_args(v415_outputs_case, paths=["docs/handbooks/completion.html"]))
     assert code != 0 and "implementation-path-alias" in out + err
     assert content.read_bytes() == before_content and path.read_bytes() == before_record
@@ -895,7 +895,7 @@ def test_v415_permission_bootstrap_preserves_approval_block_and_refuses_other_bl
         granted["blockers"].append(blocker)
         path.write_text(json.dumps(granted), encoding="utf-8")
         before = path.read_bytes()
-        code, _out, _err = _cli(capsys, "record", "render", "--action", "permit-outputs",
+        code, _out, _err = _cli(capsys, "record", "render", "--code-line", "--action", "permit-outputs",
                                 *_v415_args(v415_outputs_case, paths=["docs/handbooks/completion.html"]))
         assert code == ck.EXIT_BLOCKED and path.read_bytes() == before
         granted["blockers"].pop()
@@ -936,7 +936,7 @@ def test_v415_output_permission_rechecks_other_registered_worker_conflicts(v415_
     record["approvals_hmac"] = ck._sign(record, ck._secret(create=False) or b"")
     path.write_text(json.dumps(record), encoding="utf-8")
     before = path.read_bytes()
-    code, out, err = _cli(capsys, "record", "render", "--action", "permit-outputs", *_v415_args(v415_outputs_case))
+    code, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "permit-outputs", *_v415_args(v415_outputs_case))
     assert code != 0 and "active-conflict" in out + err
     assert path.read_bytes() == before
     assert cm._worker_context(ck, fx.rctx(), record, other, ck.Budget(60), canonical_merged=False)[1] == "met"
@@ -948,7 +948,7 @@ def test_v415_permission_survives_native_resume_handoff_and_capture_retention(v4
     preserved = copy.deepcopy(_member(granted, version)[V415_FIELD])
     session = "v415-permission-resumed-owner"
     fx.capture(session, "fixture native continuation request", at=0.0)
-    code, out, err = _cli(capsys, "record", "render", "--action", "resume", "--minor", "v4.15",
+    code, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "resume", "--minor", "v4.15",
                           "--session", session, "--repo", str(fx.work))
     assert code == 0, out + err
     fx.capture(session, out.splitlines()[0])
@@ -987,7 +987,7 @@ def test_v415_permission_public_cli_from_isolated_installed_helpers(v415_outputs
                               cwd=fx.work, env=fx.env, capture_output=True, text=True, timeout=45, check=False)
     before = path.read_bytes()
     fx.capture(SESSION, "fixture installed helper decision", at=0.0)
-    rendered = public("record", "render", "--action", "permit-outputs")
+    rendered = public("record", "render", "--code-line", "--action", "permit-outputs")
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     refused = public("record", "permit-outputs")
     assert refused.returncode != 0 and path.read_bytes() == before
@@ -1056,7 +1056,7 @@ def permit_case(tmp_path, monkeypatch, minor_git_seed):
 def _render(case, capsys, session=SESSION):
     fx, _worker, _base = case
     fx.capture(session, "fixture prior host prompt", at=0.0)
-    code, out, err = _cli(capsys, "record", "render", "--action", "permit-manifest", *_args(fx, session))
+    code, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "permit-manifest", *_args(fx, session))
     assert code == 0, out + err
     return out.splitlines()[0]
 
@@ -1167,11 +1167,11 @@ def test_original_scope_refuses_dirty_and_committed_manifest_before_capture(perm
     fx, worker, _base = permit_case
     before = fx.record()
     (worker / PATH).write_text("already unclaimed\n", encoding="utf-8")
-    code, _out, _err = _cli(capsys, "record", "render", "--action", "permit-manifest", *_args(fx))
+    code, _out, _err = _cli(capsys, "record", "render", "--code-line", "--action", "permit-manifest", *_args(fx))
     assert code != 0 and fx.record() == before
     _git(worker, "add", PATH)
     _git(worker, "commit", "-q", "-m", "unclaimed disposable manifest")
-    code, _out, _err = _cli(capsys, "record", "render", "--action", "permit-manifest", *_args(fx))
+    code, _out, _err = _cli(capsys, "record", "render", "--code-line", "--action", "permit-manifest", *_args(fx))
     assert code != 0 and fx.record() == before
 
 
@@ -1271,7 +1271,7 @@ def test_permission_survives_later_resume_and_capture_retention(permit_case, cap
     preserved = approval_binding.canonical(_member(granted)[FIELD])
     new_session = "fixture-resumed-session"
     fx.capture(new_session, "fixture prior resume request", at=0.0)
-    code, out, err = _cli(capsys, "record", "render", "--action", "resume", "--minor", MINOR,
+    code, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "resume", "--minor", MINOR,
                           "--session", new_session, "--repo", str(fx.work))
     assert code == 0, out + err
     fx.capture(new_session, out.splitlines()[0])
@@ -1376,7 +1376,7 @@ def test_parser_overrides_and_unpatched_production_descriptor_refuse(permit_case
     # The existing isolated CLI launcher imports the production descriptor in a
     # fresh interpreter. The in-process fixture override cannot authorize it.
     fx.capture(SESSION, "fixture production-scope refusal request", at=0.0)
-    refused = fx.run("record", "render", "--action", "permit-manifest", *_args(fx))
+    refused = fx.run("record", "render", "--code-line", "--action", "permit-manifest", *_args(fx))
     assert refused.returncode == ck.EXIT_MALFORMED
     assert "manifest-permission-outside-reviewed-member" in refused.stdout + refused.stderr
     assert fx.record_path().read_bytes() == before

@@ -1,0 +1,213 @@
+{
+  "value": "manual",
+  "requested": null,
+  "source": "fallback",
+  "reason": "absent",
+  "label": "Manual",
+  "derived_posture": "ask",
+  "host_tools_match": false,
+  "text": "Manual (absent)",
+  "tools": {
+    "manual": [
+      {
+        "tool": "claude",
+        "surface": "cli",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Manual",
+        "preferred_label": "Manual",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": null,
+        "backup_label": null
+      },
+      {
+        "tool": "claude",
+        "surface": "vscode-host",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Manual",
+        "preferred_label": "Manual",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": null,
+        "backup_label": null
+      },
+      {
+        "tool": "codex",
+        "surface": "cli",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Ask for approval",
+        "preferred_label": "Ask for approval",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": null,
+        "backup_label": null
+      },
+      {
+        "tool": "cursor-cli",
+        "surface": "cli",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Allowlist",
+        "preferred_label": "Allowlist",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": null,
+        "backup_label": null
+      },
+      {
+        "tool": "antigravity-cli",
+        "surface": "cli",
+        "requested": "ask",
+        "effective": "ask",
+        "label": "Request Review",
+        "preferred_label": "Request Review",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": null,
+        "backup_label": null
+      }
+    ],
+    "auto": [
+      {
+        "tool": "claude",
+        "surface": "cli",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Auto",
+        "preferred_label": "Auto",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": "accept-edits",
+        "backup_label": "Edit automatically"
+      },
+      {
+        "tool": "claude",
+        "surface": "vscode-host",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Auto",
+        "preferred_label": "Auto",
+        "fallback": false,
+        "reason": null,
+        "note": "VS Code starts from the mode you last picked in the conversation indicator if you changed it, then from the Claude Code default Auto",
+        "backup": "accept-edits",
+        "backup_label": "Edit automatically"
+      },
+      {
+        "tool": "codex",
+        "surface": "cli",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Approve for me",
+        "preferred_label": "Approve for me",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": "accept-edits",
+        "backup_label": "Ask for approval"
+      },
+      {
+        "tool": "cursor-cli",
+        "surface": "cli",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Auto-review",
+        "preferred_label": "Auto-review",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": null,
+        "backup_label": null
+      },
+      {
+        "tool": "antigravity-cli",
+        "surface": "cli",
+        "requested": "auto",
+        "effective": "auto",
+        "label": "Auto",
+        "preferred_label": "Auto",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": null,
+        "backup_label": null
+      }
+    ],
+    "full-auto": [
+      {
+        "tool": "claude",
+        "surface": "cli",
+        "requested": "full-auto",
+        "effective": "full-auto",
+        "label": "Bypass permissions",
+        "preferred_label": "Bypass permissions",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": "auto",
+        "backup_label": "Auto"
+      },
+      {
+        "tool": "claude",
+        "surface": "vscode-host",
+        "requested": "full-auto",
+        "effective": "auto",
+        "label": "Auto",
+        "preferred_label": "Bypass permissions",
+        "fallback": true,
+        "reason": "Bypass permissions not enabled: turn on \"Allow dangerously skip permissions\" in the editor first",
+        "note": "VS Code starts from the mode you last picked in the conversation indicator if you changed it, then from the Claude Code default Auto",
+        "backup": "accept-edits",
+        "backup_label": "Edit automatically"
+      },
+      {
+        "tool": "codex",
+        "surface": "cli",
+        "requested": "full-auto",
+        "effective": "full-auto",
+        "label": "Full access",
+        "preferred_label": "Full access",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": "auto",
+        "backup_label": "Approve for me"
+      },
+      {
+        "tool": "cursor-cli",
+        "surface": "cli",
+        "requested": "full-auto",
+        "effective": "full-auto",
+        "label": "Run Everything",
+        "preferred_label": "Run Everything",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": "auto",
+        "backup_label": "Auto-review"
+      },
+      {
+        "tool": "antigravity-cli",
+        "surface": "cli",
+        "requested": "full-auto",
+        "effective": "full-auto",
+        "label": "Always Proceed",
+        "preferred_label": "Always Proceed",
+        "fallback": false,
+        "reason": null,
+        "note": null,
+        "backup": "auto",
+        "backup_label": "Auto"
+      }
+    ]
+  }
+}

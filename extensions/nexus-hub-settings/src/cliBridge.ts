@@ -217,6 +217,16 @@ export interface ActionSpec {
   project?: string;
   /** Present only after a person confirmed a safety-weakening change. */
   token?: TokenSpec;
+  /** Editor settings the panel read; the engine cannot read VS Code settings. */
+  editorState?: EditorState;
+}
+
+/** Setting key to boolean or short text, for `--editor-state`. */
+/** `null` means the key is unset; a key that is absent is unknown. */
+export type EditorState = Record<string, boolean | string | null>;
+
+function editorStateArg(state: EditorState | undefined): string[] {
+  return state && Object.keys(state).length > 0 ? [`--editor-state=${JSON.stringify(state)}`] : [];
 }
 
 function checkControl(control: string): void {
@@ -246,7 +256,7 @@ function projectArg(project: string | undefined): string[] {
 export function buildArgs(spec: ActionSpec): string[] {
   checkControl(spec.control);
   checkTool(spec.tool);
-  const tail = [...(spec.dryRun ? ["--dry-run"] : []), "--json", ...projectArg(spec.project)];
+  const tail = [...(spec.dryRun ? ["--dry-run"] : []), "--json", ...projectArg(spec.project), ...(spec.action === "set" ? editorStateArg(spec.editorState) : [])];
   if (spec.action === "set") {
     checkValue(spec.value ?? "");
     return ["settings", "set", spec.control, spec.value as string, ...(spec.tool ? ["--tool", spec.tool] : []), ...tail];
@@ -418,9 +428,9 @@ export class CliBridge {
     return this.parse<T>(result, valid);
   }
 
-  show(project?: string): Promise<ShowReport> {
+  show(project?: string, editorState?: EditorState): Promise<ShowReport> {
     const isReport = (d: unknown): boolean => isRecord(d) && d.schema_version === 1 && Array.isArray(d.records) && isRecord(d.tools);
-    return this.readOnly<ShowReport>(["settings", "show", "--json", ...projectArg(project)], isReport).then(report => ({
+    return this.readOnly<ShowReport>(["settings", "show", "--json", ...projectArg(project), ...editorStateArg(editorState)], isReport).then(report => ({
       ...report,
       records: report.records.map(row => {
         // Older installed engines return a verified file value and then override its state when
@@ -473,7 +483,7 @@ export class CliBridge {
   }
 
   /** Record one VS Code setting the panel just wrote, so `reset` can restore it. */
-  async recordEditorWrite(payload: { write: string; previous: { present: boolean; value?: unknown }; new: unknown; profile?: string }): Promise<void> {
+  async recordEditorWrite(payload: { write: string; previous: { present: boolean; value?: unknown }; new: unknown; removed?: boolean; profile?: string }): Promise<void> {
     const result = await this.run(["settings", "record-editor-write", JSON.stringify(payload), "--json"]);
     if (result.exitCode !== EXIT.OK) {
       throw new BridgeError("exit", `recording the editor write failed: ${result.stderr.trim() || `exit ${result.exitCode}`}`, result.command, "Nothing was kept: the panel restores the previous VS Code value.");

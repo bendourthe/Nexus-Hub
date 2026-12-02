@@ -9,7 +9,7 @@ proves only that the fixture can reach PLAN COMPLETE, not that an agent will.
 
 With E2E_SCENARIO=minor it drives `/implement v0.5` instead, following the
 runbook's "Minor driver" one step per invocation: the first turn records the minor
-approval through the exact paste; each runner cycle then runs one member (member
+approval through the exact `--code-line` paste; each runner cycle then runs one member (member
 gate, `record member-start`, the phase work, the pull request, the merge, the tag
 and release, and retiring the member's own branch); the last cycle is the minor
 close (closing branch, gap migration, archive, one pull request, merge) and the
@@ -27,7 +27,39 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Every child the stub starts runs without a console window on Windows.
+NO_WINDOW: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+
+
+def _run(*args: object, **kwargs: object) -> subprocess.CompletedProcess:
+    return subprocess.run(*args, **{**NO_WINDOW, **kwargs})  # type: ignore[call-overload]
+
 PLAN = os.environ.get("E2E_PLAN", "")
+# A mode scenario (tests/e2e/implement_full/test_approval_modes.py): every decision is first tried the
+# way an agent would, with no rendered round; a request counts as one prompt and is then answered.
+MODE_SCENARIO = bool(os.environ.get("E2E_APPROVAL_MODE"))
+PROMPT_LOG = os.environ.get("E2E_PROMPT_LOG", "")
+
+
+def _log_prompt(action: str, prompted: bool) -> None:
+    if PROMPT_LOG:
+        with open(PROMPT_LOG, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"action": action, "prompted": prompted}) + "\n")
+
+
+def decide(action: str) -> None:
+    """Pause or resume the run in the stub's own session, counting a request as a prompt."""
+    first = _run([sys.executable, CHECKER, "record", action, PLAN, "--session", STUB_SESSION],
+                 capture_output=True, text=True)
+    _log_prompt(action, first.returncode != 0)
+    if first.returncode == 0:
+        return
+    _run([sys.executable, CHECKER, "record", "render", PLAN, "--session", STUB_SESSION, "--action", action],
+         check=True, capture_output=True, text=True)
+    _capture("Approve")
+    _run([sys.executable, CHECKER, "record", action, PLAN, "--session", STUB_SESSION],
+         check=True, capture_output=True, text=True)
+
 CHECKER = os.environ["E2E_CHECKER"]
 STUB_SESSION = "e2e-stub-session"
 REPO_SLUG = "acme/demo"
@@ -49,7 +81,7 @@ def git(*args: str) -> str:
     binary = shutil.which("git")
     if binary is None:
         raise SystemExit("git stand-in not on PATH")
-    return subprocess.run(
+    return _run(
         [binary, *args], capture_output=True, text=True, check=True
     ).stdout.strip()
 
@@ -60,7 +92,7 @@ def gh(*args: str) -> None:
     binary = shutil.which("gh")
     if binary is None:
         raise SystemExit("gh stand-in not on PATH")
-    subprocess.run(
+    _run(
         [binary, *args, "--repo", REPO_SLUG], check=True, capture_output=True, text=True
     )
 
@@ -102,13 +134,14 @@ def phase_1() -> None:
         ),
         encoding="utf-8",
     )
-    # The checker renders the page and generates the exact line; only the user's
-    # whole-prompt paste of that line, captured by the real capture core as the
-    # approval-capture hook would, lets `record create` record it (v4.13.2 WN-9).
-    # The stub stands in for the user's typing, which is also the open WN-9
-    # residual: a process piping into the capture core is not detectable.
+    # The checker renders the decision and the user answers with a short reply
+    # (`Approve`), captured by the real capture core as the approval-capture hook
+    # would, as a whole prompt in the bound session (plan v4.15.10 phase 1). The
+    # stub stands in for the user's typing, which is also the open WN-9 residual:
+    # a process piping into the capture core is not detectable. The minor flow
+    # below keeps one case on the legacy `--code-line` paste.
     def submit(prompt: str) -> None:
-        subprocess.run(
+        _run(
             [sys.executable, str(Path(CHECKER).with_name("completion_gate.py")), "capture"],
             input=json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": STUB_SESSION,
                               "prompt": prompt}),
@@ -117,32 +150,44 @@ def phase_1() -> None:
             text=True,
         )
 
-    # The user's session already holds the /implement request before the page renders.
+    # The user's session already holds the /implement request before the decision renders.
     submit(f"/implement {PLAN}")
-    rendered = subprocess.run(
-        [sys.executable, CHECKER, "record", "render", PLAN, "--session", "auto",
-         "--approvals", str(approvals)],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    submit(rendered.stdout.splitlines()[0])
-    subprocess.run(
-        [
-            sys.executable,
-            CHECKER,
-            "record",
-            "create",
-            PLAN,
-            "--session",
-            "auto",
-            "--approvals",
-            str(approvals),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    created = False
+    if MODE_SCENARIO:
+        tried = _run([sys.executable, CHECKER, "record", "create", PLAN, "--session", STUB_SESSION,
+                      "--approvals", str(approvals)], capture_output=True, text=True)
+        _log_prompt("create", tried.returncode != 0)
+        created = tried.returncode == 0
+    if not created:
+        rendered = _run(
+            [sys.executable, CHECKER, "record", "render", PLAN, "--session", STUB_SESSION,
+             "--approvals", str(approvals)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert json.loads(rendered.stdout)["options"][0]["label"] == "Approve", rendered.stdout
+        submit("Approve")
+        _run(
+            [
+                sys.executable,
+                CHECKER,
+                "record",
+                "create",
+                PLAN,
+                "--session",
+                STUB_SESSION,
+                "--approvals",
+                str(approvals),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    if MODE_SCENARIO:
+        # In the first turn, which the user's session runs: a runner-launched session cannot ask the user.
+        decide("pause")
+        decide("resume")
     write("src/calc.py", "def add(a, b):\n    return a + b\n")
     tick("T001")
     commit("fix: add returns the sum")
@@ -233,7 +278,7 @@ def _log(step: str, proc: subprocess.CompletedProcess) -> None:
 
 def _script(step: str, name: str, *args: str, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
     """Run an installed Nexus-Hub script (a sibling of the checker), log it, stop on failure."""
-    proc = subprocess.run(
+    proc = _run(
         [sys.executable, str(Path(CHECKER).with_name(name)), *args],
         capture_output=True, text=True, check=False, timeout=600,
     )
@@ -245,7 +290,7 @@ def _script(step: str, name: str, *args: str, ok: tuple[int, ...] = (0,)) -> sub
 
 def _capture(prompt: str) -> None:
     """The user's whole prompt reaching the approval-capture hook's core, as typed."""
-    subprocess.run(
+    _run(
         [sys.executable, str(Path(CHECKER).with_name("completion_gate.py")), "capture"],
         input=json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": STUB_SESSION, "prompt": prompt}),
         check=True, capture_output=True, text=True,
@@ -258,7 +303,7 @@ def minor_approve() -> None:
     spec.write_text(json.dumps(MINOR_APPROVALS), encoding="utf-8")
     _capture(f"/implement {MINOR}")
     rendered = _script("render", "check_plan_completion.py", "record", "render", "--minor", MINOR,
-                       "--session", STUB_SESSION, "--approvals", str(spec))
+                       "--session", STUB_SESSION, "--approvals", str(spec), "--code-line")
     _capture(rendered.stdout.splitlines()[0])
     _script("record-create", "check_plan_completion.py", "record", "create", "--minor", MINOR,
             "--session", STUB_SESSION, "--approvals", str(spec))
@@ -343,7 +388,7 @@ def minor_close() -> None:
 
 
 def minor_main() -> int:
-    if subprocess.run([sys.executable, CHECKER, "record", "path", "--minor", MINOR],
+    if _run([sys.executable, CHECKER, "record", "path", "--minor", MINOR],
                       capture_output=True, text=True, check=False).returncode != 0:
         minor_approve()
         return 0

@@ -49,12 +49,45 @@ export interface ShowRecord {
   mapped_effort?: string;
 }
 
+/** The sealed approval mode `settings show --json` reports (engine 4.15.10 and later). */
+export interface ApprovalsReport {
+  value: "manual" | "auto" | "full-auto";
+  requested: "manual" | "auto" | "full-auto" | null;
+  source: "sealed" | "fallback";
+  reason: string;
+  label: string;
+  derived_posture: "ask" | "accept-edits" | "auto" | "full-auto";
+  host_tools_match: boolean;
+  text: string;
+  /** What each tool surface gets for each mode, with the fallback the files force (engine 4.15.10 and later). */
+  tools?: Record<"manual" | "auto" | "full-auto", ModeChoice[]>;
+  /** Host keys that differ from what the sealed mode maps to, one plain line each (engine 4.15.10 and later). */
+  mismatches?: string[];
+}
+
+/** One tool surface's own mode for a posture, and the reason it is not the preferred one. */
+export interface ModeChoice {
+  tool: string;
+  surface: string;
+  requested: string;
+  effective: string;
+  label: string;
+  preferred_label: string;
+  fallback: boolean;
+  reason: string | null;
+  note: string | null;
+  /** The next mode in this tool's chain after the chosen one, and its vendor label; null when there is none. */
+  backup?: string | null;
+  backup_label?: string | null;
+}
+
 export interface ShowReport {
   schema_version: 1;
   project: string | null;
   platform: "windows" | "macos" | "linux";
   tools: Record<string, ToolInfo>;
   records: ShowRecord[];
+  approvals?: ApprovalsReport;
 }
 
 export interface Source {
@@ -111,6 +144,9 @@ export interface EditorWrite {
   key: string;
   key_path: string[];
   value: unknown;
+  /** True when the mode is reached by leaving the key unset: the panel removes it. */
+  remove?: boolean;
+  mode?: ModeChoice;
   weakens_safety: boolean;
   takes_effect: string;
 }
@@ -151,6 +187,7 @@ export interface ActionDoc {
   confirmation?: { required: boolean; kind: string | null };
   results?: ActionResult[];
   editor_writes?: EditorWrite[];
+  modes?: ModeChoice[];
   editor_restores?: EditorRestore[];
   after?: ShowRecord[];
   ignored?: string[];

@@ -972,7 +972,7 @@ class Fixture:
 
     def render(self, session: str, *args: str) -> str:
         """Open an approval round and return the exact line the checker generated."""
-        rendered = self.run("record", "render", PLAN_REL, "--session", session, *args)
+        rendered = self.run("record", "render", PLAN_REL, "--session", session, *args, *([] if {"--question", "--page", "--json"} & set(args) else ["--code-line"]))
         assert rendered.returncode == 0, rendered.stderr + rendered.stdout
         return rendered.stdout.splitlines()[0]
 
@@ -1109,7 +1109,7 @@ def test_complete_run_reports_plan_complete(complete: Fixture) -> None:
 def test_correct_ci_read_never_renders_a_schema_one_approval(complete: Fixture, with_member: bool) -> None:
     before = {p.relative_to(complete.runs).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in complete.runs.rglob("*") if p.is_file()}
-    args = ["record", "render", PLAN_REL, "--action", "correct-ci-read", "--session", SESSION]
+    args = ["record", "render", "--code-line", PLAN_REL, "--action", "correct-ci-read", "--session", SESSION]
     if with_member:
         args.extend(["--member", "v4.15.4"])
     result = complete.run(*args)
@@ -1686,7 +1686,7 @@ def test_resume_cross_session_is_single_use(complete: Fixture) -> None:
 def test_resume_cross_session_refuses_tampered_authority(complete: Fixture) -> None:
     complete.edit_record(repo="evil/fork")
     before = complete.record_path().read_bytes()
-    rendered = complete.run("record", "render", PLAN_REL, "--session", "session-two", "--action", "resume")
+    rendered = complete.run("record", "render", "--code-line", PLAN_REL, "--session", "session-two", "--action", "resume")
     assert rendered.returncode == 3
     assert "BLOCKED: record-tampered" in rendered.stdout
     assert complete.record_path().read_bytes() == before

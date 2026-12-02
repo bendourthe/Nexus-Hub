@@ -3112,6 +3112,29 @@ function Install-Templates {
         Safe-Copy -Source $approvalPageSource -Destination (Join-Path $scriptsDest "approval_page.py") -Confirm:$true -CustomMessage "✓ Approval-page renderer installed at: $scriptsDest\approval_page.py"
     }
 
+    # Copy the sealed approval-mode store (v4.15.10). approval_binding.py and the settings
+    # engine read it as a sibling. A brand-new install is sealed to `auto`; any other run
+    # writes nothing, so an upgrade stays `manual` until a person picks a mode.
+    $approvalModeSource = Join-Path $RepoRoot "scripts\approval_mode.py"
+    if (Test-Path $approvalModeSource) {
+        Safe-Copy -Source $approvalModeSource -Destination (Join-Path $scriptsDest "approval_mode.py") -Confirm:$true -CustomMessage "✓ Approval-mode store installed at: $scriptsDest\approval_mode.py"
+        if ($script:NexusHubFreshInstall) {
+            $approvalModePython = Resolve-PythonExecutable
+            $approvalModeOk = $false
+            if ($approvalModePython) {
+                try {
+                    if ($approvalModePython -eq "py") { & $approvalModePython -3 (Join-Path $scriptsDest "approval_mode.py") init-default *> $null } else { & $approvalModePython (Join-Path $scriptsDest "approval_mode.py") init-default *> $null }
+                    $approvalModeOk = ($LASTEXITCODE -eq 0)
+                } catch { $approvalModeOk = $false }
+            }
+            if ($approvalModeOk) {
+                Write-Item -Message "✓ Approval mode set to auto for this new install (change: nexus-hub settings set approvals manual)" -Color "DarkGreen"
+            } else {
+                Write-Item -Message "Note: approval mode left unset (Manual); set it with: nexus-hub settings set approvals <manual|auto|full-auto>" -Color "Gray"
+            }
+        }
+    }
+
     # Copy the completion-gate core (v4.13.2). The completion-gate and
     # approval-capture hooks run it from this installed path only.
     $completionGateSource = Join-Path $RepoRoot "scripts\completion_gate.py"
@@ -4133,6 +4156,17 @@ function Show-FarewellBanner {
 
 # --- Main ---
 $repoRoot = Resolve-Path "$PSScriptRoot\.."
+
+# v4.15.10 -- a brand-new install has no earlier Nexus-Hub install state. The one-line
+# bootstrap creates ~/.nexus-hub/src before this script runs, so the home directory alone
+# cannot tell new from existing; these install-state markers can. Only a brand-new install
+# is sealed to the `auto` approval mode; every other run writes no mode file (missing means
+# `manual`). Decision record: docs/decisions/*/policy/2026-11-11-approval-modes-one-switch.md
+$script:NexusHubFreshInstall = $true
+$freshHome = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
+foreach ($freshMarker in @("VERSION", "scripts", "bin", "runs", "templates", "skills", "hooks")) {
+    if ($freshHome -and (Test-Path -LiteralPath (Join-Path $freshHome ".nexus-hub\$freshMarker"))) { $script:NexusHubFreshInstall = $false }
+}
 
 # --- Branch-based install (v2.4.0+) --------------------------------------
 # When -Branch <name> is given, install the catalog from a shallow clone of

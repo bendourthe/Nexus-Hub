@@ -48,6 +48,99 @@ import approval_page  # installed as a sibling in ~/.nexus-hub/scripts/
 SUPERSEDED_KEEP = 20
 RECOVERABLE_MINOR_ACTIONS = frozenset({'add-class', 'permit-member-execution-paths', 'resume', 'supplement-v415-authority'})
 RUNNER_ENV = "NEXUS_RUNNER_LAUNCH"
+# BEGIN GENERATED: approval-modes (scripts/build_approval_modes.py; edit docs/policy/approval-modes.json)
+APPROVAL_MODE_TABLE: dict = {'schema_version': 1,
+ 'fallback': 'manual',
+ 'combine': 'strictest',
+ 'actions': {'create': {'manual': 'ask',
+                        'auto': 'ask',
+                        'full-auto': 'proceed',
+                        'condition': 'baseline-limits-only',
+                        'otherwise': {'full-auto': 'stop'}},
+             'answer': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'pause': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'resume': {'manual': 'ask',
+                        'auto': 'proceed',
+                        'full-auto': 'proceed',
+                        'condition': 'no-user-pause',
+                        'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'retire': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'add-class': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'supplement-scope': {'manual': 'ask',
+                                  'auto': 'proceed',
+                                  'full-auto': 'proceed',
+                                  'condition': 'paths-within-approved-write-paths',
+                                  'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'permit-manifest': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'permit-outputs': {'manual': 'ask',
+                                'auto': 'proceed',
+                                'full-auto': 'proceed',
+                                'condition': 'paths-within-approved-write-paths',
+                                'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'correct-ci-read': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'amend-minor': {'manual': 'ask',
+                             'auto': 'ask',
+                             'full-auto': 'proceed',
+                             'condition': 'named-in-approved-plan',
+                             'otherwise': {'full-auto': 'stop'}},
+             'permit-member-execution-paths': {'manual': 'ask',
+                                               'auto': 'ask',
+                                               'full-auto': 'proceed',
+                                               'condition': 'named-in-approved-plan',
+                                               'otherwise': {'full-auto': 'stop'}},
+             'permit-member-paths': {'manual': 'ask',
+                                     'auto': 'proceed',
+                                     'full-auto': 'proceed',
+                                     'condition': 'paths-within-approved-write-paths',
+                                     'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'correct-read': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'withdraw-implementation': {'manual': 'ask',
+                                         'auto': 'proceed',
+                                         'full-auto': 'proceed'},
+             'defer-t027-unmeasured': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'reconcile-member-checkpoint': {'manual': 'ask',
+                                             'auto': 'proceed',
+                                             'full-auto': 'proceed',
+                                             'condition': 'paths-within-approved-write-paths',
+                                             'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+             'supplement-v415-authority': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'amend-plan': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'resolve-legacy-blocker': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'},
+             'add-plan-class': {'manual': 'ask', 'auto': 'proceed', 'full-auto': 'proceed'},
+             'rebind': {'manual': 'ask', 'auto': 'ask', 'full-auto': 'stop'}},
+ 'categories': {'approval-not-covered': {'manual': 'ask',
+                                         'auto': 'proceed',
+                                         'full-auto': 'proceed',
+                                         'condition': 'resolvable-with-evidence',
+                                         'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+                'unreproducible-red-check': {'manual': 'ask',
+                                             'auto': 'proceed',
+                                             'full-auto': 'proceed',
+                                             'condition': 'resolvable-with-evidence',
+                                             'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+                'user-edit-guard': {'manual': 'ask', 'auto': 'stop', 'full-auto': 'stop'},
+                'destructive-outside-approval': {'manual': 'ask',
+                                                 'auto': 'stop',
+                                                 'full-auto': 'stop'},
+                'ci-security-change': {'manual': 'ask',
+                                       'auto': 'ask',
+                                       'full-auto': 'proceed',
+                                       'condition': 'named-in-approved-plan',
+                                       'otherwise': {'full-auto': 'stop'}},
+                'no-progress': {'manual': 'ask',
+                                'auto': 'proceed',
+                                'full-auto': 'proceed',
+                                'condition': 'resolvable-with-evidence',
+                                'otherwise': {'auto': 'ask', 'full-auto': 'stop'}},
+                'record-tampered': {'manual': 'ask', 'auto': 'stop', 'full-auto': 'stop'},
+                'platform-unavailable': {'manual': 'ask',
+                                         'auto': 'proceed',
+                                         'full-auto': 'proceed',
+                                         'condition': 'resolvable-with-evidence',
+                                         'otherwise': {'auto': 'ask', 'full-auto': 'stop'}}},
+ 'limits': ['repush-bound', 'deletion-rule', 'repository-identity', 'spend-caps'],
+ 'guarded_hosts': ['claude']}
+# END GENERATED: approval-modes
 ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor")
 SCOPE_RE = re.compile(r"^v\d+\.\d+(?:\.\d+)?\Z", re.ASCII)
 CODE_RE = re.compile(r"^[A-Z2-7]{8}\Z", re.ASCII)
@@ -102,6 +195,24 @@ def restrict(path: Path, directory: bool) -> None:
         # file keeps its inherited, owner-scoped permissions, so nothing is exposed;
         # any other OSError (a missing path, a read-only volume) still propagates.
         return
+
+
+def run_secret(runs: Path, create: bool) -> bytes | None:
+    """The run secret that keys every seal under `runs/` (records, rounds, the approval mode).
+
+    One reader for every caller. With `create` the secret and its owner-only directory are made
+    when absent; without it a missing secret is `None`, so a caller can fail closed.
+    """
+    path = runs / ".secret"
+    if path.is_file():
+        return path.read_bytes()
+    if not create:
+        return None
+    runs.mkdir(parents=True, exist_ok=True)
+    restrict(runs, directory=True)
+    path.write_bytes(secrets.token_bytes(32))
+    restrict(path, directory=False)
+    return path.read_bytes()
 
 
 def canonical(obj: object) -> bytes:
@@ -1940,7 +2051,11 @@ def continuation_history_valid(record: dict) -> bool:
         return False
     previous = None
     seen = set()
-    for entry in record['continuations']:
+    rebinds = (record.get('approvals') or {}).get('mode_authorizations') or []
+    for index, entry in enumerate(record['continuations']):
+        previous = rebind_owner(previous, rebinds, index)
+        if index and previous is None:
+            return False
         if (not isinstance(entry, dict) or set(entry) != {'from_session', 'to_session', 'record_nonce',
                 'page', 'round_nonce', 'capture', 'rendered_at'}
                 or not all(isinstance(entry[name], str) and entry[name] for name in ('from_session', 'to_session'))
@@ -1966,6 +2081,7 @@ def continuation_history_valid(record: dict) -> bool:
                     or proof['rendered_at'] != entry['rendered_at']):
                 return False
         previous = entry['to_session']
+    previous = rebind_owner(previous, rebinds, len(record['continuations']))
     return previous == record.get('session_id')
 
 
@@ -2102,6 +2218,325 @@ def validate_policy(value: object) -> dict:
                     or any(char in path for char in '*?[')):
                 raise ValueError('planned paths must be literal relative repository paths')
     return {'corrections': value.get('corrections'), 'planned_actions': actions, 'correction_paths': correction_paths}
+
+
+# --------------------------------------------------------------------------- approval-mode authority
+# One function decides ask, proceed or stop for an approval action from the generated table
+# (APPROVAL_MODE_TABLE, owned by docs/policy/approval-modes.json). The strictest of the action
+# row, the blocker-category row, the mode copied into the signed run record and the current
+# mode wins (`stop` over `ask` over `proceed`). Full access is an input to the existing
+# correction policy, not a second gate: in `manual` the table says `ask` even in full access.
+
+_STRICT = {'proceed': 0, 'ask': 1, 'stop': 2}
+ABOVE_BASELINE_CLASSES = frozenset({'spend', 'unattended-with-bypass', 'defer-gaps', 'carry-gaps',
+                                    'gap-migration', 'archive-minor', 'minor-close-pr'})
+
+
+class Decision(dict):
+    """`result` is ask, proceed or stop; `reason` is a fixed id; `mode` is the governing mode."""
+
+    @property
+    def result(self) -> str:
+        return self['result']
+
+    @property
+    def reason(self) -> str:
+        return self['reason']
+
+    @property
+    def mode(self) -> str:
+        return self['mode']
+
+
+def _strictest(*values: str) -> str:
+    return max(values, key=_STRICT.__getitem__)
+
+
+def _cell(row: dict, mode: str, holds: bool | None) -> tuple[str, bool]:
+    """The row's value for a mode, and whether an unmet condition decided it."""
+    value = row[mode]
+    if 'condition' not in row or holds is True:
+        return value, False
+    fallback = row.get('otherwise', {}).get(mode)
+    if fallback is None:
+        fallback = value if value != 'proceed' else ('stop' if mode == 'full-auto' else 'ask')
+    return _strictest(value, fallback), True
+
+
+def mode_from_record(record: dict) -> str | None:
+    """The mode copied into a signed run record at `record create`, or None for an older record."""
+    stored = (record.get('approvals') or {}).get('approval_mode')
+    value = stored.get('value') if isinstance(stored, dict) else None
+    return value if value in ('manual', 'auto', 'full-auto') else None
+
+
+def no_user_pause(record: dict) -> bool:
+    """A pause the user recorded is never undone by a mode; a mode-authorized pause may be.
+
+    A pause counts as mode-authorized only when the signed `mode_authorizations` list holds a
+    matching entry, so the unsigned `pause` field cannot claim that origin on its own.
+    """
+    pause = record.get('pause')
+    if pause is None:
+        return True
+    if not isinstance(pause, dict) or pause.get('origin') != 'mode-authorized':
+        return False
+    entries = (record.get('approvals') or {}).get('mode_authorizations')
+    return isinstance(entries, list) and any(
+        isinstance(entry, dict) and entry.get('action') == 'pause' and entry.get('origin') == 'mode-authorized'
+        and entry.get('at') == pause.get('at') for entry in entries)
+
+
+def paths_within(paths: object, approved: object) -> bool | None:
+    """True when every requested path is already approved; None when either side cannot be read."""
+    if (not isinstance(paths, (list, tuple, set)) or not paths or not isinstance(approved, (list, tuple, set))
+            or not all(isinstance(item, str) for item in (*paths, *approved))):
+        return None
+    return set(paths) <= set(approved)
+
+
+def named_in_plan(record: dict, approval_class: str, paths: object) -> bool | None:
+    """True when the approved plan named this action with exact literal paths that cover the request."""
+    try:
+        policy = validate_policy((record.get('approvals') or {}).get('autonomy_policy') or {})
+    except ValueError:
+        return None
+    planned = [item for item in policy['planned_actions'] if item['class'] == approval_class]
+    if not planned:
+        return False
+    if not isinstance(paths, (list, tuple)) or not paths or not all(isinstance(path, str) for path in paths):
+        return None
+    return set(paths) <= {path for item in planned for path in item['paths']}
+
+
+def baseline_limits_only(classes: object) -> bool | None:
+    """True when the plan declares no approval class beyond the catalog baseline."""
+    if not isinstance(classes, (list, tuple, set)) or not all(isinstance(item, str) for item in classes):
+        return None
+    return not (set(classes) & ABOVE_BASELINE_CLASSES)
+
+
+def authority(action: str, record: dict | None, facts: dict | None = None, *, category: str | None = None,
+              host: str | None = None, env: dict | None = None, mode: object = None) -> Decision:
+    """Decide ask, proceed or stop for `action` (and its blocker `category`, when it answers one).
+
+    `facts` maps condition ids to True, False or None (None cannot be evaluated and falls to the
+    stricter result). `mode` lets a caller pass an already-read `approval_mode.Mode`.
+    """
+    facts = facts or {}
+    table = APPROVAL_MODE_TABLE
+    if mode is None:
+        try:
+            import approval_mode  # installed as a sibling in ~/.nexus-hub/scripts/
+            mode = approval_mode.effective(host, os.environ if env is None else env)
+        except Exception:  # noqa: BLE001 - an unprovable mode is manual, never a crash
+            mode = None
+    current = getattr(mode, 'value', None)
+    proven = current in ('manual', 'auto', 'full-auto')
+    modes = [current if proven else table['fallback']]
+    stored = mode_from_record(record or {})
+    if stored is not None:
+        modes.append(stored)
+    row = table['actions'].get(action)
+    cat = table['categories'].get(category) if category else None
+    if row is None or (category and cat is None):
+        return Decision(result='ask', reason='unknown-action' if row is None else 'unknown-category', mode=modes[0])
+    cells = []
+    for item in modes:
+        for label, source in (('action', row), ('category', cat)):
+            if source is not None:
+                holds = facts.get(source['condition']) if 'condition' in source else None
+                value, unmet = _cell(source, item, holds)
+                cells.append((value, f"{label}-condition-unmet:{source['condition']}" if unmet else f'{label}-table', item))
+    result = _strictest(*(cell[0] for cell in cells))
+    if result == 'stop' and modes[0] == 'manual':
+        result = 'ask'  # manual always asks; a stop belongs to a mode that is in force now, not only to the record's
+    _, reason, governing = next(cell for cell in cells if cell[0] == result)
+    if not proven:
+        reason = 'mode-not-proven'  # the table already ran as manual; say why
+    return Decision(result=result, reason=reason, mode=governing)
+
+
+def detect_host(env: dict | None = None) -> str | None:
+    """The host key the guard covers (`claude`) when this process runs under it, else None."""
+    env = os.environ if env is None else env
+    return 'claude' if env.get('CLAUDECODE') else None
+
+
+def current_mode(env: dict | None = None, host: str | None = None) -> object | None:
+    """The effective approval mode, or None when it cannot be read (the caller then acts as manual)."""
+    env = dict(os.environ if env is None else env)
+    try:
+        import approval_mode  # installed as a sibling in ~/.nexus-hub/scripts/
+        return approval_mode.effective(host if host is not None else detect_host(env), env)
+    except Exception:  # noqa: BLE001 - an unreadable store is manual, never a crash
+        return None
+
+
+def mode_snapshot(env: dict | None = None) -> dict:
+    """What `record create` copies into the signed record: the effective mode at that moment."""
+    mode = current_mode(env)
+    value = getattr(mode, 'value', None)
+    if value not in ('manual', 'auto', 'full-auto'):
+        return {'value': 'manual', 'reason': 'mode-not-proven', 'counter': None, 'sealed_at': None}
+    return {'value': value, 'reason': getattr(mode, 'reason', None), 'counter': getattr(mode, 'counter', None),
+            'sealed_at': getattr(mode, 'sealed_at', None)}
+
+
+def mode_decision(action: str, record: dict | None, facts: dict | None = None, *, category: str | None = None,
+                  env: dict | None = None, host: str | None = None, mode: object = None) -> Decision:
+    """`authority`, with any failure of it read as `ask`: an error never proceeds."""
+    try:
+        decision = authority(action, record, facts, category=category,
+                             host=host if host is not None else detect_host(env), env=env, mode=mode)
+        if decision.get('result') not in _STRICT:
+            raise ValueError('authority returned an unknown result')
+        return decision
+    except Exception:  # noqa: BLE001 - fail closed
+        return Decision(result='ask', reason='authority-error', mode='manual')
+
+
+def record_mode_authorization(record: dict, action: str, decision: dict, mode: object, *, at: float | str,
+                              **extra: object) -> dict:
+    """Append a signed `mode-authorized` entry to the record's approvals. It never claims a captured answer."""
+    entry = {'origin': 'mode-authorized', 'action': action, 'record_nonce': record.get('nonce'),
+             'mode': decision.get('mode'), 'reason': decision.get('reason'),
+             'counter': getattr(mode, 'counter', None), 'sealed_at': getattr(mode, 'sealed_at', None), 'at': at,
+             'runner_launched': os.environ.get(RUNNER_ENV) == '1', **extra}
+    if action == 'resume':
+        entry['after_continuations'] = len(record.get('continuations') or [])
+    record.setdefault('approvals', {}).setdefault('mode_authorizations', []).append(entry)
+    return entry
+
+
+def route_by_mode(action: str, record: dict, *, session: str | None, runs: Path, text: str | None = None,
+                  pending_exists: bool = False, env: dict | None = None, facts: dict | None = None,
+                  has_record: bool = True, category: str | None = None) -> tuple[str, Decision | None, object | None]:
+    """Decide whether `pause` or `resume` follows the approval mode: ('skip'|'stop'|'proceed', decision, mode).
+
+    `skip` means the captured-answer flow runs unchanged. It is returned for a runner-launched session,
+    user-supplied text, an unbound session, a round already rendered for this record (the user may have
+    answered it), any failure, and every result other than `proceed` or `stop`. A `proceed` for a pause
+    needs the record's own session; a resume needs a genuine user prompt in the target session.
+    """
+    env = dict(os.environ if env is None else env)
+    skip = ('skip', None, None)
+    if text or session in (None, 'auto') or pending_exists:
+        return skip
+    if env.get(RUNNER_ENV) == '1' and not (has_record and start_approval_genuine(record)):
+        return skip
+    try:
+        mode = current_mode(env)
+        decision = mode_decision(action, record, {'no-user-pause': no_user_pause(record), **(facts or {})},
+                                 category=category, env=env, mode=mode)
+        if decision.result == 'stop':
+            return ('stop', decision, mode)
+        if decision.result != 'proceed':
+            return skip
+        if has_record and action != 'resume' and session != str(record.get('session_id') or ''):
+            return skip  # only the record's own session acts on it
+        if action in ('resume', 'create') and not session_has_prompt(runs, str(session)):
+            return skip
+        return ('proceed', decision, mode)
+    except Exception:  # noqa: BLE001 - fail closed: the captured flow asks
+        return skip
+
+
+def start_approval_genuine(record: dict) -> bool:
+    """True when the run's own start was approved outside a runner: a captured user answer, or a signed
+    mode-authorized `create` that was itself not runner-launched. A runner-launched session may follow the
+    mode only for such a run (plan 3.1)."""
+    try:
+        approvals = record.get('approvals') or {}
+        if capture_context_valid(approvals.get('authorization_context')):
+            return True
+        entries = approvals.get('mode_authorizations') or []
+        first = entries[0] if entries else None
+        return (isinstance(first, dict) and first.get('action') == 'create' and first.get('origin') == 'mode-authorized'
+                and first.get('runner_launched') is False)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+MODE_ENTRY_FIELDS = frozenset({'at', 'page_sha256', 'origin', 'mode', 'reason', 'counter', 'sealed_at',
+                               'runner_launched', 'mode_mac'})
+
+
+def mode_entry_mac(key: bytes, action: str, page: dict, accepted: dict) -> str:
+    """The entry's own seal: domain-separated, over the action, the page digest and every other field."""
+    body = {'domain': 'nexus-mode-authorized-entry-v1', 'action': action,
+            'page_sha256': hashlib.sha256(canonical(page)).hexdigest(),
+            'accepted': {k: v for k, v in accepted.items() if k != 'mode_mac'}}
+    return hmac.new(key, canonical(body), hashlib.sha256).hexdigest()
+
+
+def mode_accepted(key: bytes, action: str, page: dict, decision: dict, mode: object, at: str) -> dict:
+    """The `accepted` block of a mode-authorized member-history entry. It holds no captured prompt."""
+    accepted = {'at': at, 'page_sha256': hashlib.sha256(canonical(page)).hexdigest(), 'origin': 'mode-authorized',
+                'mode': decision.get('mode'), 'reason': decision.get('reason'),
+                'counter': getattr(mode, 'counter', None), 'sealed_at': getattr(mode, 'sealed_at', None),
+                'runner_launched': os.environ.get(RUNNER_ENV) == '1'}
+    accepted['mode_mac'] = mode_entry_mac(key, action, page, accepted)
+    return accepted
+
+
+def mode_accepted_valid(key: bytes | None, record: dict, action: str, page: dict, accepted: object) -> bool:
+    """Accept a mode-authorized entry only when every condition holds; callers verify the record signature first.
+
+    The entry's seal verifies, its mode and the record's stored mode both say `proceed` for this action in the
+    generated table (a row with a condition cannot be proved offline and is refused), the page digest matches,
+    the field types are exact, and the run's start was genuine. A forged, unsigned, reshaped, wrong-mode or
+    replayed entry fails here; `page` is bound to the record by the caller's page checks.
+    """
+    try:
+        if key is None or not isinstance(accepted, dict) or set(accepted) != MODE_ENTRY_FIELDS:
+            return False
+        mode = accepted['mode']
+        row = APPROVAL_MODE_TABLE['actions'].get(action)
+        if (accepted['origin'] != 'mode-authorized' or mode not in ('auto', 'full-auto') or row is None
+                or 'condition' in row or row[mode] != 'proceed'):
+            return False
+        stored = mode_from_record(record)
+        if stored is not None and row[stored] != 'proceed':
+            return False
+        if (not isinstance(accepted['at'], str) or not accepted['at'] or not isinstance(accepted['reason'], str)
+                or type(accepted['runner_launched']) is not bool
+                or not (accepted['counter'] is None or type(accepted['counter']) is int)
+                or not (accepted['sealed_at'] is None or isinstance(accepted['sealed_at'], str))
+                or accepted['page_sha256'] != hashlib.sha256(canonical(page)).hexdigest()
+                or not isinstance(accepted['mode_mac'], str)):
+            return False
+        return (hmac.compare_digest(accepted['mode_mac'], mode_entry_mac(key, action, page, accepted))
+                and start_approval_genuine(record))
+    except Exception:  # noqa: BLE001 - anything unreadable is invalid
+        return False
+
+
+def session_has_prompt(runs: Path, session: str) -> bool:
+    """True when the capture log holds a genuine user prompt for this session (not a headless shell)."""
+    try:
+        return bool(capture_events(runs, session))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def rebind_owner(owner: str | None, rebinds: list, applied_after: int) -> str | None:
+    """Apply the mode rebinds recorded after `applied_after` continuations; None when the chain breaks."""
+    for entry in rebinds:
+        if (not isinstance(entry, dict) or entry.get('action') != 'resume'
+                or entry.get('after_continuations') != applied_after):
+            continue
+        if owner is not None and entry.get('from_session') != owner:
+            return None
+        if not isinstance(entry.get('to_session'), str) or not entry['to_session']:
+            return None
+        owner = entry['to_session']
+    return owner
+
+
+def stop_lines(kind: str, name: str, why: str, command: str) -> tuple[str, str, str]:
+    """The three lines every stop prints: the limit or action, why the rule exists, the continue command."""
+    return (f'STOPPED: {kind} ({name})', why, command)
 
 
 def blocker_fingerprint(entry: dict) -> str:

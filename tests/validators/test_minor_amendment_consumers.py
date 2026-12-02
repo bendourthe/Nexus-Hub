@@ -137,7 +137,9 @@ def test_runner_and_cleanup_read_complete_captured_membership(minor, monkeypatch
 
 @pytest.mark.parametrize("combination,diagnostic", [
     ("coherent-old", "record-tampered"),
-    ("new-signer-old-membership", "minor-amendment"),
+    # The run secret moved into approval_binding.py in v4.15.10, so a new checker beside an old approval_binding.py
+    # now refuses in plain words before the membership check runs.
+    ("new-signer-old-membership", "approval-mode protocol"),
     ("new-signature-membership-old-archive", "minor-amendment-protocol-required"),
     ("old-signer-new-membership", "minor-amendment-consumer-incompatible"),
 ])

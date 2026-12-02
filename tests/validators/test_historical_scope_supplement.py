@@ -115,7 +115,7 @@ def _args(descriptor, session=SESSION):
 
 
 def _render(fx, descriptor, capsys, *, session=SESSION):
-    rc, out, err = _cli(capsys, "record", "render", "--action", "supplement-scope", *_args(descriptor, session))
+    rc, out, err = _cli(capsys, "record", "render", "--code-line", "--action", "supplement-scope", *_args(descriptor, session))
     assert rc == 0, out + err
     line = out.splitlines()[0]
     assert "exact historical scope" in line.lower()
@@ -151,7 +151,7 @@ def test_real_cli_capture_grants_only_exact_history_and_preserves_release_gates(
     # The normal subprocess does not see the in-process descriptor substitution, so it
     # derives this merge's files itself (see test_merged_scope_supplement.py) and
     # renders a round without changing the record.
-    production = fx.run("record", "render", "--action", "supplement-scope", *_args(descriptor))
+    production = fx.run("record", "render", "--code-line", "--action", "supplement-scope", *_args(descriptor))
     assert production.returncode == 0
     assert fx.record() == before
     before_release = (ck._tag_status(fx.rctx(), VERSION), ck._release_status(fx.rctx(), "acme/demo", VERSION))
@@ -380,7 +380,7 @@ def test_native_resume_and_controller_handoff_preserve_historical_supplement(sco
     entry_bytes = approval_binding.canonical(_member(granted)["historical_scope_supplements"])
     next_session = "resumed-historical-scope-session"
     fx.capture(next_session, "Resume this disposable minor run", at=0.0)
-    rc, out, err = _cli(capsys, "record", "render", "--minor", MINOR,
+    rc, out, err = _cli(capsys, "record", "render", "--code-line", "--minor", MINOR,
                          "--action", "resume", "--session", next_session)
     assert rc == 0, out + err
     fx.capture(next_session, out.splitlines()[0])

@@ -5,10 +5,10 @@
       "docs/handbooks/_sources/distribution/model.json": "b22c3f8320226ac65a3051f82d9a9c957cf403843679c83e11803eac31662ef3",
       "docs/handbooks/_sources/distribution/source.md": "d948449425359d46ca258b6a896c2af9f3f7ad984c043766c5cc8a1dd6a5b898",
       "docs/handbooks/_sources/distribution/design.css": "077e21b3579305d70ee117d6c2ccf4f5dd0a1222232a4a4e905272b75669efb5",
-      "scripts/installer.ps1": "4c6827f05618abee43b6f6c9e49257bb2449ffd8f28c21262f9b0459bab25f05",
-      "scripts/installer.sh": "79bb95fb92f3d2f2ebfb12b449cdc15eea2d7d4beaf2d0f90495ac1c17af8f28",
+      "scripts/installer.ps1": "1474ecd3f4fa94d9a4774c602709b59413b37604ed173b11f5118b8c0561499d",
+      "scripts/installer.sh": "a09387d379cf6c49539a6bd6d3f0af02fe8d6a27ff7043846f55084a5d26e3bf",
       "scripts/lib/integrations/runner.py": "ccaace954cc159155e97a31ed44c14a6f55c31daa913d968581afd18c02b0cb8",
-      "scripts/nexus_hub_cli.py": "202bc000599bfbe61b9c6bbb093aee440f6f0d7e131bb6462010b4926dba602a",
+      "scripts/nexus_hub_cli.py": "2ddab8d7b913a89a1f8ec68bb00b00f2672a8d8492487c96a555400f6e99bd8d",
       "catalog/hooks/usage-guard.py": "2ba753a44b1e19f1e2e919eeef0cac329f9a080dc79268abc0a965433e2f468c",
       "scripts/lib/integrations/claude.py": "be317356bf253d11c54d731bea38687380b65ce29567b3890053200b8f1e1eb5",
       "scripts/lib/integrations/_catalog_adapters.py": "d1ddd0148b512c9140e9e0e556ba623739364493be589e29533cf19eea12548b",
@@ -36,8 +36,8 @@
   "checks": {
     "content": {
       "status": "pass",
-      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.15-handbooks/distribution-claim-review-v41515-version.md",
-      "evidence_sha256": "7cb52ce3d36acba58a1e0c5c532d1d076a2d53c313623e07999488f433df504e"
+      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.10-handbooks/distribution-claim-review-v41510-approval-modes.md",
+      "evidence_sha256": "43b9b3f6848d34c241e8f3fb0b46e597210fcb36447ef9acf340d119e9575af1"
     },
     "build": {
       "status": "pass",

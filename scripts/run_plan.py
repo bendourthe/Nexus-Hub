@@ -1575,6 +1575,23 @@ def controller_runner_lock(scope, record_path: Path, record: dict):
         lock.__exit__(None, None, None)
 
 
+def mode_line(record: dict) -> str:
+    """One line naming the effective approval mode, why, and the mode stored in the run record."""
+    try:
+        import approval_binding
+
+        mode = approval_binding.current_mode()
+        value = getattr(mode, "value", None)
+        if value not in ("manual", "auto", "full-auto"):
+            value, reason = "manual", "mode-not-proven"
+        else:
+            reason = getattr(mode, "reason", "unknown")
+        stored = approval_binding.mode_from_record(record)
+    except Exception:  # noqa: BLE001 - a status line never stops a run
+        value, reason, stored = "manual", "mode-not-proven", None
+    return f"run-plan: approval mode {value} ({reason}); run record mode {stored or 'not recorded'}"
+
+
 def run(plan_arg: str, row: str, max_cycles: int) -> int:
     if row not in TEMPLATES:
         raise RunnerError(
@@ -1597,6 +1614,7 @@ def run(plan_arg: str, row: str, max_cycles: int) -> int:
     if scope.minor:
         minor_ctx, record = _verified_runner_minor(record_path, record)
         scope.repo_root = minor_ctx.root
+    print(mode_line(record), file=sys.stderr)
     approved = {c.get("class") for c in record.get("approvals", {}).get("classes", [])}
     reason = bypass_configured(row)
     full_access = False

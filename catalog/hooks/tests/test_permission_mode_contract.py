@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -115,3 +116,19 @@ def test_nested_mode_does_not_override_the_host_mode(request, tmp_path, kind, gu
         capture_output=True, cwd=str(tmp_path), env=env, timeout=120, check=False,
     )
     assert result.returncode == 2, (result.stdout, result.stderr)
+
+
+def test_approval_mode_guard_is_a_declared_exception_and_is_registered() -> None:
+    """The guard blocks in bypassPermissions, so the contract must name it and the template register it."""
+    root = _HOOKS_DIR.parents[1]
+    contract = (root / "docs" / "policy" / "permission-mode-contract.md").read_text(encoding="utf-8")
+    section = contract.split("## Declared exception: approval-mode-guard", 1)[1].split("\n## ", 1)[0]
+    assert "does NOT step aside" in section and "bypassPermissions" in section
+    template = json.loads((_HOOKS_DIR / "settings.json").read_text(encoding="utf-8"))
+    commands = [h["command"] for group in template["hooks"]["PreToolUse"] for h in group["hooks"]]
+    assert "bash .claude/hooks/approval-mode-guard.sh" in commands
+    for name in ("approval-mode-guard.sh", "approval-mode-guard.ps1"):
+        text = (_HOOKS_DIR / name).read_text(encoding="utf-8")
+        text = re.sub(r"<#.*?#>", "", text, flags=re.S)
+        code = [ln for ln in text.splitlines() if "permission_mode" in ln and not ln.lstrip().startswith("#")]
+        assert not code, (name, code)
