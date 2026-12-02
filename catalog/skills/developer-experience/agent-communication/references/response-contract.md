@@ -101,7 +101,7 @@ The reader must scroll through the session to find the steps. "From earlier" is 
 > 2. Run `./migrate.sh --apply`. You should see: `applied 3 changes`.
 > 3. Run `./migrate.sh --status`. You should see: `approved`. Reply "done" when it does.
 
-The heading marks the message as waiting on the reader, and the steps are written out again in full even though the same steps were sent before. A pending decision follows the same shape: the heading, the complete question, the lettered options with the recommendation. The `action-restatement-guard` Stop hook blocks a final message that asks the user to act and points back to earlier text.
+The heading marks the message as waiting on the reader, and the steps are written out again in full even though the same steps were sent before. Naming alone is also wrong: "Send the MileStone message" or "paste the handoff" must be followed by the full text in the latest message, and a file path alone does not replace the content the user must paste. A pending decision follows the same shape: the heading, the complete question, the lettered options with the recommendation. The `action-restatement-guard` Stop hook blocks a final message that asks the user to act and points back to earlier text.
 
 ### Decision
 

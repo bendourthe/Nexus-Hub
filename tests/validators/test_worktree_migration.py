@@ -230,7 +230,7 @@ def test_dry_run_writes_only_its_own_state_and_classifies_every_case(
     repo_identity, _ = nw.repo_context(
         nw.GitInspector(), str(world["repo"]), nw.resolve_root().path, write=True
     )
-    in_policy = world["central"] / repo_identity.id / "kept"
+    in_policy = world["central"] / repo_identity.project / "2026-11-22-kept"
     in_policy.parent.mkdir(parents=True)
     git("worktree", "add", "-q", "-b", "kept-b", str(in_policy), cwd=world["repo"])
     before = {
@@ -618,7 +618,13 @@ def test_precondition_drift_refuses_the_item_and_changes_nothing(
     rc, out = apply(path, digest)
     result = out["results"][0]
     assert rc == 3 and result["outcome"] == "refused", out
-    assert result["code"] in {"source-changed", "source-locked", "destination-changed", "destination-exists"}
+    assert result["code"] in {
+        "source-changed",
+        "source-locked",
+        "destination-changed",
+        "destination-exists",
+        "project-folder-legacy",  # an unregistered folder now sits in the project folder
+    }
     assert wt.is_dir() and content_map(wt) == before
     assert not any(
         w.path.endswith(dest.name) and Path(w.path).resolve() == dest.resolve()
@@ -648,6 +654,8 @@ def test_ancestor_replaced_by_a_junction_between_validation_and_mutation_is_refu
 
     def swap() -> None:
         parent = dest.parent
+        for leftover in parent.iterdir():  # the ownership marker written before the final check
+            leftover.unlink()
         parent.rmdir()
         if IS_NT:
             subprocess.run(

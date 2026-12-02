@@ -93,7 +93,7 @@ def run_pair(
 
 
 def cases(central: Path) -> list[tuple[str, int]]:
-    good = central / "app-0123abcd" / "feat"
+    good = central / "app" / "2026-11-22-feat"
     return [
         ("git status", 0),
         ("git worktree list", 0),
@@ -107,6 +107,11 @@ def cases(central: Path) -> list[tuple[str, int]]:
         ("git worktree add $HOME/x", 2),
         (f"git worktree add {central}/direct", 2),
         (f"git worktree add {central}/app-0123abcd/a/b", 2),
+        (f"git worktree add {central}/app/feat", 2),
+        (f"git worktree add {central}/app-0123abcd/feat", 2),
+        (f"git worktree add {central}/app/2026-13-40-feat", 2),
+        (f"git worktree add {central}/app/2026-11-22-", 2),
+        (f"git worktree add {central}/app/2026-11-22-a/b", 2),
         (f"git -C repo worktree move old ../new", 2),
         (f"git worktree move old {good}3", 0),
         ('bash -c "git worktree add ../x"', 2),
@@ -140,7 +145,7 @@ def test_windows_style_paths_and_quoting_are_understood(
     helper = _load_helper()
     os.environ.update(env)
     central = tmp_path / "central"
-    ok = str(central / "app-0123abcd" / "my tree")
+    ok = str(central / "app" / "2026-11-22-my tree")
     assert helper.evaluate(f'git worktree add "{ok}" -b "x y"', str(tmp_path)) == 0
     assert helper.evaluate(f"git worktree add '{ok}2' -b z", str(tmp_path)) == 0
     assert (
@@ -210,7 +215,7 @@ def test_explicit_root_override_is_the_only_override(
     work = tmp_path / "work"
     work.mkdir()
     other = tmp_path / "elsewhere"
-    target = other / "app-0123abcd" / "wt"
+    target = other / "app" / "2026-11-22-wt"
     body = payload(f"git worktree add {target}", work)
     assert run_pair(bash_bin, powershell_bin, body, env, work)[:2] == (2, 2)
     assert run_pair(
@@ -325,7 +330,7 @@ def test_helper_creates_no_files_and_runs_no_process(
     before = sorted(p.name for p in tmp_path.iterdir())
     assert (
         helper.evaluate(
-            f"git worktree add {tmp_path}/central/app-0123abcd/x", str(tmp_path)
+            f"git worktree add {tmp_path}/central/app/2026-11-22-x", str(tmp_path)
         )
         == 0
     )
@@ -404,7 +409,7 @@ def test_isolated_copied_payload_runs_with_no_source_back_reference(
     allowed = run_pair(
         bash_bin,
         powershell_bin,
-        payload(f"git worktree add {tmp_path}/central/app-0123abcd/ok", work),
+        payload(f"git worktree add {tmp_path}/central/app/2026-11-22-ok", work),
         clean,
         work,
         hooks=delivered,
@@ -451,7 +456,7 @@ APPROVE_BODY = "migrate --approve --manifest m.json --expect-sha256 abc --item a
 
 
 def hardening_cases(central: Path) -> list[tuple[str, int]]:
-    good = central / "app-0123abcd" / "feat"
+    good = central / "app" / "2026-11-22-feat"
     return [
         # quoted text and heredoc bodies are text, not commands
         ('git commit -m "docs: explain git worktree move behavior"', 0),
@@ -507,12 +512,12 @@ def test_hardening_cases_through_both_wrappers(
 def test_relative_destination_without_a_directory_change_still_resolves(
     bash_bin: str, powershell_bin: str, env: dict[str, str], tmp_path: Path
 ) -> None:
-    inside = tmp_path / "central" / "app-0123abcd"
+    inside = tmp_path / "central" / "app"
     inside.mkdir(parents=True)
     assert run_pair(
         bash_bin,
         powershell_bin,
-        payload("git worktree add newwt -b n", inside),
+        payload("git worktree add 2026-11-22-newwt -b n", inside),
         env,
         inside,
     )[:2] == (0, 0)

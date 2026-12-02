@@ -670,3 +670,15 @@ def test_session_start_reminds_about_the_native_question_tool_and_table(name: st
     text = _read(_HOOKS / name)
     assert "native question tool" in text
     assert "(Option | What happens | Trade-off)" in text
+
+
+_NAMED_RULE = 'Never name a message, prompt, command, handoff, or steps ("send the handoff"'
+
+
+@pytest.mark.parametrize("path", SUBSTANTIVE, ids=lambda p: p.name)
+def test_contract_requires_printing_named_content_in_full(path: Path):
+    line = next(
+        x for x in _contract_section(path).splitlines() if x.startswith(_ACTION_MARKER)
+    )
+    assert _NAMED_RULE in line, f"{path.name} lacks the print-named-content rule"
+    assert "content and full path" in line

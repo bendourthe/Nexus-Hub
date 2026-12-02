@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -92,7 +93,10 @@ def test_settings_builds_once_for_all_detected_hosts(
             line for line in source.splitlines()
             if line.strip().startswith('build_and_install_one_extension "$repo_root/extensions/')
         )
-        script = r"""set -euo pipefail
+        install_helper = "install_failure_detail=''\n" + re.search(
+            r"^install_vsix_to_host\(\) \{.*?^\}", source, re.MULTILINE | re.DOTALL
+        ).group(0)
+        script = install_helper + "\n" + r"""set -euo pipefail
         DARK_YELLOW='' RESET='' RED='' GREEN='' GRAY='' YELLOW=''
         write_item() { :; }
         run_with_timeout() { shift 2; "$@"; }
@@ -128,10 +132,22 @@ def test_settings_builds_once_for_all_detected_hosts(
             line for line in source.splitlines()
             if line.strip().startswith("Build-And-Install-One-Extension -ExtensionDir (Join-Path $RepoRoot")
         )
-        script = r"""$ErrorActionPreference = 'Stop'
+        shipped = "\n".join(
+            re.search(rf"^{re.escape(header)}.*?^\}}", source, re.MULTILINE | re.DOTALL).group(0)
+            for header in ("function Format-LauncherCommand {", "function Install-VsixToHost {")
+        )
+        script = shipped + "\n" + r"""$ErrorActionPreference = 'Stop'
         function Write-Item { param($Message, $Color) }
         function Restore-Title { }
-        function Invoke-CommandWithTimeout { return @{ ExitCode = 0; TimedOut = $false; Output = @() } }
+        function Invoke-CommandWithTimeout {
+            param($CommandLine, $TimeoutSeconds)
+            if ($CommandLine -match '^"(\w+_stub)" (--[a-z-]+) ?(?:"(.+?)")?(?: --force)?$') {
+                $global:LASTEXITCODE = 0
+                if ($Matches[2] -eq '--install-extension') { & $Matches[1] '--install-extension' $Matches[3] '--force' } else { & $Matches[1] $Matches[2] }
+                return @{ ExitCode = $global:LASTEXITCODE; TimedOut = $false; Output = @() }
+            }
+            return @{ ExitCode = 0; TimedOut = $false; Output = @() }
+        }
         function npm { $global:LASTEXITCODE = 0 }
         function npx {
             $name = Split-Path (Get-Location).Path -Leaf

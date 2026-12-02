@@ -96,12 +96,12 @@ if ($inRepo) {
     $gitLine = "Git: unavailable"
 }
 Write-NexusMessage $banner @($gitLine)
-Write-NexusMessage "Implementation status: use implement-phase/scripts/status_report.py; during a run its verbatim report replaces the Completed / Verified / Open / Next summary and any insight boxes; full at start/resume, new decisions and requests; compact at material checkpoints or after 5 minutes at a reporting boundary; no report on tool narration. Questions: ask every decision through the host's native question tool when it has one, with option A the recommendation labeled (Recommended) and plain-word descriptions, keep background work running, and start no further user-facing action until answered; without one, a plain issue and a table (Option | What happens | Trade-off), A recommended, repeated in every later message until answered. Manual tasks: numbered steps; stop at the first step whose output you need. Waiting on the user: put an 'Action needed' heading (## Action needed) in the message and restate every step or the full decision under it; never write 'from earlier' or 'above'. Keep spaced Status, Goals, Decisions and Running headings."
+Write-NexusMessage "Implementation status: use implement-phase/scripts/status_report.py; during a run its verbatim report replaces the Completed / Verified / Open / Next summary and any insight boxes; full at start/resume, new decisions and requests; compact at material checkpoints or after 5 minutes at a reporting boundary; no report on tool narration. Questions: ask every decision through the host's native question tool when it has one, with option A the recommendation labeled (Recommended) and plain-word descriptions, keep background work running, and start no further user-facing action until answered; without one, a plain issue and a table (Option | What happens | Trade-off), A recommended, repeated in every later message until answered. Manual tasks: numbered steps; stop at the first step whose output you need. Waiting on the user: put an 'Action needed' heading (## Action needed) in the message and restate every step or the full decision under it; never write 'from earlier' or 'above', and print any message, prompt, handoff, or commands you name in full. Keep spaced Status, Goals, Decisions and Running headings."
 
 # --- Worktree placement notice (v4.15.6) ---
 # Local and read-only: runs the installed nexus_worktrees.py list for the
 # current repository (git only, no network) and prints one line when a linked
-# worktree sits outside <root>/<identity> or is prunable. Silent outside a
+# worktree sits outside <root>/<project> or is prunable. Silent outside a
 # repository, when the helper is not installed, on any error, and when clean.
 $wtHelper = Join-Path (Join-Path $homeDir "scripts") "nexus_worktrees.py"
 if ($inRepo -and ($env:NEXUS_WORKTREE_NOTICE -ne "off") -and (Test-Path -LiteralPath $wtHelper -PathType Leaf)) {
@@ -135,7 +135,7 @@ if ($inRepo -and ($env:NEXUS_WORKTREE_NOTICE -ne "off") -and (Test-Path -Literal
                 $wtOutside = @($wtLinked | Where-Object { $_.in_policy -eq $false }).Count
                 $wtPrunable = @($wtLinked | Where-Object { $_.prunable }).Count
                 if ($wtOutside -or $wtPrunable) {
-                    $wtDest = Join-Path ([string]$wtData.root) ([string]$wtData.identity)
+                    $wtDest = Join-Path ([string]$wtData.root) ([string]$wtData.project)
                     $wtLine = "Worktrees: {0} outside {1}, {2} prunable. Run the worktree hygiene step (using-git-worktrees)." -f $wtOutside, $wtDest, $wtPrunable
                     Write-NexusMessage (ConvertTo-NexusVisible $wtLine)
                 }

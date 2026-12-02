@@ -2487,6 +2487,24 @@ invoke_registry_platform() {
     rm -f "$summary_file"
 }
 
+# Follow-ups the installer cannot safely do itself, printed together at the end
+# of the install: the legacy instruction blocks (a person removes them with the
+# printed token) and a Codex config that points at an uninstalled desktop app.
+LEGACY_REPORT_TEXT=""
+show_install_followups() {
+    local repo_root="$1"
+    if [ -n "$LEGACY_REPORT_TEXT" ]; then
+        write_section_banner "LEGACY INSTRUCTIONS"
+        printf '%s\n' "$LEGACY_REPORT_TEXT"
+    fi
+    local py helper notice
+    helper="$repo_root/scripts/lib/installer/codex_stale_paths.py"
+    if [ -f "$helper" ] && py=$(resolve_python_executable 2>/dev/null); then
+        notice="$("$py" -B "$helper" 2>/dev/null || true)"
+        if [ -n "$notice" ]; then write_item "$notice" "$YELLOW"; fi
+    fi
+}
+
 # Print the combined legacy-instruction report once, after every runner call,
 # so each consent token shown matches its file's final bytes.
 write_legacy_report() {
@@ -2494,17 +2512,16 @@ write_legacy_report() {
     [ -n "$LEGACY_REPORT_DIR" ] && [ -d "$LEGACY_REPORT_DIR" ] || return 0
     local py
     if py=$(resolve_python_executable); then
-        local report_args=("$repo_root/scripts/lib/integrations/runner.py" "legacy-report" "--summaries" "$LEGACY_REPORT_DIR" "--form" "sh")
+        local report_args=("$repo_root/scripts/lib/integrations/runner.py" "legacy-report" "--summaries" "$LEGACY_REPORT_DIR" "--form" "sh" "--installer" "$repo_root/scripts/installer.sh")
         local legacy_token
         for legacy_token in ${LEGACY_CONSENTS[@]+"${LEGACY_CONSENTS[@]}"}; do
             report_args+=("--token" "$legacy_token")
         done
         local report
         report="$("$py" "${report_args[@]}" 2>/dev/null || true)"
-        if [ -n "$report" ]; then
-            write_section_banner "LEGACY INSTRUCTIONS"
-            printf '%s\n' "$report"
-        fi
+        # Printed at the end of the install (show_install_followups) so the actions
+        # are the last thing on screen; the tokens already match the final bytes.
+        if [ -n "$report" ]; then LEGACY_REPORT_TEXT="$report"; fi
     fi
     rm -rf -- "$LEGACY_REPORT_DIR"
     LEGACY_REPORT_DIR=""
@@ -2675,7 +2692,7 @@ install_vscode_extensions() {
 
     write_header "GOOGLE"
     # ${arr[@]+...} keeps an empty candidate list safe on bash 3.2 if `set -u` is ever enabled.
-    select_working_launcher "$antigravity_label" 30 ${antigravity_candidates[@]+"${antigravity_candidates[@]}"}
+    select_antigravity_launcher "$antigravity_label" 30 ${antigravity_candidates[@]+"${antigravity_candidates[@]}"}
     antigravity_cli="$selected_launcher"
     build_and_install_one_extension "$repo_root/extensions/gemini-usage-monitor" "nexus-hub.gemini-usage-monitor" "Gemini Usage Monitor" "Gemini Usage: --" "$antigravity_cli" "$antigravity_label"
 
@@ -2745,6 +2762,52 @@ select_working_launcher() {
         fi
     done
     return 0
+}
+
+# Choose how to reach the Antigravity IDE CLI without trusting the launcher's
+# `--version` probe alone: the first launcher that answers it, else the first
+# launcher anyway (the install attempt itself is then the test and reports its
+# own exact error). Leaves the answer in selected_launcher, empty only when no
+# launcher exists. Args: $1 display name, $2 probe timeout, $3... candidates.
+select_antigravity_launcher() {
+    local display_name="$1" probe_timeout="$2"
+    shift 2
+    select_working_launcher "$display_name" "$probe_timeout" "$@"
+    if [ -z "$selected_launcher" ] && [ "$#" -gt 0 ]; then
+        write_item "No ${display_name} launcher answered --version; the install will be tried with \"$1\" anyway." "$YELLOW"
+        selected_launcher="$1"
+    fi
+    return 0
+}
+
+# Install one VSIX into one editor. The install itself decides; a failure leaves
+# a one-line reason in install_failure_detail (exit status plus the last line the
+# editor printed) so the caller can show the exact manual command.
+install_failure_detail=""
+install_vsix_to_host() {
+    local cli="$1" extension_id="$2" vsix="$3"
+    local log rc=0 last_line why
+    install_failure_detail=""
+    log="$(mktemp)"
+    run_with_timeout 120 "$log" "$cli" --uninstall-extension "$extension_id" || true
+    : > "$log"
+    run_with_timeout 180 "$log" "$cli" --install-extension "$vsix" --force || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        rm -f "$log"
+        return 0
+    fi
+    why="exited with status ${rc}"
+    if [ "$rc" -eq 124 ]; then why="did not finish within 180s"; fi
+    # A crash prints a stack trace after the reason, so prefer the last line that
+    # names a problem and fall back to the last non-empty line.
+    last_line="$(grep -i -E 'error|fail|mismatch|cannot|denied|not found|invalid' "$log" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
+    if [ -z "$last_line" ]; then
+        last_line="$(grep -v '^[[:space:]#]*$' "$log" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
+    fi
+    rm -f "$log"
+    if [ -n "$last_line" ]; then why="${why} (${last_line})"; fi
+    install_failure_detail="$why"
+    return 1
 }
 
 # Build, package, and install one VS Code usage-monitor extension. Shared by
@@ -2838,6 +2901,10 @@ build_and_install_one_extension() {
     # belt-and-suspenders: if any future warning reappears it auto-confirms instead
     # of blocking an unattended install (harmless when there is no prompt).
     write_item "Packaging extension as VSIX..." "$RESET"
+    # An earlier run (or an older release unpacked into the same folder) leaves
+    # *.vsix files here. Remove them so the package installed below is, by
+    # construction, the one built in this run.
+    rm -f -- "$extension_dir"/*.vsix
     if ! echo "y" | npx vsce package --no-dependencies 2>/dev/null; then
         write_item "VSIX packaging failed for ${display_name}." "$YELLOW"
         popd > /dev/null || true
@@ -2859,15 +2926,13 @@ build_and_install_one_extension() {
 
     # Install into the detected editor
     if [ -n "$code_cli" ]; then
-        # Uninstall any existing version first so the editor does not skip the reinstall
-        "$code_cli" --uninstall-extension "$extension_id" 2>/dev/null || true
-        # --force ensures reinstall even when the version number has not changed
-        if "$code_cli" --install-extension "$vsix_file" --force 2>/dev/null; then
+        if install_vsix_to_host "$code_cli" "$extension_id" "$vsix_file"; then
             write_item "[OK] ${display_name} extension installed in $code_label!" "$GREEN"
             write_item "  Restart $code_label to activate. ${activation_hint}" "$RESET"
         else
-            write_item "$code_label install failed. Install manually:" "$YELLOW"
-            write_item "  \"$code_cli\" --install-extension \"$vsix_file\"" "$RESET"
+            write_item "$code_label install failed: ${install_failure_detail}" "$YELLOW"
+            write_item "  Run: \"$code_cli\" --install-extension \"$vsix_file\" --force" "$RESET"
+            write_item "  VSIX built in this run: $vsix_file" "$RESET"
         fi
     else
         write_item "$code_label CLI not found in PATH or standard install locations." "$YELLOW"
@@ -2881,18 +2946,58 @@ build_and_install_one_extension() {
         also_cli="${extra_clis[$host_index]}"
         also_label="${extra_labels[$host_index]}"
         if [ -z "$also_cli" ]; then continue; fi
-        "$also_cli" --uninstall-extension "$extension_id" 2>/dev/null || true
-        if "$also_cli" --install-extension "$vsix_file" --force 2>/dev/null; then
+        if install_vsix_to_host "$also_cli" "$extension_id" "$vsix_file"; then
             write_item "[OK] ${display_name} extension installed in $also_label!" "$GREEN"
             write_item "  Restart $also_label to activate. ${activation_hint}" "$RESET"
         else
-            write_item "$also_label install failed. Install manually:" "$YELLOW"
-            write_item "  \"$also_cli\" --install-extension \"$vsix_file\"" "$RESET"
+            write_item "$also_label install failed: ${install_failure_detail}" "$YELLOW"
+            write_item "  Run: \"$also_cli\" --install-extension \"$vsix_file\" --force" "$RESET"
+            write_item "  VSIX built in this run: $vsix_file" "$RESET"
         fi
     done
 }
 
 # --- Template & Script Installation ---
+
+# Install the optional Python packages the installer needs, for the current user,
+# with the same interpreter that later imports them. One report line per package
+# comes from scripts/lib/installer/auto_pip.py: installed / already present /
+# failed (with the exact pip error and the manual command). Opt out with
+# NEXUS_HUB_NO_AUTO_PIP=1. Never uses sudo and never prompts.
+# Args: $1 repo_root  $2 python executable  $3.. package names
+run_auto_pip() {
+    local repo_root="$1" py="$2"
+    shift 2
+    local helper="$repo_root/scripts/lib/installer/auto_pip.py"
+    if [ ! -f "$helper" ]; then
+        write_item "Note: $* not checked: $helper is missing from this checkout." "$YELLOW"
+        return 0
+    fi
+    local report line
+    report="$("$py" -B "$helper" "$@" 2>&1 || true)"
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        case "$line" in
+            "[OK]"*) write_item "$line" "$GREEN" ;;
+            *) write_item "$line" "$YELLOW" ;;
+        esac
+    done <<EOF_AUTO_PIP
+$report
+EOF_AUTO_PIP
+}
+
+# Make the platform-defaults seeding packages available before any platform
+# adapter runs: TOML targets (Codex) need tomlkit and YAML targets need PyYAML.
+install_python_dependencies() {
+    local repo_root="$1" py
+    echo ""
+    write_item "Python dependencies:" "$RESET"
+    if py="$(resolve_python_executable)"; then
+        run_auto_pip "$repo_root" "$py" tomlkit PyYAML
+    else
+        write_item "Note: Python 3 not found; TOML/YAML platform defaults are skipped until it is installed." "$YELLOW"
+    fi
+}
 
 install_reporting_runtime() {
     local repo_root="$1"
@@ -3372,20 +3477,6 @@ install_templates() {
         else
             write_item "Note: Install report dependencies with: pip install python-docx python-pptx" "$YELLOW"
         fi
-
-        # v3.16.0 Phase 3: optional seeding dependencies. Platform install-time
-        # behavioral defaults (configs/platform-defaults.json) are seeded into each
-        # platform's own config. JSON targets use the stdlib; TOML targets need
-        # tomlkit (which round-trips a user's comments and layout rather than
-        # rewriting them) and YAML targets need PyYAML. Both are OPTIONAL: without
-        # them the affected platforms simply skip seeding with a one-line hint, so
-        # a missing library never breaks an install.
-        if $python_cmd -c "import tomlkit; import yaml" 2>/dev/null; then
-            write_item "[OK] Python dependencies (tomlkit, PyYAML) are available" "$GREEN"
-        else
-            write_item "Note: Install platform-defaults seeding deps with: pip install tomlkit PyYAML" "$YELLOW"
-            write_item "      (without them, TOML/YAML platform defaults are skipped; JSON platforms are unaffected)" "$YELLOW"
-        fi
     fi
 
     # Match the nexus-hub shell launcher's order; the optional MCP venv is separate.
@@ -3396,9 +3487,13 @@ install_templates() {
     if [ -n "$process_python" ]; then
         if run_with_timeout 10 /dev/null "$process_python" -B -c "import psutil; psutil.Process().create_time()"; then
             write_item "[OK] Process observation support (psutil) is available through the CLI launcher." "$GREEN"
-        else
+        elif [ -n "${NEXUS_HUB_NO_AUTO_PIP:-}" ] && [ "${NEXUS_HUB_NO_AUTO_PIP}" != "0" ]; then
             write_item "Full-run process observation requires usable psutil; new hosting dispatches will refuse until it is available." "$YELLOW"
             write_item "Install using this CLI launcher: $process_python -m pip install psutil" "$YELLOW"
+            write_item "(automatic install is off because NEXUS_HUB_NO_AUTO_PIP is set)" "$YELLOW"
+        else
+            # The installer installs it itself; the report line says what happened.
+            run_auto_pip "$repo_root" "$process_python" psutil
         fi
     else
         write_item "Full-run process observation requires a Python CLI launcher and psutil; no packages were installed." "$YELLOW"
@@ -4758,6 +4853,7 @@ print_banner
 
 # Install the shared runtime before platform adapters audit reporting delivery.
 install_reporting_runtime "$REPO_ROOT"
+install_python_dependencies "$REPO_ROOT"
 
 # Scope is resolved from --workspace (no interactive scope/platform prompt).
 # Default = global install across all platforms.
@@ -4827,6 +4923,8 @@ install_project_autoseed "$REPO_ROOT" "$SCOPE_LABEL"
 # Resolve any managed-file conflicts collected during an interactive install
 # (single end-of-run prompt). No-op on the non-interactive / --yes / --force path.
 resolve_conflicts
+
+show_install_followups "$REPO_ROOT"
 
 echo ""
 echo -e "${GREEN}✓ Nexus-Hub v${NEXUS_HUB_VERSION} installed (${SCOPE_LABEL} scope).${RESET}"

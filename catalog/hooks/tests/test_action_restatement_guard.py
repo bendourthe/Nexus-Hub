@@ -417,3 +417,35 @@ def test_cursor_payload_stays_unenforced(run) -> None:
     )
     proc = run(payload)
     assert proc.returncode == 0 and proc.stdout == ""
+
+
+# --- Named without content (v4.15.13) -------------------------------------------
+
+NAMED_ONLY = "## Action needed\n\nSend the MileStone message, then run the commands.\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        NAMED_ONLY,
+        "## Action needed\n\nPaste the handoff into the new session.\n",
+        "## Action needed\n\nAnswer the prompt, then do step 3.\n",
+    ],
+)
+def test_blocks_a_named_message_with_no_printed_text(run, tmp_path: Path, text: str) -> None:
+    data = _blocked(_reply(run, tmp_path, text))
+    assert "prints no text" in data["reason"]
+
+
+def test_allows_a_named_message_when_the_text_is_printed(run, tmp_path: Path) -> None:
+    text = "## Action needed\n\nSend this message to the reviewer:\n\n> Phase 2 is ready. Please review PR 12.\n"
+    assert _reply(run, tmp_path, text).stdout == ""
+
+
+def test_allows_named_steps_with_the_commands_in_a_fence(run, tmp_path: Path) -> None:
+    text = "## Action needed\n\nRun the commands in PowerShell on your laptop:\n\n```powershell\ngit pull\n```\n"
+    assert _reply(run, tmp_path, text).stdout == ""
+
+
+def test_a_named_message_outside_an_action_section_is_not_checked(run, tmp_path: Path) -> None:
+    assert _reply(run, tmp_path, "I will send the message after the build passes.").stdout == ""

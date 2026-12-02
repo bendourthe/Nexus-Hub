@@ -2,7 +2,7 @@
 name: using-git-worktrees
 description: "Use when starting isolated feature work, beginning a new branch, or before executing an implementation plan that will modify files, so the work happens in a clean separate workspace instead of the main checkout, at the one central worktree root. Trigger phrases: start a worktree, work in isolation, new feature branch, spin up a workspace, isolate this change, before I start implementing, set up an isolated environment. SKIP for quick in-place edits, read-only exploration, or when you are already inside an isolated worktree or a disposable sandbox."
 summary_l0: "Place isolated worktrees at one central root through the nexus-hub worktree helper"
-overview_l1: "This skill ensures substantial feature work happens in an isolated worktree rather than the shared main checkout, using a safe, ordered procedure. Step 0 detects whether you are already isolated (comparing the git-dir against the git-common-dir, with a submodule guard) so you never nest a worktree. Step 1 resolves the destination with the central helper and places every new worktree at `<root>/<repository-identity>/<worktree-name>` through `nexus-hub worktree create`, treating a native tool that cannot honor that destination as a visible exception. Step 3 auto-detects and runs project setup (install dependencies, copy env files). Step 4 verifies a clean test baseline before reporting the workspace ready. It includes a quick-reference command table, common mistakes, red flags, and a binary verification checklist. Use it before executing any multi-file plan."
+overview_l1: "This skill ensures substantial feature work happens in an isolated worktree rather than the shared main checkout, using a safe, ordered procedure. Step 0 detects whether you are already isolated (comparing the git-dir against the git-common-dir, with a submodule guard) so you never nest a worktree. Step 1 resolves the destination with the central helper and places every new worktree at `<root>/<project>/<YYYY-MM-DD>-<worktree-name>` through `nexus-hub worktree create`, treating a native tool that cannot honor that destination as a visible exception. Step 3 auto-detects and runs project setup (install dependencies, copy env files). Step 4 verifies a clean test baseline before reporting the workspace ready. It includes a quick-reference command table, common mistakes, red flags, and a binary verification checklist. Use it before executing any multi-file plan."
 ---
 
 # Using Git Worktrees
@@ -59,7 +59,7 @@ If Step 0 reports you are already isolated or inside a submodule, stop. Do not p
 
 ## Step 1: Create the Worktree at the Central Root
 
-This skill owns where a linked worktree lives. Every Nexus-Hub creation flow uses one resolver, `nexus-hub worktree`, and one layout: `<root>/<repository-identity>/<worktree-name>`. The root is the `NEXUS_WORKTREE_ROOT` variable, then the user's own `config/worktrees.json` under the Nexus-Hub home, then `~/.worktrees`. A repository file never sets it, and nothing falls back silently to a sibling, vendor, temporary, network, or synchronized folder. Other skills and instruction files delegate here instead of restating placement.
+This skill owns where a linked worktree lives. Every Nexus-Hub creation flow uses one resolver, `nexus-hub worktree`, and one layout: `<root>/<project>/<YYYY-MM-DD>-<worktree-name>`, where the project is the repository's lowercase name or an explicit alias and the date is the worktree's creation date, which never changes. The repository identifier is kept in a state file and a marker inside the project folder, never in a folder name. The root is the `NEXUS_WORKTREE_ROOT` variable, then the user's own `config/worktrees.json` under the Nexus-Hub home, then `~/.worktrees`. A repository file never sets it, and nothing falls back silently to a sibling, vendor, temporary, network, or synchronized folder. Other skills and instruction files delegate here instead of restating placement.
 
 ### Step 1a: Create through the helper
 
@@ -67,9 +67,11 @@ This skill owns where a linked worktree lives. Every Nexus-Hub creation flow use
 nexus-hub worktree path --repo <checkout> --name <name> --json     # resolve only, writes nothing
 nexus-hub worktree create --repo <checkout> --branch <branch> --base <commit> --name <name>
 nexus-hub worktree list --repo <checkout> --json                   # registered paths and canonical destinations
+nexus-hub worktree project --repo <checkout> --json                # project folder, usable or refused, legacy entries
+nexus-hub worktree project --repo <checkout> --alias <name>        # record a readable alias when asked to
 ```
 
-`create` refuses an out-of-policy root, an existing branch, an unresolved base, a destination another repository owns, a case or name collision, and a destination reached through a symlink or junction. It exits 0 on success, 2 when it refused before changing anything, and 3 when a check could not be completed. Read the JSON `status` and `code`; do not retry with another path.
+Pass the descriptive name only (`merchant-offers`, not a date); the helper adds today's date. `create` refuses an out-of-policy root, an existing branch, an unresolved base, a destination another repository owns, a duplicate descriptive name (`name-duplicate`), a case collision, a project name shared with another repository (`project-name-conflict`), a project folder that holds legacy or foreign entries (`project-folder-legacy`), and a destination reached through a symlink or junction. The last two are never worked around: record an alias with `project --alias`, as the refusal message says, and never write into the folder by hand. It exits 0 on success, 2 when it refused before changing anything, and 3 when a check could not be completed. Read the JSON `status` and `code`; do not retry with another path.
 
 ### Step 1b: Native worktree tools
 
@@ -97,7 +99,7 @@ An existing worktree outside the root moves only through `nexus-hub worktree mig
 
 ### Worktree hygiene
 
-Run this at session start in a git repository and at the start and end of every plan run, so the user never has to hunt for leftover worktrees. The session-start hook prints `Worktrees: N outside <root>/<identity>, M prunable` when this repository needs it.
+Run this at session start in a git repository and at the start and end of every plan run, so the user never has to hunt for leftover worktrees. The session-start hook prints `Worktrees: N outside <root>/<project>, M prunable` when this repository needs it.
 
 1. **Check.** `nexus-hub worktree list --repo . --json`. Every linked worktree with `in_policy: false` is misplaced; `prunable: true` means its folder is gone.
 2. **Move.** For misplaced idle worktrees, run the audit, then `nexus-hub worktree migrate --dry-run` to write one manifest, and ask the user for a single approval of the reviewed set. The user runs `--approve` in their own terminal and each owner runs `--ack` after checkpointing. Never synthesize either; the guard refuses an agent's `--approve`. Then `--apply`, and verify every receipt.
@@ -170,7 +172,7 @@ Run the project's test (and, if fast, build) command in the new worktree and con
 - [ ] The existing test suite was run in the new worktree and the baseline is clean before any feature work began.
 - [ ] No worktree was created from inside an existing worktree or a submodule.
 - [ ] The worktree is NOT inside a vendor or tool directory (`.claude/`, `.cursor/`, `.vscode/`, `.idea/`, `.codex/`, `.gemini/`, `.windsurf/`, `.agents/`), regardless of git-ignore status.
-- [ ] The worktree path is `<root>/<repository-identity>/<worktree-name>` as `nexus-hub worktree list --repo <checkout>` reports (`in_policy` true).
+- [ ] The worktree path is `<root>/<project>/<YYYY-MM-DD>-<worktree-name>` as `nexus-hub worktree list --repo <checkout>` reports (`in_policy` true).
 
 ## Related Skills
 

@@ -40,8 +40,8 @@ def _function(text: str, start: str) -> str:
 def test_both_installers_select_the_antigravity_launcher_by_probe() -> None:
     sh = INSTALLER_SH.read_text(encoding="utf-8")
     ps1 = INSTALLER_PS1.read_text(encoding="utf-8")
-    assert 'select_working_launcher "$antigravity_label" 30' in sh
-    assert "Select-WorkingLauncher -Candidates $antigravityCandidates" in ps1
+    assert 'select_antigravity_launcher "$antigravity_label" 30' in sh
+    assert "Select-AntigravityLauncher -Candidates $antigravityCandidates" in ps1
     assert "--version" in _function(sh, "select_working_launcher() {")
     assert "--version" in _function(ps1, "function Select-WorkingLauncher {")
     # The probe must be the only way a launcher is chosen: no branch assigns the

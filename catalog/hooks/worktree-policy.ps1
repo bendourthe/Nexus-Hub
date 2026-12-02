@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     PreToolUse hook that refuses a recognized `git worktree add` or `git worktree move`
-    whose destination is not <root>/<identity>/<name>. The proposed command is read only
+    whose destination is not <root>/<project>/<YYYY-MM-DD>-<name>. The proposed command is read only
     from stdin tool_input.command and is handed to _worktree_policy.py, a pure policy
     check. This hook never runs the proposed command. Exit 0 allows; exit 2 denies.
 
