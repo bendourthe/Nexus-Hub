@@ -12876,6 +12876,15 @@ _REBIND_ENTRY_FIELDS = {
 }
 _REBIND_START_FIELDS = {"original", "mapped", "proof", "start_tree", "anchor_branch", "anchor_tip", "candidates"}
 _REBIND_PAGE_START_FIELDS = _REBIND_START_FIELDS - {"anchor_tip"}
+REBIND_TWIN_PAIR_CAP = 256
+_REBIND_TWIN_FIELDS = {"merge", "second_parent", "pairs"}
+_REBIND_PAIR_FIELDS = {"old", "new", "tree"}
+
+
+def _rb_start_fields(proof: object, *, page_form: bool) -> set[str]:
+    """Fields of a start mapping: a merge-twin proof carries one more, `twin`, with its commit evidence."""
+    fields = _REBIND_PAGE_START_FIELDS if page_form else _REBIND_START_FIELDS
+    return fields | {"twin"} if proof == "merge-twin" else set(fields)
 
 
 class RebindRefusal(Exception):
@@ -13105,6 +13114,97 @@ def _rb_replay(ctx, start: str, mapped: str, head: str, replay_of: str) -> dict:
     return {"old_tip": old, "commits": len(old_rows), "final_tree_equal": _rb_tree(ctx, old) == _rb_tree(ctx, previous)}
 
 
+def _rb_develop_rows(ctx, head: str, tip: str) -> list[list[str]]:
+    """`[commit, tree]` for every commit that is an ancestor of both HEAD and the target's remote tip."""
+    rc, out = _rb_git(ctx, "merge-base", "--all", head, tip)
+    bases = out.split()
+    if rc != 0 or not bases:
+        raise RebindRefusal("rebind-unrelated-history")
+    rc, out = _rb_git(ctx, "log", "--format=%H %T", "--topo-order", f"--max-count={REBIND_SCAN_CAP + 1}", *bases)
+    if rc != 0:
+        raise RebindRefusal("rebind-proof-unavailable")
+    rows = [line.split() for line in out.splitlines() if line.strip()]
+    if len(rows) > REBIND_SCAN_CAP:
+        raise RebindRefusal("rebind-history-too-large")
+    return rows
+
+
+def _rb_tree_chain(ctx, *range_args: str) -> list[dict]:
+    """Commits of a range, oldest first, as `{id, tree, parents}`."""
+    rc, out = _rb_git(ctx, "log", "--reverse", "--topo-order", "--format=%H %T %P", *range_args)
+    if rc != 0:
+        raise RebindRefusal("rebind-proof-unavailable")
+    rows = [{"id": p[0], "tree": p[1], "parents": p[2:]} for p in (line.split() for line in out.splitlines()) if len(p) >= 2]
+    if len(rows) > REBIND_REPLAY_CAP:
+        raise RebindRefusal("rebind-replay-too-large")
+    return rows
+
+
+def _rb_merge_twin(ctx, start: str, head: str, replay_of: str, develop_rows: list[list[str]]) -> dict | None:
+    """Second proof kind, tried only when no commit on the target has the saved start's tree.
+
+    The old branch (`replay_of`) holds, on its first-parent line from the saved start, exactly one
+    merge M. M's second parent D has an exact-tree twin D' on the target (an ancestor of HEAD and of
+    the target's remote tip, found through the same anchor as the equal-tree proof). The new history
+    after D' must be linear and tree-for-tree identical to the old first-parent history from M on:
+    the first commit has exactly M's tree, the next ones those of the old commits after M, in order,
+    ending at the old tip's tree; later commits are new work. Returns None when the old branch has no
+    merge (the proof does not apply); every other failure is a named refusal and nothing is guessed.
+    """
+    old = _rb_commit(ctx, replay_of)
+    if old is None:
+        raise RebindRefusal("rebind-replay-unavailable")
+    if not _rb_is_ancestor(ctx, start, old):
+        raise RebindRefusal("rebind-replay-mismatch")
+    rc, out = _rb_git(ctx, "rev-list", "--first-parent", "--reverse", "--parents", f"{start}..{old}")
+    if rc != 0:
+        raise RebindRefusal("rebind-proof-unavailable")
+    spine = [line.split() for line in out.splitlines() if line.strip()]
+    if len(spine) > REBIND_REPLAY_CAP:
+        raise RebindRefusal("rebind-replay-too-large")
+    previous = start
+    for row in spine:
+        if len(row) < 2 or row[1] != previous:
+            raise RebindRefusal("rebind-replay-nonlinear")
+        previous = row[0]
+    merges = [i for i, row in enumerate(spine) if len(row) > 2]
+    if not merges:
+        return None
+    if len(merges) > 1 or len(spine[merges[0]]) != 3:
+        raise RebindRefusal("rebind-twin-merge-ambiguous")
+    after = spine[merges[0]:]
+    if any(len(row) != 2 for row in after[1:]):
+        raise RebindRefusal("rebind-replay-nonlinear")
+    merge, second = after[0][0], after[0][2]
+    if _rb_commit(ctx, second) is None:
+        raise RebindRefusal("rebind-twin-unavailable")
+    second_tree = _rb_tree(ctx, second)
+    twins = [row[0] for row in develop_rows if len(row) == 2 and row[1] == second_tree]
+    if not twins:
+        raise RebindRefusal("rebind-twin-not-on-develop")
+    if len(twins) != 1:
+        raise RebindRefusal("rebind-twin-ambiguous")
+    twin = twins[0]
+    if not _rb_is_ancestor(ctx, twin, head):
+        raise RebindRefusal("rebind-twin-not-on-develop")
+    if len(after) > REBIND_TWIN_PAIR_CAP:
+        raise RebindRefusal("rebind-replay-too-large")
+    new_rows = _rb_tree_chain(ctx, "--ancestry-path", f"{twin}..{head}")
+    if len(new_rows) < len(after):
+        raise RebindRefusal("rebind-twin-tree-mismatch")
+    pairs, previous = [], twin
+    for old_commit, new_row in zip((row[0] for row in after), new_rows):
+        if new_row["parents"] != [previous]:
+            raise RebindRefusal("rebind-replay-nonlinear")
+        if new_row["tree"] != _rb_tree(ctx, old_commit):
+            raise RebindRefusal("rebind-twin-tree-mismatch")
+        pairs.append({"old": old_commit, "new": new_row["id"], "tree": new_row["tree"]})
+        previous = new_row["id"]
+    return {"mapped": twin, "tree": second_tree,
+            "twin": {"merge": merge, "second_parent": second, "pairs": pairs},
+            "replay": {"old_tip": old, "commits": len(pairs), "final_tree_equal": True}}
+
+
 def rebind_start_proof(ck: ModuleType, ctx, record: dict, replay_of: str | None) -> tuple[dict, dict | None]:
     """Map the signed start commit onto the current history, or refuse; see "Run rebind" in the contract.
 
@@ -13132,19 +13232,15 @@ def rebind_start_proof(ck: ModuleType, ctx, record: dict, replay_of: str | None)
             raise RebindRefusal("rebind-start-unavailable")
         tree = _rb_tree(ctx, start)
         tip = _rb_remote_tip(ck, ctx, record, target)
-        rc, out = _rb_git(ctx, "merge-base", "--all", head, tip)
-        bases = out.split()
-        if rc != 0 or not bases:
-            raise RebindRefusal("rebind-unrelated-history")
-        rc, out = _rb_git(ctx, "log", "--format=%H %T", "--topo-order", f"--max-count={REBIND_SCAN_CAP + 1}", *bases)
-        if rc != 0:
-            raise RebindRefusal("rebind-proof-unavailable")
-        rows = [line.split() for line in out.splitlines() if line.strip()]
-        if len(rows) > REBIND_SCAN_CAP:
-            raise RebindRefusal("rebind-history-too-large")
+        rows = _rb_develop_rows(ctx, head, tip)
         found = [row[0] for row in rows if len(row) == 2 and row[1] == tree]
         if not found:
-            raise RebindRefusal("rebind-start-unproven")
+            twin = _rb_merge_twin(ctx, start, head, replay_of, rows) if replay_of else None
+            if twin is None:
+                raise RebindRefusal("rebind-start-unproven")
+            return {"original": start, "mapped": twin["mapped"], "proof": "merge-twin", "start_tree": twin["tree"],
+                    "anchor_branch": target, "anchor_tip": tip, "candidates": 1,
+                    "twin": twin["twin"]}, twin["replay"]
         mapped = found[0]
         # The newest match must be a descendant of every other match (topological order puts a unique
         # maximum first); parallel baselines with no common descendant are not guessed between.
@@ -13466,6 +13562,12 @@ def _rb_preview(ctx, prep: dict) -> list[str]:
         lines.append("start {} -> {} proof {} candidates {} anchor {}{}".format(
             start["original"][:12], start["mapped"][:12], start["proof"], start["candidates"], start["anchor_branch"],
             f"@{start['anchor_tip'][:12]}" if start["anchor_tip"] else ""))
+    if start is not None and start["proof"] == "merge-twin":
+        twin = start["twin"]
+        lines.append("merge-twin merge {} second-parent {} twin {}".format(
+            twin["merge"][:12], twin["second_parent"][:12], start["mapped"][:12]))
+        lines.extend("merge-twin pair {} -> {} tree {}".format(p["old"][:12], p["new"][:12], p["tree"][:12])
+                     for p in twin["pairs"])
     if replay is not None:
         lines.append("replay {} commits identical, final trees {}".format(
             replay["commits"], "equal" if replay["final_tree_equal"] else "differ"))
@@ -13586,18 +13688,31 @@ def _rb_hex(value: object, pattern: re.Pattern = _COMMIT_RE) -> bool:
 
 
 def _rb_start_valid(start: object, record: dict, *, page_form: bool) -> bool:
-    fields = _REBIND_PAGE_START_FIELDS if page_form else _REBIND_START_FIELDS
-    if not isinstance(start, dict) or set(start) != fields:
+    if not isinstance(start, dict) or set(start) != _rb_start_fields(start.get("proof"), page_form=page_form):
         return False
     if (start["original"] != record.get("start_head") or not _rb_hex(start["mapped"]) or not _rb_hex(start["start_tree"])
-            or start["proof"] not in ("identity", "equal-tree") or not isinstance(start["anchor_branch"], str)
+            or start["proof"] not in ("identity", "equal-tree", "merge-twin") or not isinstance(start["anchor_branch"], str)
             or type(start["candidates"]) is not int or start["candidates"] < 1):
+        return False
+    if start["proof"] == "merge-twin" and (start["candidates"] != 1 or not _rb_twin_valid(start["twin"])):
         return False
     if page_form:
         return True
     tip = start["anchor_tip"]
     return (tip is None and start["proof"] == "identity" and start["mapped"] == start["original"]) or (
-        _rb_hex(tip) and start["proof"] == "equal-tree")
+        _rb_hex(tip) and start["proof"] in ("equal-tree", "merge-twin"))
+
+
+def _rb_twin_valid(twin: object) -> bool:
+    """Shape of the merge-twin evidence; the commits themselves are proved against git when the rebind is prepared."""
+    if not isinstance(twin, dict) or set(twin) != _REBIND_TWIN_FIELDS:
+        return False
+    pairs = twin["pairs"]
+    if not (_rb_hex(twin["merge"]) and _rb_hex(twin["second_parent"]) and isinstance(pairs, list)
+            and 1 <= len(pairs) <= REBIND_TWIN_PAIR_CAP):
+        return False
+    return all(isinstance(p, dict) and set(p) == _REBIND_PAIR_FIELDS and all(_rb_hex(p[k]) for k in _REBIND_PAIR_FIELDS)
+               for p in pairs) and pairs[0]["old"] == twin["merge"]
 
 
 def has_rebind_continuation(record: dict) -> bool:
@@ -13639,13 +13754,17 @@ def rebinds_valid(ck: ModuleType, ctx, record: dict) -> bool:
         if start is not None:
             if not _rb_start_valid(start, record, page_form=False) or not _rb_start_valid(page["start"], record, page_form=True):
                 return False
-            if any(start[name] != page["start"][name] for name in _REBIND_PAGE_START_FIELDS):
+            if any(start[name] != page["start"][name] for name in _rb_start_fields(start["proof"], page_form=True)):
                 return False
         replay = entry["replay"]
         if replay != page.get("replay") or (replay is not None and (
                 not isinstance(replay, dict) or set(replay) != {"old_tip", "commits", "final_tree_equal"}
                 or not _rb_hex(replay["old_tip"]) or type(replay["commits"]) is not int or replay["commits"] < 0
                 or type(replay["final_tree_equal"]) is not bool or start is None)):
+            return False
+        if start is not None and start["proof"] == "merge-twin" and (
+                replay is None or replay["old_tip"] != start["twin"]["pairs"][-1]["old"]
+                or replay["commits"] != len(start["twin"]["pairs"])):
             return False
         source = entry["source"]
         if (source != page.get("source") or not isinstance(source, dict) or source.get("kind") not in ("live", "retired")

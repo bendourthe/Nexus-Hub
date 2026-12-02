@@ -645,6 +645,7 @@ FULL_WINDOWS_VALIDATORS_PR_FILES = (
     "tests/validators/test_plan_closure_classes.py",
     "tests/validators/test_plan_rebind.py",
     "tests/validators/test_plan_rebind_credentials.py",
+    "tests/validators/test_plan_rebind_merge_twin.py",
     "tests/validators/test_plan_rebind_review.py",
     "tests/validators/test_plan_renumber_references.py",
     "tests/validators/test_plan_status.py",

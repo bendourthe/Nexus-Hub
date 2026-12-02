@@ -41,6 +41,17 @@ Every check and `record authorize` read the last rebind's branch, so the old bra
 - Credential helpers are the one piece of caller configuration the anchor query keeps, because a helper can supply a user name and a login phrase but cannot change the URL, and TLS still authenticates the signed host; a private https remote therefore works. A remote whose credentials are not supplied by a helper (a token in the URL, an extra HTTP header) cannot be anchored; an ssh remote works through the ssh agent.
 - A retired run cannot reopen a plan whose newer run completed (`rebind-plan-completed`).
 
+## Addendum: merge-twin start proof
+
+A start commit taken from a release-source line has no equal-tree commit on a rewritten develop, so the first proof refused with `rebind-start-unproven`. `merge-twin` adds a second proof, tried only after equal-tree finds nothing and only with `--replay-of`: the old branch's single first-parent merge M, the exact-tree twin D' of M's second parent on the anchored target, and a tree-for-tree match of the new commits after D' with M and the old commits after it. The mapped start is D'. The same anchor rules apply to D' (isolated `ls-remote` of the signed push URL, fetched, no fallback), D' must be unique, and every comparison is an exact tree id, so a start cannot be mapped to an unrelated commit.
+
+Alternatives considered:
+
+- Replay the eight pre-merge commits one by one: rejected, they conflict because the old develop changed the same files, which is why they were carried as one exact-tree commit.
+- Accept a twin without the old branch (tree match only): rejected, a tree match alone cannot show the start belongs to this run's history.
+- Pick the newest candidate when several twins exist: rejected, `equal-tree` may pick the newest because it can only credit fewer tasks; here the choice moves the whole counted range, so it refuses instead.
+- Let the owner type a start commit by hand: rejected, it is unproven authority.
+
 ## Follow-ups
 
 - Open, not part of this change: every other gate that shells out to `gh` (`_gh_json` and the cleanup executor) inherits the caller's environment, so a caller can redirect `gh` with `GH_CONFIG_DIR`, a unix socket setting or a proxy. Hardening the shared `_env()` for all `gh`-based gates (a fixed config directory, no proxy or socket variables) needs its own change and tests. The rebind anchor does not depend on `gh`.
