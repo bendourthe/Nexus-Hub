@@ -108,6 +108,10 @@ describe("shared settings view", () => {
     expect(posted.at(-1)).toEqual({type: "setCodexTabs", value: false});
     expect(app.querySelector(".effort-section [data-setting='fast']")).toBeTruthy();
     expect(app.querySelector(".editor-section [data-setting='codexTabs']")).toBeTruthy();
+    const editor = app.querySelector(".editor-section")!.textContent!;
+    expect(editor).toContain("Open Codex in a new tab");
+    expect(editor).toContain("Opens beside the current file. Off keeps Codex in the side bar.");
+    expect(editor).not.toContain("beside current editor");
   });
   it("keeps all five guardrails visible when an old engine lacks four controls", () => {
     const oldModel = buildModel({ report: showReport(), explains: explains(), inspect: (k) => layers(k), trusted: true, profile: "Default" });

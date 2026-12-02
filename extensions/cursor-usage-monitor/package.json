@@ -2,7 +2,7 @@
   "name": "cursor-usage-monitor",
   "displayName": "Cursor Usage Monitor",
   "description": "Independent Nexus-Hub monitor for personal Cursor included usage and on-demand spend without storing credentials in settings",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "nexus-hub",
   "icon": "icon.png",
   "repository": {
@@ -134,14 +134,14 @@
         },
         "cursorUsage.alertMetric": {
           "type": "string",
-          "default": "highest",
+          "default": "cursorModels",
           "enum": [
             "highest",
             "cursorModels",
             "otherModels"
           ],
           "enumDescriptions": [
-            "Evaluate whichever personal included-usage pool is highest",
+            "Evaluate whichever personal included-usage pool is highest (Cursor Models or Other Models)",
             "Evaluate Cursor Models included usage",
             "Evaluate Other Models included usage"
           ],

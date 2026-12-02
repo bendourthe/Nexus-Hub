@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   allMetrics,
   buildUsageSuggestion,
@@ -8,6 +8,7 @@ import {
   pickTriggerMetric,
 } from "../src/recommendations";
 import { UNTRACKED_PERCENT, type UsageData } from "../src/types";
+import { __resetStubState, __setStubConfig } from "./vscode-stub";
 
 // The vscode stub returns config defaults, so thresholds resolve to 50 / 75 / 95
 // and the metric to "highest" - enough to exercise the recommendation branches.
@@ -26,6 +27,8 @@ function makeData(overrides: Partial<UsageData> = {}, other = { session: 0, week
 }
 
 describe("Antigravity recommendations", () => {
+  afterEach(() => __resetStubState());
+
   it("lists every window of every model group, headline group first", () => {
     const metrics = allMetrics(makeData());
     expect(metrics.map((m) => `${m.group}/${m.label}`)).toEqual([
@@ -41,7 +44,24 @@ describe("Antigravity recommendations", () => {
     expect(allMetrics(data).some((m) => m.group === "Gemini Models" && m.label === "Current Session")).toBe(false);
   });
 
-  it("alerts on the other model group too when the metric is 'highest'", () => {
+  it("ignores the other model group when the metric is 'highest' (Gemini only)", () => {
+    const data = makeData({}, { session: 0, weekly: 80 });
+    const trigger = pickTriggerMetric(data);
+    expect(trigger.group).toBe("Gemini Models");
+    expect(trigger.percent).toBeLessThan(80);
+    expect(buildUsageSuggestion(data, trigger)).toBeNull();
+  });
+
+  it("takes the higher Gemini window when the metric is 'highest'", () => {
+    const data = makeData({
+      session: { percent: 20, resetsIn: "2h", resetsAt: null },
+      weeklyAllModels: { percent: 62, resetsIn: "Mon 10 PM", resetsAt: null },
+    }, { session: 0, weekly: 90 });
+    expect(pickTriggerMetric(data)).toMatchObject({ group: "Gemini Models", label: "Weekly", percent: 62 });
+  });
+
+  it("alerts on the other model group too when the metric is 'highestAll'", () => {
+    __setStubConfig("geminiUsage", "thresholdMetric", "highestAll");
     const data = makeData({}, { session: 0, weekly: 80 });
     const trigger = pickTriggerMetric(data);
     expect(trigger).toMatchObject({ group: "Claude and GPT Models", label: "Weekly", percent: 80 });

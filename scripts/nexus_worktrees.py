@@ -10,12 +10,19 @@ Actions (this module owns the logic; `scripts/nexus_hub_cli.py` forwards to it):
     path     Resolve a worktree's canonical destination. Writes nothing.
     create   Create a worktree at that destination (serialized per repository).
     list     Report a repository's registered worktrees and canonical destinations.
+    project  Show or record the readable project folder (alias) for a repository.
     audit    Read-only machine discovery with an explicit coverage ledger.
     migrate  Dry-run a reviewed manifest, then apply exactly that manifest.
     prune-merged  Remove merged, clean, idle linked worktrees and their local branches
              (dry run unless --apply; never forces, never touches the primary checkout).
 
-Layout: `<root>/<repository-identity>/<worktree-name>`. The root comes from the
+Layout: `<root>/<project>/<YYYY-MM-DD>-<worktree-name>`. The project folder is the
+repository's lowercase name or an explicit alias; the date is the worktree's creation
+date and never changes. The repository identifier (a hash of its Git common directory)
+lives only in the local state file `identities.json` and in a `.nexus-project.json`
+marker inside the project folder, never in a folder name. Two repositories that share a
+name, or a project folder that already holds legacy or foreign entries, are refused until
+an explicit alias is recorded with `project --alias`. The root comes from the
 `NEXUS_WORKTREE_ROOT` environment variable, then the user's own
 `<nexus-hub home>/config/worktrees.json`, then `~/.worktrees`. Policy is never read
 from a repository-controlled file, and there is no silent fallback to a sibling,
@@ -28,6 +35,7 @@ security boundary. Stdlib only; no outbound call.
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -212,6 +220,50 @@ def worktree_name(raw: str) -> str:
 def repo_slug(display: str) -> str:
     name = display[:-4] if display.lower().endswith(".git") else display
     safe, _ = sanitize_component(name, max_length=32)
+    return safe
+
+
+DATED_FOLDER = re.compile(r"^(\d{4}-\d{2}-\d{2})-(.+)$")
+PROJECT_MARKER = ".nexus-project.json"
+PROJECT_MARKER_SCHEMA = "nexus-worktree-project/1"
+
+
+def _real_date(text: str) -> bool:
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+def split_dated(folder: str) -> tuple[str, str] | None:
+    """(date, name) for a folder named `<YYYY-MM-DD>-<name>` with a real calendar date."""
+    found = DATED_FOLDER.match(folder)
+    if found and _real_date(found.group(1)):
+        return found.group(1), found.group(2)
+    return None
+
+
+def valid_date(text: str | None) -> str:
+    """The given creation date, or today's local date; strict `YYYY-MM-DD` only."""
+    if text is None:
+        return datetime.date.today().isoformat()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) or not _real_date(text):
+        raise PolicyError("invalid-date", "the date must be a real YYYY-MM-DD date")
+    return text
+
+
+def project_alias(raw: str) -> str:
+    """A readable project folder name. Lossy input is refused, never silently rewritten."""
+    safe, lossless = sanitize_component(raw, max_length=32)
+    if not lossless:
+        raise PolicyError(
+            "alias-invalid",
+            f"the project alias must be lowercase letters, digits, '.', '_' or '-' "
+            f"(at most 32 characters, not a reserved Windows name); try '{safe}'",
+        )
+    if DATED_FOLDER.match(safe):
+        raise PolicyError("alias-invalid", "a project alias must not start with a date")
     return safe
 
 
@@ -857,6 +909,8 @@ class RepoIdentity:
     adopted: str = (
         ""  # "relocation" when an existing identity was carried to a moved repository
     )
+    project: str = ""  # the readable project folder under the worktree root
+    project_source: str = "name"  # "name" (repository name) or "alias" (explicit)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -864,6 +918,8 @@ class RepoIdentity:
             "slug": self.slug,
             "common_dir": self.common_dir,
             "adopted": self.adopted or None,
+            "project": self.project,
+            "project_source": self.project_source,
         }
 
 
@@ -891,6 +947,13 @@ def _read_identity_map() -> dict[str, dict[str, Any]]:
     return repos
 
 
+def _write_identity_map(mapping: dict[str, dict[str, Any]]) -> None:
+    atomic_write(
+        _identity_map_path(),
+        json.dumps({"version": 1, "repos": mapping}, indent=2, sort_keys=True) + "\n",
+    )
+
+
 def _pointer_owner_ok(worktree_path: str, common: Path) -> bool:
     """True when a registered worktree's own '.git' pointer resolves into this common directory."""
     raw = _read_gitfile(Path(worktree_path) / ".git")
@@ -905,7 +968,99 @@ def _pointer_owner_ok(worktree_path: str, common: Path) -> bool:
     return resolved is not None and key_of(resolved) == key_of(common)
 
 
+# The retired layout hid a hash in the folder name: `<root>/<repo>-<hash8>/<name>`.
 IDENTITY_DIR = re.compile(r"^[a-z0-9._-]+-[0-9a-f]{8}$")
+
+
+def _entry_project(entry_id: str, entry: Any) -> str:
+    """The project folder a recorded identity owns; older records derive it from the repository name."""
+    if isinstance(entry, dict):
+        project = entry.get("project")
+        if isinstance(project, str) and project:
+            return project
+        main_path = entry.get("main_path")
+        if isinstance(main_path, str) and main_path:
+            return repo_slug(Path(main_path).name)
+    return entry_id.rsplit("-", 1)[0]
+
+
+def read_project_marker(folder: Path) -> dict[str, Any] | None:
+    """The ownership marker in a project folder, or None when absent."""
+    path = folder / PROJECT_MARKER
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise PolicyError(
+            "project-marker-malformed",
+            f"{PROJECT_MARKER} in the project folder is unreadable; refusing to guess",
+        ) from exc
+    if (
+        not isinstance(data, dict)
+        or data.get("schema") != PROJECT_MARKER_SCHEMA
+        or not isinstance(data.get("repo_id"), str)
+    ):
+        raise PolicyError(
+            "project-marker-malformed",
+            f"{PROJECT_MARKER} in the project folder is not a Nexus-Hub project marker",
+        )
+    return data
+
+
+def write_project_marker(folder: Path, identity: RepoIdentity) -> None:
+    """Record which repository owns a project folder. Never replaces another owner's marker."""
+    existing = read_project_marker(folder)
+    if existing is not None:
+        if existing["repo_id"] != identity.id:
+            raise PolicyError(
+                "project-name-conflict",
+                "the project folder is owned by another repository; record a project alias",
+            )
+        return
+    atomic_write(
+        folder / PROJECT_MARKER,
+        json.dumps(
+            {
+                "schema": PROJECT_MARKER_SCHEMA,
+                "project": identity.project,
+                "repo_id": identity.id,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        exclusive=True,
+    )
+
+
+def _assert_project_free(
+    mapping: dict[str, dict[str, Any]], entry_id: str, project: str, common_key: str
+) -> None:
+    """Refuse when another live repository already holds this project folder name."""
+    for other_id, other in mapping.items():
+        if (
+            other_id != entry_id
+            and isinstance(other, dict)
+            and other.get("common_key") != common_key
+            and _entry_project(other_id, other) == project
+            and os.path.isdir(other.get("common_dir", ""))
+        ):
+            raise PolicyError(
+                "project-name-conflict",
+                f"another repository ({other.get('main_path', other_id)}) already uses the "
+                f"project folder '{project}'; record a distinct readable alias with "
+                "`nexus-hub worktree project --repo <checkout> --alias <name>`",
+            )
+
+
+def _has_dated_worktrees(folder: Path, registered: list[RegisteredWorktree]) -> bool:
+    return any(
+        not w.bare
+        and key_of(Path(w.path).parent) == key_of(folder)
+        and split_dated(Path(w.path).name) is not None
+        for w in registered
+    )
 
 
 def resolve_identity(
@@ -915,21 +1070,62 @@ def resolve_identity(
     root: Path,
     *,
     write: bool,
+    alias: str | None = None,
 ) -> RepoIdentity:
-    """Stable identity rooted in Git's canonical common directory.
+    """Stable internal identity plus the readable project folder it owns.
 
-    Two clones with one basename or remote differ because the suffix hashes the
-    common directory. A main repository that moved keeps its identity only when
-    its own linked worktrees, under this root, prove it through their pointers
-    and the previously recorded location is gone; anything else that conflicts
-    refuses rather than guessing.
+    The identifier hashes Git's canonical common directory, so two clones with one
+    basename differ internally; it is recorded only in `identities.json` and in the
+    project folder's marker, never in a folder name. The project folder is the
+    repository's lowercase name, or the explicit alias, and two live repositories
+    may never share one. A main repository that moved keeps its identity only when
+    its own linked worktrees, under this root, prove it through their pointers and
+    the previously recorded location is gone; anything else that conflicts refuses
+    rather than guessing. An alias that differs from the recorded project folder is
+    accepted only while no dated worktree exists in that folder.
     """
     common_key = key_of(common)
     slug = repo_slug(Path(main_path).name or common.name)
+    wanted = project_alias(alias) if alias else None
     mapping = _read_identity_map()
-    for entry_id, entry in mapping.items():
-        if isinstance(entry, dict) and entry.get("common_key") == common_key:
-            return RepoIdentity(entry_id, slug, str(common), main_path)
+    recorded = next(
+        (
+            (entry_id, entry)
+            for entry_id, entry in mapping.items()
+            if isinstance(entry, dict) and entry.get("common_key") == common_key
+        ),
+        None,
+    )
+    if recorded is not None:
+        entry_id, entry = recorded
+        project = _entry_project(entry_id, entry)
+        source = "alias" if entry.get("project_alias") else "name"
+        if wanted and wanted != project:
+            if source == "alias" or _has_dated_worktrees(root / project, registered):
+                raise PolicyError(
+                    "alias-change",
+                    f"this repository already uses the project folder '{project}' for its "
+                    "worktrees; a recorded alias or an existing dated worktree cannot be renamed here",
+                )
+            project, source = wanted, "alias"
+        elif wanted:
+            source = "alias"
+        _assert_project_free(mapping, entry_id, project, common_key)
+        identity = RepoIdentity(
+            entry_id,
+            slug,
+            str(common),
+            main_path,
+            project=project,
+            project_source=source,
+        )
+        stale = entry.get("project") != project or bool(
+            entry.get("project_alias")
+        ) != (source == "alias")
+        if write and stale:
+            entry.update(project=project, project_alias=(source == "alias"))
+            _write_identity_map(mapping)
+        return identity
     candidates = {
         Path(w.path).parent.name
         for w in registered
@@ -940,12 +1136,27 @@ def resolve_identity(
         and key_of(Path(w.path).parent.parent) == key_of(root)
         and _pointer_owner_ok(w.path, common)
     }
+    for w in registered:
+        folder = Path(w.path).parent
+        if (
+            not w.bare
+            and key_of(folder.parent) == key_of(root)
+            and _pointer_owner_ok(w.path, common)
+        ):
+            try:
+                marker = read_project_marker(folder)
+            except PolicyError:
+                continue
+            if marker is not None:
+                candidates.add(marker["repo_id"])
     adopted = ""
     if len(candidates) > 1:
         raise PolicyError(
             "identity-conflict",
-            "this repository's worktrees sit under more than one identity directory",
+            "this repository's worktrees sit under more than one identity",
         )
+    base_id = f"{slug}-{hashlib.sha256(common_key.encode('utf-8')).hexdigest()[:8]}"
+    previous: Any = None
     if candidates:
         identity_id = next(iter(candidates))
         previous = mapping.get(identity_id)
@@ -955,37 +1166,45 @@ def resolve_identity(
                     "identity-conflict",
                     "another live repository already holds this identity",
                 )
-        base_id = (
-            f"{slug}-{hashlib.sha256(common_key.encode('utf-8')).hexdigest()[:8]}"
-        )
         adopted = "relocation" if identity_id != base_id else ""
     else:
-        identity_id = (
-            f"{slug}-{hashlib.sha256(common_key.encode('utf-8')).hexdigest()[:8]}"
-        )
+        identity_id = base_id
         other = mapping.get(identity_id)
         if isinstance(other, dict) and other.get("common_key") != common_key:
             raise PolicyError(
                 "identity-conflict",
                 "an identity with this suffix is recorded for another repository",
             )
-    identity = RepoIdentity(identity_id, slug, str(common), main_path, adopted)
+    if wanted:
+        project, source = wanted, "alias"
+    elif isinstance(previous, dict):
+        project = _entry_project(identity_id, previous)
+        source = "alias" if previous.get("project_alias") else "name"
+    else:
+        project, source = slug, "name"
+    _assert_project_free(mapping, identity_id, project, common_key)
+    identity = RepoIdentity(
+        identity_id, slug, str(common), main_path, adopted, project, source
+    )
     if write:
         mapping[identity_id] = {
             "common_key": common_key,
             "common_dir": str(common),
             "main_path": main_path,
+            "project": project,
+            "project_alias": source == "alias",
         }
-        atomic_write(
-            _identity_map_path(),
-            json.dumps({"version": 1, "repos": mapping}, indent=2, sort_keys=True)
-            + "\n",
-        )
+        _write_identity_map(mapping)
     return identity
 
 
 def repo_context(
-    git: GitInspector, repo: str, root: Path, *, write: bool
+    git: GitInspector,
+    repo: str,
+    root: Path,
+    *,
+    write: bool,
+    alias: str | None = None,
 ) -> tuple[RepoIdentity, list[RegisteredWorktree]]:
     common, top = checkout_common_dir(git, repo)
     scope = (
@@ -997,12 +1216,103 @@ def repo_context(
     main = next((w for w in registered), None)
     main_path = main.path if main else str(top)
     return (
-        resolve_identity(common, main_path, registered, root, write=write),
+        resolve_identity(common, main_path, registered, root, write=write, alias=alias),
         registered,
     )
 
 
 # --------------------------------------------------------------------------- destination
+
+
+@dataclass
+class ProjectFolder:
+    path: Path
+    state: str  # absent | empty | marked | adoptable
+    legacy: list[str]  # undated entries sharing the folder (own worktrees from an older layout)
+
+
+IGNORED_ENTRIES = frozenset({"desktop.ini", "thumbs.db"})
+
+
+def _project_entries(base: Path) -> list[Path]:
+    return sorted(
+        e
+        for e in base.iterdir()
+        if not e.name.startswith(".") and e.name.casefold() not in IGNORED_ENTRIES
+    )
+
+
+def inspect_project_folder(
+    base: Path, identity: RepoIdentity, registered: list[RegisteredWorktree]
+) -> ProjectFolder:
+    """Decide whether this repository may place worktrees in `base`; never writes.
+
+    A folder is usable when it is absent, empty, carries this repository's marker,
+    or holds only this repository's own registered worktrees (legacy ones count,
+    and are reported). Any other occupant, or another repository's marker, is
+    refused: nothing foreign is ever mixed with, moved, or overwritten.
+    """
+    if not os.path.lexists(base):
+        return ProjectFolder(base, "absent", [])
+    if is_reparse(base):
+        raise PolicyError(
+            "destination-reparse", "a symlink or junction sits in the destination path"
+        )
+    if not base.is_dir():
+        raise PolicyError(
+            "project-folder-not-directory",
+            f"'{base.name}' exists under the worktree root and is not a folder",
+        )
+    marker = read_project_marker(base)
+    if marker is not None:
+        if marker["repo_id"] != identity.id:
+            raise PolicyError(
+                "project-name-conflict",
+                f"the project folder '{base.name}' belongs to another repository; "
+                "record a distinct alias with "
+                "`nexus-hub worktree project --repo <checkout> --alias <name>`",
+            )
+        undated = [e.name for e in _project_entries(base) if split_dated(e.name) is None]
+        return ProjectFolder(base, "marked", undated)
+    entries = _project_entries(base)
+    if not entries:
+        return ProjectFolder(base, "empty", [])
+    common = Path(identity.common_dir)
+    own = {
+        key_of(w.path)
+        for w in registered
+        if not w.bare and os.path.isdir(w.path) and _pointer_owner_ok(w.path, common)
+    }
+    foreign = [e.name for e in entries if key_of(e) not in own]
+    if foreign:
+        sample = ", ".join(foreign[:3])
+        raise PolicyError(
+            "project-folder-legacy",
+            f"the project folder '{base.name}' already holds {len(foreign)} entries this "
+            f"repository does not own (for example {sample}); nothing was moved or changed. "
+            "Record a distinct readable alias with "
+            "`nexus-hub worktree project --repo <checkout> --alias <name>`",
+        )
+    legacy = [e.name for e in entries if split_dated(e.name) is None]
+    return ProjectFolder(base, "adoptable", legacy)
+
+
+def created_date(path: str | os.PathLike[str]) -> str:
+    """Local date a worktree was created, from its one-time `.git` pointer file."""
+    try:
+        st = os.stat(Path(path) / ".git")
+    except OSError:
+        return datetime.date.today().isoformat()
+    stamp = getattr(st, "st_birthtime", None) or (st.st_ctime if IS_NT else st.st_mtime)
+    return datetime.date.fromtimestamp(stamp).isoformat()
+
+
+def is_in_policy(path: str, identity: RepoIdentity, root: Path) -> bool:
+    """True for `<root>/<project>/<YYYY-MM-DD>-<name>`."""
+    here = Path(path)
+    return key_of(here.parent) == key_of(root / identity.project) and (
+        split_dated(here.name) is not None
+    )
 
 
 @dataclass
@@ -1013,13 +1323,21 @@ class Destination:
     root: RootInfo
     state: str  # new | registered
     lossless: bool
+    date: str
+    project_folder: ProjectFolder
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "status": "ok",
             "path": str(self.path),
             "identity": self.identity.id,
+            "project": self.identity.project,
+            "project_source": self.identity.project_source,
+            "project_folder": str(self.project_folder.path),
+            "project_folder_state": self.project_folder.state,
+            "legacy_entries": self.project_folder.legacy,
             "name": self.name,
+            "date": self.date,
             "name_lossless": self.lossless,
             "root": str(self.root.path),
             "root_provenance": self.root.provenance,
@@ -1033,14 +1351,41 @@ def resolve_destination(
     raw_name: str,
     root: RootInfo,
     registered: list[RegisteredWorktree],
+    *,
+    date: str | None = None,
+    exact_folder: str | None = None,
+    moving: str | None = None,
 ) -> Destination:
-    """Canonical destination with ownership, collision, reparse and length checks."""
+    """Canonical destination `<root>/<project>/<date>-<name>` with ownership, duplicate,
+    collision, reparse and length checks.
+
+    `date` is the creation date (default today). `exact_folder` revalidates an
+    already dated folder name from a manifest. `moving` names a worktree being
+    moved, which must not count as a duplicate of its own new name.
+    """
     if not raw_name or not raw_name.strip():
         raise PolicyError("name-empty", "a worktree name is required")
-    name = worktree_name(raw_name)
-    lossless = sanitize_component(raw_name)[1]
-    base = root.path / identity.id
-    dest = base / name
+    if exact_folder is not None:
+        parsed = split_dated(exact_folder)
+        if parsed is None:
+            raise PolicyError(
+                "destination-not-dated",
+                "the destination folder is not named <YYYY-MM-DD>-<name>",
+            )
+        date, name, lossless = parsed[0], parsed[1], True
+        folder_name = exact_folder
+    else:
+        if split_dated(sanitize_component(raw_name)[0]) is not None:
+            raise PolicyError(
+                "name-has-date-prefix",
+                "pass the descriptive name only; the creation date is added automatically",
+            )
+        name = worktree_name(raw_name)
+        lossless = sanitize_component(raw_name)[1]
+        date = valid_date(date)
+        folder_name = f"{date}-{name}"
+    base = root.path / identity.project
+    dest = base / folder_name
     if IS_NT and len(str(dest)) > MAX_DESTINATION_LENGTH:
         raise PolicyError(
             "path-too-long",
@@ -1050,26 +1395,46 @@ def resolve_destination(
         raise PolicyError(
             "destination-escape", "the destination resolves outside the worktree root"
         )
-    for existing in (root.path, base):
-        if existing.exists() and is_reparse(existing):
-            raise PolicyError(
-                "destination-reparse",
-                "a symlink or junction sits in the destination path",
-            )
+    if root.path.exists() and is_reparse(root.path):
+        raise PolicyError(
+            "destination-reparse", "a symlink or junction sits in the destination path"
+        )
+    project_folder = inspect_project_folder(base, identity, registered)
+    registered_keys = {key_of(w.path) for w in registered}
+    moving_key = key_of(moving) if moving else None
+    state = "new"
     if base.is_dir():
-        for sibling in base.iterdir():
-            if sibling.name != name and sibling.name.casefold() == name.casefold():
+        for entry in _project_entries(base):
+            if key_of(entry) == moving_key or entry.name == folder_name:
+                continue
+            parsed_entry = split_dated(entry.name)
+            entry_name = parsed_entry[1] if parsed_entry else entry.name
+            if entry_name.casefold() != name.casefold():
+                continue
+            if entry_name != name:
                 raise PolicyError(
                     "case-collision",
-                    f"'{sibling.name}' already exists and differs only by letter case",
+                    f"'{entry.name}' already exists and differs only by letter case",
                 )
-    state = "new"
-    if os.path.lexists(dest):
+            if (
+                parsed_entry is not None
+                and exact_folder is None
+                and key_of(entry) in registered_keys
+            ):
+                # The name is stable: an existing dated worktree keeps its own date.
+                dest, date, state = entry, parsed_entry[0], "registered"
+                continue
+            raise PolicyError(
+                "name-duplicate",
+                f"the descriptive name '{name}' is already used by '{entry.name}' in this "
+                "project folder; choose another name",
+            )
+    if state == "new" and os.path.lexists(dest):
         if is_reparse(dest):
             raise PolicyError(
                 "destination-reparse", "the destination is a symlink or junction"
             )
-        if any(key_of(w.path) == key_of(dest) for w in registered):
+        if key_of(dest) in registered_keys:
             state = "registered"
         elif (dest / ".git").exists():
             raise PolicyError(
@@ -1081,7 +1446,7 @@ def resolve_destination(
                 "destination-exists",
                 "the destination already exists and is not a registered worktree",
             )
-    return Destination(dest, identity, name, root, state, lossless)
+    return Destination(dest, identity, name, root, state, lossless, date, project_folder)
 
 
 def canonical_name_for(wt: RegisteredWorktree) -> str:
@@ -1090,6 +1455,23 @@ def canonical_name_for(wt: RegisteredWorktree) -> str:
     if sanitize_component(folder)[1]:
         return folder
     return wt.branch or folder or f"detached-{wt.head[:7]}"
+
+
+def canonical_target(
+    wt: RegisteredWorktree, identity: RepoIdentity, root: Path
+) -> tuple[str, str, Path]:
+    """(name, date, destination) an existing worktree would have under the dated layout.
+
+    A folder already named `<date>-<name>` keeps its date; any other folder takes the
+    date it was created, so the name stays stable after a reviewed move.
+    """
+    parsed = split_dated(Path(wt.path).name)
+    if parsed is not None:
+        date, raw = parsed
+    else:
+        date, raw = created_date(wt.path), canonical_name_for(wt)
+    name = worktree_name(raw)
+    return name, date, root / identity.project / f"{date}-{name}"
 
 
 # --------------------------------------------------------------------------- machine discovery
@@ -1508,6 +1890,7 @@ def build_report(
             by_common.setdefault(key_of(marker.common), []).append(marker)
     repositories: list[dict[str, Any]] = []
     seen_ids: dict[str, str] = {}
+    seen_projects: dict[str, str] = {}
     identity_root = root.path if root else Path(os.devnull)
     inspected = _inspect_registries(git, by_common, progress)
     for common_key, markers in sorted(by_common.items()):
@@ -1544,7 +1927,17 @@ def build_report(
                 {"kind": "duplicate-identity", "path": common, "detail": identity.id}
             )
         seen_ids[identity.id] = common_key
-        entry.update(identity=identity.id, main_path=main_path)
+        if seen_projects.setdefault(identity.project, common_key) != common_key:
+            findings.append(
+                {
+                    "kind": "duplicate-project-name",
+                    "path": common,
+                    "detail": identity.project,
+                }
+            )
+        entry.update(
+            identity=identity.id, project=identity.project, main_path=main_path
+        )
         if entry["config_executable_keys"]:
             findings.append(
                 {
@@ -1575,23 +1968,17 @@ def build_report(
                 row["has_gitmodules"] = os.path.isfile(
                     os.path.join(wt.path, ".gitmodules")
                 )
-                row["in_policy"] = (
-                    bool(root)
-                    and Path(wt.path).parent.name == identity.id
-                    and key_of(Path(wt.path).parent.parent) == key_of(identity_root)
+                row["in_policy"] = bool(root) and is_in_policy(
+                    wt.path, identity, identity_root
                 )
                 row["vendor_directory"] = any(
                     part.lower() in VENDOR_DIRS for part in Path(wt.path).parts
                 )
-                row["canonical_name"] = canonical_name_for(wt)
+                c_name, c_date, c_dest = canonical_target(wt, identity, identity_root)
+                row["canonical_name"] = c_name
+                row["canonical_date"] = c_date
                 row["canonical_destination"] = (
-                    str(
-                        identity_root
-                        / identity.id
-                        / worktree_name(row["canonical_name"])
-                    )
-                    if root
-                    else None
+                    (str(Path(wt.path)) if row["in_policy"] else str(c_dest)) if root else None
                 )
                 row["pointer_ok"] = exists and _pointer_owner_ok(wt.path, Path(common))
                 if with_state and exists:
@@ -1641,6 +2028,7 @@ def build_report(
         in (
             "identity-ambiguous",
             "duplicate-identity",
+            "duplicate-project-name",
             "malformed-marker",
             "dangling-marker",
             "registry-unreadable",
@@ -1744,8 +2132,12 @@ def _emit(payload: dict[str, Any], as_json: bool) -> None:
 def run_path(args: argparse.Namespace) -> int:
     git = GitInspector()
     root = resolve_root()
-    identity, registered = repo_context(git, args.repo, root.path, write=False)
-    dest = resolve_destination(identity, args.name, root, registered)
+    identity, registered = repo_context(
+        git, args.repo, root.path, write=False, alias=args.project_alias
+    )
+    dest = resolve_destination(
+        identity, args.name, root, registered, date=args.date
+    )
     _emit(dest.as_dict(), args.json)
     return EXIT_OK
 
@@ -1856,11 +2248,17 @@ def run_create(args: argparse.Namespace) -> int:
             "invalid-branch", "the branch name is not a plain branch name"
         )
     root = resolve_root()
-    first, _ = repo_context(git, args.repo, root.path, write=False)
+    first, _ = repo_context(
+        git, args.repo, root.path, write=False, alias=args.project_alias
+    )
     with RepoLock(first.id):
-        identity, registered = repo_context(git, args.repo, root.path, write=True)
+        identity, registered = repo_context(
+            git, args.repo, root.path, write=True, alias=args.project_alias
+        )
         common, top = checkout_common_dir(git, args.repo)
-        dest = resolve_destination(identity, args.name, root, registered)
+        dest = resolve_destination(
+            identity, args.name, root, registered, date=args.date
+        )
         scope = {"cwd": str(top)}
         if git.run(["check-ref-format", "--branch", branch], **scope).rc != 0:
             raise PolicyError("invalid-branch", "Git does not accept this branch name")
@@ -1892,6 +2290,7 @@ def run_create(args: argparse.Namespace) -> int:
                 "base-unresolved", "the base does not resolve to a commit"
             )
         dest.path.parent.mkdir(parents=True, exist_ok=True)
+        write_project_marker(dest.path.parent, identity)
         made = git_write(
             git,
             [
@@ -1934,6 +2333,44 @@ def run_create(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def run_project(args: argparse.Namespace) -> int:
+    """Show where a repository's worktrees go; with --alias, record the readable folder name."""
+    git = GitInspector()
+    root = resolve_root()
+    first, _ = repo_context(
+        git, args.repo, root.path, write=False, alias=args.alias
+    )
+    status = "ok"
+    if args.alias:
+        with RepoLock(first.id):
+            identity, registered = repo_context(
+                git, args.repo, root.path, write=False, alias=args.alias
+            )
+            inspect_project_folder(root.path / identity.project, identity, registered)
+            identity, registered = repo_context(
+                git, args.repo, root.path, write=True, alias=args.alias
+            )
+        status = "recorded"
+    else:
+        identity, registered = repo_context(git, args.repo, root.path, write=False)
+    folder = inspect_project_folder(root.path / identity.project, identity, registered)
+    _emit(
+        {
+            "status": status,
+            "identity": identity.id,
+            "project": identity.project,
+            "project_source": identity.project_source,
+            "project_folder": str(folder.path),
+            "project_folder_state": folder.state,
+            "legacy_entries": folder.legacy,
+            "root": str(root.path),
+            "root_provenance": root.provenance,
+        },
+        args.json,
+    )
+    return EXIT_OK
+
+
 def run_list(args: argparse.Namespace) -> int:
     git = GitInspector()
     root = resolve_root()
@@ -1950,13 +2387,17 @@ def run_list(args: argparse.Namespace) -> int:
             "prunable": wt.prunable,
         }
         if index and not wt.bare:
-            canonical = root.path / identity.id / worktree_name(canonical_name_for(wt))
-            row["canonical_destination"] = str(canonical)
-            row["in_policy"] = key_of(canonical) == key_of(wt.path)
+            row["in_policy"] = is_in_policy(wt.path, identity, root.path)
+            row["canonical_destination"] = (
+                str(Path(wt.path))
+                if row["in_policy"]
+                else str(canonical_target(wt, identity, root.path)[2])
+            )
         rows.append(row)
     payload = {
         "status": "ok",
         "identity": identity.id,
+        "project": identity.project,
         "root": str(root.path),
         "root_provenance": root.provenance,
         "worktrees": rows,
@@ -2239,6 +2680,8 @@ def build_manifest(
     exceptions = _parse_pairs(args.exception, "exception")
     removals = _parse_pairs(args.remove_candidate, "remove-candidate")
     smokes = _parse_pairs(args.smoke, "smoke")
+    dates = {k: valid_date(v) for k, v in _parse_pairs(getattr(args, "date", None), "date").items()}
+    names = _parse_pairs(getattr(args, "name", None), "name")
     bound, records_ok = native_bound_paths()
     used: set[str] = set()
     items: list[dict[str, Any]] = []
@@ -2268,6 +2711,7 @@ def build_manifest(
                 "id": _item_id(identity.id, path),
                 "repository": {
                     "identity": identity.id,
+                    "project": identity.project,
                     "common_dir": repo["common_dir"],
                     "main_path": repo["main_path"],
                 },
@@ -2305,6 +2749,8 @@ def build_manifest(
                 tokens,
                 budget,
                 getattr(args, "include_dirty", False),
+                dates,
+                names,
             )
     manifest = {
         "schema": MANIFEST_SCHEMA,
@@ -2340,6 +2786,8 @@ def _decide(
     tokens: dict[str, str],
     budget: int,
     include_dirty: bool = False,
+    dates: dict[str, str] | None = None,
+    names: dict[str, str] | None = None,
 ) -> None:
     path = row["path"]
     pkey = key_of(path)
@@ -2382,13 +2830,26 @@ def _decide(
             "submodules: git cannot move this worktree; needs a reviewed procedure",
             "maintainer",
         )
+    created = (dates or {}).get(pkey) or row.get("canonical_date") or created_date(path)
     try:
-        dest = resolve_destination(identity, row["canonical_name"], root, registered)
+        dest = resolve_destination(
+            identity,
+            (names or {}).get(pkey) or row["canonical_name"],
+            root,
+            registered,
+            date=created,
+            moving=path,
+        )
     except PolicyError as exc:
         return pend(f"destination refused: {exc.code}")
     if key_of(dest.path) in used:
         name = f"{dest.name}-{_digest_text(pkey)[:6]}"
-        dest = resolve_destination(identity, name, root, registered)
+        try:
+            dest = resolve_destination(
+                identity, name, root, registered, date=created, moving=path
+            )
+        except PolicyError as exc:
+            return pend(f"destination refused: {exc.code}")
     if dest.state != "new":
         return pend("destination already registered")
     if not _same_volume(path, dest.path):
@@ -2617,9 +3078,9 @@ def _write_receipt(digest: str, item: dict[str, Any], step: str, **extra: Any) -
     atomic_write(path, _canonical_json(record))
 
 
-def _ancestors_identity(root: Path, repo_id: str) -> dict[str, list[int]]:
+def _ancestors_identity(root: Path, project: str) -> dict[str, list[int]]:
     ids: dict[str, list[int]] = {}
-    for part in (root, root / repo_id):
+    for part in (root, root / project):
         if is_reparse(part):
             raise PolicyError(
                 "destination-reparse",
@@ -2762,7 +3223,14 @@ def _revalidate(
         or held.branch != item["worktree"]["branch"]
     ):
         raise PolicyError("source-changed", "HEAD or branch differs from the manifest")
-    target = resolve_destination(identity, Path(dest).name, root, registered)
+    target = resolve_destination(
+        identity,
+        Path(dest).name,
+        root,
+        registered,
+        exact_folder=Path(dest).name,
+        moving=src,
+    )
     if key_of(target.path) != key_of(dest) or target.state != "new":
         raise PolicyError(
             "destination-changed",
@@ -2796,14 +3264,15 @@ def move_item(
                     f"{field_name} differs from the manifest; propose a fresh manifest",
                 )
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
-        ancestors = _ancestors_identity(root.path, identity.id)
+        write_project_marker(Path(dest).parent, identity)
+        ancestors = _ancestors_identity(root.path, identity.project)
         receipt = build_preservation_package(git, digest, item, budget)
         _write_receipt(digest, item, "preserved", package=receipt["package"])
         _fault("after_validate")
         # Final check, immediately before mutation: ancestors keep their file identities and stay plain
         # directories, and the working state did not change while the package was built. A writer that
         # replaces an ancestor after this point cannot be stopped; see the cooperative-writer boundary.
-        if _ancestors_identity(root.path, identity.id) != ancestors:
+        if _ancestors_identity(root.path, identity.project) != ancestors:
             raise PolicyError(
                 "ancestor-replaced",
                 "a destination ancestor was replaced between validation and move",
@@ -3421,7 +3890,8 @@ def run_prune_merged(args: argparse.Namespace) -> int:
             primary=index == 0,
             targets=targets,
             integration=integration,
-            in_root=is_within(wt.path, root.path / identity.id),
+            in_root=is_within(wt.path, root.path / identity.project)
+            or is_within(wt.path, root.path / identity.id),
             idle_hours=0.0 if args.only else args.idle_hours,
         )
         rows.append((wt, r))
@@ -3483,6 +3953,13 @@ def _print_prune_table(
     out.write(
         f"summary: {head}; {summary}; outside central root={payload['outside_central_root']}\n"
     )
+ALIAS_HELP = (
+    "Readable project folder name (lowercase letters, digits, '.', '_', '-'), recorded for "
+    "this repository. Required when another repository shares the name or the folder holds legacy entries."
+)
+DATE_HELP = "Creation date as YYYY-MM-DD (default: today). Only affects a new worktree."
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="nexus-hub worktree", description="Centralized worktree policy."
@@ -3493,6 +3970,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     path.add_argument("--repo", required=True)
     path.add_argument("--name", required=True)
+    path.add_argument("--project-alias", help=ALIAS_HELP)
+    path.add_argument("--date", help=DATE_HELP)
     path.add_argument("--json", action="store_true")
     create = sub.add_parser(
         "create", help="Create a worktree at its canonical destination."
@@ -3501,7 +3980,16 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--branch", required=True, help="New branch to create.")
     create.add_argument("--base", required=True, help="Commit or ref to branch from.")
     create.add_argument("--name", required=True)
+    create.add_argument("--project-alias", help=ALIAS_HELP)
+    create.add_argument("--date", help=DATE_HELP)
     create.add_argument("--json", action="store_true")
+    project = sub.add_parser(
+        "project",
+        help="Show the project folder for a repository, or record a readable alias.",
+    )
+    project.add_argument("--repo", required=True)
+    project.add_argument("--alias", help=ALIAS_HELP)
+    project.add_argument("--json", action="store_true")
     listing = sub.add_parser(
         "list", help="Registered worktrees with canonical destinations."
     )
@@ -3530,6 +4018,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Dry run only: propose a worktree with uncommitted changes as a move instead of an exception.",
     )
     migrate.add_argument("--smoke", action="append", help="PATH=<JSON argv list>: command to run at the destination after the move.")
+    migrate.add_argument(
+        "--date",
+        action="append",
+        help="Dry run only, PATH=YYYY-MM-DD: creation date for this worktree's new folder (default: when its folder was created).",
+    )
+    migrate.add_argument(
+        "--name",
+        action="append",
+        help="Dry run only, PATH=<name>: descriptive name for this worktree's new folder (default: its folder name, else its branch).",
+    )
     migrate.add_argument("--item", action="append")
     migrate.add_argument("--approver")
     migrate.add_argument("--note")
@@ -3599,6 +4097,7 @@ def build_parser() -> argparse.ArgumentParser:
 HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "path": run_path,
     "create": run_create,
+    "project": run_project,
     "list": run_list,
     "migrate": run_migrate,
     "prune-merged": run_prune_merged,

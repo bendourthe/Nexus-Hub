@@ -8,12 +8,14 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.10 更新内容
+## v4.15.16 更新内容
 
-- 审批模式：用 `nexus-hub settings set approvals <manual|auto|full-auto>`，或 Nexus Hub 面板中新增的“审批模式”部分，设置 `/implement` 向你提问的频率。全新安装默认为 `auto`；已有安装保持 `manual`，直到你自己选择。新增的 `approval-mode-guard` 钩子会阻止代理更改该模式，`nexus-hub settings set approvals manual` 可随时回退。
-- 本版本包含 4.15.15 的全部内容：计划完成检查器的修复、运行记录的 `rebind` 与 `add-class`，以及 Antigravity 编辑器标签栏默认设置。
+- 安装程序现在会自行安装所需的 Python 包（`tomlkit`、`PyYAML`、`psutil`），报告指向已被删除的桌面应用文件夹的 Codex 配置，并在安装结束时打印旧版指令报告和可直接运行的审查命令。设置 `NEXUS_HUB_NO_AUTO_PIP=1` 可跳过包安装。
+- Git 工作树的布局为 `<root>/<project>/<YYYY-MM-DD>-<name>`，并且代理必须完整打印它要求你执行的任何内容的全文。
+- Gemini Usage Monitor 0.1.4 和 Cursor Usage Monitor 0.1.4 默认只针对各自的模型池发出提醒；Nexus-Hub Settings 扩展 0.8.21 会在供应商更新开始之前修补 Codex 和 Claude Code 的编辑器集成。
+- 本版本包含 4.15.10（审批模式）和 4.15.15 的全部内容。
 
-[版本详情与早期版本](CHANGELOG.md#41510---2026-12-01)
+[版本详情与早期版本](CHANGELOG.md#41516---2026-12-02)
 
 ## 安装
 

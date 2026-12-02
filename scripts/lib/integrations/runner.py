@@ -720,14 +720,33 @@ def cmd_legacy_report(args: argparse.Namespace) -> int:
         "Legacy instruction blocks (text outside the managed markers that matches lines an older "
         "Nexus-Hub install shipped; review each diff, it can include lines you kept on purpose):"
     )
+    total = sum(int(c.get("estimated_tokens") or 0) for c in report["candidates"])
     for candidate in report["candidates"]:
         print(
             f"  {candidate['file']}: lines {candidate['start_line']}-{candidate['end_line']} "
             f"(~{candidate['estimated_tokens']} estimated tokens loaded every session)"
         )
         if candidate.get("diff"):
+            review = (
+                f'Get-Content -LiteralPath "{candidate["diff"]}"'
+                if args.form == "ps1"
+                else f'cat "{candidate["diff"]}"'
+            )
             print(f"    review first: {candidate['diff']}")
+            print(f"      read-only command: {review}")
         print(f"    to remove, re-run the installer with: {flag}{candidate['consent_sha256']}")
+        if args.installer:
+            runner = (
+                f'powershell -NoProfile -ExecutionPolicy Bypass -File "{args.installer}" '
+                if args.form == "ps1"
+                else f'bash "{args.installer}" '
+            )
+            print(f"      full command: {runner}{flag}{candidate['consent_sha256']}")
+    if report["candidates"]:
+        print(
+            f"  Total: ~{total} estimated tokens in {len(report['candidates'])} block(s). "
+            "Nothing was removed; removal only happens when you run a command above."
+        )
     if report["backups"]:
         print(f"  {len(report['backups'])} verified backup(s) kept under the state backups directory; none are ever deleted.")
     for token in report["refused"]:
@@ -1597,6 +1616,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_legacy.add_argument("--summaries", required=True, help="Directory of install summary JSON files.")
     p_legacy.add_argument("--token", action="append", help="A consent token the user supplied (repeatable).")
     p_legacy.add_argument("--form", choices=("sh", "ps1"), default="sh", help="Installer flag spelling to print.")
+    p_legacy.add_argument(
+        "--installer",
+        help="Absolute path of the installer that is running; printed in the ready-to-run removal command.",
+    )
     p_legacy.set_defaults(func=cmd_legacy_report)
 
     p_print = sub.add_parser(

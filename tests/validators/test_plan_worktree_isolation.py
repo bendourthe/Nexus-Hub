@@ -71,7 +71,7 @@ def test_runbook_names_the_worktree_predictably() -> None:
     """The release step finds the worktree by name, so naming is load-bearing."""
     t = _read(_RUNBOOK)
     assert (
-        "A predictable directory is what lets the release step find and remove it later."
+        "record the exact path the command prints, because that recorded path is what lets the release step find and remove it later."
         in t
     )
 
@@ -678,7 +678,7 @@ def test_unregistered_occupant_and_name_collisions_refuse(
             "--json",
         ]
     )
-    assert refused.returncode == 2 and payload(refused)["code"] == "destination-exists"
+    assert refused.returncode == 2 and payload(refused)["code"] == "name-duplicate"
     lossy_a = payload(
         run([*cli, "path", "--repo", str(world["repo"]), "--name", "feat/x", "--json"])
     )
@@ -858,7 +858,7 @@ def test_guard_and_creator_agree_on_what_is_inside_the_root(
 
     assert (
         decision(created["path"] + "-sibling") == 0
-    )  # same <root>/<identity>/<name> shape
+    )  # same <root>/<project>/<date>-<name> shape
     assert decision(str(world["repo"].parent / "sibling-wt")) == 42
 
 

@@ -31,7 +31,7 @@ export interface DraftState {
 }
 
 export const SETTINGS_DEFAULTS: DraftState = {
-  metric: "highest",
+  metric: "cursorModels",
   thresholds: {
     moderate: DEFAULT_THRESHOLDS.moderate,
     high: DEFAULT_THRESHOLDS.high,
@@ -49,7 +49,7 @@ function config(): vscode.WorkspaceConfiguration {
 export function currentSettings(): DraftState {
   const c = config();
   return {
-    metric: c.get<AlertMetric>("alertMetric", "highest"),
+    metric: c.get<AlertMetric>("alertMetric", "cursorModels"),
     thresholds: {
       moderate: c.get<number>("thresholds.moderate", DEFAULT_THRESHOLDS.moderate),
       high: c.get<number>("thresholds.high", DEFAULT_THRESHOLDS.high),
@@ -304,7 +304,7 @@ export function settingsSectionHtml(state: DraftState): string {
         <div class="metric-section">
           <label class="metric-label" for="metric-select">Apply thresholds to</label>
           <select id="metric-select" class="metric-select" data-settings="metric">
-            <option value="highest" ${metric === "highest" ? "selected" : ""}>Highest (auto)</option>
+            <option value="highest" ${metric === "highest" ? "selected" : ""}>Highest, all models (auto)</option>
             <option value="cursorModels" ${metric === "cursorModels" ? "selected" : ""}>Cursor Models</option>
             <option value="otherModels"  ${metric === "otherModels"  ? "selected" : ""}>Other Models</option>
           </select>

@@ -289,6 +289,8 @@ def test_path_resolves_without_writing_anything(
         and data["name"].startswith("feat-x-")
         and data["state"] == "new"
     )
+    assert Path(data["path"]).parent.name == "app" == data["project"]
+    assert Path(data["path"]).name == f"{data['date']}-{data['name']}"
     assert tree_snapshot(tmp_path) == before and not root.exists()
 
 
@@ -313,15 +315,17 @@ def test_registered_destination_is_reported_and_unregistered_occupant_refused(
     inspector = nw.GitInspector()
     info = nw.resolve_root()
     identity, registered = nw.repo_context(inspector, str(repo), info.path, write=True)
-    add_worktree(repo, root / identity.id / "wt-a", "wt-a")
+    held = add_worktree(repo, root / identity.project / "2026-11-22-wt-a", "wt-a")
+    nw.write_project_marker(held.parent, identity)
     identity, registered = nw.repo_context(inspector, str(repo), info.path, write=False)
-    assert (
-        nw.resolve_destination(identity, "wt-a", info, registered).state == "registered"
+    again = nw.resolve_destination(
+        identity, "wt-a", info, registered, date="2026-12-05"
     )
-    (root / identity.id / "squatter").mkdir()
+    assert again.state == "registered" and again.path == held and again.date == "2026-11-22"
+    (root / identity.project / "2026-11-23-squatter").mkdir()
     with pytest.raises(nw.PolicyError) as caught:
         nw.resolve_destination(identity, "squatter", info, registered)
-    assert caught.value.code == "destination-exists"
+    assert caught.value.code == "name-duplicate"
 
 
 def test_case_collision_in_the_identity_directory_is_refused(
@@ -332,10 +336,12 @@ def test_case_collision_in_the_identity_directory_is_refused(
     inspector = nw.GitInspector()
     info = nw.resolve_root()
     identity, registered = nw.repo_context(inspector, str(repo), info.path, write=False)
-    (root / identity.id / "Wt").mkdir(parents=True)
+    (root / identity.project).mkdir(parents=True)
+    nw.write_project_marker(root / identity.project, identity)
+    (root / identity.project / "2026-11-22-Wt").mkdir()
     with pytest.raises(nw.PolicyError) as caught:
         nw.resolve_destination(identity, "wt", info, registered)
-    assert caught.value.code in {"case-collision", "destination-exists"}
+    assert caught.value.code == "case-collision"
 
 
 def test_copied_repository_does_not_inherit_the_original_identity(
@@ -346,11 +352,17 @@ def test_copied_repository_does_not_inherit_the_original_identity(
     inspector = nw.GitInspector()
     info = nw.resolve_root()
     identity, _ = nw.repo_context(inspector, str(repo), info.path, write=True)
-    add_worktree(repo, root / identity.id / "wt-a", "wt-a")
+    add_worktree(repo, root / identity.project / "2026-11-22-wt-a", "wt-a")
     clone = sandbox / "copy" / "app"
     shutil.copytree(repo, clone)
-    copied, _ = nw.repo_context(inspector, str(clone), info.path, write=False)
+    with pytest.raises(nw.PolicyError) as caught:
+        nw.repo_context(inspector, str(clone), info.path, write=False)
+    assert caught.value.code == "project-name-conflict"
+    copied, _ = nw.repo_context(
+        inspector, str(clone), info.path, write=False, alias="app-copy"
+    )
     assert copied.id != identity.id and not copied.adopted
+    assert copied.project == "app-copy" and copied.project_source == "alias"
 
 
 def test_relocated_main_repository_keeps_its_identity_through_its_worktrees(
@@ -361,13 +373,15 @@ def test_relocated_main_repository_keeps_its_identity_through_its_worktrees(
     inspector = nw.GitInspector()
     info = nw.resolve_root()
     identity, _ = nw.repo_context(inspector, str(repo), info.path, write=True)
-    wt = add_worktree(repo, root / identity.id / "wt-a", "wt-a")
+    wt = add_worktree(repo, root / identity.project / "2026-11-22-wt-a", "wt-a")
+    nw.write_project_marker(wt.parent, identity)
     moved = sandbox / "elsewhere" / "renamed-app"
     moved.parent.mkdir()
     os.rename(repo, moved)
     git("worktree", "repair", str(wt), cwd=moved)
     again, _ = nw.repo_context(inspector, str(moved), info.path, write=False)
     assert again.id == identity.id and again.adopted == "relocation"
+    assert again.project == "app"  # the folder name survives the repository's rename
 
 
 def test_conflicting_identity_mapping_refuses_instead_of_guessing(

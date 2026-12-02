@@ -9,6 +9,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.16] - 2026-12-02
+
+This release includes everything in 4.15.10 (see the 4.15.10 section below), which in turn includes everything in 4.15.15.
+
+### Added
+
+- **The installers install missing Python packages themselves.** Before any platform adapter runs, `installer.sh` and `installer.ps1` check `tomlkit` and `PyYAML` (and, later, `psutil` for the full-run process observer) and run `python -m pip install --user <package>` with the same interpreter that imports it. Each package gets one line: `[OK] <pkg> already present`, `[OK] <pkg> installed (...)`, `[SKIPPED] ...` when opted out, or `[FAILED] <pkg>: <last pip error line>. Install it manually with: ...`. The pip child runs without a console window and stops after 300 seconds (`NEXUS_HUB_PIP_TIMEOUT`). Inside a virtual environment `--user` is left out because pip refuses it there. The installer never uses `sudo` or `--break-system-packages`. The Codex permission sync no longer fails on a fresh machine for want of `tomlkit`.
+- **`record rebind` maps a start commit that came from another line, with a second proof kind, "merge-twin".** When no commit on the rewritten target has the saved start's tree (the start came from a release-source line) and `--replay-of` names the old branch, the checker finds the one merge on the old branch's first-parent history, finds the exact-tree twin of its second parent on the target, and proves the new commits after that twin carry exactly the trees of the old merge and the old commits after it, in order. The signed record and the approval page show the merge, the twin and every tree pair. Equal-tree stays first; refusals are named (`rebind-twin-tree-mismatch`, `rebind-twin-ambiguous`, `rebind-twin-not-on-develop`, `rebind-twin-merge-ambiguous`, `rebind-twin-unavailable`). Contract: the Run rebind section of `completion-contract.md`.
+
+### Changed
+
+- **Gemini Usage Monitor 0.1.4 alerts on Gemini models only by default.** `geminiUsage.thresholdMetric` `highest` (shown as "Highest Gemini (auto)") now takes the higher of the Gemini 5-hour and Weekly windows and ignores the Claude/GPT group, so a busy Claude/GPT quota no longer colors the status bar or drives the dashboard Recommendation. The previous behavior moved to the new value `highestAll` ("Highest, all models (auto)"). A saved `highest` follows the new meaning; pick `highestAll` to keep watching every group. The advice to switch model groups still considers every group.
+- **Cursor Usage Monitor 0.1.4 alerts on the Cursor Models pool by default.** The default `cursorUsage.alertMetric` is now `cursorModels`, so the Other Models (Claude, GPT and other outside models) pool no longer colors the status bar or raises alerts unless chosen. The all-pools option is still available as `highest`, now labeled "Highest, all models". A value already saved in settings is kept.
+- **An agent must print the full text of anything it names for the user to act on.** The Communication Contract `Action needed` rule now also forbids naming a message, prompt, command, handoff, or steps ("send the handoff", "run the commands", "do step 3") without printing its full text in the latest message, even if shown earlier, and requires the content plus full path for a file the user must paste. The sentence ships in all 14 instruction templates, the agent-communication style guide, skill and response-contract reference, and the session-start reminder. The `action-restatement-guard` Stop hook (`.sh` and `.ps1` share `_action_restatement.py`) now also blocks an `## Action needed` section that names such a thing with no fenced block, blockquote, or code span. Five template word ceilings rose by the measured 42 words.
+- **Worktrees are laid out as `<root>/<project>/<YYYY-MM-DD>-<name>`.** `nexus-hub worktree create`, `path`, `list`, `audit`, `migrate` and `prune-merged`, the `worktree-policy` guard and the session-start notice now use a readable project folder (the lowercase repository name, or a recorded alias) and a dated folder named for the worktree's creation date, which never changes, for example `...\.worktrees\milestone\2026-11-22-merchant-offers`. The repository identifier moved out of the folder name into `identities.json` and a `.nexus-project.json` marker in the project folder. Two repositories that share a name, a project folder that holds legacy or foreign entries, and a descriptive name already in use are refused with a readable reason instead of being combined or overwritten; `nexus-hub worktree project --repo <checkout> --alias <name>` records the alias. Existing worktrees are not moved: they show as `in_policy: false` until the reviewed migration, which now takes `--date PATH=YYYY-MM-DD` and `--name PATH=<name>` on the dry run. Worktrees bound to a live signed run stay at their bound path. See `docs/runbooks/worktree-organization.md`, including the MileStone procedure.
+- **The legacy instruction report is actionable without an agent.** The report is now printed at the end of the install, after every other step, and for each block it shows the file, lines, approximate tokens, a read-only review command (`Get-Content -LiteralPath "<diff>"` or `cat "<diff>"`), and the full removal command with its consent token, plus a total. Nothing is removed unless that command is run.
+- **Codex stale desktop-app paths are reported.** On Windows the installer reads `~/.codex/config.toml` and, when it names an `OpenAI.Codex_<version>_` folder that no longer exists while a different Codex desktop version is installed, prints one warning telling you to open the Codex desktop app once so it rewrites the paths. The file is never edited.
+
+### Fixed
+
+- **Editor integration is patched before a vendor update starts, and the reload notice appears once per patch (extension 0.8.21).** When Codex or Claude Code auto-updated, Nexus Hub only patched the new build at the next window start, so each update cost one restart with the original Codex toolbar and then a "Reload this window" notice. It now patches the newest installed build of each vendor, checks again when the editor reports an extension change and every ten minutes, and records each patch in `~/.nexus-hub/native-ui/reload-prompts.json`. The reload notice shows once per patch across all windows and restarts, and never on a restart with nothing new. The vendor install pass runs in the background, so the editor-title routing context is set at once instead of after a pass that took about 90 seconds on a large Codex build. The Codex switch is now named "Open Codex in a new tab" with the hint "Opens beside the current file. Off keeps Codex in the side bar." Cursor and Antigravity use the same pass; the reload logic for Cursor's own effort command is unchanged.
+- **The Nexus-Hub Settings extension now installs into Antigravity when the `antigravity-ide.cmd` launcher crashes.** On a machine where two Antigravity builds share one folder, the launcher's executable (`Antigravity IDE.exe`) carries a V8 binary that does not match the folder's snapshot files and exits with code -2147483645 (0x80000003, "Version mismatch between V8 binary and snapshot"), so the old `--version` probe skipped the only launcher and the install was silently left out. The installer now falls back to the same install folder's other executable run against `resources\app\out\cli.js` (the sibling `Antigravity.exe` answers `--version` with 1.107.0 on the affected machine), and, if nothing answers, still tries the install and reports the real error. A failed install prints one line with the exit code and the last line the editor printed, the exact command for `cmd.exe`, and the path of the VSIX built in this run.
+- **The installers install the VSIX built in this run, never an older file.** Every `*.vsix` in the extension folder is removed before packaging, so a stale package left in `~/.nexus-hub/src/extensions/<name>/` (for example `nexus-hub-settings-0.8.12.vsix`) can no longer be picked or suggested.
+
+### Capability usage
+
+For the dated worktree layout:
+
+- **Activation:** automatic for every new worktree made by `nexus-hub worktree create` once the updated helper and hook are installed; a project alias is explicit (`nexus-hub worktree project --repo <checkout> --alias <name>`).
+- **Validation:** `python -m pytest tests/validators/test_worktree_dated_layout.py tests/validators/test_worktree_policy.py -q`, and `nexus-hub worktree project --repo <checkout> --json` on a real repository.
+- **Rollback:** nothing is moved without the reviewed migration, so existing worktrees keep working; to stop using a project folder, record no alias and set `NEXUS_WORKTREE_ROOT` to another root. A recorded alias is changed only by editing the local `identities.json`, and only while no dated worktree exists in that folder.
+- **Boundary:** it grants no authority to move, delete or rename a worktree. `migrate` still needs the user's own `--approve` and each owner's `--ack`, a live signed run keeps its worktree where its record binds it, and staged, modified, untracked and ignored files are preserved by the existing migration checks.
+- **Documentation:** `docs/runbooks/worktree-organization.md` and `docs/decisions/implemented/policy/2026-12-01-dated-worktree-layout.md`.
+
+For automatic Python package install:
+
+- **Surface:** `installer.sh` / `installer.ps1` run `python -m pip install --user psutil|tomlkit|PyYAML` for a package that does not import, on by default.
+- **Activation:** nothing to do; it runs during every install. `NEXUS_HUB_PIP_TIMEOUT=<seconds>` changes the 300-second limit.
+- **Validation:** the install prints `[OK] tomlkit installed (...)` or `[OK] tomlkit already present`; `python -c "import tomlkit, yaml, psutil"` exits 0 afterward.
+- **Rollback:** set `NEXUS_HUB_NO_AUTO_PIP=1` (PowerShell: `$env:NEXUS_HUB_NO_AUTO_PIP = "1"`) before the install; each missing package then prints `[SKIPPED]` with its manual command. `python -m pip uninstall <package>` removes one.
+- **Boundary:** only these three PyPI packages, only for the current user (or the active virtual environment), never `sudo`, administrator rights, or `--break-system-packages`. No Nexus-Hub data is sent; pip contacts the Python Package Index as it would for a manual install.
+- **Documentation:** decision record `docs/decisions/implemented/tooling/2026-12-01-installer-does-its-own-follow-ups.md`.
+
+For the merge-twin run rebind proof:
+
+- **Activation:** explicit and owner-approved only: `record rebind <plan> --session ID --replay-of <old-branch> --dry-run` first, then `record render --action rebind ...`; the owner pastes the displayed line as a whole message in the capturing session. The merge-twin proof is chosen by the checker only when no commit on the target has the saved start's tree.
+- **Validation:** `python -m pytest tests/validators/test_plan_rebind_merge_twin.py -q`.
+- **Rollback:** decline the round and nothing changes; after a rebind, `record retire` moves the rebound record to the retired folder, as for any rebind.
+- **Boundary:** it grants no approval class, release, push, merge, spend or permission beyond the saved ones; it only adds a second way to prove a start commit, and it refuses (with the named `rebind-twin-*` reasons) instead of guessing when the merge, the twin or any tree pair is ambiguous or missing.
+- **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Run rebind).
+
+For editor integration patching on vendor update:
+
+- **Activation:** automatic once the Nexus-Hub Settings extension 0.8.21 is installed (the installers build and install it); the Codex switch is the existing editor preference, now labeled "Open Codex in a new tab".
+- **Validation:** `npm run test:coverage` in `extensions/nexus-hub-settings`; after a vendor update, `~/.nexus-hub/native-ui/reload-prompts.json` records one entry per patched build.
+- **Rollback:** install the previous extension version from its VSIX, or turn the Codex preference off to open Codex in the side bar; native backups and restore receipts stay under `~/.nexus-hub/native-ui/`.
+- **Boundary:** only vendor builds whose file hashes the adapters list are patched, no tab is closed or edited, and the reload notice only informs; it never reloads a window by itself.
+- **Documentation:** `extensions/nexus-hub-settings/README.md`.
+
 ## [4.15.10] - 2026-12-01
 
 This release includes everything in 4.15.15 (see the 4.15.15 section below) plus the approval modes described here.

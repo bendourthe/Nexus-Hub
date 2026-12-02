@@ -78,12 +78,12 @@ else
   _git_line="Git: unavailable"
 fi
 _nexus_msg "$_banner" "$_git_line"
-_nexus_msg "Implementation status: use implement-phase/scripts/status_report.py; during a run its verbatim report replaces the Completed / Verified / Open / Next summary and any insight boxes; full at start/resume, new decisions and requests; compact at material checkpoints or after 5 minutes at a reporting boundary; no report on tool narration. Questions: ask every decision through the host's native question tool when it has one, with option A the recommendation labeled (Recommended) and plain-word descriptions, keep background work running, and start no further user-facing action until answered; without one, a plain issue and a table (Option | What happens | Trade-off), A recommended, repeated in every later message until answered. Manual tasks: numbered steps; stop at the first step whose output you need. Waiting on the user: put an 'Action needed' heading (## Action needed) in the message and restate every step or the full decision under it; never write 'from earlier' or 'above'. Keep spaced Status, Goals, Decisions and Running headings."
+_nexus_msg "Implementation status: use implement-phase/scripts/status_report.py; during a run its verbatim report replaces the Completed / Verified / Open / Next summary and any insight boxes; full at start/resume, new decisions and requests; compact at material checkpoints or after 5 minutes at a reporting boundary; no report on tool narration. Questions: ask every decision through the host's native question tool when it has one, with option A the recommendation labeled (Recommended) and plain-word descriptions, keep background work running, and start no further user-facing action until answered; without one, a plain issue and a table (Option | What happens | Trade-off), A recommended, repeated in every later message until answered. Manual tasks: numbered steps; stop at the first step whose output you need. Waiting on the user: put an 'Action needed' heading (## Action needed) in the message and restate every step or the full decision under it; never write 'from earlier' or 'above', and print any message, prompt, handoff, or commands you name in full. Keep spaced Status, Goals, Decisions and Running headings."
 
 # --- Worktree placement notice (v4.15.6) ---
 # Local and read-only: runs the installed `nexus_worktrees.py list` for the
 # current repository (git only, no network) and prints one line when a linked
-# worktree sits outside <root>/<identity> or is prunable. Silent outside a
+# worktree sits outside <root>/<project> or is prunable. Silent outside a
 # repository, when the helper is not installed, on any error, and when clean.
 # NEXUS_WORKTREE_NOTICE=off skips it.
 if [[ "${NEXUS_WORKTREE_NOTICE:-on}" != "off" ]] && [ -f "$HOME_DIR/scripts/nexus_worktrees.py" ] \
@@ -95,7 +95,7 @@ w = [x for x in d.get("worktrees", []) if not x.get("main")]
 n = sum(1 for x in w if x.get("in_policy") is False)
 m = sum(1 for x in w if x.get("prunable"))
 if n or m:
-    print("Worktrees: %d outside %s, %d prunable. Run the worktree hygiene step (using-git-worktrees)." % (n, pathlib.Path(d.get("root", "")) / d.get("identity", ""), m))'
+    print("Worktrees: %d outside %s, %d prunable. Run the worktree hygiene step (using-git-worktrees)." % (n, pathlib.Path(d.get("root", "")) / d.get("project", ""), m))'
   for _wt_py in python3 python; do
     command -v "$_wt_py" >/dev/null 2>&1 || continue
     _wt_cmd=("$_wt_py" -B "$HOME_DIR/scripts/nexus_worktrees.py" list --repo "$_wt_top" --json)

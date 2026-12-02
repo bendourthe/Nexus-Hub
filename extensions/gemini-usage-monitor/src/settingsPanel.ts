@@ -243,7 +243,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
-const METRICS: readonly ThresholdMetric[] = ["highest", "session", "weekly"];
+const METRICS: readonly ThresholdMetric[] = ["highest", "highestAll", "session", "weekly"];
 
 /**
  * Validate a draft posted by the webview before anything is written. Returns
@@ -320,9 +320,10 @@ export function settingsSectionHtml(state: DraftState): string {
         <div class="metric-section">
           <label class="metric-label" for="metric-select">Apply thresholds to</label>
           <select id="metric-select" class="metric-select" data-change="onMetric">
-            <option value="highest" ${metric === "highest" ? "selected" : ""}>Highest (auto)</option>
-            <option value="session" ${metric === "session" ? "selected" : ""}>Current Session</option>
-            <option value="weekly"  ${metric === "weekly"  ? "selected" : ""}>Weekly</option>
+            <option value="highest" ${metric === "highest" ? "selected" : ""}>Highest Gemini (auto)</option>
+            <option value="highestAll" ${metric === "highestAll" ? "selected" : ""}>Highest, all models (auto)</option>
+            <option value="session" ${metric === "session" ? "selected" : ""}>Gemini Current Session</option>
+            <option value="weekly"  ${metric === "weekly"  ? "selected" : ""}>Gemini Weekly</option>
           </select>
         </div>
 

@@ -230,7 +230,7 @@ def test_native_worktree_policy_denies_out_of_root_add_and_allows_the_root(child
     output, result = _run(child, "PreToolUse", bad, tmp_path, work, hook="worktree-policy")
     assert output["decision"] == "deny", (output, result.stderr)
     assert "BLOCKED" in result.stderr and "nexus-hub worktree create" in result.stderr
-    inside = tmp_path / "home" / ".worktrees" / "app-0123abcd" / "wt"
+    inside = tmp_path / "home" / ".worktrees" / "app" / "2026-11-22-wt"
     good = _payload(work, "run_command", CommandLine=f'git worktree add "{inside}" -b wt', Cwd=str(work))
     output, result = _run(child, "PreToolUse", good, tmp_path, work, hook="worktree-policy")
     assert output["decision"] == "allow", (output, result.stderr)

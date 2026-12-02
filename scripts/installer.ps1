@@ -164,7 +164,7 @@ function Get-SanitizedBranchName {
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-$script:NexusHubVersion = "4.15.10"
+$script:NexusHubVersion = "4.15.16"
 
 $Host.UI.RawUI.WindowTitle = "Nexus-Hub Installer"
 $script:InstallerTitle = "Nexus-Hub Installer"
@@ -2813,7 +2813,7 @@ function Install-VSCodeExtensions {
     Build-And-Install-One-Extension -ExtensionDir (Join-Path $RepoRoot "extensions\cursor-usage-monitor") -ExtensionId "nexus-hub.cursor-usage-monitor" -DisplayName "Cursor Usage Monitor" -StatusHint "Cursor: --%" -CodeCli $cursorCli -CodeLabel $cursorLabel
 
     Write-Header -Provider "GOOGLE"
-    $antigravityCli = Select-WorkingLauncher -Candidates $antigravityCandidates -DisplayName $antigravityLabel
+    $antigravityCli = Select-AntigravityLauncher -Candidates $antigravityCandidates -DisplayName $antigravityLabel
     Build-And-Install-One-Extension -ExtensionDir (Join-Path $RepoRoot "extensions\gemini-usage-monitor") -ExtensionId "nexus-hub.gemini-usage-monitor" -DisplayName "Gemini Usage Monitor" -StatusHint "Gemini Usage: --" -CodeCli $antigravityCli -CodeLabel $antigravityLabel
 
     # Nexus-Hub Settings shares preferences across editors. Build once and install
@@ -2873,6 +2873,92 @@ function Select-WorkingLauncher {
         Write-Item -Message "Skipping $DisplayName launcher `"$candidate`": $reason." -Color "Yellow"
     }
     return $null
+}
+
+# A VS Code-style IDE ships one Electron executable per install, and a launcher
+# script (.cmd) that runs one of them against resources\app\out\cli.js. When two
+# builds share a folder, the launcher's executable can carry a V8 binary that
+# does not match the folder's snapshot files and crashes at startup (exit code
+# -2147483645, "Version mismatch between V8 binary and snapshot"), while a
+# sibling executable in the same folder starts fine. A "bundled CLI" launcher is
+# the string "bundled-cli|<exe>|<cli.js>" and runs that pair directly.
+function Get-BundledCliLaunchers {
+    param([string]$Launcher)
+    $found = @()
+    if ($Launcher -notmatch '\.cmd$' -or -not (Test-Path -LiteralPath $Launcher)) { return $found }
+    $root = Split-Path -Parent (Split-Path -Parent $Launcher)
+    $cliJs = Join-Path $root "resources\app\out\cli.js"
+    if (-not (Test-Path -LiteralPath $cliJs)) { return $found }
+    foreach ($exe in @(Get-ChildItem -LiteralPath $root -Filter "*.exe" -File -ErrorAction SilentlyContinue)) {
+        if ($exe.Name -match '^(unins|Uninstall)') { continue }
+        $found += "bundled-cli|$($exe.FullName)|$cliJs"
+    }
+    return $found
+}
+
+# Turn a launcher (a path, a bare command name, or a bundled-cli string) plus its
+# arguments into one cmd.exe command line. A bare name is resolved to an absolute
+# path first, because cmd.exe looks in the current directory before PATH.
+function Format-LauncherCommand {
+    param([string]$Launcher, [string]$Arguments)
+    if ($Launcher.StartsWith("bundled-cli|")) {
+        $parts = $Launcher.Split("|")
+        return "set `"VSCODE_DEV=`" && set `"ELECTRON_RUN_AS_NODE=1`" && `"$($parts[1])`" `"$($parts[2])`" $Arguments"
+    }
+    $resolved = $Launcher
+    if (-not (Test-Path -LiteralPath $Launcher)) {
+        $hit = Get-Command $Launcher -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($hit -and $hit.Source) { $resolved = $hit.Source }
+    }
+    return "`"$resolved`" $Arguments"
+}
+
+# Choose how to reach the Antigravity IDE CLI without trusting the launcher's
+# `--version` probe alone. Order: a launcher that answers --version; else the
+# bundled CLI of the same install folder run through a sibling executable that
+# answers; else the first launcher anyway (the install attempt itself is then
+# the test, and reports its own exact error). Returns $null only when no
+# launcher exists at all.
+function Select-AntigravityLauncher {
+    param([string[]]$Candidates, [string]$DisplayName, [int]$TimeoutSeconds = 30)
+    $picked = Select-WorkingLauncher -Candidates $Candidates -DisplayName $DisplayName -TimeoutSeconds $TimeoutSeconds
+    if ($picked) { return $picked }
+    foreach ($candidate in $Candidates) {
+        foreach ($bundled in @(Get-BundledCliLaunchers -Launcher $candidate)) {
+            $probe = Invoke-CommandWithTimeout -CommandLine (Format-LauncherCommand -Launcher $bundled -Arguments "--version") -TimeoutSeconds $TimeoutSeconds
+            if ($probe.ExitCode -eq 0) {
+                Write-Item -Message "Using the $DisplayName bundled CLI instead: $($bundled.Split('|')[1])" -Color "DarkGreen"
+                return $bundled
+            }
+        }
+    }
+    if (@($Candidates).Count -gt 0) {
+        Write-Item -Message "No $DisplayName launcher answered --version; the install will be tried with `"$($Candidates[0])`" anyway." -Color "Yellow"
+        return $Candidates[0]
+    }
+    return $null
+}
+
+# Install one VSIX into one editor. Never trusts an earlier probe: the install
+# itself decides. Returns Ok, a one-line Detail on failure, and the Manual
+# command (cmd.exe syntax) that retries exactly this install.
+function Install-VsixToHost {
+    param([string]$Cli, [string]$ExtensionId, [string]$VsixPath)
+    $null = Invoke-CommandWithTimeout -CommandLine (Format-LauncherCommand -Launcher $Cli -Arguments "--uninstall-extension $ExtensionId") -TimeoutSeconds 120
+    Restore-Title
+    $install = Format-LauncherCommand -Launcher $Cli -Arguments "--install-extension `"$VsixPath`" --force"
+    $run = Invoke-CommandWithTimeout -CommandLine $install -TimeoutSeconds 180
+    Restore-Title
+    if ($run.ExitCode -eq 0) { return [pscustomobject]@{ Ok = $true; Detail = ""; Manual = $install } }
+    $why = "exited with code $($run.ExitCode)"
+    if ($run.TimedOut) { $why = "did not finish within 180s" }
+    # A crash prints a stack trace after the reason, so prefer the last line that
+    # names a problem and fall back to the last non-empty line.
+    $textLines = @($run.Output | Where-Object { $_ -and "$_".Trim() } | ForEach-Object { "$_".Trim().TrimStart('#').Trim() } | Where-Object { $_ })
+    $lastLine = @($textLines | Where-Object { $_ -match '(?i)error|fail|mismatch|cannot|denied|not found|invalid' }) | Select-Object -Last 1
+    if (-not $lastLine) { $lastLine = $textLines | Select-Object -Last 1 }
+    if ($lastLine) { $why = "$why ($lastLine)" }
+    return [pscustomobject]@{ Ok = $false; Detail = $why; Manual = $install }
 }
 
 # Build, package, and install one VS Code usage-monitor extension. Shared by
@@ -2944,6 +3030,10 @@ function Build-And-Install-One-Extension {
     # Package as VSIX (uses locally installed @vscode/vsce from devDependencies)
     Write-Item -Message "Packaging extension as VSIX..." -Color "White"
     Push-Location $ExtensionDir
+    # An earlier run (or an older release unpacked into the same folder) leaves
+    # *.vsix files here. Remove them so the package installed below is, by
+    # construction, the one built in this run.
+    Get-ChildItem -LiteralPath $ExtensionDir -Filter "*.vsix" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     # Capture stdout + stderr so failures surface the real vsce diagnostic
     # (previously swallowed by 2>$null | Out-Null, leaving operators with no clue).
     # The bundled LICENSE removes vsce's only packaging warning, so it no longer
@@ -2970,19 +3060,15 @@ function Build-And-Install-One-Extension {
 
     # Install into the detected editor
     if ($CodeCli) {
-        # Uninstall any existing version first so the editor does not skip the reinstall
-        & $CodeCli --uninstall-extension $ExtensionId 2>$null | Out-Null
-        Restore-Title
-        # --force ensures reinstall even when the version number has not changed
-        & $CodeCli --install-extension $vsixFile.FullName --force 2>$null | Out-Null
-        Restore-Title
-        if ($LASTEXITCODE -eq 0) {
+        $outcome = Install-VsixToHost -Cli $CodeCli -ExtensionId $ExtensionId -VsixPath $vsixFile.FullName
+        if ($outcome.Ok) {
             Write-Item -Message "✓ $DisplayName extension installed in $CodeLabel!" -Color "DarkGreen"
             Write-Item -Message "  Restart $CodeLabel to activate. $activationHint" -Color "White"
         }
         else {
-            Write-Item -Message "$CodeLabel install failed. You can install manually:" -Color "Yellow"
-            Write-Item -Message "  `"$CodeCli`" --install-extension `"$($vsixFile.FullName)`"" -Color "White"
+            Write-Item -Message "$CodeLabel install failed: $($outcome.Detail)" -Color "Yellow"
+            Write-Item -Message "  Run in cmd.exe: $($outcome.Manual)" -Color "White"
+            Write-Item -Message "  VSIX built in this run: $($vsixFile.FullName)" -Color "White"
         }
     }
     else {
@@ -2994,24 +3080,60 @@ function Build-And-Install-One-Extension {
     # Missing optional editors are silent; one host's failure does not stop others.
     foreach ($extraHost in @(@{ Cli = $AlsoCodeCli; Label = $AlsoCodeLabel }, @{ Cli = $ThirdCodeCli; Label = $ThirdCodeLabel })) {
         if (-not $extraHost.Cli) { continue }
-        $extraCli = $extraHost.Cli
         $extraLabel = $extraHost.Label
-        & $extraCli --uninstall-extension $ExtensionId 2>$null | Out-Null
-        Restore-Title
-        & $extraCli --install-extension $vsixFile.FullName --force 2>$null | Out-Null
-        Restore-Title
-        if ($LASTEXITCODE -eq 0) {
+        $outcome = Install-VsixToHost -Cli $extraHost.Cli -ExtensionId $ExtensionId -VsixPath $vsixFile.FullName
+        if ($outcome.Ok) {
             Write-Item -Message "OK: $DisplayName extension installed in $extraLabel!" -Color "DarkGreen"
             Write-Item -Message "  Restart $extraLabel to activate. $activationHint" -Color "White"
         }
         else {
-            Write-Item -Message "$extraLabel install failed. You can install manually:" -Color "Yellow"
-            Write-Item -Message "  `"$extraCli`" --install-extension `"$($vsixFile.FullName)`"" -Color "White"
+            Write-Item -Message "$extraLabel install failed: $($outcome.Detail)" -Color "Yellow"
+            Write-Item -Message "  Run in cmd.exe: $($outcome.Manual)" -Color "White"
+            Write-Item -Message "  VSIX built in this run: $($vsixFile.FullName)" -Color "White"
         }
     }
 }
 
 # --- Template & Script Installation ---
+
+# Install the optional Python packages the installer needs, for the current user,
+# with the same interpreter that later imports them. One report line per package
+# comes from scripts/lib/installer/auto_pip.py: installed / already present /
+# failed (with the exact pip error and the manual command). Opt out with
+# NEXUS_HUB_NO_AUTO_PIP=1. Never elevates and never prompts.
+function Invoke-AutoPip {
+    param([string]$RepoRoot, [string]$PythonExe, [string[]]$Packages)
+    $helper = Join-Path $RepoRoot "scripts\lib\installer\auto_pip.py"
+    if (-not (Test-Path $helper)) {
+        Write-Item -Message "Note: $($Packages -join ', ') not checked: $helper is missing from this checkout." -Color "Yellow"
+        return
+    }
+    $savedErrorPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $report = & $PythonExe -B $helper @Packages 2>&1
+    $ErrorActionPreference = $savedErrorPref
+    foreach ($line in @($report)) {
+        $text = "$line"
+        if (-not $text) { continue }
+        if ($text.StartsWith("[OK]")) { Write-Item -Message $text -Color "DarkGreen" }
+        else { Write-Item -Message $text -Color "Yellow" }
+    }
+}
+
+# Make the platform-defaults seeding packages available before any platform
+# adapter runs: TOML targets (Codex) need tomlkit and YAML targets need PyYAML.
+function Install-PythonDependencies {
+    param([string]$RepoRoot)
+    Write-Host ""
+    Write-Item -Message "Python dependencies:" -Color "White"
+    $py = Resolve-PythonExecutable
+    if ($py) {
+        Invoke-AutoPip -RepoRoot $RepoRoot -PythonExe $py -Packages @("tomlkit", "PyYAML")
+    }
+    else {
+        Write-Item -Message "Note: Python 3 not found; TOML/YAML platform defaults are skipped until it is installed." -Color "Yellow"
+    }
+}
 
 function Install-ReportingRuntime {
     param ($RepoRoot)
@@ -3497,27 +3619,6 @@ function Install-Templates {
         else {
             Write-Item -Message "✓ Python dependencies (python-docx, python-pptx) are available" -Color "DarkGreen"
         }
-
-        # v3.16.0 Phase 3: optional seeding dependencies. Platform install-time
-        # behavioral defaults (configs/platform-defaults.json) are seeded into each
-        # platform's own config. JSON targets use the stdlib; TOML targets need
-        # tomlkit (which round-trips a user's comments and layout rather than
-        # rewriting them) and YAML targets need PyYAML. Both are OPTIONAL: without
-        # them the affected platforms simply skip seeding with a one-line hint, so
-        # a missing library never breaks an install.
-        $savedErrorPref = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        & python -c "import tomlkit; import yaml" 2>$null | Out-Null
-        $seedDepCheck = $LASTEXITCODE
-        $ErrorActionPreference = $savedErrorPref
-
-        if ($seedDepCheck -ne 0) {
-            Write-Item -Message "Note: Install platform-defaults seeding deps with: pip install tomlkit PyYAML" -Color "Yellow"
-            Write-Item -Message "      (without them, TOML/YAML platform defaults are skipped; JSON platforms are unaffected)" -Color "Yellow"
-        }
-        else {
-            Write-Item -Message "✓ Python dependencies (tomlkit, PyYAML) are available" -Color "DarkGreen"
-        }
     }
 
     # Match nexus-hub.cmd's launcher order; the optional MCP venv is separate.
@@ -3529,8 +3630,15 @@ function Install-Templates {
     if ($processPython) {
         $processDepCheck = Invoke-CommandWithTimeout -CommandLine ('"' + $processPython + '" -B -c "import psutil; psutil.Process().create_time()"') -TimeoutSeconds 10
         if ($processDepCheck.ExitCode -ne 0) {
-            Write-Item -Message "Full-run process observation requires usable psutil; new hosting dispatches will refuse until it is available." -Color "Yellow"
-            Write-Item -Message ('Install using this CLI launcher: & "' + $processPython + '" -m pip install psutil') -Color "Yellow"
+            if ($env:NEXUS_HUB_NO_AUTO_PIP -and $env:NEXUS_HUB_NO_AUTO_PIP -ne "0") {
+                Write-Item -Message "Full-run process observation requires usable psutil; new hosting dispatches will refuse until it is available." -Color "Yellow"
+                Write-Item -Message ('Install using this CLI launcher: & "' + $processPython + '" -m pip install psutil') -Color "Yellow"
+                Write-Item -Message "(automatic install is off because NEXUS_HUB_NO_AUTO_PIP is set)" -Color "Yellow"
+            }
+            else {
+                # The installer installs it itself; the report line says what happened.
+                Invoke-AutoPip -RepoRoot $RepoRoot -PythonExe $processPython -Packages @("psutil")
+            }
         }
         else {
             Write-Item -Message "Process observation support (psutil) is available through the CLI launcher." -Color "DarkGreen"
@@ -4525,16 +4633,35 @@ function Write-LegacyReport {
     if (-not $dir -or -not (Test-Path $dir)) { return }
     $py = Resolve-PythonExecutable
     if ($py) {
-        $reportArgs = @((Join-Path $RepoRoot "scripts/lib/integrations/runner.py"), "legacy-report", "--summaries", $dir, "--form", "ps1")
+        $reportArgs = @((Join-Path $RepoRoot "scripts/lib/integrations/runner.py"), "legacy-report", "--summaries", $dir, "--form", "ps1", "--installer", (Join-Path $RepoRoot "scripts\installer.ps1"))
         foreach ($legacyToken in @($script:LegacyConsents)) { $reportArgs += @("--token", $legacyToken) }
         $report = & $py @reportArgs 2>$null
-        if ($report) {
-            Write-CenteredBanner -Text "LEGACY INSTRUCTIONS"
-            $report | ForEach-Object { Write-Host $_ }
-        }
+        # Printed at the end of the install (Show-InstallFollowUps) so the actions
+        # are the last thing on screen; the tokens already match the final bytes.
+        if ($report) { $script:LegacyReportLines = @($report) }
     }
     Remove-Item -Path $dir -Recurse -Force -ErrorAction SilentlyContinue
     $script:LegacyReportDir = $null
+}
+
+# Follow-ups the installer cannot safely do itself, printed together at the end
+# of the install: the legacy instruction blocks (a person removes them with the
+# printed token) and a Codex config that points at an uninstalled desktop app.
+function Show-InstallFollowUps {
+    param([string]$RepoRoot)
+    if (@($script:LegacyReportLines).Count -gt 0) {
+        Write-CenteredBanner -Text "LEGACY INSTRUCTIONS"
+        $script:LegacyReportLines | ForEach-Object { Write-Host $_ }
+    }
+    $py = Resolve-PythonExecutable
+    $helper = Join-Path $RepoRoot "scripts\lib\installer\codex_stale_paths.py"
+    if ($py -and (Test-Path $helper)) {
+        $savedErrorPref = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $notice = & $py -B $helper 2>$null
+        $ErrorActionPreference = $savedErrorPref
+        foreach ($line in @($notice)) { if ("$line") { Write-Item -Message "$line" -Color "Yellow" } }
+    }
 }
 
 # Validate consent tokens before anything is installed.
@@ -4548,6 +4675,7 @@ foreach ($legacyToken in @($RemoveLegacyInstructions)) {
     $script:LegacyConsents += $legacyToken
 }
 $script:LegacyReportDir = $null
+$script:LegacyReportLines = @()
 
 Write-NexusBanner
 Invoke-LegacyInstallMigration
@@ -4559,6 +4687,7 @@ Show-WelcomeBanner
 
 # Install the shared runtime before platform adapters audit reporting delivery.
 Install-ReportingRuntime -RepoRoot $repoRoot
+Install-PythonDependencies -RepoRoot $repoRoot
 
 # Scope is resolved from -Workspace (no interactive scope/platform prompt).
 # Default = global install across all platforms.
@@ -4633,6 +4762,8 @@ Resolve-Conflicts
 foreach ($tf in $script:TempFiles) {
     if ($tf -and (Test-Path $tf)) { Remove-Item $tf -Force -ErrorAction SilentlyContinue }
 }
+
+Show-InstallFollowUps -RepoRoot $repoRoot
 
 Write-Host ""
 Write-Host "✓ Nexus-Hub v$script:NexusHubVersion installed ($scopeLabel scope)." -ForegroundColor Green
