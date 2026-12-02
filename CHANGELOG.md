@@ -40,6 +40,18 @@ For the run rebind:
 - **Boundary:** it grants no approval class, release, push, merge, spend or permission beyond the saved ones, changes neither repository nor push remote, never writes a completion stamp, ticks a task, accepts evidence or clears a blocker, and refuses a start commit it cannot place in the target branch's history.
 - **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Run rebind) and `docs/decisions/implemented/tooling/2026-12-01-plan-run-rebind.md`. The four completion scripts must be installed together; a reader without the rebind protocol reads a rebound record as tampered.
 
+For the dated worktree layout:
+
+- **Activation:** automatic for every new worktree made by `nexus-hub worktree create` once the updated helper and hook are installed; a project alias is explicit (`nexus-hub worktree project --repo <checkout> --alias <name>`).
+- **Validation:** `python -m pytest tests/validators/test_worktree_dated_layout.py tests/validators/test_worktree_policy.py -q`, and `nexus-hub worktree project --repo <checkout> --json` on a real repository.
+- **Disable or rollback:** nothing is moved without the reviewed migration, so existing worktrees keep working; to stop using a project folder, record no alias and set `NEXUS_WORKTREE_ROOT` to another root. A recorded alias is changed only by editing the local `identities.json`, and only while no dated worktree exists in that folder.
+- **Boundary:** it grants no authority to move, delete or rename a worktree. `migrate` still needs the user's own `--approve` and each owner's `--ack`, a live signed run keeps its worktree where its record binds it, and staged, modified, untracked and ignored files are preserved by the existing migration checks.
+- **Documentation:** `docs/runbooks/worktree-organization.md` and `docs/decisions/implemented/policy/2026-12-01-dated-worktree-layout.md`.
+
+### Changed
+
+- **Worktrees are laid out as `<root>/<project>/<YYYY-MM-DD>-<name>`.** `nexus-hub worktree create`, `path`, `list`, `audit`, `migrate` and `prune-merged`, the `worktree-policy` guard and the session-start notice now use a readable project folder (the lowercase repository name, or a recorded alias) and a dated folder named for the worktree's creation date, which never changes, for example `...\.worktrees\milestone\2026-11-22-merchant-offers`. The repository identifier moved out of the folder name into `identities.json` and a `.nexus-project.json` marker in the project folder. Two repositories that share a name, a project folder that holds legacy or foreign entries, and a descriptive name already in use are refused with a readable reason instead of being combined or overwritten; `nexus-hub worktree project --repo <checkout> --alias <name>` records the alias. Existing worktrees are not moved: they show as `in_policy: false` until the reviewed migration, which now takes `--date PATH=YYYY-MM-DD` and `--name PATH=<name>` on the dry run. Worktrees bound to a live signed run stay at their bound path. See `docs/runbooks/worktree-organization.md`, including the MileStone procedure.
+
 ### Fixed
 
 - **A planned follow-on still verifies after its plan is marked superseded.** The legacy follow-on check and the gap check's decline proof compared the plan hash exactly, so a frozen plan later marked `**Status**: superseded` left a carried follow-on reading `created-during-run`. Both now use the BG-19 rule, and the follow-on reads its tasks from the frozen text (BG-20).

@@ -150,7 +150,7 @@ Use the `docs-layout-refactor` skill for classification, migration, and link-int
 
 ## Branching
 
-- Put every new linked worktree at `<root>/<repository-identity>/<worktree-name>` (default root `~/.worktrees`) by creating it with `nexus-hub worktree create`; never in a sibling, vendor, or temporary folder. The `using-git-worktrees` skill owns placement, native-tool exceptions, and migration.
+- Put every new linked worktree at `<root>/<project>/<YYYY-MM-DD>-<worktree-name>` (default root `~/.worktrees`) by creating it with `nexus-hub worktree create`; never in a sibling, vendor, or temporary folder. The `using-git-worktrees` skill owns placement, native-tool exceptions, and migration.
 - Worktree hygiene: at session start and at each plan's start and end, run `nexus-hub worktree list --repo .`; propose moving misplaced worktrees (user approval and owner acknowledgment, never synthesized), retire merged ones through `cleanup_merged.py`, and report what remains (`using-git-worktrees`).
 
 ## Plan Lifecycle and CI/CD

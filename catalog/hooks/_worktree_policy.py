@@ -5,7 +5,7 @@ Reads one hook payload on stdin and looks only at `tool_input.command`. It never
 runs the proposed command, never calls Git, and never starts a process, so it
 cannot hang an unrelated command. Exit 0 allows; exit 42 (the wrappers turn it into 2) denies a recognized
 `git worktree add` or `git worktree move` whose destination is not
-`<root>/<identity>/<name>`, or one whose destination or wrapper cannot be
+`<root>/<project>/<YYYY-MM-DD>-<name>`, or one whose destination or wrapper cannot be
 certified. Everything else is allowed.
 
 The root is the NEXUS_WORKTREE_ROOT variable, then the user's own
@@ -22,6 +22,7 @@ because a delivered hook must not depend on a path back to the source tree.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import sys
 from pathlib import Path
 
 TAG = "[Nexus-Hub: worktree-policy]"
+DATED_FOLDER = re.compile(r"^(\d{4}-\d{2}-\d{2})-.+$")
 DENIED_EXIT = 42
 VENDOR_DIRS = frozenset(
     {
@@ -303,6 +305,18 @@ def is_absolute(raw: str) -> bool:
     )
 
 
+def is_dated_folder(name: str) -> bool:
+    """True for `<YYYY-MM-DD>-<name>` with a real calendar date."""
+    found = DATED_FOLDER.match(name)
+    if not found:
+        return False
+    try:
+        datetime.date.fromisoformat(found.group(1))
+    except ValueError:
+        return False
+    return True
+
+
 def check_destination(
     raw: str, cwd: str, root: Path, verb: str, after_cd: bool = False
 ) -> None:
@@ -327,7 +341,12 @@ def check_destination(
     ):
         raise Denied(
             f"`git worktree {verb}` destination {visible(raw)} is outside "
-            f"{visible(str(root))}/<identity>/<name>."
+            f"{visible(str(root))}/<project>/<YYYY-MM-DD>-<name>."
+        )
+    if not is_dated_folder(dest.name):
+        raise Denied(
+            f"`git worktree {verb}` destination {visible(raw)} is not named "
+            "<YYYY-MM-DD>-<name> under its project folder."
         )
 
 
