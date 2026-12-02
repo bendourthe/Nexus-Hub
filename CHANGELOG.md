@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.15] - 2026-12-01
+
 ### Added
 
 - **A one-plan run record can be rebound to a new session, branch and start commit.** `record render --action rebind <plan> --session ID [--source NAME] [--branch NAME] [--replay-of REF]` prints the line the owner pastes; `record rebind` then moves the record to the capturing session, optionally re-targets its approvals to one checked-out branch, and maps the signed start commit onto the current history only with an exact-tree proof anchored on the remote target branch, so work replayed after an upstream history rewrite still counts against the original start. It works on a record whose plan was edited (so `record amend-plan` can follow from the new session) and can revive a retired record from a copy. Nothing is deleted and no approval, nonce, blocker, pause or cleanup scope changes. `--dry-run` prints exactly what would change. The start anchor is read with an isolated `git ls-remote` on the signed push URL (never the git fetch URL or `gh`; only the caller's credential helpers are kept and the query runs in a private folder with git pinned to an empty repository, so no other configuration, including an enclosing repository's, can rewrite or redirect it), a missing signed start makes tasks unverifiable, a completed newer run is never reopened, the branch is validated and compared after the rebind everywhere including `record authorize`, and an older retired snapshot, a completed newer record or a record whose signed scope disagrees is refused.
@@ -18,9 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Capability usage
 
+For the Antigravity editor defaults:
+
 - **Activation:** automatic on a global install of the `antigravity2` integration when the editor's `User` directory exists.
 - **Validation:** `python -m pytest tests/integrations/test_antigravity_editor_defaults.py -q`.
-- **Disable or rollback:** set either key to the opposite value in `settings.json`; a normal install keeps it. To restore the default, run `nexus-hub install --scope global --integrations antigravity2 --overwrite`.
+- **Rollback:** set either key to the opposite value in `settings.json`; a normal install keeps it. To restore the default, run `nexus-hub install --scope global --integrations antigravity2 --overwrite`.
 - **Boundary:** only those two editor keys are touched; no other setting, no editor directory creation, and the file is not removed on uninstall.
 - **Documentation:** `docs/policy/platform-defaults-levers.md`, `docs/decisions/implemented/policy/2026-11-30-antigravity-editor-tab-defaults.md`.
 
@@ -28,7 +32,7 @@ For the closing-class round:
 
 - **Activation:** explicit and owner-approved only: render the round, the owner pastes the displayed line as a whole message in the run's own session, then run `record add-class`.
 - **Validation:** `python -m pytest tests/validators/test_plan_closure_classes.py -q`.
-- **Disable or rollback:** decline the round and nothing changes; an added class cannot be removed by hand, so use `record retire` and a new run only if it was approved by mistake.
+- **Rollback:** decline the round and nothing changes; an added class cannot be removed by hand, so use `record retire` and a new run only if it was approved by mistake.
 - **Boundary:** it grants no release, push, merge, spend, CI or security change, deferred gap, named security carry or plan edit; unknown or held classes and completed, tampered, other-session or plan-edited records are refused.
 - **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Standalone closing classes) and `docs/decisions/proposed/tooling/2026-12-01-standalone-closing-classes-for-one-plan-runs.md`.
 
@@ -36,9 +40,13 @@ For the run rebind:
 
 - **Activation:** explicit and owner-approved only: `record rebind <plan> --session ID --dry-run` first, then `record render --action rebind ...`, the owner pastes the displayed line as a whole message in the capturing session, then `record rebind ... --text LINE`.
 - **Validation:** `python -m pytest tests/validators/test_plan_rebind.py -q`.
-- **Disable or rollback:** decline the round and nothing changes; after a rebind, `record retire` moves the rebound record to the retired folder, where the original retired record is also still kept.
+- **Rollback:** decline the round and nothing changes; after a rebind, `record retire` moves the rebound record to the retired folder, where the original retired record is also still kept.
 - **Boundary:** it grants no approval class, release, push, merge, spend or permission beyond the saved ones, changes neither repository nor push remote, never writes a completion stamp, ticks a task, accepts evidence or clears a blocker, and refuses a start commit it cannot place in the target branch's history.
 - **Documentation:** `catalog/skills/workflow/implement-phase/references/completion-contract.md` (Run rebind) and `docs/decisions/implemented/tooling/2026-12-01-plan-run-rebind.md`. The four completion scripts must be installed together; a reader without the rebind protocol reads a rebound record as tampered.
+
+### Changed
+
+- **The DEVLOG index groups the v3.x releases by minor version.** The index reached 151 lines against its 150-line limit, so the 82 v3.x rows became 22 rows, one per minor, each linking to that minor's archived plans, history and known gaps (a minor with one release keeps its own line). Every release from v4.0.0 onward keeps its own line, and the index is now 91 lines. The index coverage test counts a range row as covering each patch release in it, and the devlog decision record carries the amendment.
 
 ### Fixed
 
