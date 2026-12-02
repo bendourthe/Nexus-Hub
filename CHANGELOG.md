@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Plain `nexus-hub upgrade` offers the latest release.** Before, every install made from a release tag refused to upgrade ("this install is pinned to vX. Nothing was changed.") and asked for `--latest`, and `--latest` locked the install again, so every upgrade needed the flag. Now `upgrade` moves a release install to the newest release, downloaded and verified the same way, after the usual y/N prompt. Only a version chosen with `upgrade --ref <tag>` counts as locked on purpose: the prompt says so before you answer, and `upgrade --yes` refuses to move it without a person (exit 3); `upgrade --latest` moves it. Decision: `docs/decisions/implemented/policy/2026-12-02-upgrade-offers-the-latest-release.md`.
 
+### Fixed
+
+- **A run record that cannot be verified no longer traps a session.** When the turn-end check (`completion_gate.py`) could not verify the run record bound to a session, for example an old record from an earlier Nexus-Hub version, it refused every attempt to end the turn with "Plan controller verification failed; keep the run unresolved." The agent may not edit run records, so it repeated its last message until Claude Code's own limit of 9 ended the turn, on every later turn too. Now the check refuses once, so the agent reports the record and how to retire or resume it, then allows later stops with a one-line note while the record stays unchanged. The same applies to the minor-run check and to a record of unknown type. The run stays unresolved; nothing is marked complete or deleted.
+
 ## [4.15.16] - 2026-12-02
 
 This release includes everything in 4.15.10 (see the 4.15.10 section below), which in turn includes everything in 4.15.15.
