@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.17] - 2026-12-02
+
 ### Changed
 
 - **Plain `nexus-hub upgrade` offers the latest release.** Before, every install made from a release tag refused to upgrade ("this install is pinned to vX. Nothing was changed.") and asked for `--latest`, and `--latest` locked the install again, so every upgrade needed the flag. Now `upgrade` moves a release install to the newest release, downloaded and verified the same way, after the usual y/N prompt. Only a version chosen with `upgrade --ref <tag>` counts as locked on purpose: the prompt says so before you answer, and `upgrade --yes` refuses to move it without a person (exit 3); `upgrade --latest` moves it. Decision: `docs/decisions/implemented/policy/2026-12-02-upgrade-offers-the-latest-release.md`.
