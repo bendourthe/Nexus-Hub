@@ -195,6 +195,13 @@
       "note": "Author call A10: the one-plan twin of add-class; appends only the fixed closing classes (carry-gaps, archive-minor, minor-close-pr) after one captured owner answer."
     },
     {
+      "id": "name-gaps",
+      "manual": "ask",
+      "auto": "ask",
+      "full-auto": "stop",
+      "note": "v4.15.19: names security or high-severity gaps under an existing carry-gaps approval; each named gap is authority the owner grants item by item, so it always asks and never proceeds unattended."
+    },
+    {
       "id": "rebind",
       "manual": "ask",
       "auto": "ask",
