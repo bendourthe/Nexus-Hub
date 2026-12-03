@@ -145,6 +145,9 @@ describe("Codex 26.1120.50957", () => {
 
 describe("upgrading a build the provider-only integrations already handled", () => {
   let scratch: string, root: string, storage: string, recipe: UiRecipe;
+  // The fixture build is qualified through the test seam: first for the anchor recipe only, then for the exact adapter and the menu.
+  const anchor = { qualified: [{ vendor: "codex" as const, version: "26.9999.5", files: {}, recipes: ["native-recovery-anchor"] }] };
+  const exact = { qualified: [{ vendor: "codex" as const, version: "26.9999.5", files: {}, recipes: ["codex-ui-exact", "codex-tab-menu"] }] };
   const manifest = () => JSON.stringify({
     publisher: "openai", name: "chatgpt", version: "26.9999.5",
     contributes: { commands: [{ command: "chatgpt.openSidebar", title: "Open Codex", icon: "$(codex)" }, { command: "chatgpt.newCodexPanel", title: "New" }], menus: { "editor/title": [{ command: "chatgpt.openSidebar", group: "navigation" }] } },
@@ -164,24 +167,25 @@ describe("upgrading a build the provider-only integrations already handled", () 
   afterEach(async () => { (UI_RECIPES.codex as UiRecipe[]).splice(UI_RECIPES.codex.indexOf(recipe), 1); await fs.rm(scratch, { recursive: true, force: true }); });
 
   it("replaces the provider-only registration with the exact adapter and restores the untouched file", async () => {
-    expect(await installProviderRecovery("codex", root, storage)).toBe(true);
+    expect(await installProviderRecovery("codex", root, storage, anchor)).toBe(true);
     expect(await read("out/extension.js")).toContain("nexusHub.nativeRecovery.v1");
-    const result = await installVendorUi("codex", root, storage);
-    expect(result).toMatchObject({ changed: true, menuOnly: false });
+    const result = await installVendorUi("codex", root, storage, exact);
+    expect(result).toMatchObject({ changed: true, menuOnly: false, pending: false });
     const patched = await read("out/extension.js");
     expect(patched).toContain("nexusRefreshPanels(false)");
     expect(patched).not.toContain("nexusHub.nativeRecovery.v1");
-    expect((await installVendorUi("codex", root, storage)).changed).toBe(false);
-    await restoreVendorUi(result.receipt);
+    expect((await installVendorUi("codex", root, storage, exact)).changed).toBe(false);
+    // One receipt per file covers both layers, so the restore returns the vendor bytes, not the first layer.
+    expect((await restoreVendorUi(storage, root)).restored.map((entry) => entry.relative).sort()).toEqual(["out/extension.js", "package.json"]);
     expect(await read("out/extension.js")).toBe(CODEX_HOST);
     expect(await read("package.json")).toBe(manifest());
   });
 
   it("still refuses a file somebody else edited after the provider-only step", async () => {
-    await installProviderRecovery("codex", root, storage);
+    await installProviderRecovery("codex", root, storage, anchor);
     const edited = (await read("out/extension.js")) + "\n// local change\n";
     await fs.writeFile(path.join(root, "out", "extension.js"), edited);
-    await expect(installVendorUi("codex", root, storage)).rejects.toThrow("customized");
+    await expect(installVendorUi("codex", root, storage, exact)).rejects.toThrow("customized");
     expect(await read("out/extension.js")).toBe(edited);
   });
 });

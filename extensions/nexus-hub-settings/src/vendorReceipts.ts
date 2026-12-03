@@ -1,0 +1,305 @@
+/**
+ * Receipts for every vendor file Nexus-Hub changes, and the restore that undoes them.
+ *
+ * A receipt is written BEFORE the vendor file, so a crash never leaves a change without one. The restore reads
+ * only receipts, backups and the current file bytes: it looks up no recipe and checks no qualification, so it
+ * still works after a build leaves the qualified list or its recipe is deleted from the extension.
+ *
+ * This module imports no editor API and no recipe code. `scripts/uninstall-restore.js` loads its compiled form.
+ */
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+
+export type ReceiptVendor = "claude" | "codex" | "cursor";
+export const VENDOR_LABELS: Readonly<Record<ReceiptVendor, string>> = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" };
+const VENDORS = Object.keys(VENDOR_LABELS);
+const HASH = /^[a-f0-9]{64}$/;
+
+export interface VendorReceipt {
+  schema: 2;
+  vendor: ReceiptVendor;
+  /** Extensions folder of the editor that owns the file. `~/.nexus-hub/native-ui` is shared by every editor, so a restore is scoped by this. */
+  extensionsRoot: string;
+  /** The vendor extension folder, or the application folder for Cursor's workbench. */
+  root: string;
+  /** Path of the file inside `root`, with forward slashes. */
+  relative: string;
+  /** SHA-256 of the vendor's own bytes. */
+  original: string;
+  /** SHA-256 of the bytes Nexus-Hub wrote last. */
+  written: string;
+  /** Outputs Nexus-Hub wrote to this file before `written`, for the same original. */
+  earlier?: string[];
+  /** Absolute path of the saved original, inside the native-ui storage folder. */
+  backup: string;
+  recipe: string;
+  /** The vendor version the file belonged to when it was changed. */
+  build: string;
+  recordedAt: string;
+}
+export type ReceiptRequest = Omit<VendorReceipt, "schema" | "recordedAt" | "earlier"> & {
+  /** SHA-256 of the file as it is now, before the write this receipt announces. */
+  current: string;
+};
+
+export const sha256 = (value: Buffer | string): string => createHash("sha256").update(value).digest("hex");
+const comparable = (value: string): string => { const resolved = path.resolve(value); return process.platform === "win32" ? resolved.toLowerCase() : resolved; };
+export const samePath = (a: string, b: string): boolean => comparable(a) === comparable(b);
+const inside = (parent: string, child: string): boolean => { const relative = path.relative(comparable(parent), comparable(child)); return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative); };
+const receiptsDirectory = (storage: string): string => path.join(storage, "receipts");
+const receiptFile = (storage: string, root: string, relative: string): string => path.join(receiptsDirectory(storage), sha256(comparable(root) + "\n" + relative).slice(0, 40) + ".json");
+
+/**
+ * One operation at a time per directory, across every window of every editor. A lock older than a minute is a
+ * crashed operation and is removed; otherwise a waiting operation gives up without changing anything.
+ */
+export async function withStorageLock<T>(directory: string, work: () => Promise<T>, waitMs = 10_000): Promise<T> {
+  await fs.mkdir(directory, { recursive: true });
+  const lock = path.join(directory, "adapter.lock");
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try { await (await fs.open(lock, "wx")).close(); break; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      // On Windows a lock file that its holder is deleting at this instant refuses creation with a permission error
+      // instead of EEXIST. That is contention too: wait for it, and report the real error only if it lasts.
+      const releasing = code === "EPERM" || code === "EACCES" || code === "EBUSY";
+      if (code !== "EEXIST" && !(releasing && Date.now() < deadline)) { throw error; }
+      const stat = await fs.stat(lock).catch(() => undefined);
+      if (stat && Date.now() - stat.mtimeMs > 60_000) { await fs.unlink(lock).catch(() => undefined); continue; }
+      if (Date.now() >= deadline) { throw new Error("Another native UI operation is in progress. Nothing was changed."); }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+  try { return await work(); } finally { await fs.unlink(lock).catch(() => undefined); }
+}
+/** The lock every install pass and every restore takes, so they never interleave. */
+export const passLock = (storage: string): string => path.join(storage, "pass");
+
+async function writeAtomic(file: string, text: string): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const temporary = file + "." + randomUUID();
+  try { await fs.writeFile(temporary, text, { flag: "wx" }); await fs.rename(temporary, file); }
+  finally { await fs.unlink(temporary).catch(() => undefined); }
+}
+
+function valid(storage: string, value: unknown): value is VendorReceipt {
+  const receipt = value as Partial<VendorReceipt> | null;
+  if (!receipt || typeof receipt !== "object" || receipt.schema !== 2 || !VENDORS.includes(receipt.vendor as string)) { return false; }
+  for (const text of [receipt.extensionsRoot, receipt.root, receipt.backup]) { if (typeof text !== "string" || !path.isAbsolute(text)) { return false; } }
+  if (typeof receipt.relative !== "string" || !receipt.relative || path.isAbsolute(receipt.relative) || receipt.relative.split(/[\\/]/).some(part => part === ".." || part === "")) { return false; }
+  if (!HASH.test(String(receipt.original)) || !HASH.test(String(receipt.written)) || typeof receipt.recipe !== "string" || typeof receipt.build !== "string") { return false; }
+  if (receipt.earlier !== undefined && (!Array.isArray(receipt.earlier) || receipt.earlier.some(hash => !HASH.test(String(hash))))) { return false; }
+  // A backup is only ever read from the storage folder this module owns.
+  return inside(storage, receipt.backup!);
+}
+
+/** Every receipt in the storage folder. A file that is not a valid receipt is returned without one, so it can be listed. */
+export async function listReceipts(storage: string): Promise<{ file: string; receipt?: VendorReceipt }[]> {
+  const directory = receiptsDirectory(storage);
+  const result: { file: string; receipt?: VendorReceipt }[] = [];
+  for (const name of (await fs.readdir(directory).catch(() => [] as string[])).sort()) {
+    if (!name.endsWith(".json")) { continue; }
+    const file = path.join(directory, name);
+    try { const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8")); result.push(valid(storage, parsed) ? { file, receipt: parsed } : { file }); }
+    catch { result.push({ file }); }
+  }
+  return result;
+}
+
+/**
+ * Record the change about to be made to one vendor file. Call it before the write. A file that already carries
+ * a Nexus-Hub output keeps its first original and backup, so layered changes always restore to the vendor's bytes.
+ */
+export async function recordReceipt(storage: string, request: ReceiptRequest): Promise<VendorReceipt> {
+  const { current, ...fields } = request;
+  const file = receiptFile(storage, fields.root, fields.relative);
+  let previous: VendorReceipt | undefined;
+  try { const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8")); if (valid(storage, parsed)) { previous = parsed; } }
+  catch { /* No receipt yet, or an unreadable one that this write replaces. */ }
+  const receipt: VendorReceipt = { schema: 2, ...fields, relative: fields.relative.replace(/\\/g, "/"), recordedAt: new Date().toISOString() };
+  if (previous) {
+    const outputs = [previous.written, ...(previous.earlier ?? [])];
+    // The same original, or a write on top of an output this receipt already covers: keep the first original.
+    if (previous.original === receipt.original || outputs.includes(current)) {
+      receipt.original = previous.original; receipt.backup = previous.backup;
+      const earlier = [...new Set(outputs)].filter(hash => hash !== receipt.written && hash !== receipt.original);
+      if (earlier.length) { receipt.earlier = earlier.slice(-16); }
+    }
+  }
+  if (!valid(storage, receipt)) { throw new Error("The vendor change could not be recorded, so nothing was changed."); }
+  await writeAtomic(file, JSON.stringify(receipt, null, 2) + "\n");
+  return receipt;
+}
+
+/** Drop a receipt whose announced write never happened, so a file Nexus-Hub did not change is never listed as changed. */
+export async function discardUnusedReceipt(storage: string, receipt: VendorReceipt): Promise<void> {
+  try {
+    const hash = sha256(await fs.readFile(path.join(receipt.root, receipt.relative)));
+    if (hash === receipt.written || (receipt.earlier ?? []).includes(hash)) { return; }
+  } catch { /* A file that cannot be read holds nothing of ours to restore. */ }
+  await fs.unlink(receiptFile(storage, receipt.root, receipt.relative)).catch(() => undefined);
+}
+
+/** Which receipts a restore may touch. A receipt matches when its extensions root or its own root is listed. */
+export interface RestoreScope {
+  extensionsRoots?: string[];
+  roots?: string[];
+  /** A further filter on receipts already in scope. */
+  only?(receipt: VendorReceipt): boolean;
+}
+export interface RestoreEntry { vendor: ReceiptVendor; root: string; relative: string; recipe: string; build: string }
+export interface RestoreReport {
+  /** Files written back to the vendor's original bytes. */
+  restored: RestoreEntry[];
+  /** Receipts with nothing left to do: the file is already original, or the vendor folder is gone. */
+  settled: RestoreEntry[];
+  /** Files left alone, each with the reason and what to do. */
+  skipped: (RestoreEntry & { reason: string })[];
+}
+/** Test seam: runs immediately before each restore write, so a test can model a concurrent vendor update. */
+export interface RestoreHooks { beforeWrite?(file: string): Promise<void> | void }
+
+export const inScope = (receipt: VendorReceipt, scope: RestoreScope): boolean =>
+  ((scope.extensionsRoots ?? []).some(root => samePath(root, receipt.extensionsRoot)) || (scope.roots ?? []).some(root => samePath(root, receipt.root))) && (scope.only?.(receipt) ?? true);
+
+async function restoreOne(receipt: VendorReceipt, hooks: RestoreHooks): Promise<"restored" | "settled" | string> {
+  const label = VENDOR_LABELS[receipt.vendor];
+  const file = path.join(receipt.root, receipt.relative);
+  let current: Buffer;
+  try {
+    if ((await fs.lstat(file)).isSymbolicLink()) { return "the file is a link and was left alone."; }
+    current = await fs.readFile(file);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // The vendor removed the folder or the file (an update): the change left with it.
+    if (code === "ENOENT" || code === "ENOTDIR") { return "settled"; }
+    return `the file could not be read (${code ?? "unknown error"}) and was left alone.`;
+  }
+  const hash = sha256(current);
+  if (hash === receipt.original) { return "settled"; }
+  if (hash !== receipt.written && !(receipt.earlier ?? []).includes(hash)) {
+    return `the file changed after Nexus-Hub changed it, so it was left alone. Reinstall ${label} to get a clean copy.`;
+  }
+  let backup: Buffer;
+  try { backup = await fs.readFile(receipt.backup); }
+  catch { return `its saved original is missing, so nothing was written. Reinstall ${label} to get a clean copy.`; }
+  if (sha256(backup) !== receipt.original) { return `its saved original was changed, so nothing was written. Reinstall ${label} to get a clean copy.`; }
+  const temporary = file + ".nexus-" + randomUUID();
+  try {
+    await fs.writeFile(temporary, backup, { flag: "wx" });
+    await hooks.beforeWrite?.(file);
+    if (!(await fs.readFile(file)).equals(current)) { return "the file changed during the restore and was left alone."; }
+    await fs.rename(temporary, file);
+  } catch (error) {
+    return `the original could not be written back (${(error as NodeJS.ErrnoException).code ?? "unknown error"}). Close the editor's other windows and run Nexus-Hub: Undo vendor changes again.`;
+  } finally { await fs.unlink(temporary).catch(() => undefined); }
+  return "restored";
+}
+
+/** Restore inside a lock the caller already holds. */
+export async function restoreReceiptsUnlocked(storage: string, scope: RestoreScope, hooks: RestoreHooks = {}): Promise<RestoreReport> {
+  const report: RestoreReport = { restored: [], settled: [], skipped: [] };
+  for (const { file, receipt } of await listReceipts(storage)) {
+    if (!receipt) { continue; }
+    if (!inScope(receipt, scope)) { continue; }
+    const entry: RestoreEntry = { vendor: receipt.vendor, root: receipt.root, relative: receipt.relative, recipe: receipt.recipe, build: receipt.build };
+    const outcome = await restoreOne(receipt, hooks);
+    if (outcome === "restored" || outcome === "settled") {
+      report[outcome].push(entry);
+      await fs.unlink(file).catch(() => undefined);
+    } else { report.skipped.push({ ...entry, reason: outcome }); }
+  }
+  return report;
+}
+
+/**
+ * Restore every receipt in scope to the vendor's original bytes. Two windows restoring at once are serialized by
+ * the pass lock; the second finds nothing left to restore.
+ */
+export async function restoreReceipts(storage: string, scope: RestoreScope, hooks: RestoreHooks = {}): Promise<RestoreReport> {
+  return withStorageLock(passLock(storage), () => restoreReceiptsUnlocked(storage, scope, hooks), 60_000);
+}
+
+/** Plain lines for the panel, the output channel and the uninstall log. */
+export function describeRestore(report: RestoreReport): string[] {
+  const where = (entry: RestoreEntry): string => `${VENDOR_LABELS[entry.vendor]} ${entry.build}: ${entry.relative}`;
+  return [
+    ...report.restored.map(entry => `Restored ${where(entry)}.`),
+    ...report.skipped.map(entry => `Not restored ${where(entry)}: ${entry.reason}`),
+  ];
+}
+
+/* ------------------------------------------------------------------ */
+/*  Editor state shared with the wrapper process and the uninstall script */
+/* ------------------------------------------------------------------ */
+
+export const SETTINGS_EXTENSION_PREFIX = "nexus-hub.nexus-hub-settings-";
+export interface WrapperSetting { present: boolean; value?: unknown; launcher?: string }
+export interface EditorState {
+  /** Folder this extension ran from, so the wrapper can tell whether it is still installed. */
+  extensionPath?: string;
+  /** Previous value of each launch setting Nexus-Hub replaced, and the launcher it wrote there. */
+  settings?: Record<string, WrapperSetting>;
+  /** Set by the uninstall script: the wrapper passes everything through unchanged. */
+  removed?: boolean;
+  /** Set by Nexus-Hub: Undo vendor changes. While set, Nexus-Hub changes no vendor file and no launch setting in this editor. */
+  vendorChangesOff?: string;
+  /** Extension version whose one-time field restore has completed for this editor. */
+  fieldRestore?: string;
+}
+interface EditorStateFile { schema: 1; editors: Record<string, EditorState> }
+export const editorStateFile = (storage: string): string => path.join(storage, "wrapper-settings.json");
+
+async function readStateFile(storage: string): Promise<EditorStateFile> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(editorStateFile(storage), "utf8")) as Partial<EditorStateFile> | null;
+    if (parsed && parsed.schema === 1 && parsed.editors && typeof parsed.editors === "object" && !Array.isArray(parsed.editors)) { return { schema: 1, editors: parsed.editors }; }
+  } catch { /* No state yet. */ }
+  return { schema: 1, editors: {} };
+}
+const stateKey = (file: EditorStateFile, extensionsRoot: string): string => Object.keys(file.editors).find(key => samePath(key, extensionsRoot)) ?? path.resolve(extensionsRoot);
+
+export async function readEditorState(storage: string, extensionsRoot: string): Promise<EditorState> {
+  const file = await readStateFile(storage);
+  const state = file.editors[stateKey(file, extensionsRoot)];
+  return state && typeof state === "object" ? state : {};
+}
+/** Merge a change into one editor's state. `undefined` removes a key. Serialized so concurrent windows do not lose each other's change. */
+export async function updateEditorState(storage: string, extensionsRoot: string, change: (state: EditorState) => EditorState): Promise<EditorState> {
+  return withStorageLock(path.join(storage, "state"), async () => {
+    const file = await readStateFile(storage);
+    const key = stateKey(file, extensionsRoot);
+    const current = file.editors[key];
+    const next = change(current && typeof current === "object" ? { ...current } : {});
+    file.editors[key] = JSON.parse(JSON.stringify(next)) as EditorState;
+    await writeAtomic(editorStateFile(storage), JSON.stringify(file, null, 2) + "\n");
+    return file.editors[key]!;
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/*  Uninstall                                                           */
+/* ------------------------------------------------------------------ */
+
+export interface UninstallResult { extensionsRoot: string; storage: string; report: RestoreReport; lines: string[] }
+/**
+ * What `scripts/uninstall-restore.js` runs after this extension is fully uninstalled. It has no editor API, so it
+ * restores vendor files from receipts and marks the editor as removed; the launch settings stay as they are and
+ * the wrapper they point to passes everything through unchanged from then on.
+ */
+export async function uninstallRestore(extensionDirectory: string, storage: string, adopt?: (extensionsRoot: string) => Promise<string[]>): Promise<UninstallResult> {
+  const extensionsRoot = path.dirname(path.resolve(extensionDirectory));
+  const lines: string[] = [];
+  try { await updateEditorState(storage, extensionsRoot, state => ({ ...state, removed: true })); }
+  catch (error) { lines.push(`The removal could not be recorded: ${error instanceof Error ? error.message : "unknown error"}`); }
+  if (adopt) { try { lines.push(...await adopt(extensionsRoot)); } catch (error) { lines.push(`Earlier changes could not be listed: ${error instanceof Error ? error.message : "unknown error"}`); } }
+  let report: RestoreReport = { restored: [], settled: [], skipped: [] };
+  try { report = await restoreReceipts(storage, { extensionsRoots: [extensionsRoot] }); lines.push(...describeRestore(report)); }
+  catch (error) { lines.push(`Vendor files were not restored: ${error instanceof Error ? error.message : "unknown error"} Install Nexus-Hub again and run Nexus-Hub: Undo vendor changes to finish.`); }
+  if (!lines.length) { lines.push("No vendor file needed restoring."); }
+  const stamp = new Date().toISOString();
+  await fs.mkdir(storage, { recursive: true }).then(() => fs.appendFile(path.join(storage, "uninstall-restore.log"), lines.map(line => `${stamp} ${extensionsRoot}: ${line}\n`).join(""))).catch(() => undefined);
+  return { extensionsRoot, storage, report, lines };
+}

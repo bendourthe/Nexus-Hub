@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { initializeInstallationDefaults, type InitializationResult } from "./installationDefaults";
-import { installLiveEffort } from "./liveEffort";
+import { installLiveEffort, resetWrapperSettings } from "./liveEffort";
 import { CliBridge, installRoot } from "./cliBridge";
 import { ConfirmRequest, SettingsController, UiLike } from "./controller";
 import { profileNameFromStorage } from "./editorWrites";
@@ -15,8 +15,8 @@ import { COMPACT_COMMAND, EFFORT_LABELS, SET_EFFORT_COMMAND, SettingsStatusBar }
 import { ViewModel } from "./viewModel";
 import { openCodexHistory } from "./codexHistory";
 import { requestEffortApply } from "./liveEffortProxy";
-import { installNativeUi } from "./vendorUi";
-import { restartNativeProvider } from "./nativeRecovery";
+import { allowVendorChanges, installNativeUi, undoVendorChanges, vendorChangesOff, type NativeUiHandle } from "./vendorUi";
+import { recoveryConnected, restartNativeProvider } from "./nativeRecovery";
 import { installAgentSplit, vscodeSplitHost } from "./agentSplit";
 import { readSessionDefaults, SESSION_DEFAULTS_FILE, writeSessionDefault } from "./sessionDefaults";
 
@@ -32,6 +32,18 @@ export interface ExtensionApi {
 
 const REFRESH_DELAY_MS = 400;
 export const OPEN_COMMAND = "nexusHubSettings.open";
+export const UNDO_VENDOR_CHANGES_COMMAND = "nexusHubSettings.undoVendorChanges";
+/**
+ * The editor's own whole-window commands, used only behind a confirmation that names their effect when no qualified
+ * adapter exists for the installed vendor build. Both ids are defined in the VS Code source (verified 2026-12-03 on
+ * `main` and on `release/1.85`, this extension's minimum): `ReloadWebviewAction.ID` in
+ * `src/vs/workbench/contrib/webviewPanel/browser/webviewCommands.ts` ("Developer: Reload Webviews", reloads every
+ * webview) and `RestartExtensionHostAction` in `nativeExtensionService.ts` under `src/vs/workbench/services/extensions/` (`electron-browser` on main, `electron-sandbox` on 1.85)
+ * ("Developer: Restart Extension Host", stops and starts every extension host).
+ */
+export const RELOAD_WEBVIEWS_COMMAND = "workbench.action.webview.reloadWebviewAction";
+export const RESTART_EXTENSION_HOST_COMMAND = "workbench.action.restartExtensionHost";
+const COMMAND_SINCE = "VS Code 1.85 and later provide it";
 
 /** The user-level files the panel's state depends on. Project files are watched through the workspace. */
 export function watchedFiles(env: NodeJS.ProcessEnv, home: string): string[] {
@@ -94,28 +106,106 @@ export function activeCodexEditor(): boolean {
   const input = vscode.window.tabGroups.all.find(group => group.isActive)?.activeTab?.input;
   return input instanceof vscode.TabInputCustom && input.viewType === "chatgpt.conversationEditor";
 }
+/** The installed vendor build, as its own manifest states it. */
+function vendorBuild(provider: "claude" | "codex"): string {
+  const version: unknown = (vscode.extensions.getExtension(provider === "claude" ? "anthropic.claude-code" : "openai.chatgpt") as { packageJSON?: { version?: unknown } } | undefined)?.packageJSON?.version;
+  return typeof version === "string" && version ? version : "this build";
+}
+/**
+ * Refresh always acts or says why not: the qualified adapter refreshes the one tab; without it the editor's own
+ * command is offered behind a confirmation that names its whole-window effect; without that command the reason
+ * and the pending build are shown.
+ */
 export async function refreshCodexTab(): Promise<void> {
   if (!vscode.workspace.isTrusted) { return; }
   if (!vscode.extensions.getExtension("openai.chatgpt")) { await vscode.window.showWarningMessage("Codex is not installed in this editor."); return; }
   if (!activeCodexEditor()) { await vscode.window.showInformationMessage("Refresh works on the focused Codex conversation tab. Select one and try again. No editor was changed."); return; }
   try {
     const api = await providerApi("codex");
-    if (typeof api.nexusRefreshTab !== "function") { await vscode.window.showWarningMessage("Refresh is not available yet for this Codex version, so no editor was changed. It works only on tested Codex versions. If the tab is stuck, use Restart Codex in the Nexus Hub panel."); return; }
-    await api.nexusRefreshTab();
+    if (typeof api.nexusRefreshTab === "function") { await api.nexusRefreshTab(); return; }
+    const build = vendorBuild("codex");
+    const pending = `Single-tab Refresh is pending for Codex ${build}: Nexus-Hub has no qualified adapter for this build and changed no Codex file.`;
+    if (!(await vscode.commands.getCommands(true)).includes(RELOAD_WEBVIEWS_COMMAND)) {
+      await vscode.window.showWarningMessage(`Refresh is not available. ${pending} This editor does not provide "Developer: Reload Webviews" (${RELOAD_WEBVIEWS_COMMAND}; ${COMMAND_SINCE}). No editor was changed.`);
+      return;
+    }
+    const label = "Reload All Webviews";
+    const detail = `${pending} The editor's own command "Developer: Reload Webviews" can be used instead. It reloads every webview in this window, not only this Codex tab: other Codex tabs, Claude Code panels, previews and the Nexus Hub panel reload too, and unsent text in any of them may be cleared. Conversations are kept.`;
+    const choice = await vscode.window.showWarningMessage("Reload every webview in this window?", {modal: true, detail}, label);
+    if (choice === label) { await vscode.commands.executeCommand(RELOAD_WEBVIEWS_COMMAND); }
   } catch (error) { await vscode.window.showWarningMessage(error instanceof Error ? error.message : "Codex could not refresh. Other extensions were not restarted."); }
 }
+/**
+ * Restart always acts or says why not. With a qualified adapter only the selected provider restarts. Without one the
+ * editor's own command is offered behind a confirmation that says it restarts every extension; it is never presented
+ * as a provider-only restart.
+ */
 export async function restartProvider(provider: "claude" | "codex"): Promise<void> {
   if (!vscode.workspace.isTrusted) { return; }
   const name = provider === "claude" ? "Claude Code" : "Codex";
   if (!vscode.extensions.getExtension(provider === "claude" ? "anthropic.claude-code" : "openai.chatgpt")) { await vscode.window.showWarningMessage(`${name} is not installed in this editor.`); return; }
   try {
     const api = await providerApi(provider);
-    const detail = provider === "codex" ? "Restart only Codex's app-server, then refresh its open tabs with their saved sessions. Running Codex requests may be interrupted. Other extensions keep running." : "Restart only Claude Code session processes. Idle sessions restart now; busy sessions restart at their next idle turn boundary. Other extensions keep running.";
-    const choice = await vscode.window.showWarningMessage(`Restart ${name}?`, {modal: true, detail}, "Restart " + name);
-    if (choice !== "Restart " + name) { return; }
-    if (typeof api.nexusRestartProvider === "function") { await api.nexusRestartProvider(); }
-    else { await restartNativeProvider(provider); }
+    if (typeof api.nexusRestartProvider === "function" || recoveryConnected(provider)) {
+      const detail = provider === "codex" ? "Restarts Codex's app-server, then refreshes its open tabs with their saved sessions. Running Codex requests may be interrupted. Nexus-Hub restarts nothing else." : "Restarts Claude Code's session processes. Idle sessions restart now; busy sessions restart at their next idle turn boundary. Nexus-Hub restarts nothing else.";
+      const choice = await vscode.window.showWarningMessage(`Restart ${name}?`, {modal: true, detail}, "Restart " + name);
+      if (choice !== "Restart " + name) { return; }
+      if (typeof api.nexusRestartProvider === "function") { await api.nexusRestartProvider(); }
+      else { await restartNativeProvider(provider); }
+      return;
+    }
+    const build = vendorBuild(provider);
+    const pending = `${name}-only Restart is pending for ${name} ${build}: Nexus-Hub has no qualified adapter for this build and changed no ${name} file.`;
+    if (!(await vscode.commands.getCommands(true)).includes(RESTART_EXTENSION_HOST_COMMAND)) {
+      await vscode.window.showWarningMessage(`Restart is not available. ${pending} This editor does not provide "Developer: Restart Extension Host" (${RESTART_EXTENSION_HOST_COMMAND}; ${COMMAND_SINCE}). Nothing was restarted.`);
+      return;
+    }
+    const label = "Restart All Extensions";
+    const detail = `${pending} The editor's own command "Developer: Restart Extension Host" can be used instead. It restarts every extension in this window, not only ${name}: work in progress in Claude Code, Codex and every other extension is interrupted. Open files are kept.`;
+    const choice = await vscode.window.showWarningMessage("Restart every extension in this window?", {modal: true, detail}, label);
+    if (choice === label) { await vscode.commands.executeCommand(RESTART_EXTENSION_HOST_COMMAND); }
   } catch (error) { await vscode.window.showWarningMessage(error instanceof Error ? error.message : "The selected provider could not restart. Other extensions were not restarted."); }
+}
+
+type UndoContext = Pick<vscode.ExtensionContext, "extensionUri" | "globalState">;
+/**
+ * Nexus-Hub: Undo vendor changes. Restores every vendor file this editor's receipts name and resets the two launch
+ * settings to their recorded previous values. Vendor changes then stay off for this editor until the same command
+ * turns them back on; otherwise the next window reload would apply them again.
+ */
+export async function undoVendorChangesCommand(context: UndoContext, report: (lines: string[], show?: boolean) => void, nativeUi?: () => NativeUiHandle | undefined): Promise<void> {
+  if (!vscode.workspace.isTrusted) { await vscode.window.showWarningMessage("Trust this workspace to undo vendor changes. Nothing was changed."); return; }
+  const reload = async (message: string): Promise<void> => {
+    const choice = await vscode.window.showInformationMessage(message, "Reload Window", "Show Details");
+    if (choice === "Reload Window") { await vscode.commands.executeCommand("workbench.action.reloadWindow"); }
+    else if (choice === "Show Details") { report([], true); }
+  };
+  try {
+    if (await vendorChangesOff(context)) {
+      const label = "Turn Vendor Changes Back On";
+      const choice = await vscode.window.showWarningMessage("Vendor changes are off in this editor.", {modal: true, detail: "Nexus-Hub restored the Codex, Claude Code and Cursor files it had changed and reset its launch settings. Turn vendor changes back on to let Nexus-Hub apply its qualified adapters and launch settings again at the next window reload."}, label);
+      if (choice !== label) { return; }
+      await allowVendorChanges(context);
+      report(["Vendor changes are on again. They apply at the next window reload."]);
+      nativeUi?.()?.record([], false);
+      await reload("Nexus Hub: vendor changes are on again. Reload this window to apply them.");
+      return;
+    }
+    const label = "Undo Vendor Changes";
+    const detail = "Restores every Codex, Claude Code and Cursor file Nexus-Hub changed in this editor to the vendor's original, and resets chatgpt.cliExecutable and claudeCode.claudeProcessWrapper to their previous values. Nexus-Hub then changes nothing in these extensions until you run this command again and turn vendor changes back on. Live effort and Fast mode switching stop until then.";
+    const choice = await vscode.window.showWarningMessage("Undo vendor changes?", {modal: true, detail}, label);
+    if (choice !== label) { return; }
+    const result = await undoVendorChanges(context);
+    const settings = await resetWrapperSettings(context);
+    const lines = [...result.lines, ...settings];
+    report(lines.length ? lines : ["No vendor file or launch setting needed a change."]);
+    nativeUi?.()?.record(result.lines, true);
+    const failed = lines.filter((line) => line.startsWith("Not "));
+    const resets = settings.filter((line) => line.startsWith("Reset ")).length, files = result.report.restored.length;
+    const done = `Nexus Hub restored ${files} vendor file${files === 1 ? "" : "s"} and reset ${resets} launch setting${resets === 1 ? "" : "s"}.`;
+    if (failed.length) { await vscode.window.showWarningMessage(`${done} ${failed.length} item${failed.length === 1 ? "" : "s"} could not be undone: ${failed[0]}${failed.length > 1 ? " The Nexus Hub output lists the rest." : ""}`); }
+    await reload(`${done} Vendor changes are now off in this editor. Reload this window to load the original files.`);
+  } catch (error) { await vscode.window.showWarningMessage(`Vendor changes could not be undone: ${error instanceof Error ? error.message : "unknown error"} Run Nexus-Hub: Undo vendor changes again.`); }
 }
 
 /** A provider whose process failed before its launcher was repaired stays disconnected until the window reloads. */
@@ -124,6 +214,18 @@ export async function announceStalledStart(providers: string[]): Promise<void> {
   const names = providers.join(" and ");
   const choice = await vscode.window.showWarningMessage(`${names} started before Nexus-Hub repaired ${providers.length > 1 ? "their launchers" : "its launcher"}, so ${providers.length > 1 ? "they cannot" : "it cannot"} connect until this window reloads.`, {}, "Reload Window");
   if (choice === "Reload Window") { await vscode.commands.executeCommand("workbench.action.reloadWindow"); }
+}
+
+/** Tell the user, once, what a restore or a pending build means. The same lines go to the output channel and the panel model. */
+export function announceVendorState(kind: "pending" | "restored", lines: string[]): void {
+  if (kind === "pending") { void vscode.window.showInformationMessage(`Nexus Hub: ${lines.join(" ")}`); return; }
+  const restored = lines.filter((line) => line.startsWith("Restored ")), failed = lines.filter((line) => !line.startsWith("Restored "));
+  if (restored.length) {
+    void Promise.resolve(vscode.window.showInformationMessage(`Nexus Hub restored ${restored.length} vendor file${restored.length === 1 ? "" : "s"} to the vendor's original, because it now changes qualified builds only. Reload this window to load the original files.`, "Reload Window")).then(async (choice) => {
+      if (choice === "Reload Window") { await vscode.commands.executeCommand("workbench.action.reloadWindow"); }
+    });
+  }
+  if (failed.length) { void vscode.window.showWarningMessage(`Nexus Hub could not restore ${failed.length} vendor file${failed.length === 1 ? "" : "s"}. ${failed[0]}${failed.length > 1 ? " The Nexus Hub output lists the rest." : ""}`); }
 }
 
 /** One notice for the editor-integration change that only a reload applies. */
@@ -155,7 +257,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   const hub = installRoot(process.env, os.homedir());
   if (vscode.workspace.isTrusted && fs.existsSync(path.join(hub, "VERSION"))) { initializeDefaults(hub); }
   const sessionFile = path.join(hub, SESSION_DEFAULTS_FILE);
+  let liveEffort: Awaited<ReturnType<typeof installLiveEffort>>;
+  let nativeUi: Awaited<ReturnType<typeof installNativeUi>>;
+  // Vendor restores and pending builds are written here as well as shown; the channel is created on first use.
+  let channel: vscode.OutputChannel | undefined;
+  const report = (lines: string[], show = false): void => {
+    channel ??= vscode.window.createOutputChannel("Nexus Hub");
+    for (const line of lines) { channel.appendLine(`${new Date().toISOString()} ${line}`); }
+    if (show) { channel.show(true); }
+  };
+  context.subscriptions.push({ dispose: () => channel?.dispose() });
+  let refreshPanel = (): void => undefined;
+  const announce = (kind: "pending" | "restored", lines: string[]): void => { report(lines); announceVendorState(kind, lines); refreshPanel(); };
   context.subscriptions.push(
+    vscode.commands.registerCommand(UNDO_VENDOR_CHANGES_COMMAND, async () => { await undoVendorChangesCommand(context, report, () => nativeUi); refreshPanel(); }),
     vscode.commands.registerCommand(OPEN_COMMAND, async () => {
       await vscode.commands.executeCommand("workbench.view.extension.nexusHubSettings");
       await vscode.commands.executeCommand(`${SettingsViewProvider.viewType}.focus`);
@@ -165,8 +280,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     vscode.commands.registerCommand("nexusHubSettings.openCodex", () => openCodexPanel(sessionFile)),
   );
   context.subscriptions.push(installAgentSplit(vscodeSplitHost(context.workspaceState)));
-  let liveEffort: Awaited<ReturnType<typeof installLiveEffort>>;
-  let nativeUi: Awaited<ReturnType<typeof installNativeUi>>;
   const bridge = new CliBridge({ pythonPath: userPythonPath, providerDirectories });
   let settingsView: SettingsViewProvider | undefined;
   const controller = new SettingsController({
@@ -220,6 +333,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     timer = setTimeout(() => void controller.synchronizeDefaults().catch((error: unknown) => console.error("Nexus Settings synchronization failed", error)), REFRESH_DELAY_MS);
   };
   context.subscriptions.push({ dispose: () => timer && clearTimeout(timer) });
+  refreshPanel = schedule;
 
   const watch = (pattern: vscode.GlobPattern): void => {
     const watcher = vscode.workspace.createFileSystemWatcher(pattern);
@@ -276,7 +390,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
         if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
       }
       if (disposed) { context.subscriptions.slice(firstSubscription).forEach(item => item.dispose()); return; }
-      nativeUi ??= await installNativeUi(context, { background: true });
+      nativeUi ??= await installNativeUi(context, { background: true, announce });
       if (disposed) { context.subscriptions.slice(firstSubscription).forEach(item => item.dispose()); return; }
       schedule();
     }),
@@ -287,7 +401,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   context.subscriptions.push({dispose: () => { void Promise.resolve(vscode.commands.executeCommand("setContext", "nexusHubSettings.enabled", false)).catch(() => undefined); }});
   liveEffort = await installLiveEffort(context);
   if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
-  nativeUi = await installNativeUi(context, { background: true, onReloadRequired: () => { if (!disposed) { promptReloadWindow(); } } });
+  nativeUi = await installNativeUi(context, { background: true, announce: (kind, lines) => { if (!disposed) { announce(kind, lines); } } });
   if (!disposed) {
     void announceStalledStart(liveEffort?.stalled ?? []);
     // The vendor install pass runs in the background; its reload prompt and the first refresh wait for it.

@@ -251,13 +251,42 @@ export class EffortProtocol {
 }
 
 export interface ProxyConfig { provider: Provider; target: string; preferences: string; statusDirectory: string; modelsCache?: string }
-export function runProxy(config: ProxyConfig, originalArgs: string[]): void {
+
+/**
+ * True when the Nexus-Hub extension that configured this wrapper is no longer installed in its editor. Only the
+ * editor API can reset the launch setting that starts the wrapper, so an uninstall leaves it in place; from then on
+ * the wrapper changes nothing. The extension records its folder and launchers in `native-ui/wrapper-settings.json`.
+ * A wrapper that finds no record of itself keeps working as before.
+ */
+export function extensionGone(configFile: string, hub: string): boolean {
+  try {
+    const state: unknown = JSON.parse(fs.readFileSync(path.join(hub, "native-ui", "wrapper-settings.json"), "utf8"));
+    if (!object(state) || !object(state.editors)) { return false; }
+    const fold = (value: string): string => process.platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value);
+    const directory = fold(path.dirname(configFile));
+    for (const [root, editor] of Object.entries(state.editors)) {
+      if (!object(editor) || !object(editor.settings)) { continue; }
+      if (!Object.values(editor.settings).some((setting) => object(setting) && typeof setting.launcher === "string" && fold(path.dirname(setting.launcher)) === directory)) { continue; }
+      if (editor.removed === true) { return true; }
+      let obsolete: Packet = {};
+      try { const parsed: unknown = JSON.parse(fs.readFileSync(path.join(root, ".obsolete"), "utf8")); if (object(parsed)) { obsolete = parsed; } } catch { /* No extension is marked for removal. */ }
+      if (typeof editor.extensionPath === "string" && fs.existsSync(editor.extensionPath) && !(fold(path.dirname(editor.extensionPath)) === fold(root) && obsolete[path.basename(editor.extensionPath)])) { return false; }
+      let names: string[] = [];
+      try { names = fs.readdirSync(root); } catch { /* A missing extensions folder holds no extension. */ }
+      return !names.some((name) => name.toLowerCase().startsWith("nexus-hub.nexus-hub-settings-") && !obsolete[name]);
+    }
+  } catch { /* No record: the wrapper keeps working as configured. */ }
+  return false;
+}
+
+/** With `passThrough`, the native client receives its original arguments and both streams are piped unchanged. */
+export function runProxy(config: ProxyConfig, originalArgs: string[], passThrough = false): void {
   let args = [...originalArgs];
   const target = config.provider === "claude" && args[0] && path.isAbsolute(args[0]) ? args.shift()! : config.target;
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const clientPid = Number(env.NEXUS_EFFORT_CLIENT_PID); delete env.NEXUS_EFFORT_CLIENT_PID;
   let privateSettings: string | undefined;
-  if (config.provider === "claude" && args.includes("stream-json")) {
+  if (!passThrough && config.provider === "claude" && args.includes("stream-json")) {
     try {
       const preference = readEffortPreference(config.preferences);
       let fastMode: boolean | undefined;
@@ -275,7 +304,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[]): void {
   const cleanup = (): void => { if (privateSettings) { try { fs.unlinkSync(path.join(privateSettings, "settings.json")); fs.rmdirSync(privateSettings); } catch { /* Preserve any unexpected added contents. */ } } };
   child.once("exit", cleanup); child.once("error", cleanup);
   child.stderr.pipe(process.stderr);
-  const streamed = config.provider === "codex" ? args.includes("app-server") : args.includes("stream-json");
+  const streamed = !passThrough && (config.provider === "codex" ? args.includes("app-server") : args.includes("stream-json"));
   if (!streamed) { process.stdin.pipe(child.stdin); child.stdout.pipe(process.stdout); }
   else {
     try { fs.mkdirSync(config.statusDirectory, { recursive: true }); } catch { /* Telemetry must not prevent native stream forwarding. */ }
@@ -326,6 +355,6 @@ if (require.main === module) {
   try {
     const config: ProxyConfig = JSON.parse(fs.readFileSync(process.argv[2]!, "utf8"));
     if (!["claude", "codex"].includes(config.provider) || ![config.target, config.preferences, config.statusDirectory].every((value) => typeof value === "string" && path.isAbsolute(value))) { throw new Error("Invalid bridge configuration"); }
-    runProxy(config, process.argv.slice(3));
+    runProxy(config, process.argv.slice(3), extensionGone(process.argv[2]!, path.dirname(config.preferences)));
   } catch { process.stderr.write("Nexus live effort: invalid local bridge configuration.\n"); process.exitCode = 1; }
 }

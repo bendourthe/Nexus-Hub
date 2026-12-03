@@ -69,6 +69,11 @@
         "icon": "$(history)"
       },
       {
+        "command": "nexusHubSettings.undoVendorChanges",
+        "title": "Undo vendor changes",
+        "category": "Nexus-Hub"
+      },
+      {
         "command": "nexusHubSettings.refreshCodexTab",
         "title": "Refresh Codex Tab (keeps the conversation; unsent text may be cleared)",
         "category": "Nexus Hub",
@@ -148,6 +153,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
+    "vscode:uninstall": "node ./scripts/uninstall-restore.js",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "test": "vitest run",

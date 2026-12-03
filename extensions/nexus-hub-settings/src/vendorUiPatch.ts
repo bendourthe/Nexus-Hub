@@ -1,5 +1,7 @@
 import { CLAUDE_RECOVERY_NAMES_2_1_318, CODEX_RECOVERY_NAMES_26_1021, CODEX_TRACKER_NAMES_26_1021, CODEX_WEBVIEW_NAMES_26_1021, claudeRecoveryApi, codexRecoveryApi, codexSessionTracker, patchCodexRecovery, type ClaudeRecoveryNames, type CodexRecoveryNames, type CodexTrackerNames, type CodexWebviewNames } from "./vendorRecovery";
 import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { claudeFastAdopt, claudeFastApi, codexDefaultsApi, codexDefaultsHook } from "./vendorFastMode";
 import { CURSOR_WORKBENCH_HASH, CURSOR_WORKBENCH_PATH, CURSOR_WORKBENCH_VERSION, patchCursorWorkbench } from "./cursorEffort";
 
@@ -142,6 +144,35 @@ export const UI_RECIPES: Readonly<Record<UiVendor, readonly UiRecipe[]>> = {
     { version: "26.1120.50957", files: { "out/extension.js": "0d442f72231e0e93e3479d74a7e8b9f3dccb0f4054762be3a57b14fc9aea1590", "webview/assets/app-initial-31f2b6f9e90d.js": "9b993c01370f5d79edebb956d0debc9ef35eeee65185ae847e9e1917ea965e51" }, codex: CODEX_26_1120 },
   ],
 };
+
+/** Recipe ids as they appear in receipts and in the bundled qualified list. */
+export const EXACT_RECIPE_IDS: Readonly<Record<UiVendor, string>> = { claude: "claude-ui-exact", codex: "codex-ui-exact", cursor: "cursor-workbench-exact" };
+export const CODEX_MENU_RECIPE_ID = "codex-tab-menu";
+
+/** One entry of `qualified-builds.json`: data only. A recipe runs on a build only when the entry for that exact version names it. */
+export interface QualifiedBuild { vendor: UiVendor; version: string; files: Record<string, string>; recipes: string[] }
+export function parseQualifiedBuilds(text: string): QualifiedBuild[] {
+  const parsed = JSON.parse(text) as { schema?: unknown; builds?: unknown } | null;
+  if (!parsed || parsed.schema !== 1 || !Array.isArray(parsed.builds)) { throw new Error("The qualified build list is invalid."); }
+  return parsed.builds.map((entry: Partial<QualifiedBuild> | null) => {
+    const files = entry?.files ?? {};
+    if (!entry || !["claude", "codex", "cursor"].includes(entry.vendor as string) || typeof entry.version !== "string" || !entry.version || typeof files !== "object" || Array.isArray(files) || Object.values(files).some((hash) => typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) || !Array.isArray(entry.recipes) || entry.recipes.some((recipe) => typeof recipe !== "string")) { throw new Error("The qualified build list is invalid."); }
+    return { vendor: entry.vendor as UiVendor, version: entry.version, files: { ...files }, recipes: [...entry.recipes] };
+  });
+}
+let bundled: readonly QualifiedBuild[] | undefined;
+/** The list shipped inside the extension: the only qualification source. An unreadable or invalid list qualifies nothing. */
+export function bundledQualifiedBuilds(): readonly QualifiedBuild[] {
+  if (!bundled) {
+    try { bundled = parseQualifiedBuilds(fs.readFileSync(path.join(__dirname, "..", "qualified-builds.json"), "utf8")); }
+    catch { bundled = []; }
+  }
+  return bundled;
+}
+/** The recipe ids qualified for exactly this vendor version. An absent build or an empty entry means none. */
+export function qualifiedRecipes(vendor: UiVendor, version: string, builds: readonly QualifiedBuild[] = bundledQualifiedBuilds()): readonly string[] {
+  return builds.filter((build) => build.vendor === vendor && build.version === version).flatMap((build) => build.recipes);
+}
 
 /** The recipe qualified for exactly this vendor version, if any. */
 export function recipeForVersion(vendor: UiVendor, version: string): UiRecipe | undefined {

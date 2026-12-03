@@ -5,7 +5,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
-import { installLiveEffort, prepareWindowsRuntime } from "../src/liveEffort";
+import { installLiveEffort, prepareWindowsRuntime, resetWrapperSettings } from "../src/liveEffort";
+import { readEditorState, updateEditorState } from "../src/vendorReceipts";
 import { stub, Uri } from "./vscode-stub";
 
 const extension = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,6 +31,9 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
     expect(stub.updates.map((entry) => entry.key)).toEqual(["claudeCode.claudeProcessWrapper", "chatgpt.cliExecutable"]);
     expect(await bridge!.summary()).toMatchObject({ reloadRequired: true, connected: 0 });
     expect(saved.get("live-effort-original:claudeCode.claudeProcessWrapper")).toEqual({ present: false, value: undefined });
+    // The previous values and the launchers are mirrored to a file for the uninstall script and the wrapper, which have no editor API.
+    const mirrored = await readEditorState(path.join(process.env.NEXUS_HUB_HOME!, "native-ui"), path.dirname(extension));
+    expect(mirrored).toMatchObject({ extensionPath: extension, settings: { "claudeCode.claudeProcessWrapper": { present: false, launcher: stub.user["claudeCode.claudeProcessWrapper"] }, "chatgpt.cliExecutable": { present: false, launcher: stub.user["chatgpt.cliExecutable"] } } });
     const first = { ...stub.user }; await installLiveEffort(context); expect(stub.user).toEqual(first); expect(stub.updates).toHaveLength(2);
     stub.user["claudeCode.claudeProcessWrapper"] = "C:\\custom\\claude.exe"; stub.user["chatgpt.cliExecutable"] = "C:\\custom\\codex.exe";
     const customized = { ...stub.user }; const again = await installLiveEffort(context);
@@ -162,4 +166,55 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
     await expect(prepareWindowsRuntime(extension, directory)).rejects.toThrow("preserved");
     expect(await fs.readFile(runtime.script, "utf8")).toBe("user modification");
   }, 45000);
+});
+
+describe("launch settings and Nexus-Hub: Undo vendor changes", () => {
+  async function fixture() {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-wrapper-reset-")); directories.push(directory); vi.stubEnv("NEXUS_HUB_HOME", directory);
+    stub.defaults["claudeCode.claudeProcessWrapper"] = ""; stub.defaults["chatgpt.cliExecutable"] = "";
+    const saved = new Map<string, unknown>();
+    const context = { extensionUri: Uri.file(path.join(directory, "extensions", "nexus-hub.nexus-hub-settings-0.0.0")), globalState: { get: (key: string) => saved.get(key), update: async (key: string, value: unknown) => { if (value === undefined) { saved.delete(key); } else { saved.set(key, value); } } } } as unknown as vscode.ExtensionContext;
+    const wrapper = (name: string): string => path.join(directory, "live-effort", name, "bridge.exe");
+    return { directory, context, saved, wrapper, storage: path.join(directory, "native-ui"), root: path.join(directory, "extensions") };
+  }
+
+  it("resets each wrapper setting to its recorded previous value, from the editor's own record or the mirrored file", async () => {
+    const { context, saved, wrapper, storage, root } = await fixture();
+    stub.user["chatgpt.cliExecutable"] = wrapper("codex-1"); stub.user["claudeCode.claudeProcessWrapper"] = wrapper("claude-1");
+    saved.set("live-effort-original:chatgpt.cliExecutable", { present: true, value: "C:\\tools\\codex.exe" });
+    await updateEditorState(storage, root, (state) => ({ ...state, settings: { "claudeCode.claudeProcessWrapper": { present: false, launcher: wrapper("claude-1") } } }));
+    expect(await resetWrapperSettings(context)).toEqual(["Reset claudeCode.claudeProcessWrapper to its default (not set).", "Reset chatgpt.cliExecutable to its previous value."]);
+    expect(stub.user["chatgpt.cliExecutable"]).toBe("C:\\tools\\codex.exe");
+    expect("claudeCode.claudeProcessWrapper" in stub.user).toBe(false);
+    expect(saved.size).toBe(0);
+    expect((await readEditorState(storage, root)).settings).toBeUndefined();
+    // Nothing points at a Nexus-Hub wrapper any more: a second run changes nothing.
+    expect(await resetWrapperSettings(context)).toEqual([]);
+  });
+
+  it("leaves a value the user set, never restores a wrapper as the previous value, and reports a refused change", async () => {
+    const { context, saved, wrapper } = await fixture();
+    stub.user["chatgpt.cliExecutable"] = "C:\\mine\\codex.exe"; stub.user["claudeCode.claudeProcessWrapper"] = wrapper("claude-2");
+    saved.set("live-effort-original:claudeCode.claudeProcessWrapper", { present: true, value: wrapper("claude-1") });
+    expect(await resetWrapperSettings(context)).toEqual(["Reset claudeCode.claudeProcessWrapper to its default (not set)."]);
+    expect(stub.user["chatgpt.cliExecutable"]).toBe("C:\\mine\\codex.exe");
+    stub.user["claudeCode.claudeProcessWrapper"] = wrapper("claude-2"); stub.failUpdate.add("claudeCode.claudeProcessWrapper");
+    const [line] = await resetWrapperSettings(context);
+    expect(line).toContain("Not reset claudeCode.claudeProcessWrapper:"); expect(line).toContain("Remove it in the editor's settings.");
+    expect(stub.user["claudeCode.claudeProcessWrapper"]).toBe(wrapper("claude-2"));
+  });
+
+  it("writes no launch setting while vendor changes are off", async () => {
+    const { context, directory, storage, root } = await fixture();
+    for (const [id, binary] of [["anthropic.claude-code", "resources/native-binary/claude.exe"], ["openai.chatgpt", "bin/windows-x86_64/codex.exe"]]) {
+      const location = path.join(directory, id!, binary!); await fs.mkdir(path.dirname(location), { recursive: true }); await fs.writeFile(location, "native-test-placeholder");
+      stub.vendorExtensions.set(id!, { extensionPath: path.join(directory, id!), isActive: true });
+    }
+    await updateEditorState(storage, root, (state) => ({ ...state, vendorChangesOff: "2026-12-03T00:00:00.000Z" }));
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    try { expect(await installLiveEffort(context)).toBeUndefined(); } finally { Object.defineProperty(process, "platform", platform); }
+    expect(stub.updates).toEqual([]);
+    expect(await fs.readdir(directory)).not.toContain("live-effort");
+  });
 });

@@ -1,12 +1,12 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { env, stub } from "./vscode-stub";
-import { installNativeUi } from "../src/vendorUi";
-import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, withNativeUiPass } from "../src/vendorUiInstall";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { env, stub, extensions as vscodeExtensions } from "./vscode-stub";
+import { allowVendorChanges, installNativeUi, pendingLine, resolveEditorScope, undoVendorChanges, vendorChangesOff } from "../src/vendorUi";
+import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, restoreVendorChanges, restoreVendorChangesUnlocked, vendorBuildStatus, withNativeUiPass } from "../src/vendorUiInstall";
 import { applyNativeEffort } from "../src/nativeEffort";
-vi.mock("../src/vendorUiInstall", () => ({ installVendorUi: vi.fn(), installProviderRecovery: vi.fn(), installPortableEffort: vi.fn(), withNativeUiPass: vi.fn(async (_storage: string, work: () => Promise<unknown>) => work()), managedFileTimes: vi.fn(async () => ({ code: 0, manifest: 0 })), refreshManifestScanCache: vi.fn(async () => false) }));
+vi.mock("../src/vendorUiInstall", () => ({ restoreVendorChanges: vi.fn(), restoreVendorChangesUnlocked: vi.fn(), vendorBuildStatus: vi.fn(), installVendorUi: vi.fn(), installProviderRecovery: vi.fn(), installPortableEffort: vi.fn(), withNativeUiPass: vi.fn(async (_storage: string, work: () => Promise<unknown>) => work()), managedFileTimes: vi.fn(async () => ({ code: 0, manifest: 0 })), refreshManifestScanCache: vi.fn(async () => false) }));
 vi.mock("../src/nativeEffort", () => ({applyNativeEffort: vi.fn()}));
 let directory: string;
 let original: string | undefined;
@@ -16,10 +16,18 @@ const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 const setPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, "platform", { ...platform, value });
 const write = (value: unknown) => fs.writeFile(path.join(directory, "preferences.json"), JSON.stringify({ default_effort: value }));
 const setup = () => installNativeUi({ subscriptions } as never);
+const QUALIFIED = { version: "1.0.0", exact: true, menu: true, recovery: false, effort: false };
+const ANCHORED = { version: "1.0.0", exact: false, menu: true, recovery: true, effort: true };
+const NOTHING = { report: { restored: [], settled: [], skipped: [] }, field: { adopted: [], unrecognized: [] }, lines: [] };
+const MENU_ONLY = { changed: true, receipt: "receipt", menuOnly: true, pending: false, version: "1.0.0" };
 beforeEach(async () => {
   stub.reset(); subscriptions = []; setPlatform("win32");
   original = process.env.NEXUS_HUB_HOME; directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-ui-")); process.env.NEXUS_HUB_HOME = directory;
-  vi.mocked(installVendorUi).mockReset().mockResolvedValue({ changed: false, receipt: "receipt", menuOnly: false });
+  vi.mocked(installVendorUi).mockReset().mockResolvedValue({ changed: false, receipt: "receipt", menuOnly: false, pending: false, version: "1.0.0" });
+  // By default the running build is qualified for its exact adapter; a test that needs another state says so.
+  vi.mocked(vendorBuildStatus).mockReset().mockResolvedValue(QUALIFIED);
+  vi.mocked(restoreVendorChanges).mockReset().mockResolvedValue(NOTHING);
+  vi.mocked(restoreVendorChangesUnlocked).mockReset().mockResolvedValue(NOTHING);
   vi.mocked(installProviderRecovery).mockReset().mockResolvedValue(false);
   vi.mocked(installPortableEffort).mockReset().mockResolvedValue(false);
   vi.mocked(managedFileTimes).mockReset().mockResolvedValue({ code: 0, manifest: 0 });
@@ -39,7 +47,7 @@ it("synchronizes Cursor's built-in Agent without requiring a hosted vendor exten
   const apply = vi.fn().mockResolvedValue({ready: true, updated: 1});
   stub.commands.set("nexusHubSettings.cursor.applyEffort", apply);
   const bridge = (await setup())!;
-  expect(installVendorUi).toHaveBeenCalledWith("cursor", "cursor-app", path.join(directory, "native-ui"));
+  expect(installVendorUi).toHaveBeenCalledWith("cursor", "cursor-app", path.join(directory, "native-ui"), { extensionsRoot: path.resolve("cursor-app") });
   expect(apply).toHaveBeenLastCalledWith({effort: "medium", revision: "medium:"});
   await write("low"); await bridge.synchronize();
   expect(apply).toHaveBeenLastCalledWith({effort: "low", revision: "low:"});
@@ -69,14 +77,15 @@ it("reports a loaded old UI instead of claiming a live update", async () => {
   expect((await setup())!.summary().reloadRequired).toBe(true);
 });
 it("keeps Codex updating when Claude stalls and does not duplicate the pending Claude request", async () => {
-  vi.useFakeTimers();
+  // Only the timers are faked: the start also reads the editor state from disk, which completes in real time.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   const claude = vi.fn(() => new Promise(() => {})), codex = vi.fn(async () => {});
   for (const [id, apply] of [["anthropic.claude-code", claude], ["openai.chatgpt", codex]] as const) {
     stub.vendorExtensions.set(id, {extensionPath: id, isActive: true, exports: {nexusEffortBridgeVersion: 3, applyNexusEffort: vi.fn(), applyNexusDefaults: apply}});
   }
   try {
     const starting = setup();
-    await vi.advanceTimersByTimeAsync(0);
+    for (const end = performance.now() + 15000; !codex.mock.calls.length && performance.now() < end;) { await vi.advanceTimersByTimeAsync(0); await new Promise((resolve) => setImmediate(resolve)); }
     expect(codex).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5000);
     const bridge = (await starting)!;
@@ -93,13 +102,15 @@ it("preserves an unsupported build and reports its adapter failure", async () =>
   vi.mocked(installVendorUi).mockRejectedValueOnce(Error("Build changed and preserved"));
   const bridge = (await setup())!; expect(bridge.summary().errors).toEqual(["Codex: Build changed and preserved"]); expect(apply).not.toHaveBeenCalled();
 });
-it("keeps the Codex tab menu on an unverified build without polling a missing effort bridge", async () => {
+it("runs the anchor recipes on a build qualified for them, without polling a missing effort bridge", async () => {
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: true });
-  vi.mocked(installVendorUi).mockResolvedValueOnce({ changed: true, receipt: "receipt", menuOnly: true });
+  vi.mocked(vendorBuildStatus).mockResolvedValue(ANCHORED);
+  vi.mocked(installVendorUi).mockResolvedValueOnce(MENU_ONLY);
   vi.mocked(managedFileTimes).mockResolvedValue({ code: Date.now() + 1000, manifest: Date.now() + 1000 });
   const bridge = (await setup())!;
   await bridge.synchronize();
-  expect(bridge.summary()).toEqual({ reloadRequired: true, errors: [] });
+  // The anchor recipes cover effort and Restart; Fast mode sync and single-tab Refresh need the exact adapter and stay pending.
+  expect(bridge.summary()).toEqual({ reloadRequired: true, errors: [], pending: ["Codex: pending for 1.0.0. Not active on this build: Fast mode sync in open conversations, single-tab Refresh. No Codex file was changed."] });
   expect(installPortableEffort).toHaveBeenCalledWith("codex", "codex", path.join(directory, "native-ui"));
   expect(applyNativeEffort).toHaveBeenCalledWith("codex", "medium", "medium:");
   await write("high"); await bridge.synchronize();
@@ -109,7 +120,8 @@ it("keeps the Codex tab menu on an unverified build without polling a missing ef
 it("reports a changed Codex toolbar before any effort or Fast preference exists", async () => {
   await fs.unlink(path.join(directory, "preferences.json"));
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: true });
-  vi.mocked(installVendorUi).mockResolvedValueOnce({ changed: true, receipt: "receipt", menuOnly: true });
+  vi.mocked(vendorBuildStatus).mockResolvedValue(ANCHORED);
+  vi.mocked(installVendorUi).mockResolvedValueOnce(MENU_ONLY);
   vi.mocked(managedFileTimes).mockResolvedValue({ code: 0, manifest: Date.now() + 1000 });
   const bridge = (await setup())!;
   expect(bridge.summary().reloadRequired).toBe(true);
@@ -120,7 +132,8 @@ it("reports a changed Codex toolbar before any effort or Fast preference exists"
 it("asks for a reload only when a file was written after this editor process started and its vendor is running", async () => {
   const vendor = { extensionPath: "codex", isActive: true };
   stub.vendorExtensions.set("openai.chatgpt", vendor);
-  vi.mocked(installVendorUi).mockResolvedValue({ changed: true, receipt: "receipt", menuOnly: true });
+  vi.mocked(vendorBuildStatus).mockResolvedValue(ANCHORED);
+  vi.mocked(installVendorUi).mockResolvedValue(MENU_ONLY);
   // Written before this process started: the vendor loaded the final file, so a reload leaves nothing pending.
   vi.mocked(managedFileTimes).mockResolvedValue({ code: 5000, manifest: 5000 });
   expect((await installNativeUi({ subscriptions } as never, { hostStart: 10_000 }))!.summary().reloadRequired).toBe(false);
@@ -146,14 +159,15 @@ it("refreshes the editor's manifest cache once for an edited Codex manifest and 
 it("runs every layer of every vendor inside one cross-window pass and reports a pass that could not start", async () => {
   stub.vendorExtensions.set("anthropic.claude-code", { extensionPath: "claude", isActive: false });
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
-  vi.mocked(installVendorUi).mockResolvedValue({ changed: false, receipt: "receipt", menuOnly: true });
+  vi.mocked(vendorBuildStatus).mockResolvedValue(ANCHORED);
   const order: string[] = [];
   vi.mocked(withNativeUiPass).mockImplementation(async (_storage: string, work: () => Promise<unknown>) => { order.push("pass:start"); const result = await work(); order.push("pass:end"); return result as never; });
-  vi.mocked(installVendorUi).mockImplementation(async () => { order.push("ui"); return { changed: false, receipt: "receipt", menuOnly: true }; });
+  vi.mocked(restoreVendorChangesUnlocked).mockImplementation(async () => { order.push("restore"); return NOTHING; });
+  vi.mocked(installVendorUi).mockImplementation(async () => { order.push("ui"); return { ...MENU_ONLY, changed: false }; });
   vi.mocked(installProviderRecovery).mockImplementation(async () => { order.push("recovery"); return false; });
   vi.mocked(installPortableEffort).mockImplementation(async () => { order.push("effort"); return false; });
   await setup();
-  expect(order).toEqual(["pass:start", "ui", "recovery", "effort", "ui", "recovery", "effort", "pass:end"]);
+  expect(order).toEqual(["pass:start", "restore", "ui", "recovery", "effort", "ui", "recovery", "effort", "pass:end"]);
   vi.mocked(withNativeUiPass).mockRejectedValue(new Error("Another native UI operation is in progress. Nothing was changed."));
   expect((await setup())!.summary().errors).toEqual(["Another native UI operation is in progress. Nothing was changed."]);
 });
@@ -166,4 +180,146 @@ it.each(["linux", "darwin"] as const)("does not install adapters on %s", async (
   setPlatform(name); env.appName = "Cursor";
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: true });
   expect(await setup()).toBeUndefined(); expect(installVendorUi).not.toHaveBeenCalled();
+});
+
+describe("qualified-only patching", () => {
+  const PENDING = { version: "26.9999.1", exact: false, menu: false, recovery: false, effort: false };
+  const pendingCodex = () => {
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: true });
+    vi.mocked(vendorBuildStatus).mockResolvedValue(PENDING);
+    vi.mocked(installVendorUi).mockResolvedValue({ changed: false, receipt: "", menuOnly: true, pending: true, version: "26.9999.1" });
+  };
+
+  it("writes nothing to an unqualified build and states what is pending for it, once per computer", async () => {
+    pendingCodex();
+    const announce = vi.fn();
+    const bridge = (await installNativeUi({ subscriptions } as never, { announce }))!;
+    const line = "Codex: pending for 26.9999.1. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, single-tab Refresh, Codex-only Restart, the Open Codex tab button. No Codex file was changed.";
+    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: [], pending: [line] });
+    expect(installProviderRecovery).not.toHaveBeenCalled(); expect(installPortableEffort).not.toHaveBeenCalled();
+    expect(applyNativeEffort).not.toHaveBeenCalled();
+    expect(announce.mock.calls).toEqual([["pending", [line]]]);
+    await write("high"); await bridge.synchronize();
+    expect(bridge.summary().pending).toEqual([line]);
+    // A second window, or the next start, shows the same state without announcing it again.
+    const again = vi.fn();
+    expect((await installNativeUi({ subscriptions } as never, { announce: again }))!.summary().pending).toEqual([line]);
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it("states what is pending for an unqualified Cursor build instead of failing", async () => {
+    env.appName = "Cursor"; env.appRoot = "cursor-app";
+    vi.mocked(installVendorUi).mockResolvedValue({ changed: false, receipt: "", menuOnly: true, pending: true, version: "3.30.0" });
+    const bridge = (await setup())!;
+    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: [], pending: ["Cursor: pending for 3.30.0. Not active on this build: effort and Fast mode sync in Cursor's Agent. No Cursor file was changed."] });
+  });
+
+  it("names only the parts a partly qualified build lacks, and nothing for a fully qualified one", () => {
+    expect(pendingLine("Codex", "codex", { ...PENDING, exact: true, menu: true })).toBeUndefined();
+    expect(pendingLine("Claude Code", "claude", { ...PENDING, recovery: true, effort: true })).toBe("Claude Code: pending for 26.9999.1. Not active on this build: Fast mode sync in open conversations. No Claude Code file was changed.");
+    expect(pendingLine("Codex update", "codex", { ...PENDING, menu: true })).toContain("No Codex file was changed.");
+    expect(pendingLine("Cursor", "cursor", { ...PENDING, exact: true })).toBeUndefined();
+  });
+
+  it("never writes a newer build before it runs: the rescan only reports it and runs restores", async () => {
+    const extensions = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-rescan-"));
+    try {
+      const running = path.join(extensions, "openai.chatgpt-26.1120.50957-win32-x64"), newer = path.join(extensions, "openai.chatgpt-26.9999.1-win32-x64");
+      await fs.mkdir(running); await fs.mkdir(newer);
+      stub.vendorExtensions.set("openai.chatgpt", { extensionPath: running, isActive: true, exports: { nexusEffortBridgeVersion: 2, applyNexusEffort: vi.fn() } });
+      vi.mocked(vendorBuildStatus).mockImplementation(async (_vendor, root) => root === newer ? PENDING : { version: "26.1120.50957", exact: true, menu: true, recovery: false, effort: false });
+      const announce = vi.fn();
+      const bridge = (await installNativeUi({ subscriptions } as never, { announce, changeDelayMs: 0 }))!;
+      expect(bridge.summary().pending).toBeUndefined();
+      vi.mocked(installVendorUi).mockClear();
+      vi.mocked(restoreVendorChanges).mockResolvedValueOnce({ report: { restored: [], settled: [], skipped: [] }, field: { adopted: [], unrecognized: [] }, lines: ["Restored Codex 26.9999.0: out/extension.js."] });
+      (vscodeExtensions as unknown as { fireChange(): void }).fireChange();
+      await vi.waitFor(() => expect(bridge.summary().pending).toHaveLength(1));
+      expect(bridge.summary().pending![0]).toContain("Codex update: pending for 26.9999.1.");
+      expect(bridge.summary().notes).toEqual(["Restored Codex 26.9999.0: out/extension.js."]);
+      expect(restoreVendorChanges).toHaveBeenCalledWith(path.join(directory, "native-ui"), expect.objectContaining({ extensionsRoots: expect.arrayContaining([extensions]) }), "unqualified", { adopt: false });
+      expect(installVendorUi).not.toHaveBeenCalled(); expect(installProviderRecovery).not.toHaveBeenCalled(); expect(installPortableEffort).not.toHaveBeenCalled();
+      expect(announce.mock.calls.map((call) => call[0])).toEqual(["restored", "pending"]);
+    } finally { subscriptions.forEach((entry) => entry.dispose()); subscriptions = []; await fs.rm(extensions, { recursive: true, force: true }); }
+  });
+});
+
+describe("restores at start", () => {
+  it("runs the field restore once, then only restores what the list no longer allows", async () => {
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
+    await setup();
+    expect(vi.mocked(restoreVendorChangesUnlocked).mock.calls[0]!.slice(2)).toEqual(["unqualified", { adopt: true }]);
+    await setup();
+    expect(vi.mocked(restoreVendorChangesUnlocked).mock.calls[1]!.slice(2)).toEqual(["unqualified", { adopt: false }]);
+  });
+
+  it("shows restored files as notes and files that could not be restored as problems, before any install", async () => {
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
+    const order: string[] = [];
+    vi.mocked(restoreVendorChangesUnlocked).mockImplementation(async () => { order.push("restore"); return { report: { restored: [], settled: [], skipped: [] }, field: { adopted: [], unrecognized: [] }, lines: ["Restored Codex 26.9999.1: package.json.", "Not restored Codex 26.9999.1: out/extension.js: left alone. Reinstall Codex to get a clean copy."] }; });
+    vi.mocked(installVendorUi).mockImplementation(async () => { order.push("install"); return { changed: false, receipt: "receipt", menuOnly: false, pending: false, version: "1" }; });
+    const announce = vi.fn();
+    const bridge = (await installNativeUi({ subscriptions } as never, { announce }))!;
+    expect(order).toEqual(["restore", "install"]);
+    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: ["Not restored Codex 26.9999.1: out/extension.js: left alone. Reinstall Codex to get a clean copy."], notes: ["Restored Codex 26.9999.1: package.json."] });
+    expect(announce).toHaveBeenCalledWith("restored", expect.arrayContaining(["Restored Codex 26.9999.1: package.json."]));
+  });
+
+  it("reports a restore that could not run and still installs qualified adapters", async () => {
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
+    vi.mocked(restoreVendorChangesUnlocked).mockRejectedValueOnce(new Error("disk error"));
+    const bridge = (await setup())!;
+    expect(bridge.summary().errors).toEqual(["Vendor files were not checked for earlier changes: disk error"]);
+    expect(installVendorUi).toHaveBeenCalled();
+    // The field restore is not marked done, so the next start tries it again.
+    await setup();
+    expect(vi.mocked(restoreVendorChangesUnlocked).mock.calls.at(-1)!.slice(2)).toEqual(["unqualified", { adopt: true }]);
+  });
+});
+
+describe("Nexus-Hub: Undo vendor changes", () => {
+  const context = { extensionUri: { fsPath: path.join("editor-extensions", "nexus-hub.nexus-hub-settings-0.0.0") } };
+
+  it("turns vendor changes off first, restores everything in this editor's scope, and stays off until allowed again", async () => {
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: path.join("editor-extensions", "openai.chatgpt-1.0.0"), isActive: true, exports: { nexusEffortBridgeVersion: 2, applyNexusEffort: vi.fn() } });
+    expect(await vendorChangesOff(context)).toBe(false);
+    vi.mocked(restoreVendorChanges).mockImplementationOnce(async () => { expect(await vendorChangesOff(context)).toBe(true); return { report: { restored: [], settled: [], skipped: [] }, field: { adopted: [], unrecognized: [] }, lines: ["Restored Codex 1.0.0: package.json."] }; });
+    expect((await undoVendorChanges(context)).lines).toEqual(["Restored Codex 1.0.0: package.json."]);
+    expect(restoreVendorChanges).toHaveBeenCalledWith(path.join(directory, "native-ui"), { extensionsRoots: [path.resolve("editor-extensions")], cursorRoot: undefined }, "all");
+    // While off, a start restores but installs nothing and applies nothing.
+    vi.mocked(installVendorUi).mockClear();
+    const bridge = (await installNativeUi({ subscriptions, ...context } as never))!;
+    expect(installVendorUi).not.toHaveBeenCalled();
+    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: [], vendorChangesOff: true });
+    await allowVendorChanges(context);
+    expect(await vendorChangesOff(context)).toBe(false);
+    bridge.record([], false);
+    expect(bridge.summary().vendorChangesOff).toBeUndefined();
+  });
+
+  it("leaves vendor changes on when the restore could not run, so the command offers the undo again", async () => {
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: path.join("editor-extensions", "openai.chatgpt-1.0.0"), isActive: true });
+    vi.mocked(restoreVendorChanges).mockRejectedValueOnce(new Error("Another native UI operation is in progress. Nothing was changed."));
+    await expect(undoVendorChanges(context)).rejects.toThrow("Another native UI operation is in progress");
+    expect(await vendorChangesOff(context)).toBe(false);
+  });
+
+  it("shows the undo result in a window that was already running and stops applying effort there", async () => {
+    const apply = vi.fn();
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: true, exports: { nexusEffortBridgeVersion: 2, applyNexusEffort: apply } });
+    const bridge = (await setup())!;
+    expect(apply).toHaveBeenCalledTimes(1);
+    bridge.record(["Restored Codex 1.0.0: package.json.", "Not restored Codex 1.0.0: out/extension.js: left alone."], true);
+    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: ["Not restored Codex 1.0.0: out/extension.js: left alone."], notes: ["Restored Codex 1.0.0: package.json."], vendorChangesOff: true });
+    await write("low"); await bridge.synchronize();
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("scopes Cursor to its own application folder", async () => {
+    env.appName = "Cursor"; env.appRoot = "cursor-app";
+    const { scope, key } = await resolveEditorScope(context);
+    expect(scope).toEqual({ extensionsRoots: [path.resolve("editor-extensions")], cursorRoot: path.resolve("cursor-app") });
+    expect(key).toBe(path.resolve("editor-extensions"));
+    expect((await resolveEditorScope({})).key).toBe(path.resolve("cursor-app"));
+  });
 });

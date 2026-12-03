@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
 import { effort, type Provider, type ProxyConfig } from "./liveEffortProxy";
+import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
 
 const execute = promisify(execFile);
 const digest = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
@@ -93,15 +94,50 @@ export async function startedFromIncompleteRuntime(previousLauncher: unknown, di
   return false;
 }
 
+const WRAPPER_PROVIDERS: { provider: Provider; extension: string; setting: string; binary: string }[] = [
+  { provider: "claude", extension: "anthropic.claude-code", setting: "claudeCode.claudeProcessWrapper", binary: path.join("resources", "native-binary", "claude.exe") },
+  { provider: "codex", extension: "openai.chatgpt", setting: "chatgpt.cliExecutable", binary: path.join("bin", "windows-x86_64", "codex.exe") },
+];
+type WrapperContext = Pick<vscode.ExtensionContext, "extensionUri" | "globalState">;
+/** The editor's extensions folder: the key under which this editor's state is mirrored for the wrapper and the uninstall script. */
+export const editorExtensionsRoot = (context: Pick<vscode.ExtensionContext, "extensionUri">): string => path.dirname(context.extensionUri.fsPath);
+
+/**
+ * Put each launch setting that points at a Nexus-Hub wrapper back to the value recorded before Nexus-Hub changed it.
+ * A setting the user changed afterwards is not Nexus-Hub's and stays as it is.
+ */
+export async function resetWrapperSettings(context: WrapperContext): Promise<string[]> {
+  const hub = installRoot(process.env, os.homedir());
+  const directory = path.join(hub, "live-effort"), storage = path.join(hub, "native-ui");
+  const mirrored = (await readEditorState(storage, editorExtensionsRoot(context)).catch(() => ({} as { settings?: Record<string, WrapperSetting> }))).settings ?? {};
+  const lines: string[] = [];
+  for (const { setting } of WRAPPER_PROVIDERS) {
+    const config = vscode.workspace.getConfiguration();
+    const current = config.inspect<unknown>(setting)?.globalValue;
+    if (!owned(directory, current)) { continue; }
+    const key = `live-effort-original:${setting}`;
+    const saved = context.globalState.get<{ present: boolean; value?: unknown }>(key) ?? mirrored[setting];
+    const previous = saved?.present && !owned(directory, saved.value) ? saved.value : undefined;
+    try {
+      await config.update(setting, previous, vscode.ConfigurationTarget.Global);
+      await context.globalState.update(key, undefined);
+      lines.push(`Reset ${setting} to ${previous === undefined ? "its default (not set)" : "its previous value"}.`);
+    } catch (error) { lines.push(`Not reset ${setting}: ${error instanceof Error ? error.message : "the editor refused the change"}. Remove it in the editor's settings.`); }
+  }
+  await updateEditorState(storage, editorExtensionsRoot(context), (state) => ({ ...state, settings: undefined })).catch(() => undefined);
+  return lines;
+}
+
 export async function installLiveEffort(context: vscode.ExtensionContext): Promise<LiveEffortBridge | undefined> {
-  const providers: { provider: Provider; extension: string; setting: string; binary: string }[] = [
-    { provider: "claude", extension: "anthropic.claude-code", setting: "claudeCode.claudeProcessWrapper", binary: path.join("resources", "native-binary", "claude.exe") },
-    { provider: "codex", extension: "openai.chatgpt", setting: "chatgpt.cliExecutable", binary: path.join("bin", "windows-x86_64", "codex.exe") },
-  ];
+  const providers = WRAPPER_PROVIDERS;
   const available = providers.map((item) => ({ ...item, installed: vscode.extensions?.getExtension(item.extension) })).filter((item) => item.installed);
   if (!available.length || !vscode.workspace.isTrusted || process.platform !== "win32") { return undefined; }
   const hub = installRoot(process.env, os.homedir());
   const directory = path.join(hub, "live-effort");
+  const storage = path.join(hub, "native-ui");
+  // After Nexus-Hub: Undo vendor changes, no launch setting is written until the user turns vendor changes back on.
+  if ((await readEditorState(storage, editorExtensionsRoot(context)).catch(() => ({} as { vendorChangesOff?: string }))).vendorChangesOff) { return undefined; }
+  const mirror: Record<string, WrapperSetting> = {};
   const statuses = path.join(directory, "sessions");
   let reloadRequired = false, setupError: string | undefined;
   let inspector: string | undefined, inspectedAt = 0, unbridged: Provider[] = [];
@@ -134,6 +170,9 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       const executable = path.join(launchDirectory, "bridge.exe");
       await immutable(path.join(launchDirectory, "bridge.json"), serialized);
       await immutable(executable, await fs.readFile(runtime.launcher));
+      // The uninstall script has no editor API: the previous value is mirrored to a file before the setting changes.
+      mirror[item.setting] = { present: !!original?.present, value: original?.value, launcher: executable };
+      await updateEditorState(storage, editorExtensionsRoot(context), (state) => ({ ...state, extensionPath: context.extensionUri.fsPath, removed: undefined, settings: { ...state.settings, ...mirror } }));
       if (previous !== executable) {
         if (item.installed!.isActive && await startedFromIncompleteRuntime(previous, directory)) { stalled.push(item.provider === "claude" ? "Claude Code" : "Codex"); }
         await config.update(item.setting, executable, vscode.ConfigurationTarget.Global); reloadRequired ||= !!item.installed!.isActive;
