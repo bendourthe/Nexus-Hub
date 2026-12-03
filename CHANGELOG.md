@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.18] - 2026-12-02
+
 ### Fixed
 
 - **Security and high-priority gaps can be carried once you name them.** A one-plan run that already held the `carry-gaps` approval could not carry a security or high-severity gap, because nothing could ask the owner to name it: `minor_close.py carry` stopped with `REFUSED: security-not-named` and the plan could never finish. The new `record render --action name-gaps` / `record name-gaps` round shows each gap with its title and why it counts as sensitive, and after the owner approves it adds exactly those ids to the existing approval. It always asks, also in `auto`, and stops in `full-auto`. The completion contract now also states what the checker already did: a legacy `P0` or `P1` priority tag in a gap's title counts as high severity. Decision: [`2026-12-02-name-sensitive-gaps-under-carry-gaps.md`](docs/decisions/implemented/policy/2026-12-02-name-sensitive-gaps-under-carry-gaps.md).
