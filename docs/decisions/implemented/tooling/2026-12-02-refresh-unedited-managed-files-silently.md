@@ -1,6 +1,6 @@
 # Decision: Refresh an unedited managed file without asking
 
-Status: implemented in v4.15.18 - both installers refresh a managed file silently when it still equals the copy the previous release shipped; only a real user edit reaches the end-of-run confirmation
+Status: implemented - v4.15.18: both installers refresh a managed file silently when it still equals the copy the previous release shipped; only a real user edit reaches the end-of-run confirmation
 
 ## Problem
 
