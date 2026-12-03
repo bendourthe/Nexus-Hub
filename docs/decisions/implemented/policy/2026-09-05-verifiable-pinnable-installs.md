@@ -1,6 +1,6 @@
 # Decision: Release installs verify the project's own published artifact and can be pinned or rolled back
 
-Status: implemented - the release workflow attaches a deterministic tarball, a SHA256SUMS file, and a build-provenance attestation to every GitHub Release; both bootstrap installers download that tarball for a tagged ref, verify it fail-closed, and accept a `--ref` pin; `nexus-hub upgrade` refuses to move a pinned install unless told where
+Status: implemented - the release workflow attaches a deterministic tarball, a SHA256SUMS file, and a build-provenance attestation to every GitHub Release; both bootstrap installers download that tarball for a tagged ref, verify it fail-closed, and accept a `--ref` pin; `nexus-hub upgrade` refuses to move a pinned install unless told where. The upgrade refusal was amended in v4.15.17 by `2026-12-02-upgrade-offers-the-latest-release.md`: only a version chosen with `--ref` is a deliberate lock.
 
 ## Problem
 
