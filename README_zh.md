@@ -8,12 +8,12 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.18 更新内容
+## v4.15.19 更新内容
 
-- 每次运行 `nexus-hub upgrade` 现在都会下载经过校验的发布版本。没有版本锁定的安装不再重新下载未经校验和验证的 `main` 分支；如需安装分支，仍可使用 `nexus-hub upgrade --ref <branch>`。
-- 升级不再询问是否覆盖你从未修改过的文件。安装程序会将每个有变化的文件与上一个版本附带的副本进行比较，并静默刷新；你确实修改过的文件仍会保留，直到你确认。
+- 已持有 carry-gaps 批准的运行现在可以迁移安全性或高严重性的已知缺口。新的命名环节会列出每一项的标题以及它被视为敏感的原因，所有者只需对确切的列表批准一次；此前 `minor_close.py carry` 会以 `REFUSED: security-not-named` 停止，计划永远无法完成。
+- 缺口标题中的旧式 P0 或 P1 优先级标签被视为高严重性，这与检查器既有的行为一致；完成契约现已明确说明这一点。
 
-[版本详情与早期版本](CHANGELOG.md#41518---2026-12-02)
+[版本详情与早期版本](CHANGELOG.md#41519---2026-12-03)
 
 ## 安装
 

@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.18 -->
+<!-- nexus-hub-version: 4.15.19 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -10,12 +10,12 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.18
+## What's New in v4.15.19
 
-- Every `nexus-hub upgrade` now downloads the verified release. An install without a version lock no longer re-downloads the `main` branch without a checksum; `nexus-hub upgrade --ref <branch>` still installs a branch on request.
-- Upgrades stop asking to overwrite files you never edited. The installer compares each changed file with the copy the previous release shipped and refreshes it silently; a file you really edited is still kept until you confirm.
+- A run that already holds the carry-gaps approval can now carry security or high-severity known gaps. A new naming round lists each item with its title and why it counts as sensitive, and the owner approves the exact list once; before, `minor_close.py carry` stopped with `REFUSED: security-not-named` and the plan could never complete.
+- An old-style P0 or P1 priority tag in a gap title counts as high severity, as the checker already applied; the completion contract now says so.
 
-[Release details and earlier versions](CHANGELOG.md#41518---2026-12-02)
+[Release details and earlier versions](CHANGELOG.md#41519---2026-12-03)
 
 ## Installation
 
