@@ -8,12 +8,12 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.17 更新内容
+## v4.15.18 更新内容
 
-- 直接运行 `nexus-hub upgrade` 现在会提供最新版本。从发布标签安装的副本不再拒绝升级并要求 `--latest`；只有你通过 `nexus-hub upgrade --ref <tag>` 主动选择的版本才会保持锁定，并且提示会在你回答之前说明这一点。
-- Nexus-Hub 无法验证的运行记录不再困住会话。回合结束检查只会拦截代理一次，让它报告该记录以及如何停用或恢复它，之后的回合会正常结束。
+- 每次运行 `nexus-hub upgrade` 现在都会下载经过校验的发布版本。没有版本锁定的安装不再重新下载未经校验和验证的 `main` 分支；如需安装分支，仍可使用 `nexus-hub upgrade --ref <branch>`。
+- 升级不再询问是否覆盖你从未修改过的文件。安装程序会将每个有变化的文件与上一个版本附带的副本进行比较，并静默刷新；你确实修改过的文件仍会保留，直到你确认。
 
-[版本详情与早期版本](CHANGELOG.md#41517---2026-12-02)
+[版本详情与早期版本](CHANGELOG.md#41518---2026-12-02)
 
 ## 安装
 

@@ -8,6 +8,7 @@ Releases from v4.0.0 onward each carry their own line. Releases v3.0.0 to v3.21.
 
 | Date | Version | Summary | Plan | History | Gaps |
 |---|---|---|---|---|---|
+| 2026-12-02 | v4.15.18 | Every upgrade downloads the verified release; upgrades no longer ask to overwrite files you never edited. | - | [Changelog](../CHANGELOG.md#41518---2026-12-02) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-02 | v4.15.17 | Plain nexus-hub upgrade offers the latest release; an unverifiable run record no longer traps a session. | - | [Changelog](../CHANGELOG.md#41517---2026-12-02) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-02 | v4.15.16 | Installers handle their own follow-ups, dated worktree layout, merge-twin rebind proof, Codex editor fix, print-in-full rule; includes v4.15.10 and v4.15.15. | - | [Changelog](../CHANGELOG.md#41516---2026-12-02) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-01 | v4.15.10 | Approval modes: one switch (manual, auto, full-auto) sets how often /implement asks, with an approval-mode-guard hook; includes everything in v4.15.15. | [Plan](releases/v4/v4.15/plans/v4.15.10-approval-modes.md) | [Changelog](../CHANGELOG.md#41510---2026-12-01) | [Gaps](releases/v4/v4.16/known-gaps.md) |

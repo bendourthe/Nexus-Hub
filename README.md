@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.17 -->
+<!-- nexus-hub-version: 4.15.18 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -10,12 +10,12 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.17
+## What's New in v4.15.18
 
-- Plain `nexus-hub upgrade` now offers the latest release. An install made from a release tag no longer refuses and asks for `--latest`; only a version you chose with `nexus-hub upgrade --ref <tag>` stays locked, and the prompt says so before you answer.
-- A run record that Nexus-Hub cannot verify no longer traps a session. The turn-end check stops the agent once so it reports the record and how to retire or resume it, then lets later turns end normally.
+- Every `nexus-hub upgrade` now downloads the verified release. An install without a version lock no longer re-downloads the `main` branch without a checksum; `nexus-hub upgrade --ref <branch>` still installs a branch on request.
+- Upgrades stop asking to overwrite files you never edited. The installer compares each changed file with the copy the previous release shipped and refreshes it silently; a file you really edited is still kept until you confirm.
 
-[Release details and earlier versions](CHANGELOG.md#41517---2026-12-02)
+[Release details and earlier versions](CHANGELOG.md#41518---2026-12-02)
 
 ## Installation
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.18] - 2026-12-02
+
 ### Fixed
 
 - **Every upgrade downloads the verified release.** An install with no version lock (for example one first made from the one-line bootstrap's default) re-downloaded the `main` branch on every `nexus-hub upgrade`, with the warning `unverified 'main' tarball (no published checksum)`, and never gained a lock. Plain `nexus-hub upgrade` now moves every install to the newest release tag, whose download is checked against the published `SHA256SUMS`; `nexus-hub upgrade --ref <branch>` still installs a branch on request. The command already installed makes this choice, so an unlocked install takes `main` one last time on the upgrade to this release. Decision: [`2026-12-02-upgrade-offers-the-latest-release.md`](docs/decisions/implemented/policy/2026-12-02-upgrade-offers-the-latest-release.md).
