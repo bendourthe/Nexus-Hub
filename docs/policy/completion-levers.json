@@ -1,5 +1,5 @@
 {
-  "_comment": "Per-platform completion levers for the full /implement run (v4.13.2). One row per integration key registered in scripts/lib/integrations/__init__.py, plus surface rows for surfaces that share an integration (owner names the registering integration). Each lever is VERIFIED (first-party vendor URL fetched on the verified date) or 'none documented'. The completion gate reads continuation.format; run-plan lists rows whose headless lever is VERIFIED but hard-codes its own launch flags and never reads them from here. Validated by tests/validators/test_completion_levers.py. Human companion: completion-levers.md. Re-verify a row before relying on it; vendor pages move. goal_capture (v4.13.6 Phase 1.1) records whether a typed /goal line reaches the prompt-submit hook verbatim: verbatim, not-captured, no-goal, or unverified; see the 2026-09-28 approval-paste decision record.",
+  "_comment": "Per-platform completion levers for the full /implement run (v4.13.2). One row per integration key registered in scripts/lib/integrations/__init__.py, plus surface rows for surfaces that share an integration (owner names the registering integration). Each lever is VERIFIED (first-party vendor URL fetched on the verified date) or 'none documented'. The completion gate reads continuation.format; run-plan lists rows whose headless lever is VERIFIED but hard-codes its own launch flags and never reads them from here. Validated by tests/validators/test_completion_levers.py. Human companion: completion-levers.md. Re-verify a row before relying on it; vendor pages move. goal_capture (v4.13.6 Phase 1.1) records whether a typed /goal line reaches the prompt-submit hook verbatim: verbatim, not-captured, no-goal, or unverified; see the 2026-09-28 approval-paste decision record. click_capture (v4.15.22 Phase 1) is display only: whether a question-box click is user-origin proof under the three-part bar in approval-click-capture.md. Nothing reads it at run time; the reviewed constant CLICK_RECEIPTS in scripts/approval_binding.py decides, and a drift test keeps the three in step.",
   "schema": 1,
   "fetched": "2026-09-25",
   "rows": {
@@ -34,6 +34,11 @@
         "source_url": "https://aider.chat/docs/usage/modes.html",
         "verified": "2026-09-29",
         "evidence": "Modes page lists code, ask, architect, and help modes (/code, /architect, /ask, /help, /chat-mode) and no /goal or until-condition mode."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "antigravity": {
@@ -57,6 +62,11 @@
         "source_url": "https://antigravity.google/docs/slash-commands/",
         "verified": "2026-09-29",
         "evidence": "No first-party page scopes /goal or a prompt-submit event to Antigravity 1.0; not settled."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "antigravity2": {
@@ -92,6 +102,14 @@
         "source_url": "https://antigravity.google/docs/hooks/",
         "verified": "2026-09-29",
         "evidence": "/goal exists (slash-commands page), but the hooks page documents only PreToolUse, PostToolUse, PreInvocation, PostInvocation, and Stop, with no prompt-submit event, so no hook can see typed /goal text. Judgment call: no page states that slash commands skip a hook."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": true,
+        "question_tool": "ask_question",
+        "source_url": "https://antigravity.google/docs/hooks.md",
+        "verified": "2026-12-03",
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "antigravity2/cli": {
@@ -131,6 +149,11 @@
         "source_url": "https://antigravity.google/docs/hooks/",
         "verified": "2026-09-29",
         "evidence": "Slash-commands page lists /goal for Antigravity CLI; the same five-event hooks page has no prompt-submit event. Whether agy -p \"/goal ...\" runs the goal loop is undocumented. Same judgment-call caveat as antigravity2."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "claude": {
@@ -174,6 +197,14 @@
         "evidence": "Local probe, Claude Code 2.1.283, Windows 11, headless claude -p \"/goal test condition\" from PowerShell: UserPromptSubmit fired once with prompt exactly \"/goal test condition\", and the transcript shows \"Goal set: test condition\". The interactive typed path, which the approval paste uses, was not exercised, so the row stays unverified until a typed /goal probe is logged. Hook reference: https://code.claude.com/docs/en/hooks.",
         "probe": true,
         "probe_mode": "headless"
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": true,
+        "question_tool": "AskUserQuestion",
+        "source_url": "https://code.claude.com/docs/en/hooks",
+        "verified": "2026-12-03",
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "codex": {
@@ -213,6 +244,14 @@
         "source_url": "https://learn.chatgpt.com/docs/hooks",
         "verified": "2026-09-29",
         "evidence": "/goal is typed after enabling features.goals (https://learn.chatgpt.com/use-cases/follow-goals). UserPromptSubmit receives the prompt about to be sent; the docs never say whether a typed slash command reaches the hook or in what form."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": true,
+        "question_tool": "request_user_input",
+        "source_url": "https://learn.chatgpt.com/docs/hooks.md",
+        "verified": "2026-12-03",
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "copilot": {
@@ -254,6 +293,11 @@
         "source_url": "https://docs.github.com/en/copilot/reference/hooks-reference",
         "verified": "2026-09-29",
         "evidence": "Umbrella row; see copilot/cli (unverified) and copilot/vscode (unverified). Not assessed separately."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "copilot/cli": {
@@ -295,6 +339,14 @@
         "source_url": "https://docs.github.com/en/copilot/reference/hooks-reference",
         "verified": "2026-09-29",
         "evidence": "/autopilot and /goal [OBJECTIVE] start or refocus autopilot (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference); headless entry is copilot --autopilot -p. userPromptSubmitted carries prompt, but neither page says whether slash commands fire it."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": true,
+        "question_tool": "ask_user",
+        "source_url": "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference",
+        "verified": "2026-12-03",
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "copilot/vscode": {
@@ -331,6 +383,14 @@
         "source_url": "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/hooks-reference.md",
         "verified": "2026-09-29",
         "evidence": "Autopilot is a mode-picker setting, not a typed goal command; whether a typed goal line reaches UserPromptSubmit was not assessed."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": true,
+        "question_tool": "vscode/askQuestions",
+        "source_url": "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/hooks-reference.md",
+        "verified": "2026-12-03",
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "cursor": {
@@ -372,6 +432,14 @@
         "source_url": "https://cursor.com/docs/agent/hooks",
         "verified": "2026-09-29",
         "evidence": "CLI changelog (https://cursor.com/docs/cli/changelog) adds /goal (gated rollout). beforeSubmitPrompt runs after send with a prompt field; the hooks page says nothing about slash commands or the CLI."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": true,
+        "question_tool": "AskQuestion",
+        "source_url": "https://cursor.com/docs/agent/hooks",
+        "verified": "2026-12-03",
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "gemini": {
@@ -395,6 +463,11 @@
         "source_url": "https://antigravity.google/docs/slash-commands/",
         "verified": "2026-09-29",
         "evidence": "Row aliases the Antigravity 1.0 IDE surface, which is itself unverified."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "gemini-cli": {
@@ -434,6 +507,11 @@
         "source_url": "https://geminicli.com/docs/reference/commands/",
         "verified": "2026-09-29",
         "evidence": "Commands reference lists no /goal and no goal or until-condition mode; the closest is /plan, a read-only planning mode."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "hermes": {
@@ -474,6 +552,11 @@
         "source_url": "https://hermes-agent.nousresearch.com/docs/user-guide/features/hooks",
         "verified": "2026-09-29",
         "evidence": "/goal <text> sets a standing goal and starts the first turn (https://hermes-agent.nousresearch.com/docs/user-guide/features/goals). pre_llm_call carries the user's original message; neither page says whether /goal is that message or is handled before the hook."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "kimi": {
@@ -515,6 +598,11 @@
         "source_url": "https://www.kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html",
         "verified": "2026-09-29",
         "evidence": "Goals page (https://www.kimi.com/help/kimi-code/cli-goals) says Kimi saves the objective and sends it as the next user message, so the hook may see the objective rather than the raw /goal line; the hooks page does not say. Only goal creation works under kimi -p."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "nexus-ai": {
@@ -546,6 +634,11 @@
         "source_url": "https://github.com/bendourthe/Nexus-AI",
         "verified": "2026-09-29",
         "evidence": "README describes an Auto mode but neither a goal command nor a prompt-submit event is documented; not settled."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "openclaw": {
@@ -585,6 +678,11 @@
         "source_url": "https://docs.openclaw.ai/plugins/hooks/reference",
         "verified": "2026-09-29",
         "evidence": "/goal start <objective> sets session goal state (https://docs.openclaw.ai/tools/goal). message_received observes inbound content; neither page says whether slash commands reach it."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "opencode": {
@@ -624,6 +722,11 @@
         "source_url": "https://opencode.ai/docs/tui/",
         "verified": "2026-09-29",
         "evidence": "TUI slash-command list (/connect, /compact, /init, /new, /undo, and others) and the CLI page (https://opencode.ai/docs/cli/) name no /goal or until-condition mode."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "pi": {
@@ -663,6 +766,11 @@
         "source_url": "https://raw.githubusercontent.com/badlogic/pi-mono/main/packages/coding-agent/docs/cli.md",
         "verified": "2026-09-29",
         "evidence": "CLI page names no goal command, but no first-party page lists the interactive slash commands, so absence is not settled."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "qwen": {
@@ -703,6 +811,11 @@
         "source_url": "https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/",
         "verified": "2026-09-29",
         "evidence": "Headless entry qwen -p \"/goal ...\" is documented. UserPromptSubmit carries submitted_prompt, locally acting commands fire no hook, and a separate UserPromptExpansion fires when a slash command expands into a prompt; /goal is never named, so its path is unsettled."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "windsurf": {
@@ -735,6 +848,11 @@
         "source_url": "https://docs.devin.ai/desktop/cascade/hooks",
         "verified": "2026-09-29",
         "evidence": "Only the Cascade hooks page was checked; it mentions no goal mode, but it is not a command reference, so absence is not settled."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     },
     "windsurf/devin-cli": {
@@ -774,6 +892,11 @@
         "source_url": "https://docs.devin.ai/cli/reference/commands",
         "verified": "2026-09-29",
         "evidence": "Commands reference lists mode, session, and workspace slash commands and /loop <prompt>, but no /goal or until-condition command."
+      },
+      "click_capture": {
+        "value": "not-verifiable",
+        "assessed": false,
+        "policy": "docs/policy/approval-click-capture.md"
       }
     }
   }

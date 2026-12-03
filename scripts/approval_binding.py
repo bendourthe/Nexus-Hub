@@ -1319,6 +1319,19 @@ def observe_issued_request(runs: Path, key: str, secret: bytes, record: dict, me
 QUESTION_TOOLS = frozenset({'AskUserQuestion', 'AskQuestion', 'ask_question', 'cursor/ask_question',
                             'request_user_input', 'request_user_input_async'})
 
+# Platform id -> (question tool name, receipt shape) for every platform whose question-box
+# click is user-origin proof under the three-part bar in docs/policy/approval-click-capture.md.
+# Empty: no platform passes, so a click is descriptive only and a typed word records the
+# decision. This reviewed constant is the only authority: nothing reads the policy document or
+# completion-levers.json at run time, and tests/validators/test_approval_click_capture.py fails
+# when the three disagree. Adding a row needs its own maintainer decision.
+CLICK_RECEIPTS: dict[str, tuple[str, str]] = {}
+
+
+def click_receipt(platform: object) -> tuple[str, str] | None:
+    """The reviewed click receipt for a platform; an unknown platform has none."""
+    return CLICK_RECEIPTS.get(platform) if isinstance(platform, str) else None
+
 
 def _question_payload(payload: dict) -> tuple[str, str, list[dict]] | None:
     """Accept only an actual host question call with a bounded, explicit handle."""
