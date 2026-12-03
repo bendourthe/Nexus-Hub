@@ -1394,6 +1394,35 @@ CURSOR_PROFILE = Group(
     ),
 )
 
+# v4.15.21: real upgrades from published releases to this checkout, in a
+# sandboxed home (scripts/ci/upgrade_paths.py). Each pull request runs the
+# previous release on each OS with its native installer (ci.yml `upgrade-path`);
+# the nightly and release-preparation workflow (upgrade-paths.yml) runs the full
+# set, one starting release per job through NEXUS_UPGRADE_SLOT, so a Windows job
+# carries two installer runs and stays inside the 60-minute job cap.
+UPGRADE_PATH_PR = Group(
+    name="upgrade-path-pr",
+    explicit_only=True,
+    commands=(
+        Command(
+            name="upgrade path from the previous release",
+            argv=[PY, "scripts/ci/upgrade_paths.py", "--run", "--set", "pr", "--report", "reports/upgrade-paths-pr.json"],
+            timeout=3300,
+        ),
+    ),
+)
+UPGRADE_PATHS_FULL = Group(
+    name="upgrade-paths-full",
+    explicit_only=True,
+    commands=(
+        Command(
+            name="upgrade path from one starting release of the full set",
+            argv=[PY, "scripts/ci/upgrade_paths.py", "--run", "--set", "full", "--report", "reports/upgrade-paths.json"],
+            timeout=3300,
+        ),
+    ),
+)
+
 MACOS_ATTRIBUTION = Group(
     name="macos-attribution",
     explicit_only=True,
@@ -1480,7 +1509,7 @@ PROFILES: dict[str, tuple[Group, ...]] = {
     ),
     # Only what differs by host. Deliberately small: a leg that runs everywhere
     # belongs in `full`, where it is paid for once.
-    "platform": (SHELL_LINT, POWERSHELL_PARSE, INTERPRETERS, WINDOWS_HOOKS, WINDOWS_HOOKS_REST, WINDOWS_INSTALLER, WINDOWS_VALIDATORS, WINDOWS_VALIDATORS_2, WINDOWS_VALIDATORS_3, WINDOWS_VALIDATORS_4, WINDOWS_VALIDATORS_5, WINDOWS_INSTALLER_CORE, BOOTSTRAP_SMOKE, REGISTRY_SMOKE, WORKSPACE_SMOKE, HOST_PLUGIN_LOAD, CURSOR_PROFILE, MACOS_ATTRIBUTION),
+    "platform": (SHELL_LINT, POWERSHELL_PARSE, INTERPRETERS, WINDOWS_HOOKS, WINDOWS_HOOKS_REST, WINDOWS_INSTALLER, WINDOWS_VALIDATORS, WINDOWS_VALIDATORS_2, WINDOWS_VALIDATORS_3, WINDOWS_VALIDATORS_4, WINDOWS_VALIDATORS_5, WINDOWS_INSTALLER_CORE, BOOTSTRAP_SMOKE, REGISTRY_SMOKE, WORKSPACE_SMOKE, HOST_PLUGIN_LOAD, CURSOR_PROFILE, MACOS_ATTRIBUTION, UPGRADE_PATH_PR, UPGRADE_PATHS_FULL),
     # Aggregation only. Reads what the other profiles wrote; never re-runs a
     # check, which is what makes it safe to call after a failure.
     "report": (),
