@@ -607,7 +607,9 @@ def cmd_upgrade(assume_yes: bool, to_ref: str | None = None, to_latest: bool = F
     `upgrade --yes` refuses to move such a lock, because no person confirmed
     it, while `--latest` or an answered prompt moves it. Before v4.15.17 every
     release install refused, and `--latest` locked it again, so each upgrade
-    needed the flag.
+    needed the flag. Since v4.15.18 an install with no lock marker also moves
+    to the release tag instead of re-downloading the unverified `main` branch;
+    `--ref <branch>` still installs a branch on request.
     """
     installed = read_installed_version()
     installed_label = installed or "unknown"
@@ -667,9 +669,11 @@ def cmd_upgrade(assume_yes: bool, to_ref: str | None = None, to_latest: bool = F
         print("\nUpgrade skipped.")
         return 0
 
-    # A pinned install moves to the newest RELEASE TAG, never to tip-of-branch,
-    # so the re-run stays on the verifiable artifact path.
-    return run_bootstrap(f"v{latest}" if pinned else None)
+    # Every install moves to the newest RELEASE TAG, never to tip-of-branch, so
+    # the re-run stays on the verifiable artifact path (published SHA256SUMS).
+    # An install without a lock marker used to re-download `main`, which has no
+    # published checksum, and never gained a marker, so it stayed unverified.
+    return run_bootstrap(f"v{latest}")
 
 
 def cmd_verify(argv: list[str]) -> int:

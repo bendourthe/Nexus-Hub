@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every upgrade downloads the verified release.** An install with no version lock (for example one first made from the one-line bootstrap's default) re-downloaded the `main` branch on every `nexus-hub upgrade`, with the warning `unverified 'main' tarball (no published checksum)`, and never gained a lock. Plain `nexus-hub upgrade` now moves every install to the newest release tag, whose download is checked against the published `SHA256SUMS`; `nexus-hub upgrade --ref <branch>` still installs a branch on request. The command already installed makes this choice, so an unlocked install takes `main` one last time on the upgrade to this release. Decision: [`2026-12-02-upgrade-offers-the-latest-release.md`](docs/decisions/implemented/policy/2026-12-02-upgrade-offers-the-latest-release.md).
+- **No overwrite question for files you never edited.** Each release that changed a managed script listed it under "Existing customizations detected" and asked `Overwrite these with the Nexus-Hub version? [y/N]`, although nobody had edited it. Both installers now read the previous `~/.nexus-hub/MANIFEST.sha256` first and refresh a file silently when it still equals the previous release's copy; the manifest itself always refreshes. A file you really edited is still kept and listed for the single confirmation. Decision: [`2026-12-02-refresh-unedited-managed-files-silently.md`](docs/decisions/implemented/tooling/2026-12-02-refresh-unedited-managed-files-silently.md).
+
 ## [4.15.17] - 2026-12-02
 
 ### Changed

@@ -134,7 +134,7 @@ The one-line install above follows the `main` branch, which has no publishable c
 | **Authority** | Verification proves the download is byte-for-byte what the release workflow published for that tag. It does not audit the catalog's content, grant any platform permission, or protect the host. Tags published before v4.7.0 carry no artifact set and fail closed. |
 | **Docs** | `docs/decisions/implemented/policy/2026-09-05-verifiable-pinnable-installs.md`, `docs/decisions/implemented/policy/2026-12-02-upgrade-offers-the-latest-release.md`; the bootstrap headers in `install.sh` and `install.ps1`. |
 
-Plain `nexus-hub upgrade` on a release install offers the newest release, downloaded and verified the same way. When you chose the version on purpose with `--ref`, the prompt says so before you answer, and `nexus-hub upgrade --yes` refuses to move it without a person confirming; use `nexus-hub upgrade --latest` to move it unattended.
+Plain `nexus-hub upgrade` offers the newest release, downloaded and verified the same way. This includes an install made from the `main` branch: since v4.15.18 the upgrade moves it to the release download, which has a published checksum, instead of downloading `main` again unverified. To install a branch on purpose, use `nexus-hub upgrade --ref <branch>`. When you chose the version on purpose with `--ref`, the prompt says so before you answer, and `nexus-hub upgrade --yes` refuses to move it without a person confirming; use `nexus-hub upgrade --latest` to move it unattended.
 
 ### Verifying your install
 

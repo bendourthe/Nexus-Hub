@@ -615,6 +615,39 @@ function Get-FileSha256 {
     }
 }
 
+# Fingerprints of the files the previous install shipped (v4.15.18), read from
+# ~/.nexus-hub/MANIFEST.sha256 before this run replaces it. A managed file that
+# still equals the previous release's copy was never edited by the user, so
+# refreshing it needs no confirmation; only a real edit is a conflict. Lockstep
+# with load_previous_manifest / is_previously_shipped in installer.sh.
+$script:PreviousManifest = $null
+$script:PreviousManifestRoot = $null
+
+function Initialize-PreviousManifest {
+    param([string]$ManifestPath, [string]$RepoRoot)
+    $script:PreviousManifest = @{}
+    $script:PreviousManifestRoot = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd('\', '/')
+    if (-not (Test-Path -LiteralPath $ManifestPath)) { return }
+    foreach ($line in [System.IO.File]::ReadAllLines($ManifestPath)) {
+        if ($line -match '^([0-9a-fA-F]{64})  (.+)$') {
+            $script:PreviousManifest[$Matches[2]] = $Matches[1]
+        }
+    }
+}
+
+function Test-PreviouslyShipped {
+    param([string]$Source, [string]$DestinationHash)
+    if ($null -eq $script:PreviousManifest) { return $false }
+    $full = [System.IO.Path]::GetFullPath($Source)
+    $prefix = $script:PreviousManifestRoot + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $full.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    $rel = $full.Substring($prefix.Length).Replace('\', '/')
+    # The manifest is regenerated for every release and is never edited by hand.
+    if ($rel -eq 'MANIFEST.sha256') { return $true }
+    $shipped = $script:PreviousManifest[$rel]
+    return ($null -ne $shipped) -and ($shipped -eq $DestinationHash)
+}
+
 function Safe-Copy {
     param(
         [string]$Source,
@@ -636,10 +669,11 @@ function Safe-Copy {
             # Already current -- nothing to write.
             return
         }
-        if ($script:OverwriteMode -ne "ALL") {
+        if ($script:OverwriteMode -ne "ALL" -and -not (Test-PreviouslyShipped -Source $Source -DestinationHash $dstHash)) {
             # Interactive conflict: a managed file the user may have customized
             # differs from the catalog version. Keep it and defer to the single
-            # end-of-run confirmation in Resolve-Conflicts.
+            # end-of-run confirmation in Resolve-Conflicts. A file that still
+            # equals the previous release's copy is refreshed without asking.
             $script:ConflictSrcs += $Source
             $script:ConflictDsts += $Destination
             Write-Item -Message "Differs (kept; pending confirmation): $Destination" -Color "Yellow"
@@ -4619,6 +4653,8 @@ if ($script:AssumeYes) {
 else {
     $script:OverwriteMode = "CONFLICT"
 }
+# Read before this run replaces it; see Test-PreviouslyShipped.
+Initialize-PreviousManifest -ManifestPath (Join-Path $env:USERPROFILE ".nexus-hub\MANIFEST.sha256") -RepoRoot ([string]$repoRoot)
 
 function New-LegacyReportDir {
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) ("nexus-legacy-" + [System.Guid]::NewGuid().ToString('N'))
