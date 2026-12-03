@@ -6688,17 +6688,27 @@ class GapItem:
     def sensitive(self) -> bool:
         """Security or high-severity: migrates only when the approval names it individually.
 
-        Leans to True: a heading or enclosing subsection naming security, a
-        `**Security**` field, or a `**Severity**` of high or critical.
+        Leans to True: a legacy title tagged P0 or P1, a heading or enclosing
+        subsection naming security, a `**Security**` field, or a `**Severity**`
+        of high or critical.
         """
-        return bool(
-            (legacy_title(self.title) is not None and (legacy_title(self.title)['priority'] in {'0', '1'}
-             or re.search(r'\.P[01]\.', legacy_title(self.title)['raw'])))
-            or _SEVERITY_RE.search(self.body)
-            or _SECURITY_FIELD_RE.search(self.body)
-            or _SECURITY_WORD_RE.search(self.title)
-            or _SECURITY_WORD_RE.search(self.subsection)
-        )
+        return bool(self.sensitivity_reasons())
+
+    def sensitivity_reasons(self) -> list[str]:
+        """Each reason this item reads as security or high-severity, in plain words."""
+        reasons: list[str] = []
+        legacy = legacy_title(self.title)
+        if legacy is not None and (legacy['priority'] in {'0', '1'} or re.search(r'\.P[01]\.', legacy['raw'])):
+            reasons.append("legacy priority P0 or P1 in its title")
+        if _SECURITY_WORD_RE.search(self.title):
+            reasons.append("its title names security")
+        if _SECURITY_WORD_RE.search(self.subsection):
+            reasons.append("its section names security")
+        if _SECURITY_FIELD_RE.search(self.body):
+            reasons.append("it has a Security field")
+        if _SEVERITY_RE.search(self.body):
+            reasons.append("its Severity is high or critical")
+        return reasons
 
 
 @dataclass
@@ -12846,6 +12856,159 @@ def cmd_record_add_plan_class(ck: ModuleType, args: argparse.Namespace) -> int:
         print("classes written but the record does not verify", file=sys.stderr)
         return ck._blocked("record-tampered")
     print(f"ADDED {', '.join(names)} plan {ctx.version}")
+    return 0
+
+
+# --------------------------------------------------------------------------- name sensitive gaps
+#
+# `carry-gaps` is added with no `named` list, so a security or high-severity gap still
+# moves only when the owner names it. `record render --action name-gaps` and
+# `record name-gaps` are that naming round for a one-plan run: the page lists each id,
+# its title and why it reads as sensitive; consuming it adds exactly those ids to the
+# existing class's `named` list and appends the round to `named_rounds`. Nothing else
+# in the record changes (completion contract, "Naming sensitive gaps").
+
+PLAN_NAME_GAPS_ACTION = "name-gaps"
+NAME_GAPS_CAP = 200
+
+
+def _name_gap_ids(ck: ModuleType, args: argparse.Namespace) -> list[str]:
+    """The requested ids as `vX.Y#ID`, sorted; malformed or repeated ids are refused before any round opens."""
+    raw = list(getattr(args, "named_gaps", None) or [])
+    if not raw:
+        raise ck.Malformed("--name-gap is required: a gap id such as v2.17#DF-151")
+    if len(raw) > NAME_GAPS_CAP:
+        raise ck.Malformed(f"name at most {NAME_GAPS_CAP} gaps in one round")
+    ids = []
+    for value in raw:
+        pid = normalize_gap_id(str(value))
+        if pid is None:
+            raise ck.Malformed(f"--name-gap {value!r} is not a gap id such as v2.17#DF-151")
+        ids.append(pid)
+    if len(set(ids)) != len(ids):
+        raise ck.Malformed("name each gap once")
+    return sorted(ids)
+
+
+def _carry_entry(record: dict) -> dict | None:
+    """The record's single `carry-gaps` class entry (the one `minor_close.py carry` reads)."""
+    return next((c for c in (record.get("approvals") or {}).get("classes") or []
+                 if isinstance(c, dict) and c.get("class") == "carry-gaps"), None)
+
+
+def _carry_named(entry: dict) -> list[str]:
+    return sorted({pid for pid in (normalize_gap_id(str(i)) for i in entry.get("named") or []) if pid})
+
+
+def _carry_candidates(ck: ModuleType, ctx, record: dict) -> dict[str, list[GapItem]]:
+    """Open items `minor_close.py carry` would move, keyed by `vX.Y#ID`.
+
+    Mirrors the carry selection: the plan's own minor ledger, open items, all
+    sections when this is the minor's last plan, otherwise only the plan's section.
+    """
+    repo = (record.get("approvals") or {}).get("repo") or ctx.default_repo
+    state = last_plan_status(ck, ctx, ctx.version, repo)
+    if state == "cannot-verify":
+        raise PlanRepairRefusal("last-plan-unverified")
+    ledgers, unreadable = load_ledgers(ctx.root)
+    if unreadable:
+        raise PlanRepairRefusal("ledger-unreadable")
+    minor = minor_of(ctx.version)
+    own = [l for l in ledgers if l.minor == minor and l.layout == "active"]
+    if len(own) != 1 or own[0].problems:
+        raise PlanRepairRefusal("source-ledger-unusable")
+    token = "v{}.{}".format(*minor)
+    found: dict[str, list[GapItem]] = {}
+    for item in own[0].items:
+        if item.state == "open" and (state == "met" or section_version(item.section) == ctx.version):
+            found.setdefault(f"{token}#{item.gid}", []).append(item)
+    return found
+
+
+def name_gaps_page(ck: ModuleType, ctx, record: dict, ids: list[str]) -> dict:
+    """The canonical page that names sensitive gaps under the record's existing `carry-gaps` class."""
+    entry = _carry_entry(record)
+    if entry is None:
+        raise ck.Malformed("the run record does not carry carry-gaps: add it first with record add-class --class carry-gaps")
+    candidates = _carry_candidates(ck, ctx, record)
+    missing = [pid for pid in ids if pid not in candidates]
+    if missing:
+        raise ck.Malformed("not an open gap this plan would carry: " + ", ".join(missing))
+    plain = [pid for pid in ids if not any(item.sensitive() for item in candidates[pid])]
+    if plain:
+        raise ck.Malformed("not a security or high-severity gap, so it needs no naming: " + ", ".join(plain))
+    gaps = []
+    for pid in ids:
+        items = candidates[pid]
+        reasons = sorted({reason for item in items for reason in item.sensitivity_reasons()})
+        gaps.append({"id": pid, "title": _cap_text(items[0].title, 200),
+                     "section": _cap_text(items[0].section, 120), "reasons": reasons})
+    return {
+        "action": PLAN_NAME_GAPS_ACTION,
+        "scope": {"kind": "plan", "version": ctx.version, "plan": ctx.rel},
+        "record_nonce": str(record.get("nonce", "")),
+        "record_sha256": _record_state_sha256(record),
+        "gaps": gaps,
+        "already_named": _carry_named(entry),
+    }
+
+
+def name_gaps_render_page(ck: ModuleType, ctx, args: argparse.Namespace) -> tuple[dict, None] | int:
+    """The bound page for one `record render --action name-gaps` of a one-plan run."""
+    ids = _name_gap_ids(ck, args)
+    try:
+        record = _plan_class_record(ck, ctx, args.session)
+        entry = _carry_entry(record)
+        if entry is not None and set(ids) <= set(_carry_named(entry)):
+            raise ck.Malformed("every requested gap is already named: " + ", ".join(ids))
+        return name_gaps_page(ck, ctx, record, ids), None
+    except PlanRepairRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+
+
+def cmd_record_name_gaps(ck: ModuleType, args: argparse.Namespace) -> int:
+    """Consume one genuine decision; add exactly the displayed ids to `carry-gaps` `named`."""
+    ctx = ck.Context(args.plan, ck.Budget(ck.BUDGET_SECONDS))
+    ids = _name_gap_ids(ck, args)
+    try:
+        record = _plan_class_record(ck, ctx, args.session)
+        entry = _carry_entry(record)
+        if entry is not None and set(ids) <= set(_carry_named(entry)):
+            print(f"ALREADY NAMED {', '.join(ids)} plan {ctx.version}")
+            return 0
+        page = name_gaps_page(ck, ctx, record, ids)
+    except PlanRepairRefusal as refusal:
+        return ck._refused(refusal.reason)
+    except PlanRecordTampered:
+        return ck._blocked("record-tampered")
+    consumed = ck._consume(ctx, PLAN_NAME_GAPS_ACTION, page, args.session, args.text, record["session_id"])
+    if isinstance(consumed, int):
+        return consumed
+    pending, _session = consumed
+    entry = _carry_entry(record)
+    entry["named"] = sorted({*_carry_named(entry), *ids})
+    entry.setdefault("named_rounds", []).append({
+        "at": ck._now(),
+        "ids": ids,
+        "page": page,
+        "page_sha256": hashlib.sha256(approval_binding.canonical(page)).hexdigest(),
+        "round_nonce": pending["nonce"],
+        "rendered_at": pending["rendered_at"],
+        "authorization_context": pending.get("capture"),
+        "text": approval_binding.pasted(pending),
+    })
+    approval_binding.retain_transcript_decision(record, pending)
+    record["approvals_hmac"] = ck._sign(
+        record, ck._secret(create=False) or b"",
+        minor_protocol=ck.MINOR_AMENDMENT_PROTOCOL, execution_protocol=ck.MINOR_EXECUTION_PROTOCOL)
+    ck._write_record(ctx.record_path(), record)
+    state = ck.load_record(ctx, args.session)
+    if state.record is None or state.forced == ck.TAMPERED:
+        print("named gaps written but the record does not verify", file=sys.stderr)
+        return ck._blocked("record-tampered")
+    print(f"NAMED {', '.join(ids)} plan {ctx.version}")
     return 0
 
 

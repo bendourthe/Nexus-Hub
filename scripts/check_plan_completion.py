@@ -575,6 +575,7 @@ CHECKPOINT_PROTOCOL = 1
 PLAN_AMENDMENT_PROTOCOL = 1
 PLAN_REPAIR_ACTIONS = ("amend-plan", "resolve-legacy-blocker")
 PLAN_CLASS_ACTION = "add-plan-class"
+PLAN_NAME_GAPS_ACTION = "name-gaps"
 REBIND_PROTOCOL = 1
 PLAN_REBIND_ACTION = "rebind"
 AUTHORITY_BRIDGE_PROTOCOL = 1
@@ -3477,6 +3478,16 @@ def plan_owner_results(ctx: Context, record: dict, issued: list[dict]) -> list[d
                         and approval_binding.consumed_capture_valid(_runs_dir(), added.get('authorization_context'), pending['rendered_at'])):
                     evidence = entry
                     break
+        elif pending.get('action') == PLAN_NAME_GAPS_ACTION:
+            for entry in record.get('approvals', {}).get('classes', []):
+                rounds = entry.get('named_rounds') if isinstance(entry, dict) and entry.get('class') == 'carry-gaps' else None
+                for named in rounds if isinstance(rounds, list) else []:
+                    if (isinstance(named, dict) and named.get('page') == page and named.get('round_nonce') == pending.get('nonce')
+                            and approval_binding.consumed_capture_valid(_runs_dir(), named.get('authorization_context'), pending['rendered_at'])):
+                        evidence = named
+                        break
+                if evidence is not None:
+                    break
         elif pending.get('action') in {'answer', 'pause'}:
             for entry in record.get('approvals', {}).get('native_owner_results', []):
                 if (entry.get('page') != page or entry.get('round_nonce') != pending.get('nonce')
@@ -3766,6 +3777,10 @@ def cmd_record_render(args: argparse.Namespace) -> int:
         raise Malformed("--evidence requires --action resolve-legacy-blocker")
     if getattr(args, "conditional_outcome", None) and (args.action != "answer" or not _scoped(args) or not args.member):
         raise Malformed("--conditional-outcome requires a minor-member answer")
+    if (args.action == PLAN_NAME_GAPS_ACTION) != bool(getattr(args, "named_gaps", None)):
+        raise Malformed("--action name-gaps needs --name-gap, and --name-gap needs --action name-gaps")
+    if args.action == PLAN_NAME_GAPS_ACTION and _scoped(args):
+        raise Malformed("--action name-gaps applies to one plan, not --minor")
     if _scoped(args):
         _single_class(args)
         return _minor_module().cmd_record_render(sys.modules[__name__], args)
@@ -3825,6 +3840,11 @@ def cmd_record_render(args: argparse.Namespace) -> int:
         page, display = found
     elif args.action == PLAN_CLASS_ACTION:
         found = _minor_module().plan_class_render_page(sys.modules[__name__], ctx, args)
+        if isinstance(found, int):
+            return found
+        page, display = found
+    elif args.action == PLAN_NAME_GAPS_ACTION:
+        found = _minor_module().name_gaps_render_page(sys.modules[__name__], ctx, args)
         if isinstance(found, int):
             return found
         page, display = found
@@ -4724,6 +4744,7 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--scope", dest="checkpoint_scope", help="with reconcile-member-checkpoint: exact prospective T020 write_paths JSON")
     render.add_argument("--head", help="with reconcile-member-checkpoint: exact current worker HEAD")
     render.add_argument("--gap", help="with defer-t027-unmeasured: the exact new DF gap id")
+    render.add_argument("--name-gap", dest="named_gaps", action="append", help="with name-gaps: a security or high-severity gap id such as v2.17#DF-151 (repeatable)")
     render.add_argument("--authority", help="with supplement-v415-authority: one fixed-kind exact payload JSON file")
     render.add_argument("--json", action="store_true", help="print the canonical page data")
     render.add_argument('--question', action='store_true', help='print the short-reply question (the default; accepted for compatibility)')
@@ -4805,6 +4826,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_class.add_argument("--class", dest="added_class", action="append", required=True, help="the class to add: archive-member for a minor; carry-gaps, archive-minor, minor-close-pr (repeatable) for a plan")
     add_class.add_argument("--text", help="when given, must equal the pasted line")
     add_class.set_defaults(func=cmd_record_add_class)
+    name_gaps = record.add_parser(
+        "name-gaps", help="name security or high-severity gaps under a one-plan run's existing carry-gaps approval, from a genuine decision"
+    )
+    name_gaps.add_argument("plan")
+    name_gaps.add_argument("--session", required=True)
+    name_gaps.add_argument("--name-gap", dest="named_gaps", action="append", required=True, help="a gap id such as v2.17#DF-151 (repeatable)")
+    name_gaps.add_argument("--text", help="when given, must equal the captured decision")
+    name_gaps.set_defaults(func=lambda args: _minor_module().cmd_record_name_gaps(sys.modules[__name__], args))
     checkpoint = record.add_parser("reconcile-member-checkpoint", help="accept only the declared member contribution and prospective T020 file")
     checkpoint.add_argument("--minor", required=True)
     checkpoint.add_argument("--repo", default=".")
