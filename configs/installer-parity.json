@@ -50,6 +50,7 @@
     {"posix": ["write_legacy_report"], "windows": ["New-LegacyReportDir", "Write-LegacyReport"], "reason": "Combined legacy-instruction report; bash creates its summary directory inline with mktemp -d."},
     {"posix": ["write_checklist_row"], "windows": ["Write-ChecklistRow"], "reason": "Checklist row renderer."},
     {"posix": ["safe_copy"], "windows": ["Safe-Copy", "Get-FileSha256"], "reason": "Managed single-file copy with content equality detection; PowerShell factors hashing into a helper."},
+    {"posix": ["load_previous_manifest", "is_previously_shipped", "file_sha256"], "windows": ["Initialize-PreviousManifest", "Test-PreviouslyShipped"], "reason": "Previous-release fingerprint lookup that lets an unedited managed file refresh without a conflict; PowerShell reuses Get-FileSha256 for hashing."},
     {"posix": ["safe_folder_copy"], "windows": ["Safe-Folder-Copy"], "reason": "Managed recursive folder copy."},
     {"posix": ["flatten_skills_into"], "windows": ["Flatten-SkillsInto"], "reason": "Flat skill delivery."},
     {"posix": ["resolve_conflicts"], "windows": ["Resolve-Conflicts"], "reason": "Deferred overwrite conflict resolution."},
