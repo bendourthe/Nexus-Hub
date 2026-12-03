@@ -25,6 +25,8 @@ The `amend-plan` page shows what the tool derived, in this order: what the appro
 
 The `add-plan-class` page lists each closing class to add (`carry-gaps`, `archive-minor`, `minor-close-pr`) with one plain sentence, the classes the run already holds, what approving records, and what approving does not grant (no release, push, merge, spend, CI or security change, deferred gap, plan edit or cleared blocker). It refuses to render unless every listed class is one of the three, none is already held, and the record digest is present.
 
+The `name-gaps` page lists each security or high-severity gap to name for carrying, with its id, title and the reason it reads as sensitive (legacy P0 or P1 tag, security in its title or section, a Security field, or Severity high or critical), the ids the run already named, what approving records, and what approving does not grant (no fix, close or hiding of a gap, no other gap or approval, no release, push, merge, spend or skipped check). It refuses to render without at least one gap, a reason for each, unique ids, and the record digest.
+
 ## The summary file
 
 `record render --summary <file>` passes what only the agent knows, as display data that never binds the approval:

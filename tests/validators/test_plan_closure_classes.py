@@ -22,7 +22,8 @@ from .test_check_plan_completion import (  # noqa: F401  (autouse fixture)
     _resign,
 )
 from .test_plan_amendment import _amend, _edit, _reason, _two_amendments
-from .test_plan_carry_and_archive import GAPS, _close, _read
+from .test_gap_migration_and_archive import BG2, WN3
+from .test_plan_carry_and_archive import CARRY, GAPS, _close, _read
 from .test_plan_carry_and_archive import _build as _build_gaps
 
 CLOSURE = ("carry-gaps", "archive-minor", "minor-close-pr")
@@ -281,3 +282,135 @@ def test_milestone_shaped_run_follows_the_handoff_commands(tmp_path):
         "push-merge", "release", "refactor-moves", "release-notes", "repush", *CLOSURE]
     assert after["plan_amendments"] == before["plan_amendments"]
     assert fx.run("record", "add-class", PLAN_REL, "--session", SESSION, *_flags()).stdout.startswith("ALREADY ADDED")
+
+
+# --------------------------------------------------------------------------- name sensitive gaps
+#
+# `carry-gaps` is added with no `named` list, so a security or high-severity gap moves
+# only when the owner names it. `record render --action name-gaps` / `record name-gaps`
+# is that naming round for a one-plan run (v4.15.19).
+
+P1_ITEM = (
+    "#### WN-5 - 1.P1.A -- Desktop smoke not executed on this host (WN, P1)\n\n"
+    "- **Source phase**: Phase 3\n- **Reason**: no display\n- **Suggested next step**: run it on a desktop\n\n"
+)
+SENSITIVE = ("v0.2#BG-2", "v0.2#WN-5")
+
+
+def _gaps_run(tmp_path, *classes):
+    return _build_gaps(tmp_path, *classes, items=BG2 + WN3 + P1_ITEM, wn=2, bg=1)
+
+
+def _name_flags(ids) -> list[str]:
+    return [part for pid in ids for part in ("--name-gap", pid)]
+
+
+def _render_names(fx: Fixture, ids=SENSITIVE, *extra: str, session: str = SESSION):
+    return fx.run("record", "render", PLAN_REL, "--session", session, "--action", "name-gaps", *_name_flags(ids), *extra)
+
+
+def _name(fx: Fixture, ids=SENSITIVE, text: str | None = None):
+    args = ["record", "name-gaps", PLAN_REL, "--session", SESSION, *_name_flags(ids)]
+    return fx.run(*args, *(["--text", text] if text is not None else []))
+
+
+def _paste_and_name(fx: Fixture, ids=SENSITIVE):
+    line = fx.paste(SESSION, "--action", "name-gaps", *_name_flags(ids))
+    return line, _name(fx, ids, text=line)
+
+
+def _carry_entry(fx: Fixture) -> dict:
+    return next(c for c in _record(fx)["approvals"]["classes"] if c["class"] == "carry-gaps")
+
+
+def test_naming_lets_carry_move_exactly_the_named_sensitive_gaps(tmp_path):
+    fx = _gaps_run(tmp_path, CARRY)
+    refused = _close(fx, "carry", "--plan", PLAN_REL, "--session", SESSION, "--dry-run")
+    assert refused.stdout.splitlines()[0] == "REFUSED: security-not-named (v0.2#BG-2, v0.2#WN-5)"
+    page = _render_names(fx, SENSITIVE, "--page")
+    assert page.returncode == 0, page.stdout + page.stderr
+    for text in ("Gaps to name (2)", "Security token is logged at debug level", "its title names security",
+                 "Desktop smoke not executed", "legacy priority P0 or P1 in its title",
+                 "What approving does not grant",
+                 "Approve naming the displayed gaps for carrying in /implement v0.2.0 (approval "):
+        assert text in page.stdout, text
+    before = _record(fx)
+    line, named = _paste_and_name(fx)
+    assert named.returncode == 0, named.stdout + named.stderr
+    assert named.stdout.splitlines() == ["NAMED v0.2#BG-2, v0.2#WN-5 plan v0.2.0"]
+    after = _record(fx)
+    entry = _carry_entry(fx)
+    assert entry["named"] == list(SENSITIVE)
+    assert entry["named_rounds"][0]["ids"] == list(SENSITIVE) and entry["named_rounds"][0]["text"] == line
+    assert entry["named_rounds"][0]["authorization_context"]["origin"]
+    # Nothing else in the record changes.
+    assert [c["class"] for c in after["approvals"]["classes"]] == [c["class"] for c in before["approvals"]["classes"]]
+    kept = lambda r: {k: v for k, v in r.items() if k not in {"approvals", "approvals_hmac"}}  # noqa: E731
+    assert kept(after) == kept(before)
+    assert not fx.check().stdout.startswith("BLOCKED: record-tampered")
+    dry = _close(fx, "carry", "--plan", PLAN_REL, "--session", SESSION, "--dry-run")
+    assert dry.returncode == 0, dry.stdout + dry.stderr
+    assert any(text.startswith("WOULD ") and "v0.2.0#BG-2" in text for text in dry.stdout.splitlines())
+    assert any(text.startswith("WOULD ") and "v0.2.0#WN-5" in text for text in dry.stdout.splitlines())
+    again = _name(fx, text=line)
+    assert again.returncode == 0 and again.stdout.splitlines() == ["ALREADY NAMED v0.2#BG-2, v0.2#WN-5 plan v0.2.0"]
+
+
+def test_naming_needs_the_carry_gaps_approval_first(tmp_path):
+    fx = _gaps_run(tmp_path)
+    refused = _render_names(fx)
+    assert refused.returncode == 2 and "carry-gaps" in refused.stderr
+    assert "carry-gaps" not in [c["class"] for c in _record(fx)["approvals"]["classes"]]
+
+
+@pytest.mark.parametrize("bad,why", [
+    (("v0.2#WN-3",), "needs no naming"),       # open, but not sensitive
+    (("v0.2#BG-9",), "not an open gap"),       # no such open item
+    (("v0.3#BG-2",), "not an open gap"),       # another minor's id
+    (("WN-5",), "not a gap id"),               # no minor token
+])
+def test_naming_refuses_ids_that_carry_would_not_need_or_cannot_find(tmp_path, bad, why):
+    fx = _gaps_run(tmp_path, CARRY)
+    refused = _render_names(fx, bad)
+    assert refused.returncode == 2 and why in refused.stderr, refused.stderr
+    assert "named" not in _carry_entry(fx)
+
+
+def test_naming_refuses_repeats_and_flag_misuse(tmp_path):
+    fx = _gaps_run(tmp_path, CARRY)
+    twice = _render_names(fx, ("v0.2#BG-2", "v0.2#BG-2"))
+    assert twice.returncode == 2 and "once" in twice.stderr
+    bare = fx.run("record", "render", PLAN_REL, "--session", SESSION, "--action", "name-gaps")
+    assert bare.returncode == 2 and "--name-gap" in bare.stderr
+    stray = fx.run("record", "render", PLAN_REL, "--session", SESSION, "--action", "pause", "--name-gap", "v0.2#BG-2")
+    assert stray.returncode == 2 and "--action name-gaps" in stray.stderr
+    minor = fx.run("record", "render", "--minor", "v0.2", "--session", SESSION, "--action", "name-gaps",
+                   "--name-gap", "v0.2#BG-2")
+    assert minor.returncode == 2
+
+
+def test_naming_needs_a_genuine_capture_and_the_exact_approved_set(tmp_path):
+    fx = _gaps_run(tmp_path, CARRY)
+    fx.capture(SESSION, f"/implement {PLAN_REL}", at=0.0)
+    line = fx.render(SESSION, "--action", "name-gaps", *_name_flags(SENSITIVE))
+    before = fx.record_path().read_bytes()
+    uncaptured = _name(fx, text=line)  # the agent pastes the line itself: never captured
+    assert uncaptured.returncode == 3 and _reason(uncaptured) == "approval-not-captured"
+    assert fx.record_path().read_bytes() == before
+    one = fx.paste(SESSION, "--action", "name-gaps", *_name_flags(("v0.2#BG-2",)))
+    wider = _name(fx, SENSITIVE, text=one)  # approved one id, asked for two
+    assert wider.returncode == 3 and _reason(wider) == "page-changed"
+    assert "named" not in _carry_entry(fx)
+
+
+def test_a_used_naming_line_cannot_be_replayed(tmp_path):
+    fx = _gaps_run(tmp_path, CARRY)
+    line, first = _paste_and_name(fx, ("v0.2#BG-2",))
+    assert first.returncode == 0, first.stdout + first.stderr
+    replay = _name(fx, ("v0.2#WN-5",), text=line)
+    assert replay.returncode == 3 and _reason(replay) in {"code-used", "not-rendered", "page-changed"}
+    assert _carry_entry(fx)["named"] == ["v0.2#BG-2"]
+    _line, second = _paste_and_name(fx, ("v0.2#WN-5",))
+    assert second.returncode == 0, second.stdout + second.stderr
+    entry = _carry_entry(fx)
+    assert entry["named"] == list(SENSITIVE) and len(entry["named_rounds"]) == 2
