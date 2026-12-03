@@ -229,6 +229,33 @@ WORKFLOWS = Group(
     ),
 )
 
+# v4.15.21: every README and guide claim carries a promise marker matched to a
+# registry entry whose check CI collects on each operating system it names.
+# Unscoped on purpose: a README, guide, test or workflow edit can each break the
+# pairing, and the guard reads them all in about a second.
+PROMISES = Group(
+    name="promises",
+    commands=(_py("check_promise_registry", timeout=120),),
+)
+
+# CI's `report` job selects this after downloading every profile's reports: it
+# records each promise's last outcome in reports/promise-results.json, which the
+# aggregate artifact carries. Explicit-only because it reads CI artifacts.
+PROMISE_RESULTS = Group(
+    name="promise-results",
+    explicit_only=True,
+    commands=(
+        _py(
+            "check_promise_registry",
+            "--results",
+            "reports/inputs",
+            "--results-out",
+            "reports/promise-results.json",
+            timeout=120,
+        ),
+    ),
+)
+
 CLAUDE_PLUGIN = Group(
     name="claude-plugin",
     commands=(
@@ -1413,6 +1440,7 @@ PROFILES: dict[str, tuple[Group, ...]] = {
             commands=(_py("check_registry_entries", "--check", "--strict", timeout=300),),
         ),
         WORKFLOWS,
+        PROMISES,
         VERSION,
     ),
     # Everything provable on this host.
@@ -1426,6 +1454,7 @@ PROFILES: dict[str, tuple[Group, ...]] = {
         CATALOG,
         SECURITY,
         WORKFLOWS,
+        PROMISES,
         CLAUDE_PLUGIN,
         PLATFORM_CONTRACTS,
         DOCS,
@@ -1447,6 +1476,7 @@ PROFILES: dict[str, tuple[Group, ...]] = {
         GUIDE_BROWSER_ENGINE,
         GUIDE_BROWSER_GAME,
         GUIDE_BROWSER_REST,
+        PROMISE_RESULTS,
     ),
     # Only what differs by host. Deliberately small: a leg that runs everywhere
     # belongs in `full`, where it is paid for once.

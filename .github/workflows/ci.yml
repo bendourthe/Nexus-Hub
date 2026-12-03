@@ -177,7 +177,7 @@ jobs:
         # release being cut.
         run: |
           python scripts/ci/run.py --profile full \
-            --only catalog-parse,pre-commit,hygiene,legacy-fingerprints,interpreters,catalog,security,workflows,claude-plugin,platform-contracts,docs,version \
+            --only catalog-parse,pre-commit,hygiene,legacy-fingerprints,interpreters,catalog,security,workflows,promises,claude-plugin,platform-contracts,docs,version \
             --reports-dir reports
 
       - name: Publish the run summary
@@ -1196,6 +1196,14 @@ jobs:
             --expect-artifact ci-workspace-smoke-reports-macos-latest=$RESULT_INSTALLER_SMOKE \
             --expect-artifact ci-workspace-smoke-reports-windows-latest=$RESULT_INSTALLER_SMOKE \
             --expect-artifact ci-host-plugin-reports=$RESULT_CLAUDE_PLUGIN_LOAD
+
+      - name: Record each promise's last outcome
+        # v4.15.21: maps every docs/policy/promise-registry.json check to the
+        # profile results downloaded above and writes promise-results.json into
+        # the aggregate artifact. Informational: the registry's structure is
+        # gated in `validate`; outcomes are never committed.
+        if: always()
+        run: python scripts/ci/run.py --profile full --only promise-results
 
       - name: Publish aggregate summary
         if: always()
