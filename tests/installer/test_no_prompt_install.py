@@ -38,6 +38,7 @@ tests drive the full installer, a path this suite has never verified on Windows.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -112,7 +113,10 @@ def _run_harness(driver: str, env: dict | None = None) -> subprocess.CompletedPr
     body = INSTALLER_SH.read_text(encoding="utf-8")
     funcs = "\n\n".join(
         _extract_bash_function(body, name)
-        for name in ("safe_copy", "safe_folder_copy", "resolve_conflicts", "should_install")
+        for name in (
+            "load_previous_manifest", "file_sha256", "is_previously_shipped",
+            "safe_copy", "safe_folder_copy", "resolve_conflicts", "should_install",
+        )
     )
     program = _HARNESS_PREAMBLE + "\n" + funcs + "\n\n" + driver
     run_env = {**os.environ, **(env or {})}
@@ -331,3 +335,92 @@ def test_missing_workspace_path_exits_nonzero() -> None:
     )
     assert proc.returncode == 2, (proc.stdout, proc.stderr)
     assert "Workspace path not found" in (proc.stdout + proc.stderr)
+
+
+# --- previous-release copies refresh without a prompt (v4.15.18) -------------
+#
+# Every release that changed a managed script used to list it under "Existing
+# customizations detected" although nobody had edited it. A destination that
+# still equals the copy the previous release shipped (its line in the old
+# ~/.nexus-hub/MANIFEST.sha256) now refreshes silently; a real edit still asks.
+# Each case runs through both installers' own helpers.
+
+POWERSHELL = shutil.which("powershell") or shutil.which("pwsh")
+
+# (case, destination file, destination bytes, expected conflicts, refreshed)
+_SHIPPED_CASES = [
+    ("previous-release-copy", "scripts/x.py", b"OLD\n", 0, True),
+    ("user-edit", "scripts/x.py", b"USER EDIT\n", 1, False),
+    ("manifest-itself", "MANIFEST.sha256", b"stale manifest\n", 0, True),
+]
+
+
+def _shipped_scenario(tmp_path: Path, rel: str, dst_bytes: bytes) -> tuple[Path, Path, Path, Path]:
+    root = tmp_path / "src"
+    src = root / rel
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_bytes(b"NEW\n")
+    manifest = tmp_path / "previous" / "MANIFEST.sha256"
+    manifest.parent.mkdir()
+    old_hash = hashlib.sha256(b"OLD\n").hexdigest()
+    manifest.write_bytes(f"{old_hash}  scripts/x.py\n".encode())
+    dst = tmp_path / "home" / Path(rel).name
+    dst.parent.mkdir()
+    dst.write_bytes(dst_bytes)
+    return root, src, dst, manifest
+
+
+@bash_functional
+@pytest.mark.parametrize("case,rel,dst_bytes,conflicts,refreshed", _SHIPPED_CASES)
+def test_bash_previous_release_copy_refreshes_without_prompt(
+    tmp_path: Path, case: str, rel: str, dst_bytes: bytes, conflicts: int, refreshed: bool
+) -> None:
+    root, src, dst, manifest = _shipped_scenario(tmp_path, rel, dst_bytes)
+    driver = f'''
+REPO_ROOT="{root.as_posix()}"
+load_previous_manifest "{manifest.as_posix()}"
+safe_copy "{src.as_posix()}" "{dst.as_posix()}" true "OK"
+echo "CONFLICTS=${{#CONFLICT_DSTS[@]}}"
+'''
+    proc = _run_harness(driver, env={"OVERWRITE_ALL": "false"})
+    assert proc.returncode == 0, (case, proc.stderr)
+    assert f"CONFLICTS={conflicts}" in proc.stdout, (case, proc.stdout)
+    assert (dst.read_bytes() == b"NEW\n") is refreshed, case
+
+
+def _extract_ps_function(body: str, name: str) -> str:
+    lines = body.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"function {name} {{"))
+    end = next(j for j in range(start + 1, len(lines)) if lines[j] == "}")
+    return "\n".join(lines[start : end + 1])
+
+
+@pytest.mark.skipif(not POWERSHELL, reason="PowerShell not available")
+@pytest.mark.parametrize("case,rel,dst_bytes,conflicts,refreshed", _SHIPPED_CASES)
+def test_powershell_previous_release_copy_refreshes_without_prompt(
+    tmp_path: Path, case: str, rel: str, dst_bytes: bytes, conflicts: int, refreshed: bool
+) -> None:
+    root, src, dst, manifest = _shipped_scenario(tmp_path, rel, dst_bytes)
+    body = INSTALLER_PS1.read_text(encoding="utf-8-sig")
+    funcs = "\n\n".join(
+        _extract_ps_function(body, name)
+        for name in ("Get-FileSha256", "Initialize-PreviousManifest", "Test-PreviouslyShipped", "Safe-Copy")
+    )
+    script = tmp_path / "driver.ps1"
+    script.write_text(
+        "$ErrorActionPreference = 'Stop'\n"
+        "function Write-Item { param([string]$Message, [string]$Color) Write-Output \"ITEM: $Message\" }\n"
+        "$script:ConflictSrcs = @(); $script:ConflictDsts = @(); $script:OverwriteMode = 'CONFLICT'\n"
+        f"{funcs}\n"
+        f"Initialize-PreviousManifest -ManifestPath '{manifest}' -RepoRoot '{root}'\n"
+        f"Safe-Copy -Source '{src}' -Destination '{dst}' -Confirm:$true\n"
+        "Write-Output \"CONFLICTS=$($script:ConflictDsts.Count)\"\n",
+        encoding="utf-8-sig",
+    )
+    proc = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        stdin=subprocess.DEVNULL, **_RUN_KW,
+    )
+    assert proc.returncode == 0, (case, proc.stdout, proc.stderr)
+    assert f"CONFLICTS={conflicts}" in proc.stdout, (case, proc.stdout)
+    assert (dst.read_bytes() == b"NEW\n") is refreshed, case

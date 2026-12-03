@@ -7,7 +7,7 @@ set -e
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-NEXUS_HUB_VERSION="4.15.17"
+NEXUS_HUB_VERSION="4.15.18"
 
 # --- Window Title ---
 printf '\033]0;Nexus-Hub Installer\007'
@@ -293,8 +293,59 @@ PYEOF
 #   - destination identical to src  -> nothing to do (idempotent, silent)
 #   - destination differs:
 #       OVERWRITE_ALL=true (refresh)  -> overwrite now
+#       equals the previous release's shipped copy -> overwrite now (v4.15.18)
 #       OVERWRITE_ALL=false (interactive) -> record conflict + KEEP; the single
 #         end-of-run resolve_conflicts() prompt decides whether to overwrite.
+
+# Fingerprints of the files the previous install shipped (v4.15.18), read from
+# ~/.nexus-hub/MANIFEST.sha256 before this run replaces it. A managed file that
+# still equals the previous release's copy was never edited by the user, so
+# refreshing it needs no confirmation; only a real edit is a conflict. Lockstep
+# with Initialize-PreviousManifest / Test-PreviouslyShipped in installer.ps1.
+PREVIOUS_MANIFEST=""
+
+load_previous_manifest() {
+    local manifest_path="$1"
+    PREVIOUS_MANIFEST=""
+    if [ -f "$manifest_path" ]; then
+        PREVIOUS_MANIFEST="$(cat "$manifest_path")"
+    fi
+}
+
+file_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        return 1
+    fi
+}
+
+is_previously_shipped() {
+    local source="$1"
+    local destination="$2"
+    local root="${REPO_ROOT:-}"
+    root="${root%/}"
+    [ -n "$root" ] || return 1
+    case "$source" in
+        "$root"/*) ;;
+        *) return 1 ;;
+    esac
+    local rel="${source#"$root"/}"
+    # The manifest is regenerated for every release and is never edited by hand.
+    if [ "$rel" = "MANIFEST.sha256" ]; then
+        return 0
+    fi
+    [ -n "$PREVIOUS_MANIFEST" ] || return 1
+    local shipped
+    shipped="$(printf '%s\n' "$PREVIOUS_MANIFEST" | awk -v p="$rel" 'substr($0, 67) == p { print tolower(substr($0, 1, 64)); exit }')"
+    [ -n "$shipped" ] || return 1
+    local actual
+    actual="$(file_sha256 "$destination")" || return 1
+    [ "$actual" = "$shipped" ]
+}
+
 safe_copy() {
     local source="$1"
     local destination="$2"
@@ -315,7 +366,7 @@ safe_copy() {
             # Already current -- nothing to write.
             return
         fi
-        if [ "$OVERWRITE_ALL" != true ]; then
+        if [ "$OVERWRITE_ALL" != true ] && ! is_previously_shipped "$source" "$destination"; then
             # Interactive conflict: a managed file the user may have customized
             # differs from the catalog version. Keep it for now and defer to the
             # single end-of-run confirmation.
@@ -4842,6 +4893,8 @@ else
     ASSUME_YES=false
     OVERWRITE_ALL=false
 fi
+# Read before this run replaces it; see is_previously_shipped().
+load_previous_manifest "$HOME/.nexus-hub/MANIFEST.sha256"
 
 print_nexus_banner
 migrate_legacy_install

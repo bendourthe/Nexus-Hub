@@ -152,17 +152,20 @@ def test_ref_moves_to_the_named_tag_which_is_also_rollback(tmp_path: Path) -> No
     assert "NEXUS_HUB_REF=v4.6.0" in proc.stdout
 
 
-def test_unpinned_install_is_unchanged(tmp_path: Path) -> None:
+def test_unlocked_install_moves_to_the_verified_release_tag(tmp_path: Path) -> None:
+    # An install with no lock marker used to re-download `main`, which has no
+    # published checksum, and never gained a marker, so it stayed unverified.
     home = _home(tmp_path, "4.6.0", None)
     raw = _remote(tmp_path / "remote", "4.7.0")
-    proc = _run(
-        ["upgrade", "--yes"],
-        {
-            "NEXUS_HUB_HOME": str(home),
-            "NEXUS_HUB_RAW_BASE": raw,
-            "NEXUS_HUB_UPGRADE_DRY_RUN": "1",
-        },
-    )
+    proc = _run(["upgrade", "--yes"], _env(home, raw))
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
-    assert "NEXUS_HUB_REF=main" in proc.stdout
-    assert "pinned" not in proc.stdout.lower()
+    assert "NEXUS_HUB_REF=v4.7.0" in proc.stdout
+    assert "NEXUS_HUB_REF=main" not in proc.stdout
+    assert "locked" not in proc.stdout.lower()
+
+
+def test_ref_to_a_branch_still_installs_the_branch(tmp_path: Path) -> None:
+    home = _home(tmp_path, "4.7.0", None)
+    proc = _run(["upgrade", "--yes", "--ref", "develop"], _env(home))
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert "NEXUS_HUB_REF=develop" in proc.stdout
