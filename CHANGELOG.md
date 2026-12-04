@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.20] - 2026-12-04
+
 ### Changed
 
 - **Implementation reports put required actions first.** Compact and full reports keep the complete question, each choice on a separate row, and an explicit next owner. Run `nexus-hub progress --scope <version> --record <record> --watch --output <new-report.md>` from the repository and open the report in a Markdown preview for updates independent of the chat model. Press Ctrl+C to stop watching. Native chat delivery varies by host.
