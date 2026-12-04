@@ -1,0 +1,222 @@
+name: Vendor canary
+
+# v4.15.20 Phase 3. A DAILY qualification of the newest Codex and Claude Code
+# extension builds, plus a manual trigger. The Nexus-Hub Settings extension
+# changes vendor files only on builds named in its bundled
+# extensions/nexus-hub-settings/qualified-builds.json; this workflow proposes a
+# new entry and its adapter profile within a day of a vendor release, as a pull
+# request the maintainer reviews. Nothing it produces takes effect until that
+# pull request is merged and shipped in a release.
+#
+# Two jobs with split privileges, on purpose:
+#
+# - `qualify` reads vendor packages. It has no write permission, no secret, and
+#   a checkout that keeps no credential. It downloads only the few files the
+#   generator reads (HTTP range requests), derives a candidate, applies it to a
+#   copy with the extension's own compiled patch code, and uploads the result.
+#   Vendor code is parsed and syntax-checked there, never executed.
+# - `propose` can write. It never downloads, installs or runs vendor code: it
+#   reads the artifact, validates every candidate as data, edits two repository
+#   files, and opens one pull request per vendor, or one issue for a build that
+#   failed qualification. Everything the first job produced is untrusted input
+#   here: a branch name, a title and every line of a pull request or an issue
+#   are built by scripts/vendor_qualify.py from fields it has validated, and
+#   text from a report is shown only inside a code span.
+#
+# Both jobs check out `develop`, the integration branch, and the pull request
+# targets it: a scheduled run starts from the default branch (`main`), but a
+# qualification is version work, which never goes to `main` directly, and the
+# list a candidate is added to must be the newest one. The workflow file itself
+# is the copy on `main`; the script and the extension code are the ones on
+# `develop`.
+#
+# This workflow MUST NOT produce a required status check and MUST NOT feed the
+# `ci-required` aggregate. A `schedule` trigger never fires on a pull request,
+# and GitHub leaves a required check from an untriggered workflow Pending
+# forever. scripts/check_required_check_coverage.py asserts it stays out of
+# docs/policy/required-checks.json. A red run blocks no merge.
+on:
+  schedule:
+    - cron: '23 5 * * *'  # Daily at 05:23 UTC
+  workflow_dispatch:
+
+# Read-only by default; only the `propose` job states that it needs more.
+permissions:
+  contents: read
+
+# Concurrency is set per job, not for the workflow. A later run covers an
+# earlier `qualify`, which only reads, so it may cancel it. `propose` pushes a
+# branch and then opens a pull request; cancelling it between the two would
+# leave a branch without a pull request, so it is never cancelled and two of
+# them never run at once.
+jobs:
+  qualify:
+    name: qualify (reads vendor packages, cannot write)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: ${{ github.workflow }}-qualify-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: develop
+          persist-credentials: false
+
+      # No dependency cache: a cache is shared with the other workflows of this
+      # repository, and this job reads vendor packages. It neither restores
+      # nor saves one.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+
+      - name: Compile the extension's patch code
+        # --ignore-scripts: no dependency lifecycle script runs. The generator
+        # applies each candidate with this compiled code, so a candidate is
+        # tested by the same functions that would patch a user's build.
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --prefix extensions/nexus-hub-settings
+          npm run compile --prefix extensions/nexus-hub-settings
+
+      - name: Qualify the newest build of each vendor, registry and platform target
+        # Exit 2 (not qualified) and 3 (fetch-failed, after two retries) are
+        # results, recorded in the report for the next job; any other failure
+        # is a broken generator and fails this step.
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          set -uo pipefail
+          mkdir -p reports/vendor
+          broken=0
+          for vendor in codex claude; do
+            for source in marketplace open-vsx; do
+              for target in win32-x64 darwin-arm64 darwin-x64 linux-x64; do
+                python -B scripts/vendor_qualify.py --vendor "$vendor" --source "$source" --target "$target" --out reports/vendor
+                code=$?
+                if [ "$code" -ne 0 ] && [ "$code" -ne 2 ] && [ "$code" -ne 3 ]; then
+                  echo "::error::vendor_qualify.py failed with exit code $code for $vendor $source $target"
+                  broken=1
+                fi
+              done
+            done
+          done
+          exit "$broken"
+
+      - name: Upload the reports and candidates
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vendor-qualification
+          path: reports/vendor
+          retention-days: 14
+          if-no-files-found: error
+
+  propose:
+    name: propose (writes, runs no vendor code)
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    concurrency:
+      group: ${{ github.workflow }}-propose
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: develop
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+
+      - name: Download the reports and candidates
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vendor-qualification
+          path: reports/vendor
+
+      - name: Open one pull request per vendor, or one issue for a failed build
+        # No package install, no vendor file: only JSON written by the
+        # unprivileged job, validated field by field by `--apply` before any
+        # repository file changes. A candidate that `--apply` refuses is not
+        # used and turns this job red after the other candidates and vendors
+        # were handled. A fetch-failed report opens nothing. Python runs
+        # isolated (-I): no environment variable and no file of the working
+        # folder changes what it imports.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: develop
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          base="$(git rev-parse HEAD)"
+          refused=0
+          for vendor in codex claude; do
+            git checkout --quiet --force --detach "$base"
+            applied=()
+            for candidate in reports/vendor/"${vendor}"-*.json; do
+              case "$candidate" in *.report.json) continue ;; esac
+              [ -f "$candidate" ] || continue
+              if python -I scripts/vendor_qualify.py --apply "$candidate"; then
+                applied+=("$candidate")
+              else
+                echo "::error::A ${vendor} candidate file was refused by --apply and is not used."
+                refused=1
+              fi
+            done
+            if [ "${#applied[@]}" -gt 0 ] && ! git diff --quiet; then
+              # The version comes only from the candidates that passed --apply, validated again by the same code.
+              version="$(python -I scripts/vendor_qualify.py --applied-version "${applied[@]}")"
+              branch="qualify/${vendor}-${version}"
+              # A pull request for this branch in any state (open, merged or closed by the maintainer) means
+              # this build was proposed before. An existing branch is never pushed over.
+              proposed="$(gh pr list --head "$branch" --state all --json number --jq 'length')"
+              exists=0
+              if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then exists=1; fi
+              if [ "$proposed" != "0" ]; then
+                echo "A pull request for ${branch} already exists; nothing to do."
+              else
+                if [ "$exists" -eq 0 ]; then
+                  git checkout --quiet -b "$branch"
+                  git add extensions/nexus-hub-settings/src/vendorUiPatch.ts extensions/nexus-hub-settings/qualified-builds.json
+                  git commit --quiet -m "feat(settings): qualify ${vendor} ${version}"
+                  git push --quiet origin "$branch"
+                else
+                  # An earlier run pushed the branch and stopped before it opened the pull request.
+                  echo "The branch ${branch} exists without a pull request; opening the pull request for it."
+                fi
+                {
+                  echo "Proposed by the daily vendor canary. Each profile was derived from the vendor package, applied to a copy with the extension's compiled patch code, syntax-checked, and passed the recipe checks."
+                  echo
+                  echo "Review the profile constants and the list entries before merging. A merged qualification ships through a patch release (\`/update release\`). This pull request was opened with the workflow token, so its checks start when you close and reopen it or push to it."
+                  echo
+                  python -I scripts/vendor_qualify.py --applied-summary "${applied[@]}"
+                } > reports/vendor/body.md
+                gh pr create --base "$BASE_BRANCH" --head "$branch" --title "feat(settings): qualify ${vendor} ${version}" --body-file reports/vendor/body.md
+              fi
+            fi
+            # One issue per vendor names each build that failed and its anchor, also when another build of the
+            # vendor produced a pull request. A fetch-failed report opens nothing.
+            python -I scripts/vendor_qualify.py --failed-summary reports/vendor "$vendor" > reports/vendor/issue.md
+            if [ -s reports/vendor/issue.md ] && [ "$(tr -d '[:space:]' < reports/vendor/issue.md)" != "" ]; then
+              title="Vendor qualification failed: ${vendor}"
+              number="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
+              if [ -n "$number" ]; then
+                gh issue comment "$number" --body-file reports/vendor/issue.md
+              else
+                gh issue create --title "$title" --body-file reports/vendor/issue.md
+              fi
+            fi
+          done
+          exit "$refused"

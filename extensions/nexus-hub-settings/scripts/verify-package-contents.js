@@ -20,8 +20,13 @@ const STATIC_REQUIRED = [
   "media/claude-icon.svg",
   "media/codex-icon.svg",
   "media/icon.svg",
-  "fonts/nexus-hub-icons.woff2"
+  "fonts/nexus-hub-icons.woff2",
+  "qualified-builds.json",
+  "scripts/uninstall-restore.js"
 ];
+
+// The one developer-folder file that ships: the `vscode:uninstall` hook in package.json runs it from the installed copy.
+const SHIPPED_SCRIPTS = ["scripts/uninstall-restore.js"];
 
 const FORBIDDEN = [
   /^coverage\//,
@@ -66,6 +71,9 @@ function collectErrors(files, required) {
     }
   }
   for (const file of files) {
+    if (SHIPPED_SCRIPTS.includes(file)) {
+      continue;
+    }
     const hit = FORBIDDEN.find((pattern) => pattern.test(file));
     if (hit !== undefined) {
       errors.push(`forbidden file in package: ${file} (matched ${hit})`);
@@ -97,4 +105,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { STATIC_REQUIRED, FORBIDDEN, collectErrors, compiledModules };
+module.exports = { STATIC_REQUIRED, FORBIDDEN, SHIPPED_SCRIPTS, collectErrors, compiledModules };

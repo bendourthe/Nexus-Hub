@@ -43,10 +43,11 @@ Also use it on request: "summarize what you did", "explain this to me simply", "
 ### 1. Structure the response
 
 1. Put the outcome in the first sentence. What happened, or what the answer is, before how you got there.
-2. Use headings only when the response covers 3 or more distinct topics.
-3. Bullets carry enumerable facts (files, checks, options). Reasoning stays in prose, because a bulleted argument is harder to follow than a sentence.
-4. Bold exactly one thing: the action the user must take. If there is none, bold nothing.
-5. At most one icon per section, and only as a status marker. Never in a heading.
+2. Use real Markdown headings for separate sections such as Current activity, Next, and Action needed. In a longer update, put each choice or bullet on its own line. For an inline label, write `Status:`.
+3. Name who acts next before listing steps. Put only steps the user must perform under Action needed. State which work is active or why it is waiting. Say "No action needed" only when authorized work is underway or the agreed goals are complete. At verified closeout, report reached goals and check the queue for the next plan.
+4. Bullets carry enumerable facts (files, checks, options). Reasoning stays in prose, because a bulleted argument is harder to follow than a sentence.
+5. Bold exactly one thing: the action the user must take. If there is none, bold nothing.
+6. At most one icon per section, and only as a status marker. Never in a heading.
 
 ### 2. Keep the language plain
 

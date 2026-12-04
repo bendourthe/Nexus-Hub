@@ -76,12 +76,25 @@
         text("p", "New sessions use the global effort level. Changing it also updates supported connected sessions. Manual session choices stay until the next global change or Apply to all."),
         compatibility(),
         errors.length ? el("ul", { class: "connection-errors" }, errors.map(function (error) { return text("li", error); })) : null,
+        vendorState(),
         text("p", "Enabled guardrails apply on the next hook run, including full-access mode. Coverage requires platform hooks."),
         text("p", "Refresh rereads settings and retries synchronization after external changes."),
         refreshButton(),
       ]);
       node.addEventListener("toggle", function () { effortDetailsOpen = node.open; });
       return node;
+    }
+    // Builds waiting for a qualified adapter and files restored to the vendor's original are information, not problems:
+    // they are listed here and are not part of applicationIssues, so they raise no warning anywhere.
+    function vendorState() {
+      var state = model.uiEffort || {};
+      var lines = [];
+      // When the saved effort takes effect: a live change is stated only where a connected session read it back.
+      if (model.liveEffort && model.liveEffort.timing) { lines.push(model.liveEffort.timing); }
+      if (state.vendorChangesOff) { lines.push("Vendor changes are off in this editor. Run Nexus-Hub: Undo vendor changes to turn them back on."); }
+      (state.vendorChangesOff ? [] : state.pending || []).forEach(function (line) { lines.push(line); });
+      (state.notes || []).forEach(function (line) { lines.push(line); });
+      return lines.length ? el("ul", { class: "vendor-state" }, lines.map(function (line) { return text("li", line, "hint"); })) : null;
     }
     function effortSection(summary) {
       var c = control("effort");

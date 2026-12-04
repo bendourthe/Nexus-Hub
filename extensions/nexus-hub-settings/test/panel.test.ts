@@ -575,3 +575,45 @@ describe("approvals confirmation dialog", () => {
     expect(posted).toEqual([]);
   });
 });
+
+describe("vendor state in Details", () => {
+  const pending = "Codex: pending for 26.1201.5. Not active on this build: single-tab Refresh. No Codex file was changed.";
+  const restored = "Restored Codex 26.1201.5: package.json.";
+
+  it("lists pending builds and restored files as information, without making them problems", async () => {
+    const { effortApplicationIssues } = await import("../src/viewModel");
+    const { summarize } = await import("../src/statusBar");
+    const model = fresh({ uiEffort: { reloadRequired: false, errors: [], pending: [pending], notes: [restored] } });
+    model.applicationIssues = effortApplicationIssues(model);
+    panel.render(model);
+    const items = [...app.querySelectorAll(".settings-details .vendor-state li")].map((item) => item.textContent);
+    expect(items).toEqual([pending, restored]);
+    expect(app.querySelector(".connection-errors")).toBeNull();
+    // Neither line is an application issue, so the status bar shows no warning and an effort save stays informational.
+    expect(model.applicationIssues).toEqual([]);
+    expect(summarize(model, "nexusHubSettings.open").text).not.toContain("$(warning)");
+    expect(summarize(model, "nexusHubSettings.open").tooltip).not.toContain("Attention");
+  });
+
+  it("keeps a file that could not be restored among the problems, and shows the off state instead of pending builds", () => {
+    const failed = "Not restored Codex 26.1201.5: out/extension.js: left alone. Reinstall Codex to get a clean copy.";
+    panel.render(fresh({ applicationIssues: [failed], uiEffort: { reloadRequired: false, errors: [failed], pending: [pending], notes: [restored], vendorChangesOff: true } }));
+    expect([...app.querySelectorAll(".connection-errors li")].map((item) => item.textContent)).toEqual([failed]);
+    expect([...app.querySelectorAll(".vendor-state li")].map((item) => item.textContent)).toEqual(["Vendor changes are off in this editor. Run Nexus-Hub: Undo vendor changes to turn them back on.", restored]);
+  });
+
+  it("says when the saved effort takes effect, as the wrapper reported it", () => {
+    panel.render(fresh({ liveEffort: { connected: 0, applied: 0, reloadRequired: false, timing: "Applies at the next session." } }));
+    expect([...app.querySelectorAll(".vendor-state li")].map((item) => item.textContent)).toEqual(["Applies at the next session."]);
+    panel.render(fresh({ liveEffort: { connected: 2, applied: 2, reloadRequired: false, timing: "Confirmed by read-back in 2 connected sessions. New sessions start with it." } }));
+    expect(app.querySelector(".vendor-state")?.textContent).toContain("Confirmed by read-back in 2 connected sessions.");
+    expect(app.querySelector(".connection-errors")).toBeNull();
+  });
+
+  it("draws nothing when there is no vendor state", () => {
+    panel.render(fresh({ uiEffort: { reloadRequired: false, errors: [] } }));
+    expect(app.querySelector(".vendor-state")).toBeNull();
+    panel.render(fresh({}));
+    expect(app.querySelector(".vendor-state")).toBeNull();
+  });
+});

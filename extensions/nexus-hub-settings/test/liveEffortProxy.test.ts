@@ -13,6 +13,8 @@ it("adds configured Claude startup speed while preserving unrelated settings and
   expect(JSON.parse(claudeLaunchArgs(["--settings", '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}'], undefined, true, false)[1]!).env.CLAUDE_CODE_EFFORT_LEVEL).toBe("high");
 });
 
+// The documented Codex initialize response carries the server version in its user agent.
+const INITIALIZED = { userAgent: "codex_vscode/0.173.0 (Windows 11; x86_64)", platformFamily: "windows", platformOs: "windows" };
 function session(provider: "claude" | "codex") {
   const native: string[] = [], client: string[] = [], states: LiveState[] = [];
   const bridge = new EffortProtocol(provider, (line) => native.push(line), (line) => client.push(line), (state) => states.push(state));
@@ -53,7 +55,7 @@ describe("live effort protocol boundary", () => {
   });
   it("preserves utility threads, ignores unknown notifications, and cancels closed-session timeouts", () => {
     vi.useFakeTimers(); const s = session("codex"); s.bridge.setEffort("ultra");
-    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: {} });
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
     const utility = { id: 2, method: "thread/start", params: { ephemeral: true, config: { model_reasoning_effort: "low" } } };
     s.send(utility); expect(s.native.at(-1)).toBe(JSON.stringify(utility));
     s.receive({ method: "thread/settings/updated", params: { threadId: "utility", threadSettings: { effort: "low" } } });
@@ -69,14 +71,14 @@ describe("live effort protocol boundary", () => {
   it("reconciles newly advertised capabilities without inventing unsupported effort", () => {
     const s = session("codex"); s.bridge.setModels("late", new Map([["plain", []]])); s.bridge.setEffort("ultra");
     const unchanged = { id: 7, method: "turn/start", params: { model: "plain", effort: null } }; s.send(unchanged); expect(s.native.at(-1)).toBe(JSON.stringify(unchanged));
-    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: {} });
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
     s.send({ id: 2, method: "thread/resume", params: { threadId: "late" } }); s.receive({ id: 2, result: { thread: { id: "late" }, model: "late", reasoningEffort: "xhigh" } });
     s.send({ id: 3, method: "model/list", params: {} }); s.receive({ id: 3, result: { data: [{ model: "late", supportedReasoningEfforts: EFFORTS.map((reasoningEffort) => ({ reasoningEffort })) }] } });
     expect(JSON.parse(s.native.at(-1)!)).toMatchObject({ method: "thread/settings/update", params: { effort: "ultra" } });
   });
   it("reconciles model capabilities that arrive during an older mapping update", () => {
     const s = session("codex"); s.bridge.setModels("late", new Map()); s.bridge.setEffort("ultra");
-    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: {} });
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
     s.send({ id: 2, method: "thread/resume", params: { threadId: "late" } }); s.receive({ id: 2, result: { thread: { id: "late" }, model: "late", reasoningEffort: "low" } });
     const old = JSON.parse(s.native.at(-1)!); expect(old.params.effort).toBe("xhigh");
     s.send({ id: 3, method: "model/list", params: {} }); s.receive({ id: 3, result: { data: [{ model: "late", supportedReasoningEfforts: EFFORTS.map((reasoningEffort) => ({ reasoningEffort })) }] } });
@@ -85,7 +87,7 @@ describe("live effort protocol boundary", () => {
   });
   it("keeps acknowledgment when a new preference maps to the already applied native level", () => {
     const s = session("codex"); s.bridge.setModels("legacy", new Map([["legacy", ["low", "medium", "high", "xhigh"]]])); s.bridge.setEffort("xhigh");
-    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: {} });
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
     s.send({ id: 2, method: "thread/resume", params: { threadId: "existing" } }); s.receive({ id: 2, result: { thread: { id: "existing" }, model: "legacy", reasoningEffort: "xhigh" } });
     const count = s.native.length; s.bridge.setEffort("max"); expect(s.native).toHaveLength(count);
     expect(s.states.at(-1)).toMatchObject({ requested: "max", mapped: "xhigh", applied: true, sessions: 1 });
@@ -126,7 +128,7 @@ describe("live effort protocol boundary", () => {
   });
   it("updates a loaded Codex thread and forwards its real settings notification", () => {
     const s = session("codex"); s.bridge.setEffort("high");
-    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: {} });
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
     s.send({ id: 2, method: "thread/resume", params: { threadId: "existing" } }); s.receive({ id: 2, result: { thread: { id: "existing" }, model: "test" } });
     const update = JSON.parse(s.native.at(-1)!);
     expect(update).toMatchObject({ method: "thread/settings/update", params: { threadId: "existing", effort: "high" } });
@@ -173,7 +175,7 @@ describe("live effort protocol boundary", () => {
 
 it("preserves a session override until the default changes or Apply all creates a new revision", () => {
   const s = session("codex"); s.bridge.setEffort("low", "first");
-  s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: {} });
+  s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
   s.send({ id: 2, method: "thread/start", params: { model: "test" } });
   s.receive({ id: 2, result: { thread: { id: "one" }, model: "test", reasoningEffort: "low" } });
   s.send({ id: 3, method: "thread/settings/update", params: { threadId: "one", effort: "medium" } });
@@ -201,7 +203,7 @@ it("publishes a distinct reapply event without changing the saved default", () =
 
 it("reapplies the same default after an older in-flight acknowledgment", () => {
   const s = session("codex"); s.bridge.setEffort("low", "initial");
-  s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: {} });
+  s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
   s.send({ id: 2, method: "thread/resume", params: { threadId: "one" } });
   s.receive({ id: 2, result: { thread: { id: "one" }, model: "test" } });
   const old = JSON.parse(s.native.at(-1)!);
