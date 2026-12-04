@@ -1,9 +1,7 @@
 import { CLAUDE_RECOVERY_NAMES_2_1_318, CODEX_RECOVERY_NAMES_26_1021, CODEX_TRACKER_NAMES_26_1021, CODEX_WEBVIEW_NAMES_26_1021, claudeRecoveryApi, codexRecoveryApi, codexSessionTracker, patchCodexRecovery, type ClaudeRecoveryNames, type CodexRecoveryNames, type CodexTrackerNames, type CodexWebviewNames } from "./vendorRecovery";
 import { createHash } from "node:crypto";
-import * as fs from "node:fs";
-import * as path from "node:path";
 import { claudeFastAdopt, claudeFastApi, codexDefaultsApi, codexDefaultsHook } from "./vendorFastMode";
-import { CURSOR_WORKBENCH_HASH, CURSOR_WORKBENCH_PATH, CURSOR_WORKBENCH_VERSION, patchCursorWorkbench } from "./cursorEffort";
+import { CURSOR_NAMES_3_29_9, CURSOR_WORKBENCH_HASH, CURSOR_WORKBENCH_PATH, CURSOR_WORKBENCH_VERSION, patchCursorWorkbench, type CursorNames } from "./cursorEffort";
 
 export type UiVendor = "claude" | "codex" | "cursor";
 export const uiHash = (value: string): string => createHash("sha256").update(value).digest("hex");
@@ -58,7 +56,7 @@ function nexusUseEffortBridge(settings,select,hostId,sessionId){
 export const CODEX_UI_HOOK = codexUiHook({ react: "Rt", query: "it" });
 
 /** Minified names and anchors of one qualified Claude build. A new build is qualified by adding an entry, never by loosening a match. */
-interface ClaudeProfile {
+export interface ClaudeProfile {
   /** The host singleton that owns the connections (`allComms`). */
   comms: string;
   recovery: ClaudeRecoveryNames;
@@ -69,7 +67,7 @@ interface ClaudeProfile {
 }
 
 /** Minified names and anchors of one qualified Codex build. */
-interface CodexProfile {
+export interface CodexProfile {
   /** The webview provider (owns panels) and the app-server connection (owns the process), in the activation function. */
   host: string;
   conn: string;
@@ -87,7 +85,7 @@ interface CodexProfile {
   };
 }
 
-export interface UiRecipe { version: string; files: Record<string, string>; claude?: ClaudeProfile; codex?: CodexProfile }
+export interface UiRecipe { version: string; files: Record<string, string>; claude?: ClaudeProfile; codex?: CodexProfile; cursor?: CursorNames }
 
 const CLAUDE_2_1_318: ClaudeProfile = {
   comms: "zre",
@@ -132,47 +130,29 @@ const CODEX_26_1120: CodexProfile = {
   },
 };
 
+// vendor-qualify:profiles
+
 /** A vendor can have several qualified builds. An unknown file hash is always refused (see `patchedUiSource`). */
 export const UI_RECIPES: Readonly<Record<UiVendor, readonly UiRecipe[]>> = {
-  cursor: [{ version: CURSOR_WORKBENCH_VERSION, files: { [CURSOR_WORKBENCH_PATH]: CURSOR_WORKBENCH_HASH } }],
+  cursor: [
+    { version: CURSOR_WORKBENCH_VERSION, files: { [CURSOR_WORKBENCH_PATH]: CURSOR_WORKBENCH_HASH }, cursor: CURSOR_NAMES_3_29_9 },
+    // vendor-qualify:cursor-recipes
+  ],
   claude: [
     { version: "2.1.318", files: { "extension.js": "62ba16d87adcd747d2112cb31e37eec753844d17455d6b410eb849e909128fa0", "webview/index.js": "82b65ed1b5537cee1d08016717e5cbd00cf8696dffa164e2cfadff77524dbfde" }, claude: CLAUDE_2_1_318 },
     { version: "2.1.332", files: { "extension.js": "29af37a51d50eb222d35ee7dd1485aec2508d30eb1dcd71b30c8cf488d4481d9", "webview/index.js": "1f9884c4943be26ff4c3ca16b6d46db6879df5d203111a8bf07fc64f51df9420" }, claude: CLAUDE_2_1_332 },
+    // vendor-qualify:claude-recipes
   ],
   codex: [
     { version: "26.1021.22027", files: { "out/extension.js": "a9cc6736cd2c2d22f6cf43fc5763d5f8a873e4f741f522b44a600b1926f4e627", "webview/assets/use-model-settings-aafcff4b111c.js": "23d2322fe24ae6d151e2fef55108942be50ca8b38aacd52e5102143bb2d1b47e" }, codex: CODEX_26_1021 },
     { version: "26.1120.50957", files: { "out/extension.js": "0d442f72231e0e93e3479d74a7e8b9f3dccb0f4054762be3a57b14fc9aea1590", "webview/assets/app-initial-31f2b6f9e90d.js": "9b993c01370f5d79edebb956d0debc9ef35eeee65185ae847e9e1917ea965e51" }, codex: CODEX_26_1120 },
+    // vendor-qualify:codex-recipes
   ],
 };
 
 /** Recipe ids as they appear in receipts and in the bundled qualified list. */
 export const EXACT_RECIPE_IDS: Readonly<Record<UiVendor, string>> = { claude: "claude-ui-exact", codex: "codex-ui-exact", cursor: "cursor-workbench-exact" };
 export const CODEX_MENU_RECIPE_ID = "codex-tab-menu";
-
-/** One entry of `qualified-builds.json`: data only. A recipe runs on a build only when the entry for that exact version names it. */
-export interface QualifiedBuild { vendor: UiVendor; version: string; files: Record<string, string>; recipes: string[] }
-export function parseQualifiedBuilds(text: string): QualifiedBuild[] {
-  const parsed = JSON.parse(text) as { schema?: unknown; builds?: unknown } | null;
-  if (!parsed || parsed.schema !== 1 || !Array.isArray(parsed.builds)) { throw new Error("The qualified build list is invalid."); }
-  return parsed.builds.map((entry: Partial<QualifiedBuild> | null) => {
-    const files = entry?.files ?? {};
-    if (!entry || !["claude", "codex", "cursor"].includes(entry.vendor as string) || typeof entry.version !== "string" || !entry.version || typeof files !== "object" || Array.isArray(files) || Object.values(files).some((hash) => typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) || !Array.isArray(entry.recipes) || entry.recipes.some((recipe) => typeof recipe !== "string")) { throw new Error("The qualified build list is invalid."); }
-    return { vendor: entry.vendor as UiVendor, version: entry.version, files: { ...files }, recipes: [...entry.recipes] };
-  });
-}
-let bundled: readonly QualifiedBuild[] | undefined;
-/** The list shipped inside the extension: the only qualification source. An unreadable or invalid list qualifies nothing. */
-export function bundledQualifiedBuilds(): readonly QualifiedBuild[] {
-  if (!bundled) {
-    try { bundled = parseQualifiedBuilds(fs.readFileSync(path.join(__dirname, "..", "qualified-builds.json"), "utf8")); }
-    catch { bundled = []; }
-  }
-  return bundled;
-}
-/** The recipe ids qualified for exactly this vendor version. An absent build or an empty entry means none. */
-export function qualifiedRecipes(vendor: UiVendor, version: string, builds: readonly QualifiedBuild[] = bundledQualifiedBuilds()): readonly string[] {
-  return builds.filter((build) => build.vendor === vendor && build.version === version).flatMap((build) => build.recipes);
-}
 
 /** The recipe qualified for exactly this vendor version, if any. */
 export function recipeForVersion(vendor: UiVendor, version: string): UiRecipe | undefined {
@@ -211,7 +191,7 @@ export function patchedUiSource(vendor: UiVendor, relative: string, original: st
   const hash = uiHash(original);
   const recipe = UI_RECIPES[vendor].find((candidate) => candidate.files[relative] === hash);
   if (!recipe) { throw new Error("The native extension was changed; its current file was preserved."); }
-  if (vendor === "cursor") { return patchCursorWorkbench(original); }
+  if (vendor === "cursor") { return patchCursorWorkbench(original, recipe.cursor ?? CURSOR_NAMES_3_29_9, hash); }
   if (vendor === "claude") { return patchClaude(recipe.claude!, relative, original); }
   return patchCodex(recipe.codex!, relative, original);
 }

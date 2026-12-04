@@ -110,7 +110,7 @@ it("runs the anchor recipes on a build qualified for them, without polling a mis
   const bridge = (await setup())!;
   await bridge.synchronize();
   // The anchor recipes cover effort and Restart; Fast mode sync and single-tab Refresh need the exact adapter and stay pending.
-  expect(bridge.summary()).toEqual({ reloadRequired: true, errors: [], pending: ["Codex: pending for 1.0.0. Not active on this build: Fast mode sync in open conversations, single-tab Refresh. No Codex file was changed."] });
+  expect(bridge.summary()).toEqual({ reloadRequired: true, errors: [], pending: ["Codex: pending for 1.0.0, usually within a day of the vendor release. Not active on this build: Fast mode sync in open conversations, single-tab Refresh. No Codex file was changed."] });
   expect(installPortableEffort).toHaveBeenCalledWith("codex", "codex", path.join(directory, "native-ui"));
   expect(applyNativeEffort).toHaveBeenCalledWith("codex", "medium", "medium:");
   await write("high"); await bridge.synchronize();
@@ -194,7 +194,7 @@ describe("qualified-only patching", () => {
     pendingCodex();
     const announce = vi.fn();
     const bridge = (await installNativeUi({ subscriptions } as never, { announce }))!;
-    const line = "Codex: pending for 26.9999.1. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, single-tab Refresh, Codex-only Restart, the Open Codex tab button. No Codex file was changed.";
+    const line = "Codex: pending for 26.9999.1, usually within a day of the vendor release. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, single-tab Refresh, Codex-only Restart, the Open Codex tab button. No Codex file was changed.";
     expect(bridge.summary()).toEqual({ reloadRequired: false, errors: [], pending: [line] });
     expect(installProviderRecovery).not.toHaveBeenCalled(); expect(installPortableEffort).not.toHaveBeenCalled();
     expect(applyNativeEffort).not.toHaveBeenCalled();
@@ -211,12 +211,12 @@ describe("qualified-only patching", () => {
     env.appName = "Cursor"; env.appRoot = "cursor-app";
     vi.mocked(installVendorUi).mockResolvedValue({ changed: false, receipt: "", menuOnly: true, pending: true, version: "3.30.0" });
     const bridge = (await setup())!;
-    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: [], pending: ["Cursor: pending for 3.30.0. Not active on this build: effort and Fast mode sync in Cursor's Agent. No Cursor file was changed."] });
+    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: [], pending: ["Cursor: pending for 3.30.0: run the Cursor qualification script. Not active on this build: effort and Fast mode sync in Cursor's Agent. No Cursor file was changed."] });
   });
 
   it("names only the parts a partly qualified build lacks, and nothing for a fully qualified one", () => {
     expect(pendingLine("Codex", "codex", { ...PENDING, exact: true, menu: true })).toBeUndefined();
-    expect(pendingLine("Claude Code", "claude", { ...PENDING, recovery: true, effort: true })).toBe("Claude Code: pending for 26.9999.1. Not active on this build: Fast mode sync in open conversations. No Claude Code file was changed.");
+    expect(pendingLine("Claude Code", "claude", { ...PENDING, recovery: true, effort: true })).toBe("Claude Code: pending for 26.9999.1, usually within a day of the vendor release. Not active on this build: Fast mode sync in open conversations. No Claude Code file was changed.");
     expect(pendingLine("Codex update", "codex", { ...PENDING, menu: true })).toContain("No Codex file was changed.");
     expect(pendingLine("Cursor", "cursor", { ...PENDING, exact: true })).toBeUndefined();
   });
@@ -235,7 +235,7 @@ describe("qualified-only patching", () => {
       vi.mocked(restoreVendorChanges).mockResolvedValueOnce({ report: { restored: [], settled: [], skipped: [] }, field: { adopted: [], unrecognized: [] }, lines: ["Restored Codex 26.9999.0: out/extension.js."] });
       (vscodeExtensions as unknown as { fireChange(): void }).fireChange();
       await vi.waitFor(() => expect(bridge.summary().pending).toHaveLength(1));
-      expect(bridge.summary().pending![0]).toContain("Codex update: pending for 26.9999.1.");
+      expect(bridge.summary().pending![0]).toContain("Codex update: pending for 26.9999.1, usually within a day of the vendor release.");
       expect(bridge.summary().notes).toEqual(["Restored Codex 26.9999.0: out/extension.js."]);
       expect(restoreVendorChanges).toHaveBeenCalledWith(path.join(directory, "native-ui"), expect.objectContaining({ extensionsRoots: expect.arrayContaining([extensions]) }), "unqualified", { adopt: false });
       expect(installVendorUi).not.toHaveBeenCalled(); expect(installProviderRecovery).not.toHaveBeenCalled(); expect(installPortableEffort).not.toHaveBeenCalled();
@@ -270,13 +270,24 @@ describe("restores at start", () => {
     const line = "Not restored Codex: out/extension.js in openai.chatgpt-1.0.0: it matches neither the vendor original nor what Nexus-Hub wrote, so it was left alone. Reinstall Codex to get a clean copy.";
     const unrecognized = { ...NOTHING, field: { adopted: [], unrecognized: [{ vendor: "codex" as const, root: "codex", relative: "out/extension.js", reason: "left alone" }] }, lines: [line] };
     vi.mocked(restoreVendorChangesUnlocked).mockResolvedValue(unrecognized);
-    expect((await setup())!.summary().errors).toEqual([line]);
-    expect((await setup())!.summary().errors).toEqual([line]);
+    const blocked = "Codex: not changed, because an earlier change could not be restored.";
+    expect((await setup())!.summary().errors).toEqual([line, blocked]);
+    expect((await setup())!.summary().errors).toEqual([line, blocked]);
     expect(vi.mocked(restoreVendorChangesUnlocked).mock.calls.map((call) => call[3])).toEqual([{ adopt: true }, { adopt: true }]);
     // Once the user reinstalled the vendor extension nothing is unrecognized, and the field restore is done.
     vi.mocked(restoreVendorChangesUnlocked).mockResolvedValue(NOTHING);
     await setup(); await setup();
     expect(vi.mocked(restoreVendorChangesUnlocked).mock.calls.map((call) => call[3]).slice(2)).toEqual([{ adopt: true }, { adopt: false }]);
+  });
+
+  it("writes nothing more to a vendor whose earlier change could not be restored, and says so", async () => {
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
+    stub.vendorExtensions.set("anthropic.claude-code", { extensionPath: "claude", isActive: false });
+    const failed = "Not restored Codex 26.9999.1: out/extension.js: the file changed after Nexus-Hub changed it, so it was left alone. Reinstall Codex to get a clean copy.";
+    vi.mocked(restoreVendorChangesUnlocked).mockResolvedValue({ ...NOTHING, report: { restored: [], settled: [], skipped: [{ vendor: "codex", root: "codex", relative: "out/extension.js", recipe: "native-recovery-anchor", build: "26.9999.1", reason: "left alone" }] }, lines: [failed] });
+    const bridge = (await setup())!;
+    expect(vi.mocked(installVendorUi).mock.calls.map((call) => call[0])).toEqual(["claude"]);
+    expect(bridge.summary().errors).toEqual([failed, "Codex: not changed, because an earlier change could not be restored."]);
   });
 
   it("reports a restore that could not run and still installs qualified adapters", async () => {

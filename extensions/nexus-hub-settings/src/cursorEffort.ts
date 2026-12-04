@@ -59,14 +59,21 @@ export const CURSOR_FAST_COMMAND = "nexusHubSettings.cursor.applyFastMode";
 export const CURSOR_WORKBENCH_PATH = "out/vs/workbench/workbench.desktop.main.js";
 export const CURSOR_WORKBENCH_HASH = "5aec61924cced4345b0a5c67c741bf56aa6358f6b791cb71129be0de08e2800f";
 export const CURSOR_WORKBENCH_VERSION = "3.29.9";
-export const CURSOR_ACTION_ANCHOR = 'ut(class extends It{constructor(){super({id:"cursorai.action.switchToModelSlug"';
+/**
+ * Minified names of one qualified Cursor workbench: the action registration function and its base class, the model
+ * and composer-data service tokens, and the model variant resolver. Each qualified build supplies its own.
+ */
+export interface CursorNames { register: string; base: string; modelService: string; dataService: string; variant: string }
+export const CURSOR_NAMES_3_29_9: CursorNames = { register: "ut", base: "It", modelService: "zb", dataService: "to", variant: "g3i" };
+export const cursorActionAnchor = (names: CursorNames): string => `${names.register}(class extends ${names.base}{constructor(){super({id:"cursorai.action.switchToModelSlug"`;
+export const CURSOR_ACTION_ANCHOR = cursorActionAnchor(CURSOR_NAMES_3_29_9);
 
-// Only the pinned build's service tokens and variant resolver are referenced here.
-export const CURSOR_EFFORT_ACTION = `ut(class extends It {
+// Only the qualified build's service tokens and variant resolver are referenced here.
+export const cursorEffortAction = (names: CursorNames): string => `${names.register}(class extends ${names.base} {
   constructor() { super({id:"${CURSOR_EFFORT_COMMAND}",title:{value:"Nexus Hub Effort",original:"Nexus Hub Effort"},f1:false}); }
   run(accessor,args) {
     if(!args || !["low","medium","high","xhigh","max","ultra"].includes(args.effort) || typeof args.revision!=="string" || args.revision.length>512) throw Error("Invalid Nexus effort request");
-    const modelService=accessor.get(zb), dataService=accessor.get(to);
+    const modelService=accessor.get(${names.modelService}), dataService=accessor.get(${names.dataService});
     const mapper=${mapCursorEffort.toString()};
     const catalog=modelService.getAvailableDefaultModels();
     if(!catalog.some(model=>mapper([model],[{modelId:model.name}],args.effort).supported)) return {ready:false,updated:0,unsupported:0};
@@ -75,7 +82,7 @@ export const CURSOR_EFFORT_ACTION = `ut(class extends It {
     state.effort=args.effort;
     const map=(selected,maxMode)=>mapper(modelService.getAvailableDefaultModels(),selected.map(item=>({...item,parameters:modelService.resolveModelParametersForSubmission(item.modelId,item.parameters,maxMode)})),state.effort,(model,parameters)=>{
       if(!model.variants?.length) return true;
-      const variant=g3i(model,parameters,maxMode);
+      const variant=${names.variant}(model,parameters,maxMode);
       const actual=variant?.parameterValues;
       return actual?.length===parameters.length && parameters.every(item=>actual.some(value=>value.id===item.id&&value.value===item.value));
     });
@@ -129,18 +136,20 @@ export function mapCursorFast(models: CursorModel[], selected: CursorSelection[]
   return {selectedModels, supported};
 }
 
-export const CURSOR_FAST_ACTION = `ut(class extends It {
+export const CURSOR_EFFORT_ACTION = cursorEffortAction(CURSOR_NAMES_3_29_9);
+
+export const cursorFastAction = (names: CursorNames): string => `${names.register}(class extends ${names.base} {
   constructor(){super({id:"${CURSOR_FAST_COMMAND}",title:{value:"Nexus Hub Fast Mode",original:"Nexus Hub Fast Mode"},f1:false})}
   run(accessor,args){
     if(!args||typeof args.value!=="boolean"||typeof args.revision!=="string"||args.revision.length>512)throw Error("Invalid Nexus fast mode request");
-    const models=accessor.get(zb),data=accessor.get(to),mapper=${mapCursorFast.toString()};
+    const models=accessor.get(${names.modelService}),data=accessor.get(${names.dataService}),mapper=${mapCursorFast.toString()};
     if(!models.getAvailableDefaultModels().some(model=>mapper([model],[{modelId:model.name}],args.value).supported))return{ready:false,updated:0};
     const state=this.nexusFast??={applied:new WeakMap(),manual:new Set(),reading:false};
     if(state.revision!==args.revision){state.revision=args.revision;state.manual.clear()}
     state.value=args.value;
     const map=(selected,maxMode)=>mapper(models.getAvailableDefaultModels(),selected.map(item=>({...item,parameters:models.resolveModelParametersForSubmission(item.modelId,item.parameters,maxMode)})),state.value,(model,parameters)=>{
       if(!model.variants?.length)return true;
-      const actual=g3i(model,parameters,maxMode)?.parameterValues;
+      const actual=${names.variant}(model,parameters,maxMode)?.parameterValues;
       return actual?.length===parameters.length&&parameters.every(item=>actual.some(value=>value.id===item.id&&value.value===item.value));
     });
     if(!state.original){
@@ -182,16 +191,20 @@ export const CURSOR_FAST_ACTION = `ut(class extends It {
   }
 }),`;
 
-export function patchCursorWorkbench(original: string): string {
-  if (createHash("sha256").update(original).digest("hex") !== CURSOR_WORKBENCH_HASH) { throw new Error("This Cursor build has not been qualified; its workbench was preserved."); }
-  const index = original.indexOf(CURSOR_ACTION_ANCHOR);
-  if (index < 0 || original.indexOf(CURSOR_ACTION_ANCHOR, index + CURSOR_ACTION_ANCHOR.length) >= 0) { throw new Error("Cursor's model action registration changed and was preserved."); }
-  return original.slice(0, index) + CURSOR_EFFORT_ACTION + CURSOR_FAST_ACTION + original.slice(index);
+export const CURSOR_FAST_ACTION = cursorFastAction(CURSOR_NAMES_3_29_9);
+
+/** `hash` is the workbench hash of the qualified build the names belong to; any other workbench is preserved. */
+export function patchCursorWorkbench(original: string, names: CursorNames = CURSOR_NAMES_3_29_9, hash: string = CURSOR_WORKBENCH_HASH): string {
+  if (createHash("sha256").update(original).digest("hex") !== hash) { throw new Error("This Cursor build has not been qualified; its workbench was preserved."); }
+  const anchor = cursorActionAnchor(names);
+  const index = original.indexOf(anchor);
+  if (index < 0 || original.indexOf(anchor, index + anchor.length) >= 0) { throw new Error("Cursor's model action registration changed and was preserved."); }
+  return original.slice(0, index) + cursorEffortAction(names) + cursorFastAction(names) + original.slice(index);
 }
 
 /** Retain every integrity entry; update only the digest for our exact workbench output. */
-export function cursorProductManifest(original: string, writtenHash: string): string {
-  const checksum = Buffer.from(CURSOR_WORKBENCH_HASH, "hex").toString("base64").replace(/=+$/, "");
+export function cursorProductManifest(original: string, writtenHash: string, workbenchHash: string = CURSOR_WORKBENCH_HASH): string {
+  const checksum = Buffer.from(workbenchHash, "hex").toString("base64").replace(/=+$/, "");
   const manifest = JSON.parse(original);
   const key = CURSOR_WORKBENCH_PATH.slice(4);
   if (manifest.applicationName !== "cursor" || manifest.checksums?.[key] !== checksum || !/^[a-f0-9]{64}$/.test(writtenHash)) { throw new Error("Cursor's integrity manifest changed and was preserved."); }

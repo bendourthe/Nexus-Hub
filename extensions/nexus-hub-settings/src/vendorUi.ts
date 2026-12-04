@@ -65,7 +65,9 @@ export function pendingLine(label: string, vendor: UiVendor, status: VendorBuild
     if (vendor === "codex" && !status.menu) { parts.push("the Open Codex tab button"); }
   }
   if (!parts.length) { return undefined; }
-  return `${label}: pending for ${status.version}. Not active on this build: ${parts.join(", ")}. No ${label.replace(/ update$/, "")} file was changed.`;
+  // Codex and Claude Code builds are proposed by the daily qualification job; a Cursor build is qualified by the maintainer's local script.
+  const when = vendor === "cursor" ? ": run the Cursor qualification script" : ", usually within a day of the vendor release";
+  return `${label}: pending for ${status.version}${when}. Not active on this build: ${parts.join(", ")}. No ${label.replace(/ update$/, "")} file was changed.`;
 }
 
 /** The extensions folders and, in Cursor, the application folder of the running editor. `~/.nexus-hub/native-ui` is shared by every editor, so every restore is limited to these. */
@@ -182,6 +184,8 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   /** Vendor folders some recipe is qualified for. Only these can carry a Nexus-Hub change, so only these can need a reload. */
   const managed = new Set<string>();
   const pending = new Map<string, string>();
+  /** Vendors with a change that could not be restored. Nothing more is written to them until that is resolved. */
+  const blocked = new Set<UiVendor>();
   const notes: string[] = [];
   let off = false;
   let reloadStale = false;
@@ -214,7 +218,8 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   const discover = (): Target[] => available.map((item) => ({ item, root: item.extension.extensionPath }));
   /** One pass at a time across every window: all layers of an install finish together, and later windows find them done. */
   const installPass = async (targets: Target[], editorKey: string): Promise<void> => {
-    if (cursor) {
+    if (cursor && blocked.has("cursor")) { addError("Cursor: not changed, because an earlier change could not be restored."); }
+    else if (cursor) {
       try {
         const result = await installVendorUi("cursor", vscode.env.appRoot, storage, { extensionsRoot: editorKey });
         if (result?.pending) { setPending("cursor", pendingLine("Cursor", "cursor", { version: result.version, exact: false, menu: false, recovery: false, effort: false })); }
@@ -223,6 +228,7 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
       catch (error) { addError(`Cursor: ${error instanceof Error ? error.message : "Native effort installation failed."}`); }
     }
     for (const { item, root } of targets) {
+      if (blocked.has(item.vendor)) { addError(`${item.label}: not changed, because an earlier change could not be restored.`); continue; }
       try {
         const status = await vendorBuildStatus(item.vendor, root);
         setPending(item.id, pendingLine(item.label, item.vendor, status));
@@ -252,6 +258,8 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
           const adopt = state.fieldRestore !== FIELD_RESTORE_ID;
           const result = await restoreVendorChangesUnlocked(storage, scope, "unqualified", { adopt });
           absorb(result.lines);
+          // A failed restore blocks further changes to that vendor: a second change on top of an unknown state is never made.
+          for (const entry of [...result.report.skipped, ...result.field.unrecognized]) { blocked.add(entry.vendor); }
           // The field restore is done only when every marked file was recognized; otherwise the next start lists the rest again.
           if (adopt && !result.field.unrecognized.length) { await updateEditorState(storage, key, (saved) => ({ ...saved, fieldRestore: FIELD_RESTORE_ID })); }
         } catch (error) { addError(`Vendor files were not checked for earlier changes: ${error instanceof Error ? error.message : "unknown error"}`); }

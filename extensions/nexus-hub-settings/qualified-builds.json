@@ -4,46 +4,68 @@
     {
       "vendor": "claude",
       "version": "2.1.318",
+      "source": "marketplace",
+      "target": "win32-x64",
       "files": {
         "extension.js": "62ba16d87adcd747d2112cb31e37eec753844d17455d6b410eb849e909128fa0",
         "webview/index.js": "82b65ed1b5537cee1d08016717e5cbd00cf8696dffa164e2cfadff77524dbfde"
       },
-      "recipes": ["claude-ui-exact"]
+      "recipes": [
+        "claude-ui-exact"
+      ]
     },
     {
       "vendor": "claude",
       "version": "2.1.332",
+      "source": "marketplace",
+      "target": "win32-x64",
       "files": {
         "extension.js": "29af37a51d50eb222d35ee7dd1485aec2508d30eb1dcd71b30c8cf488d4481d9",
         "webview/index.js": "1f9884c4943be26ff4c3ca16b6d46db6879df5d203111a8bf07fc64f51df9420"
       },
-      "recipes": ["claude-ui-exact"]
+      "recipes": [
+        "claude-ui-exact"
+      ]
     },
     {
       "vendor": "codex",
       "version": "26.1021.22027",
+      "source": "marketplace",
+      "target": "win32-x64",
       "files": {
         "out/extension.js": "a9cc6736cd2c2d22f6cf43fc5763d5f8a873e4f741f522b44a600b1926f4e627",
         "webview/assets/use-model-settings-aafcff4b111c.js": "23d2322fe24ae6d151e2fef55108942be50ca8b38aacd52e5102143bb2d1b47e"
       },
-      "recipes": ["codex-ui-exact", "codex-tab-menu"]
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
     },
     {
       "vendor": "codex",
       "version": "26.1120.50957",
+      "source": "marketplace",
+      "target": "win32-x64",
       "files": {
         "out/extension.js": "0d442f72231e0e93e3479d74a7e8b9f3dccb0f4054762be3a57b14fc9aea1590",
         "webview/assets/app-initial-31f2b6f9e90d.js": "9b993c01370f5d79edebb956d0debc9ef35eeee65185ae847e9e1917ea965e51"
       },
-      "recipes": ["codex-ui-exact", "codex-tab-menu"]
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
     },
     {
       "vendor": "cursor",
       "version": "3.29.9",
+      "source": "cursor-app",
+      "target": "win32-x64",
       "files": {
         "out/vs/workbench/workbench.desktop.main.js": "5aec61924cced4345b0a5c67c741bf56aa6358f6b791cb71129be0de08e2800f"
       },
-      "recipes": ["cursor-workbench-exact"]
+      "recipes": [
+        "cursor-workbench-exact"
+      ]
     }
   ]
 }

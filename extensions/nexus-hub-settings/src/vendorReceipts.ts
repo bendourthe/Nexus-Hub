@@ -81,7 +81,14 @@ export async function withStorageLock<T>(directory: string, work: () => Promise<
   finally {
     clearInterval(refresh);
     // Remove the lock only while it is still this operation's: after a stale break it belongs to someone else.
-    if (await fs.readFile(lock, "utf8").catch(() => undefined) === token) { await fs.unlink(lock).catch(() => undefined); }
+    // A read that fails for a moment (another program has the file open) is retried: giving up would leave this
+    // operation's own lock in place for a minute.
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const held = await fs.readFile(lock, "utf8").catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? null : undefined);
+      if (held === token) { if (await fs.unlink(lock).then(() => true, (error: NodeJS.ErrnoException) => error.code === "ENOENT")) { break; } }
+      else if (held !== undefined) { break; }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
   }
 }
 /** True when a lock older than a minute was removed. The lock is renamed first, so two waiters cannot both break it, and a lock that changed hands in between is put back. */
@@ -188,8 +195,9 @@ export interface RestoreReport {
 /** Test seam: runs immediately before each restore write, so a test can model a concurrent vendor update. */
 export interface RestoreHooks { beforeWrite?(file: string): Promise<void> | void }
 
-export const inScope = (receipt: VendorReceipt, scope: RestoreScope): boolean =>
-  ((scope.extensionsRoots ?? []).some(root => samePath(root, receipt.extensionsRoot)) || (scope.roots ?? []).some(root => samePath(root, receipt.root))) && (scope.only?.(receipt) ?? true);
+const inEditor = (receipt: VendorReceipt, scope: RestoreScope): boolean =>
+  (scope.extensionsRoots ?? []).some(root => samePath(root, receipt.extensionsRoot)) || (scope.roots ?? []).some(root => samePath(root, receipt.root));
+export const inScope = (receipt: VendorReceipt, scope: RestoreScope): boolean => inEditor(receipt, scope) && (scope.only?.(receipt) ?? true);
 
 /** The version the folder's own manifest states now, or undefined when it cannot be read. */
 async function installedBuild(root: string): Promise<string | undefined> {
@@ -239,9 +247,15 @@ async function restoreOne(receipt: VendorReceipt, hooks: RestoreHooks): Promise<
 export async function restoreReceiptsUnlocked(storage: string, scope: RestoreScope, hooks: RestoreHooks = {}): Promise<RestoreReport> {
   const report: RestoreReport = { restored: [], settled: [], skipped: [] };
   for (const { file, receipt } of await listReceipts(storage)) {
-    if (!receipt) { continue; }
-    if (!inScope(receipt, scope)) { continue; }
+    if (!receipt || !inEditor(receipt, scope)) { continue; }
     const entry: RestoreEntry = { vendor: receipt.vendor, root: receipt.root, relative: receipt.relative, recipe: receipt.recipe, build: receipt.build };
+    if (!inScope(receipt, scope)) {
+      // Not selected for restore, but a vendor update may have removed the folder: the change left with it, so the
+      // receipt records nothing any more.
+      const gone = await fs.lstat(path.join(receipt.root, receipt.relative)).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT" || error.code === "ENOTDIR");
+      if (gone) { report.settled.push(entry); await fs.unlink(file).catch(() => undefined); }
+      continue;
+    }
     const outcome = await restoreOne(receipt, hooks);
     if (outcome === "restored" || outcome === "settled") {
       report[outcome].push(entry);

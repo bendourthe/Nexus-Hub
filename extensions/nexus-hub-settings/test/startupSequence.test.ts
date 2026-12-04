@@ -12,7 +12,7 @@ import { Uri, stub, extensions as stubExtensions } from "./vscode-stub";
 // time. These tests therefore replace the list lookup: `ANCHORS` models a build qualified for the anchor recipes and
 // the Codex tab menu, and an empty list models a build nothing is qualified for.
 const qualified = vi.hoisted(() => ({ recipes: [] as string[] }));
-vi.mock("../src/vendorUiPatch", async (original) => ({ ...(await original<typeof import("../src/vendorUiPatch")>()), qualifiedRecipes: () => qualified.recipes }));
+vi.mock("../src/vendorQualification", async (original) => ({ ...(await original<typeof import("../src/vendorQualification")>()), qualifiedRecipes: () => qualified.recipes }));
 const ANCHORS = ["codex-tab-menu", "native-recovery-anchor", "native-effort-anchor"];
 // Each test starts real installers (file writes and a syntax check in a child process) several times; a loaded runner needs more than the default.
 vi.setConfig({ testTimeout: 20_000 });
@@ -194,9 +194,9 @@ describe("updates while the editor runs", () => {
     tree(nextCodex(), { "package.json": manifest("openai", "chatgpt", "26.9999.2", true), "out/extension.js": CODEX_EXT, "webview/assets/app-initial-x.js": CODEX_WEB });
     const before = snapshot(nextCodex());
     (stubExtensions as unknown as { fireChange(): void }).fireChange();
-    await until(() => handles.every((handle) => handle!.summary().pending?.some((line) => line.startsWith("Codex update: pending for 26.9999.2."))));
+    await until(() => handles.every((handle) => handle!.summary().pending?.some((line) => line.startsWith("Codex update: pending for 26.9999.2, usually within a day of the vendor release."))));
     await pause(200);
-    expect(announced.filter((line) => line.startsWith("Codex update: pending for 26.9999.2."))).toHaveLength(1);
+    expect(announced.filter((line) => line.startsWith("Codex update: pending for 26.9999.2, usually within a day of the vendor release."))).toHaveLength(1);
     expect(snapshot(nextCodex())).toEqual(before);
     subscriptions.forEach((item) => item.dispose());
   });
@@ -219,8 +219,8 @@ describe("builds the qualified list does not name", () => {
     expect(fs.existsSync(path.join(hub, "native-ui", "receipts"))).toBe(false);
     expect(stub.warnings.map((warning) => warning.message)).toEqual([]);
     expect(stub.infos.filter((text) => text.includes("pending for")).sort()).toEqual([
-      "Nexus Hub: Claude Code: pending for 9.9.9. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, Claude Code-only Restart. No Claude Code file was changed.",
-      "Nexus Hub: Codex: pending for 26.9999.1. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, single-tab Refresh, Codex-only Restart, the Open Codex tab button. No Codex file was changed.",
+      "Nexus Hub: Claude Code: pending for 9.9.9, usually within a day of the vendor release. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, Claude Code-only Restart. No Claude Code file was changed.",
+      "Nexus Hub: Codex: pending for 26.9999.1, usually within a day of the vendor release. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, single-tab Refresh, Codex-only Restart, the Open Codex tab button. No Codex file was changed.",
     ]);
     expect(stub.channels[0]!.lines.filter((line) => line.includes("pending for"))).toHaveLength(2);
     first.subscriptions.forEach((item) => item.dispose());

@@ -45,15 +45,15 @@ The wrapper finds the binary in the newest installed vendor folder for the runni
 |---|---|---|---|
 | Codex | Windows x64 | `bin/windows-x86_64/codex.exe` | Observed in `openai.chatgpt-26.1123.101703-win32-x64` |
 | Codex | Windows arm64 | `bin/windows-aarch64/codex.exe` | Not observed |
-| Codex | macOS arm64 | `bin/macos-aarch64/codex` | Not observed |
-| Codex | macOS x64 | `bin/macos-x86_64/codex` | Not observed |
-| Codex | Linux x64 | `bin/linux-x86_64/codex` | Not observed |
+| Codex | macOS arm64 | `bin/macos-aarch64/codex` | Observed in the Open VSX package `openai.chatgpt` 26.51123.101703 for `darwin-arm64` (member list read on 2026-12-03) |
+| Codex | macOS x64 | `bin/macos-x86_64/codex` | Observed in the Open VSX package 26.51123.101703 for `darwin-x64` |
+| Codex | Linux x64 | `bin/linux-x86_64/codex` | Observed in the Open VSX package 26.51123.101703 for `linux-x64` |
 | Codex | Linux arm64 | `bin/linux-aarch64/codex` | Not observed |
 | Claude Code | Windows x64 | `resources/native-binary/claude.exe` | Observed in `anthropic.claude-code-2.1.335-win32-x64` |
 | Claude Code | macOS and Linux, x64 and arm64 | `resources/native-binary/claude` | Not observed |
 | Cursor | every platform | none: the Agent runs inside the application | No wrapper is possible |
 
-For a path that was not observed, the wrapper also accepts the only `bin/<folder>/codex` in the newest Codex folder, and otherwise fails with the expected path. Claude Code passes its bundled binary path to the wrapper as the first argument (S3), so the lookup is only a fallback there. Folder names follow the editor's platform targets, for example `-win32-x64`, `-darwin-arm64`, `-linux-x64`.
+The Windows arm64 and Linux arm64 packages were not inspected. For a path that was not observed, the wrapper also accepts the only `bin/<folder>/codex` in the newest Codex folder, and otherwise fails with the expected path. Claude Code passes its bundled binary path to the wrapper as the first argument (S3), so the lookup is only a fallback there. Folder names follow the editor's platform targets, for example `-win32-x64`, `-darwin-arm64`, `-linux-x64`.
 
 ## Matrix
 
@@ -127,4 +127,12 @@ In both editors the launch settings cannot be reset by the hook. Their previous 
 ## Known Limits
 
 - The connection check that names a vendor process started without the wrapper exists on Windows only; on macOS and Linux the panel counts only sessions that report through the wrapper.
-- The layer 3 adapter code that also applies effort inside the vendor process was not removed in v4.15.20 Phase 2. It cannot be re-qualified without the real vendor builds; Phase 3's qualification pipeline regenerates those profiles.
+- The four qualified Codex and Claude Code adapters keep the code that also writes the effort inside the vendor process (owner decision, 2026-12-03). That write is the adapter's own guard for the picker display: without it the picker could show an effort no session confirmed when the wrapper is not connected, for example behind a user's own launch wrapper. Removing it changes code injected into the vendor process, and that change cannot be verified against a running vendor build in this repository's tests.
+
+## Qualification
+
+- **Only source:** `extensions/nexus-hub-settings/qualified-builds.json`, shipped inside the extension. Each entry names the vendor, the version its manifest states, the registry or source, the platform target, the hash of every file a recipe may change, and the recipe ids. No list is downloaded at run time.
+- **Codex and Claude Code:** `.github/workflows/vendor-canary.yml` runs daily. Its first job has no write permission and no secret; it reads the newest package of each registry (Marketplace, Open VSX) and platform target (`win32-x64`, `darwin-arm64`, `darwin-x64`, `linux-x64`) and runs `scripts/vendor_qualify.py`. Its second job never reads vendor code; it opens one pull request per vendor from the validated candidates, or an issue naming the build and the anchor that failed. A merged pull request ships through a patch release.
+- **Cursor:** the maintainer runs `extensions/nexus-hub-settings/scripts/qualify-vendor-build.js` on a computer with the new Cursor build; it opens the same kind of pull request only when qualification passes.
+- **Registries number builds differently:** on 2026-12-03 the Marketplace and Open VSX listed Codex 26.51123.101703, while a VS Code install on Windows reported 26.1123.101703 in its own manifest. A build is matched by the version in its manifest and the hashes of its files, never by the registry's label.
+- **State on 2026-12-03 (dry runs):** Codex 26.51123.101703 does not qualify (`codex.host.activation-end` not found); Claude Code 2.1.336 yields a candidate that passes every check on a patched copy. Neither is on the list: qualification goes through the reviewed pull request.

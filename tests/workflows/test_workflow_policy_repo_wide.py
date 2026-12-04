@@ -180,7 +180,9 @@ NO_CANCEL = {"release.yml", "post-merge.yml", "supply-chain-watch.yml"}
 #:     acquires new advisories WITHOUT changing. Filtering by path would reduce
 #:     them to auditing only trees that just changed, which case review already
 #:     covers.
-LIFECYCLE_EVENT_WORKFLOWS = {"post-merge.yml", "release.yml", "npm-audit.yml", "supply-chain-watch.yml"}
+#:   * vendor-canary.yml (v4.15.20) is scheduled for the same reason: a vendor
+#:     publishes a new build without anything in this repository changing.
+LIFECYCLE_EVENT_WORKFLOWS = {"post-merge.yml", "release.yml", "npm-audit.yml", "supply-chain-watch.yml", "vendor-canary.yml"}
 
 
 @pytest.mark.parametrize("path", ALL)

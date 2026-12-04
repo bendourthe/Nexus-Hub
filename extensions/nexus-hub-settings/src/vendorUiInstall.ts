@@ -1,7 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { CODEX_MENU_RECIPE_ID, EXACT_RECIPE_IDS, codexTabManifest, patchedUiSource, qualifiedRecipes, recipeForVersion, uiHash, type QualifiedBuild, type UiRecipe, type UiVendor } from "./vendorUiPatch";
+import { CODEX_MENU_RECIPE_ID, EXACT_RECIPE_IDS, codexTabManifest, patchedUiSource, recipeForVersion, uiHash, type UiRecipe, type UiVendor } from "./vendorUiPatch";
+import { listedFileMismatch, qualifiedRecipes, type QualifiedBuild } from "./vendorQualification";
 import { cursorProductManifest } from "./cursorEffort";
 import { Script } from "node:vm";
 import { patchNativeRecovery, RECOVERY_KEY, RECOVERY_RECIPE_ID, type RecoveryProvider } from "./nativeRecovery";
@@ -53,6 +54,22 @@ function onQualifiedBuild<T>(version: string, work: () => T): T {
   catch (error) { throw new Error(`${error instanceof Error ? error.message : "The vendor build does not match its recipe."} Build ${version} needs to be qualified again; nothing was changed.`); }
 }
 const editorRoot = (root: string, hooks: AdapterHooks): string => hooks.extensionsRoot ?? path.dirname(root);
+/**
+ * A version on the list is trusted only with the listed files. A build whose files differ is not changed and is
+ * reported: it is another build under the same version, or someone edited it.
+ */
+async function assertListedFiles(storage: string, vendor: UiVendor, version: string, root: string, hooks: AdapterHooks): Promise<void> {
+  const known = (await listReceipts(storage)).flatMap(item => item.receipt && samePath(item.receipt.root, root) ? [item.receipt] : []);
+  const mismatch = await listedFileMismatch(vendor, version, async (relative) => {
+    const text = await fs.readFile(path.join(root, relative), "utf8").catch(() => undefined);
+    if (text === undefined) { return undefined; }
+    const hash = uiHash(text);
+    // A file Nexus-Hub already changed is judged by the original its receipt recorded.
+    const receipt = known.find(item => item.relative === relative && (item.written === hash || (item.earlier ?? []).includes(hash)));
+    return receipt?.original ?? hash;
+  }, hooks.qualified);
+  if (mismatch) { throw new Error(`${VENDOR_LABELS[vendor]} ${version} is on the qualified list, but ${mismatch} does not match the listed build, so nothing was changed. This build needs to be qualified again.`); }
+}
 /** Record the receipt, then write. A write that did not happen leaves no receipt behind. */
 async function writeWithReceipt(storage: string, receipt: Parameters<typeof recordReceipt>[1], file: string, before: string, after: string): Promise<VendorReceipt> {
   const recorded = await recordReceipt(storage, receipt);
@@ -69,6 +86,7 @@ export async function installProviderRecovery(vendor: RecoveryProvider, extensio
   const status = buildStatus(vendor, manifestText, hooks);
   // An unqualified build is never written.
   if (!status.recovery) { return false; }
+  await assertListedFiles(storage, vendor, status.version, root, hooks);
   const relative = vendor === "codex" ? "out/extension.js" : "extension.js";
   const file = await target(root, relative);
   const before = await fs.readFile(file, "utf8");
@@ -93,6 +111,7 @@ export async function installPortableEffort(vendor: RecoveryProvider, extension:
   const status = buildStatus(vendor, manifestText, hooks);
   // An unqualified build is never written.
   if (!status.effort) { return false; }
+  await assertListedFiles(storage, vendor, status.version, root, hooks);
   const candidates = vendor === "claude" ? ["webview/index.js"] : (await fs.readdir(await target(root, "webview/assets"))).filter(name => /^(app-initial|use-model-settings)-.*\.js$/.test(name)).map(name => "webview/assets/" + name);
   const plans: {relative: string; file: string; before: string; after: string}[] = [];
   for (const relative of candidates) {
@@ -238,6 +257,7 @@ async function installVendorUiLocked(vendor: UiVendor, root: string, storage: st
   const extra = vendor === "codex" ? status.menu : vendor === "cursor" && !!recipe;
   // Nothing is qualified for this build: it stays untouched and the caller reports it as pending.
   if (!recipe && !extra) { return { changed: false, receipt: "", menuOnly: true, pending: true, version }; }
+  await assertListedFiles(storage, vendor, version, root, hooks);
   // Each vendor version installs into its own directory, so a menu-only receipt never shares a directory with a pinned one.
   const directory = path.join(storage, vendor + "-" + uiHash(root).slice(0, 20));
   const backups = path.join(directory, "originals");
@@ -269,7 +289,7 @@ async function installVendorUiLocked(vendor: UiVendor, root: string, storage: st
     if (!/^[a-f0-9]{64}$/.test(originalHash)) { throw new Error("The native menu backup reference is invalid."); }
     const original = knownWritten ? await fs.readFile(path.join(backups, originalHash), "utf8") : before;
     if (uiHash(original) !== originalHash) { throw new Error("The native menu backup was changed and was preserved."); }
-    const after = vendor === "cursor" ? cursorProductManifest(original, plan[0]!.written) : codexTabManifest(original);
+    const after = vendor === "cursor" ? cursorProductManifest(original, plan[0]!.written, plan[0]!.original) : codexTabManifest(original);
     plan.push({ relative, file: extraPath, before, after, original: originalHash, written: uiHash(after), originalText: original });
   }
   await fs.mkdir(backups, { recursive: true });

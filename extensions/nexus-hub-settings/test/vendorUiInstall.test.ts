@@ -3,7 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { adoptFieldPatches, installVendorUi, restoreVendorUi, installPortableEffort, installProviderRecovery, restoreVendorChanges, vendorBuildStatus } from "../src/vendorUiInstall";
-import { UI_RECIPES, bundledQualifiedBuilds, parseQualifiedBuilds, qualifiedRecipes, uiHash, type QualifiedBuild } from "../src/vendorUiPatch";
+import { UI_RECIPES, uiHash } from "../src/vendorUiPatch";
+import { bundledQualifiedBuilds, parseQualifiedBuilds, qualifiedRecipes, type QualifiedBuild } from "../src/vendorQualification";
 import { listReceipts } from "../src/vendorReceipts";
 
 // A build the bundled list does not name. Tests qualify it through the `qualified` seam; the product never passes one.
@@ -67,7 +68,9 @@ describe("the bundled qualified list", () => {
 
   it("qualifies nothing for an empty entry and rejects a malformed list", () => {
     expect(qualifiedRecipes("codex", UNVERIFIED, [{ vendor: "codex", version: UNVERIFIED, files: {}, recipes: [] }])).toEqual([]);
-    for (const text of ["{}", '{"schema":1,"builds":[{"vendor":"other","version":"1","recipes":[]}]}', '{"schema":1,"builds":[{"vendor":"codex","version":"1","files":{"a":"nothex"},"recipes":[]}]}', '{"schema":1,"builds":[{"vendor":"codex","version":"1","recipes":"all"}]}']) {
+    const entry = (fields: Record<string, unknown>) => JSON.stringify({ schema: 1, builds: [{ vendor: "codex", version: "1", source: "marketplace", target: "win32-x64", files: {}, recipes: [], ...fields }] });
+    expect(parseQualifiedBuilds(entry({}))).toEqual([{ vendor: "codex", version: "1", source: "marketplace", target: "win32-x64", files: {}, recipes: [] }]);
+    for (const text of ["{}", entry({ vendor: "other" }), entry({ files: { a: "nothex" } }), entry({ recipes: "all" }), entry({ source: undefined }), entry({ target: "" }), entry({ version: 1 })]) {
       expect(() => parseQualifiedBuilds(text)).toThrow("qualified build list is invalid");
     }
   });
