@@ -1134,7 +1134,9 @@ def _load_schema1(
     return state
 
 
-effective_source_branch = approval_binding.effective_source_branch
+def effective_source_branch(record: dict | None) -> str | None:
+    """Resolve the branch only after the approval protocol has been checked."""
+    return approval_binding.effective_source_branch(record)
 
 
 def _signed_start_exclusion(ctx: RepoContext, record: dict | None, start: str | None, problem: str | None) -> str | None:

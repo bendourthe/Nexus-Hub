@@ -17,6 +17,7 @@ import sys
 import zipfile
 from pathlib import Path
 from typing import Any, Self
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -748,7 +749,7 @@ class Registry:
             raise OSError("connection reset")
         if "extensionquery" in url:
             self.queries.append(json.loads(request.data.decode("utf-8")))
-            host = "open-vsx.org/vscode/asset" if "open-vsx.org" in url else "openai.gallerycdn.vsassets.io"
+            host = "open-vsx.org/vscode/asset" if urlsplit(url).hostname == "open-vsx.org" else "openai.gallerycdn.vsassets.io"
             pre = [{"key": "Microsoft.VisualStudio.Code.PreRelease", "value": "true"}]
             package = {"assetType": "Microsoft.VisualStudio.Services.VSIXPackage", "source": f"https://{host}/codex-stable.vsix"}
             versions = [{"version": "9.9.9", "targetPlatform": "linux-arm64", "assetUri": f"https://{host}/other"},
