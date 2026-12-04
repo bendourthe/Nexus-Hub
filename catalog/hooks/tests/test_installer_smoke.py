@@ -687,6 +687,8 @@ def test_installer_ps1_fallback_literal_matches_template():
 DEV_ONLY_SCRIPTS = {
     # Vendor qualification requires a checkout and compiled Settings patch code.
     "vendor_qualify.py",
+    # The credential-free promise canary reads the repository registry and CI reports.
+    "vendor_canary.py",
     # Repo-internal legacy-instruction tooling (v4.13.3): the fingerprint
     # builder walks git history of the shipped templates, and the measurement
     # script reports rendered instruction-file size and candidate legacy spans.
