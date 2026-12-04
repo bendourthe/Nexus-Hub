@@ -824,7 +824,46 @@ def _display_marker(runs: Path, key: str, secret: bytes, pending: dict, session:
             or type(shown['at']) not in (int, float) or type(marker.get('last_activation_at')) not in (int, float)
             or not pending['rendered_at'] <= marker['last_activation_at'] <= shown['at']):
         return None
+    # A turn that ended after the display, even one whose observation failed, closes the window.
+    ended = last_turn_end(runs, secret, session)
+    if ended is None or ended > shown['at']:
+        return None
     return shown
+
+
+def turn_end_path(runs: Path, session: str) -> Path:
+    return runs / 'turn-ends' / f'{hashlib.sha256(session.encode()).hexdigest()}.json'
+
+
+def record_turn_end(runs: Path, secret: bytes, session: str, at: float) -> None:
+    """Seal the time a turn ended in a session, without taking the marker lock.
+
+    Written before the display is examined, so an observation that then fails (a lock that
+    times out, an unreadable round) still leaves a turn end newer than any earlier display.
+    """
+    body = {'session': session, 'at': at}
+    body['mac'] = _seal(secret, body)
+    _write_private(turn_end_path(runs, session), body)
+
+
+def last_turn_end(runs: Path, secret: bytes, session: str) -> float | None:
+    """The sealed time of the session's latest turn end; None when none was recorded.
+
+    A file that is present but unreadable, altered or for another session reads as a turn
+    that ended now and forever (infinity), so a damaged record can only close the window.
+    """
+    path = turn_end_path(runs, session)
+    try:
+        value = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, UnicodeDecodeError):
+        return math.inf
+    if (not isinstance(value, dict) or set(value) != {'session', 'at', 'mac'} or value['session'] != session
+            or type(value['at']) not in (int, float) or not math.isfinite(value['at'])
+            or not hmac.compare_digest(str(value['mac']), _seal(secret, value))):
+        return math.inf
+    return float(value['at'])
 
 
 def _shown_round(runs: Path, key: str, secret: bytes, pending: dict, session: str,
@@ -1462,7 +1501,14 @@ def summary_first(message: object, summary: object) -> bool:
 
 
 def observe_shown_round(runs: Path, secret: bytes, session: str, message: object) -> bool:
+    """True when this turn end is the display of the session's active round (see `observe_shown_key`)."""
+    return observe_shown_key(runs, secret, session, message) is not None
+
+
+def observe_shown_key(runs: Path, secret: bytes, session: str, message: object) -> tuple[str, str] | None:
     """Record that a delivered turn-end message was the active round's summary block.
+
+    Returns the (record key, round nonce) that was shown, or None.
 
     This is display evidence only: it grants nothing and consumes nothing. It is the one
     thing that opens the window in which the user's next prompt may answer the round with
@@ -1476,11 +1522,15 @@ def observe_shown_round(runs: Path, secret: bytes, session: str, message: object
     DF-19, the same boundary as the legacy code-bearing lines).
     """
     if runner_launched() or not isinstance(session, str) or not session:
-        return False
+        return None
+    # First, and outside the lock: this turn ended. If anything below fails, the sealed time
+    # alone makes every earlier display stale (`_display_marker`).
+    ended = _clock()
+    record_turn_end(runs, secret, session, ended)
     with _question_mutation(runs, session):
         marker = _question_marker(runs, secret, session)
         if not marker:
-            return False
+            return None
         key, nonce = marker.get('key'), marker.get('nonce')
         shown = False
         if isinstance(key, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', key) and isinstance(nonce, str):
@@ -1491,14 +1541,14 @@ def observe_shown_round(runs: Path, secret: bytes, session: str, message: object
                          and bool(pending.get('allow_short_reply')) and pending.get('summary_complete') is True
                          and summary_first(message, pending.get('chat_summary')))
         if shown:
-            marker['shown'] = {'key': key, 'nonce': nonce, 'at': _clock(),
+            marker['shown'] = {'key': key, 'nonce': nonce, 'at': ended,
                                'summary_sha256': digest(pending['chat_summary']), 'message_sha256': digest(message)}
         elif 'shown' not in marker:
-            return False
+            return None
         else:
             del marker['shown']  # fail safe: this turn ended on something else
         _write_question_marker(runs, secret, session, marker)
-        return shown
+        return (key, nonce) if shown else None
 
 
 def observe_issued_request(runs: Path, key: str, secret: bytes, record: dict, message: object,

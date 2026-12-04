@@ -461,7 +461,8 @@ def _reconcile_stop(payload: dict, record_path: Path, record: dict, repo_root: P
                 next_state.update(met=int(score[0]), head=score[1])
             _save_gate_state(path, next_state)
             if (disposition['directive'] == 'wait' and disposition['state'] in run_plan.continuation_module().STATES
-                    and isinstance(payload.get('last_assistant_message'), str) and not _ROUND_SHOWN):
+                    and isinstance(payload.get('last_assistant_message'), str)
+                    and not _summary_is_the_report(disposition, record_path)):
                 reporter = run_plan.reporting_module('status_report')
                 required = [reporter.state_heading(disposition), *reporter.required_parts(disposition)]
                 for number, decision in enumerate(reporter.pending_decisions(disposition), 1):
@@ -578,8 +579,8 @@ def _precreate_stop(payload: dict, session: str) -> int:
             return emit_continue(resolve_format(payload), owner_pending[0]['reason'] +
                 ' Reconcile the native record-create owner now. No phase work is authorized before its persisted record verifies.', 'implementation-state')
         run_plan.save_continuation(path, frame)
-        if _ROUND_SHOWN:
-            return 0  # the turn ended on the round's summary, which is the whole waiting report
+        if _summary_is_the_report(disposition, path):
+            return 0  # the turn ended on this record's one pending round, whose summary is the whole report
         reporter = run_plan.reporting_module('status_report')
         required = [reporter.state_heading(disposition), *reporter.required_parts(disposition)]
         for number, decision in enumerate(reporter.pending_decisions(disposition), 1):
@@ -638,33 +639,52 @@ def _unverified_stop(payload: dict, record_path: Path, reason: str) -> int:
     )
 
 
-def _observe_shown_round(payload: dict, session: str) -> bool:
+def _observe_shown_round(payload: dict, session: str) -> tuple[str, str] | None:
     """Record whether this turn ended on the active approval round's summary (v4.15.22).
 
     Display evidence only: it grants nothing and consumes nothing. The binder accepts a
     one-word reply only as the first prompt after a turn that ended on exactly that summary.
     Any other turn end, including one whose hook input carries no message, forgets an
-    earlier display. Returns True when this turn end is the display.
+    earlier display. Returns the (record key, round nonce) this turn end displayed, or None.
+
+    The observer seals the turn-end time before it examines anything, so a failure reported
+    here still leaves every earlier display stale: the binder refuses a word after it.
     """
     if os.environ.get('NEXUS_RUNNER_LAUNCH') == '1':
-        return False
+        return None
     runs = _runs_dir()
     # No session marker means no round was opened for a one-word reply in this session.
     if not (runs / 'questions' / (hashlib.sha256(session.encode()).hexdigest() + '.json')).exists():
-        return False
+        return None
     try:
         import approval_binding
         secret = approval_binding.run_secret(runs, create=False)
-        return bool(secret and approval_binding.observe_shown_round(runs, secret, session, payload.get('last_assistant_message')))
+        return approval_binding.observe_shown_key(runs, secret, session, payload.get('last_assistant_message')) if secret else None
     except Exception as exc:  # observation only: a failure records no display and never blocks the stop
         print(f'[Nexus-Hub: implementation-state] The shown approval round could not be recorded ({type(exc).__name__}). '
               'A one-word reply will be refused until the round is shown again.', file=sys.stderr)
+        return None
+
+
+# The (record key, round nonce) this turn end displayed, or None.
+_ROUND_SHOWN: tuple[str, str] | None = None
+
+
+def _summary_is_the_report(disposition: dict, record_path: Path) -> bool:
+    """True when the shown round is this record's one and only pending owner request.
+
+    Then the summary is the whole waiting report, because any further message would end the
+    display. A round shown for another record, or a record that waits on anything besides
+    that one round, still owes its full report.
+    """
+    shown = _ROUND_SHOWN
+    if shown is None or shown[0] != record_path.stem:
         return False
-
-
-# True while this turn end is the display of an approval round: the summary is then the whole
-# waiting report, because any further message would end the display.
-_ROUND_SHOWN = False
+    owed = [request for request in disposition.get('requests') or []
+            if isinstance(request, dict) and not request.get('native_reconciliation')]
+    rounds = [request.get('native_round') for request in owed]
+    return bool(owed) and all(isinstance(round_, dict) and round_.get('key') == shown[0]
+                              and round_.get('nonce') == shown[1] for round_ in rounds)
 
 
 def _cmd_stop(reconcile_only: bool = False) -> int:

@@ -676,3 +676,127 @@ def test_a_turn_that_ends_on_the_shown_round_needs_no_further_report(tmp_path: P
     _hook(fx, session, "Approve")
     created = fx.run("record", "create", PLAN_REL, "--session", session, "--approvals", str(fx.approvals()))
     assert created.stdout.splitlines()[:2] == ["BLOCKED: approval-not-covered", "reason: short-reply-undisplayed"]
+
+
+# --------------------------------------------------------------------------- review fixes, second pass (2026-12-03)
+
+
+@pytest.mark.parametrize("failure", ["lock-timeout", "unreadable-round", "hook-swallows"])
+def test_a_turn_end_whose_observation_fails_still_closes_the_window(flow, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+    """P2-2: the turn-end time is sealed before anything can fail, so an old display never survives an error."""
+    from contextlib import contextmanager
+
+    import completion_gate
+
+    pending, data = flow.render()
+    assert flow.show(pending) is True
+
+    @contextmanager
+    def busy(runs, session):
+        raise binding.Refusal("pending-unreadable")  # what a marker lock that times out raises
+        yield
+
+    def unreadable(path, secret):
+        raise binding.Refusal("pending-unreadable")
+
+    other = "Should I also delete the temp cache? Reply Yes."
+    with monkeypatch.context() as patched:
+        if failure == "unreadable-round":
+            patched.setattr(binding, "_read_pending", unreadable)
+        else:
+            patched.setattr(binding, "_question_mutation", busy)
+        if failure == "hook-swallows":
+            assert completion_gate._observe_shown_round({"last_assistant_message": other}, SESSION) is None
+        else:
+            with pytest.raises(binding.Refusal):
+                binding.observe_shown_round(flow.runs, SECRET, SESSION, other)
+    marker = binding._question_marker(flow.runs, SECRET, SESSION)
+    assert "shown" in marker, "the failed observation could not clear the display"
+    assert binding.last_turn_end(flow.runs, SECRET, SESSION) > marker["shown"]["at"]
+    flow.say("Yes")
+    flow.refused(pending, data, "short-reply-undisplayed")
+    assert binding.pending_path(flow.runs, "round").is_file()
+    assert flow.show(pending) is True  # a later good display reopens the window
+    flow.say("Yes")
+    assert flow.consume(pending, data)[0]["pasted"] == "Yes"
+
+
+@pytest.mark.parametrize("damage", ["missing", "altered-time", "not-json", "other-session"])
+def test_a_missing_or_damaged_turn_end_record_closes_the_window(flow, damage: str) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    path = binding.turn_end_path(flow.runs, SESSION)
+    value = json.loads(path.read_text(encoding="utf-8"))
+    assert set(value) == {"session", "at", "mac"} and value["at"] == binding._question_marker(flow.runs, SECRET, SESSION)["shown"]["at"]
+    if damage == "missing":
+        path.unlink()
+    elif damage == "altered-time":
+        path.write_text(json.dumps({**value, "at": 0.0}), encoding="utf-8")  # an attempt to backdate the turn end
+    elif damage == "not-json":
+        path.write_text("{", encoding="utf-8")
+    else:
+        path.write_text(json.dumps({**value, "session": "another-session"}), encoding="utf-8")
+    flow.say("Approve")
+    flow.refused(pending, data, "short-reply-undisplayed")
+
+
+def test_the_report_is_skipped_only_for_this_records_one_pending_round(monkeypatch: pytest.MonkeyPatch) -> None:
+    """P2-1: a round shown for another record, or a record that waits on more, still owes its full report."""
+    import completion_gate
+
+    record = Path("runs") / "this-record.json"
+    mine = {"kind": "decision", "native_round": {"key": "this-record", "nonce": "a" * 32, "action": "pause"}}
+    action = {"kind": "action", "native_round": {"key": "this-record", "nonce": "a" * 32, "action": "pause"}}
+    older = {"kind": "decision", "native_round": {"key": "this-record", "nonce": "b" * 32, "action": "resume"}}
+    question = {"kind": "question", "title": "Which branch?"}
+    internal = {"kind": "action", "native_reconciliation": {"reason": "controller work"}}
+
+    def skipped(shown, requests) -> bool:
+        monkeypatch.setattr(completion_gate, "_ROUND_SHOWN", shown)
+        return completion_gate._summary_is_the_report({"requests": requests}, record)
+
+    assert skipped(("this-record", "a" * 32), [mine]) is True
+    assert skipped(("this-record", "a" * 32), [mine, action, internal]) is True
+    assert skipped(("another-record", "a" * 32), [mine]) is False, "the shown round belongs to another record"
+    assert skipped(("this-record", "c" * 32), [mine]) is False, "the shown round is not the pending one"
+    assert skipped(("this-record", "a" * 32), [mine, older]) is False, "a second decision is pending"
+    assert skipped(("this-record", "a" * 32), [mine, question]) is False, "a source question is pending"
+    assert skipped(("this-record", "a" * 32), []) is False
+    assert skipped(None, [mine]) is False
+
+
+def test_a_round_shown_for_another_record_still_gets_the_full_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """P2-1 end to end: the session's active round is for another record, so this plan's stop is corrected."""
+    from .test_approval_binding import _fixture, _hook
+    from .test_check_plan_completion import PLAN_REL
+
+    fx = _fixture(tmp_path)
+    session = "cli-session"
+    _hook(fx, session, f"/implement {PLAN_REL}")
+    asked = fx.run("record", "render", PLAN_REL, "--session", session, "--approvals", str(fx.approvals()))
+    assert asked.returncode == 0, asked.stdout + asked.stderr
+    question = json.loads(asked.stdout)
+    secret = (fx.runs / ".secret").read_bytes()
+    data = ROUNDS["pause"][0]()
+    monkeypatch.setenv("NEXUS_HUB_RUNS_DIR", str(fx.runs))  # the in-process render below uses the fixture's runs folder
+    monkeypatch.delenv("NEXUS_RUNNER_LAUNCH", raising=False)
+    env = {k: v for k, v in fx.env.items() if k != "NEXUS_RUNNER_LAUNCH"}
+
+    def stop(message: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-B", str(CORE), "reconcile-stop"],
+                              input=json.dumps({"hook_event_name": "Stop", "session_id": session, "last_assistant_message": message}),
+                              text=True, capture_output=True, env=env, cwd=fx.work, check=False, timeout=120, **HIDDEN)
+
+    # This plan's own round, shown: its summary is the whole report.
+    own = stop(question["chat_summary"])
+    assert own.returncode == 0 and own.stdout.strip() == "", own.stdout + own.stderr
+    # Now the session's active short round is for another record. Its summary ends the turn.
+    other = binding.render(fx.runs, "another-record", secret, action=data["action"], scope=data["scope"], page=data["page"],
+                           session=session, allow_short_reply=True,
+                           describe=lambda round_: approval_page.summary_block(approval_page.render_data(
+                               round_, scope=data["scope"], blocker=None, display=None)))
+    foreign = stop(other["chat_summary"])
+    marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
+    assert marker["shown"]["key"] == "another-record"
+    assert foreign.stdout.strip() != "", "a round shown for another record must not stand in for this plan's report"
+    assert "Waiting for you" in foreign.stdout or "Pre-create native context" in foreign.stdout, foreign.stdout
