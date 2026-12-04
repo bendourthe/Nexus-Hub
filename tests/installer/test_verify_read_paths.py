@@ -1127,3 +1127,21 @@ def test_review_p2f_the_skip_note_prints_under_quiet(tmp_path, monkeypatch, caps
 
     output = capsys.readouterr().out
     assert output.count("[verify] skipped project checks: the home folder is not a project") == 1
+
+
+def test_verify_honors_a_focused_install_while_default_verify_keeps_other_platforms(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    opencode = home / ".config" / "opencode"
+    opencode.mkdir(parents=True)
+    (opencode / "opencode.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
+    parser = runner.build_parser()
+
+    assert runner.cmd_verify(parser.parse_args(["verify", "--target", str(home), "--integrations", "CLAUDE"])) == 0
+    selected = capsys.readouterr().out
+    assert "NEEDS-ACTION Claude" in selected
+    assert "OpenCode" not in selected
+
+    assert runner.cmd_verify(parser.parse_args(["verify", "--target", str(home)])) == 0
+    assert "NEEDS-ACTION OpenCode" in capsys.readouterr().out

@@ -9,7 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A daily canary checks registered behavior on Windows, macOS and Linux.** Read-only jobs test vendor discovery and installer behavior. A separate job opens one issue per broken promise and keeps install or account failures visible in the run report. The registry links 55 promises to their evidence and coverage limits.
+
+- **Upgrade checks use separate installation folders.** Jobs exercise recent releases and v4.7.0, verify release checksums, and check that user edits and the regular installation are preserved.
+
 ### Changed
+
+- Two guide game tests wait for observed game progress. The on-demand guide-stability workflow repeats them ten times.
 
 - **Implementation reports put required actions first.** Compact and full reports keep the complete question, each choice on a separate row, and an explicit next owner. Run `nexus-hub progress --scope <version> --record <record> --watch --output <new-report.md>` from the repository and open the report in a Markdown preview for updates independent of the chat model. Press Ctrl+C to stop watching. Native chat delivery varies by host.
 
@@ -20,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New vendor builds are proposed by a daily job as a pull request for review (`.github/workflows/vendor-canary.yml`, `scripts/vendor_qualify.py`); Cursor builds through a local script. Design and alternatives: `docs/decisions/implemented/architecture/2026-12-02-three-layer-vendor-integration.md`; what works where: `docs/policy/vendor-capability-matrix.md`.
 
 ### Fixed
+
+- **An installation verifies only the platforms it installed.** Installing Claude Code integration no longer reports unrelated tools on PATH as installation problems. Standalone verification still checks all detected platforms; running it outside a project explains which project checks were skipped.
+
+- The vendor qualification loop records an unqualified or unavailable build and continues to its next target.
 
 - The Codex Refresh button no longer does nothing on an unknown Codex version: it acts, or says why not and names the build.
 - The Restart confirmation no longer says other extensions keep running when the whole extension host restarts.

@@ -421,3 +421,29 @@ def test_review_p2e_the_issue_job_passes_the_upgrade_result_through_the_environm
     step = job["steps"][-1]
     assert step["env"]["UPGRADE_RESULT"] == "${{ needs.upgrade.result }}"
     assert '--upgrade-result "$UPGRADE_RESULT"' in step["run"] and "${{" not in step["run"]
+
+
+def test_post_install_verify_uses_the_same_platform_as_the_installer(tmp_path, monkeypatch) -> None:
+    installed = tmp_path / ".nexus-hub/src/scripts/lib/integrations/runner.py"
+    installed.parent.mkdir(parents=True)
+    installed.touch()
+    seen = []
+
+    def run(argv, *_):
+        seen.extend(argv)
+        return 0, "[verify] PASS Claude"
+
+    monkeypatch.setattr(harness, "run_unattended", run)
+    assert harness.verify_from_home(tmp_path, {}, 1)[0] is True
+    assert seen[-2:] == ["--integrations", harness.UPGRADE_PLATFORM]
+
+
+def test_inline_verify_failure_is_not_hidden_by_a_green_followup(tmp_path) -> None:
+    edited = tmp_path / "user.md"
+    edited.write_text(harness.USER_LINE, encoding="utf-8")
+    leg = harness.Leg("4.15.19", "powershell", "windows")
+    output = "checksum OK (abc)\n[verify] NEEDS-ACTION OpenCode -- skills:MISSING"
+    harness.evaluate(leg, output, "abc", edited, (True, ""), True)
+    assert leg.status == "fail"
+    assert leg.assertions["verify-clean"] == "fail"
+    assert "NEEDS-ACTION OpenCode" in leg.reason

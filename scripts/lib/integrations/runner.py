@@ -1420,7 +1420,8 @@ def _evaluate_surface(surface: dict, home: Path, target_root: Path) -> tuple:
     return (label, ok)
 
 
-def _verify_checks(home: Path, target_root: Path, skipped: list | None = None) -> list:
+def _verify_checks(home: Path, target_root: Path, skipped: list | None = None,
+                   integrations: set[str] | None = None) -> list:
     """Build the per-platform read-path checks from the machine-readable single
     source (docs/policy/platform-read-contracts.json, `install_verify`).
 
@@ -1450,6 +1451,8 @@ def _verify_checks(home: Path, target_root: Path, skipped: list | None = None) -
     project_dir = project or target_root
     for entry in entries:
         if not isinstance(entry, dict):
+            continue
+        if integrations is not None and entry.get("selection", entry.get("integration")) not in integrations:
             continue
         entry_surfaces = [s for s in entry.get("surfaces", []) if isinstance(s, dict)]
         if project is None:
@@ -1537,8 +1540,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
             "the full catalog is present."
         )
 
+    requested = (getattr(args, "integrations", None) or "all").strip().lower()
+    integrations = None if requested == "all" else set(_resolve_integration_keys(requested))
     skipped: list = []
-    checks = _verify_checks(home, target_root, skipped)
+    checks = _verify_checks(home, target_root, skipped, integrations)
     # Printed under --quiet too: it explains why project checks are absent.
     if skipped:
         where = (
@@ -1785,6 +1790,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Post-install per-platform read-path check: PASS / NEEDS-ACTION (advisory).",
     )
     p_verify.add_argument("--target", help="Project root for the .agents/ project-surface check (defaults to CWD).")
+    p_verify.add_argument("--integrations", help="Comma-separated integration keys to check. Defaults to all detected.")
     p_verify.add_argument("--quiet", action="store_true", help="Print only NEEDS-ACTION lines.")
     p_verify.set_defaults(func=cmd_verify)
 

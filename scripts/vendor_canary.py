@@ -351,7 +351,28 @@ def tool_selection(row: dict) -> set[str]:
     return {key for key in TOOLS if key.split("-", 1)[0] in platforms}
 
 
-def plan_or_run(data: dict, host: str, work: Path, dry: bool) -> dict:
+def settings_coverage_result(report_path: Path | None) -> str:
+    if report_path is None:
+        return "not-run"
+    try:
+        with report_path.open("rb") as handle:
+            body = handle.read(MAX_REPORT + 1)
+        if len(body) > MAX_REPORT:
+            return "not-run"
+        report = json.loads(body)
+    except (OSError, ValueError):
+        return "not-run"
+    for group in report.get("groups", []):
+        if group.get("name") == "nexus-hub-settings":
+            for command in group.get("commands", []):
+                if command.get("name") == "settings extension coverage":
+                    return {"pass": "passed", "fail": "failed", "timeout": "failed"}.get(
+                        command.get("status"), "not-run",
+                    )
+    return "not-run"
+
+
+def plan_or_run(data: dict, host: str, work: Path, dry: bool, settings: str = 'not-run') -> dict:
     editor = shutil.which("code")
     env = clean_environment(work, os.environ.get("PATH", ""))
     if editor is None and not dry:
@@ -391,7 +412,7 @@ def plan_or_run(data: dict, host: str, work: Path, dry: bool) -> dict:
                         probes[key] = "failed"
         except CanaryError:
             probes = dict.fromkeys(binaries, "failed")
-    cache: dict[str, str] = {}
+    cache = {"settings-extension-tests": settings}
     results = {}
     for row in registry_checks(data, host):
         needed = tool_selection(row)
@@ -472,6 +493,7 @@ def main() -> int:
     mode.add_argument("--run", action="store_true", help="Install and check on an isolated CI runner.")
     mode.add_argument("--report-issues", type=Path, metavar="REPORTS", help="Report validated failures without launching vendors.")
     parser.add_argument("--out", type=Path, help="Report destination for the current runner.")
+    parser.add_argument("--settings-results", type=Path, help="Repository-native Settings profile summary.")
     args = parser.parse_args()
     data = load_registry(ROOT)
     if args.report_issues:
@@ -479,7 +501,7 @@ def main() -> int:
         return 0
     host = HOSTS[platform.system()]
     with tempfile.TemporaryDirectory(prefix="nexus-promise-canary-") as folder:
-        result = plan_or_run(data, host, Path(folder), args.dry_run)
+        result = plan_or_run(data, host, Path(folder), args.dry_run, settings_coverage_result(args.settings_results))
     if args.dry_run:
         result["plan_by_os"] = {
             name: [row["id"] for row in registry_checks(data, name) if not row["needs_account"]]

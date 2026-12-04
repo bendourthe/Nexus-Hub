@@ -43,13 +43,9 @@ The macOS runners run only the installer smoke scenarios (`bootstrap-smoke`, `re
 
 CI's `report` job runs `check_promise_registry.py --results reports/inputs --results-out reports/promise-results.json`. It maps each promise's check to the profile results of that run and records `pass`, `fail`, `not-run` or `inconclusive`. The file is part of the `ci-aggregate-reports` artifact. Results are never committed.
 
-## Pending Groups
+## Vendor Capability Matrix
 
-`pending_groups` lists promise families whose source does not exist yet. The guard prints a NOTE for each one, and the NOTE changes to "now exists; fill this group" once the source appears.
-
-| Group | Source | Owner |
-|---|---|---|
-| `vendor-capability-matrix` | `docs/policy/vendor-capability-matrix.md` | v4.15.20 |
+The [vendor capability matrix](vendor-capability-matrix.md) has one marked promise for each provider, operating system and feature row. The daily canary runs the repository's Nexus-Hub Settings profile on Linux, macOS and Windows and records its coverage result. These tests exercise Nexus-Hub Settings and its fixtures. A signed-in editor session is still required to verify user-facing behavior against a live account. The canary also records latest CLI/VSIX install and credential-free discovery outcomes.
 
 ## Adding a Promise
 

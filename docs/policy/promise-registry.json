@@ -4,7 +4,8 @@
   "documents": [
     "README.md",
     "README_zh.md",
-    "guides/website/nexus-hub-guide.html"
+    "guides/website/nexus-hub-guide.html",
+    "docs/policy/vendor-capability-matrix.md"
   ],
   "mirrored_documents": {
     "README_zh.md": "README.md"
@@ -243,15 +244,655 @@
       "needs_account": false,
       "source": "configs/platform-defaults.json",
       "documents": []
+    },
+    {
+      "id": "vendor-claude-windows-effort",
+      "statement": "Claude Code effort on Windows. New sessions: `effortLevel` in the user settings file, written by the settings engine. Connected sessions: wrapper, `applyFlagSettings` with read-back; `--settings` at launch",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-macos-effort",
+      "statement": "Claude Code effort on macOS. Same; the launcher is a shell script",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-linux-effort",
+      "statement": "Claude Code effort on Linux. Same; the launcher is a shell script",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-windows-effort",
+      "statement": "Codex effort on Windows. New sessions: `model_reasoning_effort` in `config.toml`, written by the settings engine. Connected sessions: wrapper on the app-server protocol (`thread/start` config, `thread/settings/update`), read-back from `thread/settings/updated`",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-macos-effort",
+      "statement": "Codex effort on macOS. Same; the launcher is a shell script",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-linux-effort",
+      "statement": "Codex effort on Linux. Same; the launcher is a shell script",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-windows-effort",
+      "statement": "Cursor effort on Windows. Workbench adapter on Cursor 3.29.9 only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-macos-effort",
+      "statement": "Cursor effort on macOS. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-linux-effort",
+      "statement": "Cursor effort on Linux. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-windows-fast-mode",
+      "statement": "Claude Code fast mode on Windows. New Claude processes: `fastMode` in the wrapper's launch `--settings` (next session). Open conversations: adapter on a qualified build",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-macos-fast-mode",
+      "statement": "Claude Code fast mode on macOS. Launch `--settings` only (next session)",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-linux-fast-mode",
+      "statement": "Claude Code fast mode on Linux. Launch `--settings` only (next session)",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-windows-fast-mode",
+      "statement": "Codex fast mode on Windows. Adapter on a qualified build",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-macos-fast-mode",
+      "statement": "Codex fast mode on macOS. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-linux-fast-mode",
+      "statement": "Codex fast mode on Linux. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-windows-fast-mode",
+      "statement": "Cursor fast mode on Windows. Workbench adapter on Cursor 3.29.9 only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-macos-fast-mode",
+      "statement": "Cursor fast mode on macOS. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-linux-fast-mode",
+      "statement": "Cursor fast mode on Linux. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-windows-refresh",
+      "statement": "Codex refresh on Windows. Single-tab refresh through the adapter on a qualified build; otherwise `workbench.action.webview.reloadWebviewAction` behind a confirmation that says every webview reloads",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-macos-refresh",
+      "statement": "Codex refresh on macOS. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-linux-refresh",
+      "statement": "Codex refresh on Linux. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-windows-refresh",
+      "statement": "Claude Code refresh on Windows. Nexus-Hub has no Refresh for Claude Code",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-macos-refresh",
+      "statement": "Claude Code refresh on macOS. Same",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-linux-refresh",
+      "statement": "Claude Code refresh on Linux. Same",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-windows-refresh",
+      "statement": "Cursor refresh on Windows. Nexus-Hub has no Refresh for Cursor's Agent",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-macos-refresh",
+      "statement": "Cursor refresh on macOS. Same",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-linux-refresh",
+      "statement": "Cursor refresh on Linux. Same",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-windows-restart",
+      "statement": "Codex restart on Windows. Codex-only restart through the adapter or a qualified recovery recipe; otherwise `workbench.action.restartExtensionHost` behind a confirmation that says every extension restarts",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-macos-restart",
+      "statement": "Codex restart on macOS. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-linux-restart",
+      "statement": "Codex restart on Linux. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-windows-restart",
+      "statement": "Claude Code restart on Windows. Claude-only restart through the adapter or a qualified recovery recipe; otherwise the editor command behind the confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-macos-restart",
+      "statement": "Claude Code restart on macOS. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-linux-restart",
+      "statement": "Claude Code restart on Linux. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-windows-restart",
+      "statement": "Cursor restart on Windows. The panel has no Extensions section in Cursor",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-macos-restart",
+      "statement": "Cursor restart on macOS. Same",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-linux-restart",
+      "statement": "Cursor restart on Linux. Same",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
     }
   ],
-  "pending_groups": [
-    {
-      "id": "vendor-capability-matrix",
-      "source": "docs/policy/vendor-capability-matrix.md",
-      "owner_plan": "v4.15.20",
-      "status": "placeholder",
-      "note": "The capability-matrix rows are created by v4.15.20 (vendor-integration-safety), which had not merged when this registry was written. Add one promise per row once the file exists; the guard prints a NOTE until then."
-    }
-  ]
+  "pending_groups": []
 }

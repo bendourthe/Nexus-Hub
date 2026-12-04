@@ -4963,7 +4963,9 @@ fi
 write_section_banner "INSTALL VERIFICATION"
 if [ -f "$REPO_ROOT/scripts/lib/integrations/runner.py" ]; then
     if py=$(resolve_python_executable 2>/dev/null); then
-        "$py" "$REPO_ROOT/scripts/lib/integrations/runner.py" verify --target "$(pwd -P 2>/dev/null || pwd)" 2>/dev/null || true
+        verify_args=(verify --target "$(pwd -P 2>/dev/null || pwd)")
+        if [ -n "$PLATFORMS_FILTER" ]; then verify_args+=(--integrations "${PLATFORMS_FILTER// /,}"); fi
+        "$py" "$REPO_ROOT/scripts/lib/integrations/runner.py" "${verify_args[@]}" 2>/dev/null || true
     fi
 fi
 

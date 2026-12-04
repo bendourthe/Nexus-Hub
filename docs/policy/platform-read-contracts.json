@@ -887,6 +887,7 @@
   "install_verify": [
     {
       "label": "Claude",
+      "selection": "claude",
       "detect": [
         "~/.claude"
       ],
@@ -912,6 +913,7 @@
     },
     {
       "label": "Codex / ChatGPT",
+      "selection": "codex",
       "detect": [
         "~/.codex"
       ],
@@ -948,6 +950,7 @@
     },
     {
       "label": "Gemini IDE",
+      "selection": "gemini",
       "detect": [
         "~/.gemini"
       ],
@@ -962,6 +965,7 @@
     },
     {
       "label": "Antigravity 2.0 IDE (global)",
+      "selection": "antigravity2",
       "detect": [
         "~/.gemini/config",
         "~/.gemini/antigravity-cli"
@@ -992,6 +996,7 @@
     },
     {
       "label": "Antigravity 2.0 CLI (agy)",
+      "selection": "antigravity2",
       "detect": [
         "~/.gemini/config",
         "~/.gemini/antigravity-cli"
@@ -1013,6 +1018,7 @@
     },
     {
       "label": "Antigravity 2.0 (this project .agents/)",
+      "selection": "antigravity2",
       "detect": [
         "~/.gemini/config",
         "~/.gemini/antigravity-cli"
@@ -1038,6 +1044,7 @@
     },
     {
       "label": "Cursor",
+      "selection": "cursor",
       "detect": [
         "~/.cursor"
       ],
@@ -1062,6 +1069,7 @@
     },
     {
       "label": "GitHub Copilot",
+      "selection": "copilot",
       "detect": [
         "~/.copilot"
       ],
@@ -1092,6 +1100,7 @@
     },
     {
       "label": "GitHub Copilot (this project)",
+      "selection": "copilot",
       "detect": [
         "{project}/.github/copilot-instructions.md"
       ],
@@ -1117,6 +1126,7 @@
     },
     {
       "label": "Devin Desktop / Windsurf",
+      "selection": "windsurf",
       "detect": [
         "~/.codeium"
       ],
@@ -1152,6 +1162,7 @@
     },
     {
       "label": "Devin Desktop / Windsurf (this project)",
+      "selection": "windsurf",
       "detect": [
         "{project}/.windsurf"
       ],
@@ -1192,6 +1203,7 @@
     },
     {
       "label": "OpenClaw",
+      "selection": "openclaw",
       "detect": [
         "~/.openclaw"
       ],
@@ -1262,6 +1274,7 @@
     },
     {
       "label": "OpenCode (this project)",
+      "selection": "opencode",
       "detect": [
         "{project}/.opencode"
       ],

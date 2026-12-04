@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -113,6 +115,34 @@ def test_workflow_keeps_vendor_processes_and_issue_writes_in_separate_jobs() -> 
     ]
 
 
+@pytest.mark.parametrize(("qualifier_status", "step_status"), [(0, 0), (2, 0), (3, 0), (9, 1)])
+def test_vendor_qualification_step_handles_reported_status_under_bash_errexit(
+    tmp_path: Path, qualifier_status: int, step_status: int
+) -> None:
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash is unavailable")
+    workflow = yaml.safe_load((ROOT / ".github/workflows/vendor-canary.yml").read_text(encoding="utf-8"))
+    step = next(step["run"] for step in workflow["jobs"]["qualify"]["steps"]
+                if step.get("name", "").startswith("Qualify the newest build"))
+    stub = """calls=0
+python() {
+  calls=$((calls + 1))
+  printf 'fixture: %s\\n' "$calls"
+  if [ "$calls" -eq 1 ]; then return "$first_status"; fi
+  return 0
+}
+"""
+    result = subprocess.run(
+        [bash, "-e", "-c", 'first_status=$1\n' + stub + step, "qualify-fixture", str(qualifier_status)],
+        cwd=tmp_path, capture_output=True, text=True, timeout=30, check=False,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+    )
+    assert result.returncode == step_status, result.stdout + result.stderr
+    assert result.stdout.count("fixture: ") == 16
+    assert ("::error::vendor_qualify.py failed" in result.stdout) == (step_status != 0)
+
+
 def test_codex_samples_check_the_transcript_fields_needed_for_approval() -> None:
     rows = [
         {"type": "session_meta", "payload": {"source": "vscode", "originator": "codex_vscode", "id": "sample"}},
@@ -126,3 +156,17 @@ def test_codex_samples_check_the_transcript_fields_needed_for_approval() -> None
     assert canary.validate_sample("codex-vsix", rows) == "failed"
     rows[0]["payload"]["source"] = "cli"
     assert canary.validate_sample("codex-vsix", rows) == "no-vscode-sample"
+
+
+def test_settings_matrix_uses_the_coverage_result_not_the_package_result(tmp_path) -> None:
+    report = tmp_path / "summary.json"
+    assert canary.settings_coverage_result(report) == "not-run"
+    coverage = {"name": "settings extension coverage", "status": "pass"}
+    summary = {"groups": [{"name": "nexus-hub-settings", "commands": [
+        coverage, {"name": "settings extension package", "status": "fail"},
+    ]}]}
+    report.write_text(json.dumps(summary), encoding="utf-8")
+    assert canary.settings_coverage_result(report) == "passed"
+    coverage["status"] = "fail"
+    report.write_text(json.dumps(summary), encoding="utf-8")
+    assert canary.settings_coverage_result(report) == "failed"

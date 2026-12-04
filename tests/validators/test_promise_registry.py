@@ -223,7 +223,22 @@ def test_results_record_each_promise_outcome(tmp_path: Path) -> None:
 
 def test_a_pending_group_is_reported_not_silently_dropped(copy_root: Path) -> None:
     data = guard.load_registry(copy_root)
-    notes = guard.pending_notes(data, copy_root)
-    assert any(note.startswith("pending group vendor-capability-matrix") for note in notes)
-    (copy_root / "docs/policy/vendor-capability-matrix.md").write_text("# matrix\n", encoding="utf-8")
-    assert any("now exists; fill this group" in note for note in guard.pending_notes(data, copy_root))
+    source = "docs/policy/future-coverage.md"
+    data["pending_groups"] = [{"id": "future-coverage", "source": source}]
+    assert guard.pending_notes(data, copy_root) == [f"pending group future-coverage: {source} not present yet"]
+    (copy_root / source).write_text("# Future coverage\n", encoding="utf-8")
+    assert guard.pending_notes(data, copy_root) == [f"pending group future-coverage: {source} now exists; fill this group"]
+
+
+def test_vendor_matrix_rows_are_bound_to_their_own_operating_system() -> None:
+    data = guard.load_registry(REPO_ROOT)
+    source = "docs/policy/vendor-capability-matrix.md"
+    rows = [row for row in data["promises"] if row.get("source") == source]
+    assert len(rows) == 36
+    assert all(row["canary"] and row["documents"] == [source] for row in rows)
+    assert all(row["check"] == "settings-extension-tests" for row in rows)
+    for host in ("linux", "macos", "windows"):
+        matching = {row["id"] for row in rows if row["operating_systems"] == [host]}
+        assert matching == {f"vendor-{vendor}-{host}-{feature}"
+                            for vendor in ("claude", "codex", "cursor")
+                            for feature in ("effort", "fast-mode", "refresh", "restart")}

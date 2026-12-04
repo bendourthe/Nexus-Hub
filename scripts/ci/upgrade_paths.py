@@ -60,6 +60,7 @@ FLOOR_RELEASE = "4.7.0"
 PREVIOUS_COUNT = 3
 INSTALL_TIMEOUT = 1500
 TAIL_LINES = 60
+UPGRADE_PLATFORM = "claude"
 OVERWRITE_QUESTION = "Overwrite these with the Nexus-Hub version?"
 CUSTOMIZATIONS_LIST = "Existing customizations detected"
 USER_LINE = "Upgrade-path sentinel: this line was written by the user and must survive the upgrade."
@@ -400,9 +401,9 @@ def sandbox_environment(work: Path) -> dict[str, str]:
 def installer_command(installer: str, start: str | None, root: Path = ROOT) -> list[str]:
     if installer == "powershell":
         command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(root / "install.ps1")]
-        return command + (["-Ref", f"v{start}"] if start else []) + ["-Platforms", "claude"]
+        return command + (["-Ref", f"v{start}"] if start else []) + ["-Platforms", UPGRADE_PLATFORM]
     command = ["bash", str(root / "install.sh")]
-    return command + (["--ref", f"v{start}"] if start else []) + ["--platforms", "claude"]
+    return command + (["--ref", f"v{start}"] if start else []) + ["--platforms", UPGRADE_PLATFORM]
 
 
 def _tail(text: str) -> list[str]:
@@ -489,24 +490,26 @@ def verify_from_home(home: Path, env: dict[str, str], timeout: int) -> tuple[boo
     runner = home / ".nexus-hub" / "src" / "scripts" / "lib" / "integrations" / "runner.py"
     if not runner.is_file():
         return False, f"installed runner not found at {runner}"
-    code, out = run_unattended([sys.executable, str(runner), "verify", "--target", str(home)], env, home, timeout)
+    command = [sys.executable, str(runner), "verify", "--target", str(home), "--integrations", UPGRADE_PLATFORM]
+    code, out = run_unattended(command, env, home, timeout)
     flagged = [line for line in out.splitlines() if "NEEDS-ACTION" in line]
     return code == 0 and not flagged, "\n".join(flagged) or out[-400:]
 
 
 def evaluate(leg: Leg, upgrade_output: str, sha: str, edited: Path, verify: tuple[bool, str], untouched: bool) -> None:
+    install_flags = [line for line in upgrade_output.splitlines() if line.lstrip().startswith("[verify] NEEDS-ACTION")]
     checks = {
         "download-verified": f"checksum OK ({sha})" in upgrade_output,
         "no-overwrite-question": OVERWRITE_QUESTION not in upgrade_output and CUSTOMIZATIONS_LIST not in upgrade_output,
         "user-edit-preserved": edited.is_file() and USER_LINE in edited.read_text(encoding="utf-8"),
-        "verify-clean": verify[0],
+        "verify-clean": verify[0] and not install_flags,
         "real-home-untouched": untouched,
     }
     leg.assertions = {name: "pass" if ok else "fail" for name, ok in checks.items()}
     failed = [name for name, ok in checks.items() if not ok]
     leg.status = "fail" if failed else "pass"
     if "verify-clean" in failed:
-        leg.reason = "verify: " + verify[1]
+        leg.reason = "verify: " + ("\n".join(install_flags) or verify[1])
     elif failed:
         leg.reason = "failed: " + ", ".join(failed)
 
@@ -677,4 +680,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # Installer tails can contain decoded Unicode even on a legacy Windows console.
+    sys.stdout.reconfigure(errors="backslashreplace")
     raise SystemExit(main())
