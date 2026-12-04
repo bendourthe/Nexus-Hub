@@ -1364,32 +1364,39 @@ def _resolve_contract_path(spec: str, home: Path, target_root: Path) -> Path:
     return Path(spec)
 
 
-def _is_project_root(target_root: Path, home: Path) -> bool:
-    """True when ``target_root`` is a project whose ``{project}/`` surfaces mean something.
+def _project_root(target_root: Path, home: Path) -> Path | None:
+    """The project that ``target_root`` belongs to, or None when it is not in one.
 
     v4.15.21: verify used to treat whatever folder it ran in as a project, so a
     run from the home folder reported "this project" NEEDS-ACTION lines for
     Antigravity 2.0 and OpenCode that no action could clear. The home folder is
-    never a project; any other folder is one when it is a git checkout (``.git``
-    directory or worktree file) or holds a ``*.code-workspace`` file.
+    never a project. Otherwise the nearest folder at or above ``target_root``
+    that holds ``.git`` (a directory or a worktree file) is the project root, so
+    a subfolder of a repository resolves to its repository; a folder holding a
+    ``*.code-workspace`` file is a project on its own. The walk stops at the
+    home folder, so a dotfiles repository in the home never adopts it.
     """
+    stops = {home}
     try:
-        if target_root.resolve() == home.resolve():
-            return False
-        if (target_root / ".git").exists():
-            return True
-        return any(target_root.glob("*.code-workspace"))
+        stops.add(Path.home())
+        stops = {p.resolve() for p in stops}
+        start = target_root.resolve()
+        if start in stops:
+            return None
+        if any(start.glob("*.code-workspace")):
+            return start
+        for folder in (start, *start.parents):
+            if folder in stops:
+                return None
+            if (folder / ".git").exists():
+                return folder
     except OSError:
-        return False
+        return None
+    return None
 
 
-def _is_project_scoped(entry: dict) -> bool:
-    """An install_verify entry whose surfaces live in the open project."""
-    return any(
-        str(surface.get("path", "")).startswith("{project}/")
-        for surface in entry.get("surfaces", [])
-        if isinstance(surface, dict)
-    )
+def _is_project_surface(spec: object) -> bool:
+    return str(spec).startswith("{project}/")
 
 
 def _evaluate_surface(surface: dict, home: Path, target_root: Path) -> tuple:
@@ -1424,9 +1431,11 @@ def _verify_checks(home: Path, target_root: Path, skipped: list | None = None) -
     two verifiers from drifting apart. Fail-soft: an unreadable/absent JSON yields
     no checks (the advisory verify then reports no detected platforms).
 
-    Project-scoped entries are left out when ``target_root`` is not a project
-    (see `_is_project_root`); their labels are appended to ``skipped`` so the
-    caller can say so in one line instead of reporting a false NEEDS-ACTION.
+    When ``target_root`` is not inside a project (see `_project_root`), every
+    ``{project}/`` surface is left out; an entry left with no surface is skipped
+    and its label appended to ``skipped``, so the caller can say so in one line
+    instead of reporting a false NEEDS-ACTION. Inside a project, ``{project}/``
+    resolves to the project root.
     """
     try:
         data = json.loads(_CONTRACT_JSON.read_text(encoding="utf-8"))
@@ -1437,14 +1446,19 @@ def _verify_checks(home: Path, target_root: Path, skipped: list | None = None) -
         return []
     checks: list = []
     detect_ctx = None
-    is_project = _is_project_root(target_root, home)
+    project = _project_root(target_root, home)
+    project_dir = project or target_root
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        if not is_project and _is_project_scoped(entry):
-            if skipped is not None:
+        entry_surfaces = [s for s in entry.get("surfaces", []) if isinstance(s, dict)]
+        if project is None:
+            kept = [s for s in entry_surfaces if not _is_project_surface(s.get("path", ""))]
+            if len(kept) < len(entry_surfaces) and skipped is not None:
                 skipped.append(str(entry.get("label", "?")))
-            continue
+            if entry_surfaces and not kept:
+                continue
+            entry_surfaces = kept
         integration_key = entry.get("integration")
         spec_integ = None
         if isinstance(integration_key, str):
@@ -1474,17 +1488,13 @@ def _verify_checks(home: Path, target_root: Path, skipped: list | None = None) -
                 detected = True
         else:
             detected = any(
-                _resolve_contract_path(str(d), home, target_root).exists()
+                _resolve_contract_path(str(d), home, project_dir).exists()
                 for d in entry.get("detect", [])
                 if isinstance(d, str)
             )
         if not detected:
             continue
-        surfaces = [
-            _evaluate_surface(s, home, target_root)
-            for s in entry.get("surfaces", [])
-            if isinstance(s, dict)
-        ]
+        surfaces = [_evaluate_surface(s, home, project_dir) for s in entry_surfaces]
         checks.append((str(entry.get("label", "?")), surfaces, entry.get("remediation")))
     return checks
 
@@ -1529,11 +1539,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     skipped: list = []
     checks = _verify_checks(home, target_root, skipped)
-    if skipped and not args.quiet:
+    # Printed under --quiet too: it explains why project checks are absent.
+    if skipped:
         where = (
             "the home folder"
             if target_root.resolve() == home.resolve()
-            else f"{target_root} (no .git or *.code-workspace)"
+            else f"{target_root} (no .git at or above it below the home folder, no *.code-workspace)"
         )
         print(
             f"[verify] skipped project checks: {where} is not a project "

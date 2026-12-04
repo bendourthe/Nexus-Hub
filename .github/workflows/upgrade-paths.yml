@@ -117,7 +117,10 @@ jobs:
           path: reports
 
       - name: Open or update one issue per failing starting release
+        # A job killed at its time limit writes no leg report, so the job result
+        # is passed too: a failed run with no failing leg still files an issue.
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python scripts/ci/upgrade_paths.py --file-issues reports
+          UPGRADE_RESULT: ${{ needs.upgrade.result }}
+        run: python scripts/ci/upgrade_paths.py --file-issues reports --upgrade-result "$UPGRADE_RESULT"

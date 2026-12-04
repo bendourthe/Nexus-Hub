@@ -1060,3 +1060,70 @@ def test_verify_from_the_home_folder_prints_one_skip_note_and_no_project_alarm(t
     assert "this project" not in "\n".join(line for line in output.splitlines() if "NEEDS-ACTION" in line)
     notes = [line for line in output.splitlines() if line.startswith("[verify] skipped project checks")]
     assert len(notes) == 1 and "the home folder is not a project" in notes[0]
+
+
+# ---------------------------------------------------------------------------
+# v4.15.21 review fix P2-f: per-surface filtering, git-root walk, --quiet note
+# ---------------------------------------------------------------------------
+
+
+def test_review_p2f_a_subfolder_of_a_repository_is_inside_that_project(tmp_path):
+    """The project root is the nearest folder holding .git; {project}/ resolves there."""
+    home = tmp_path / "home"
+    _mk_antigravity_ide(home)
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    for sub in ("skills/s", "workflows", "agents"):
+        (repo / ".agents" / sub).mkdir(parents=True)
+        (repo / ".agents" / sub / "x.md").write_text("x", encoding="utf-8")
+    subfolder = repo / "src" / "pkg"
+    subfolder.mkdir(parents=True)
+    assert runner._project_root(subfolder, home) == repo.resolve()
+    skipped: list = []
+    labels = _by_label(runner._verify_checks(home, subfolder, skipped))
+    assert _all_ok(labels["Antigravity 2.0 (this project .agents/)"])
+    assert skipped == []
+
+
+def test_review_p2f_the_walk_stops_at_the_home_folder(tmp_path):
+    """A dotfiles repository in the home never makes a home subfolder a project."""
+    home = tmp_path / "home"
+    (home / ".git").mkdir(parents=True)
+    notes = home / "notes"
+    notes.mkdir()
+    assert runner._project_root(home, home) is None
+    assert runner._project_root(notes, home) is None
+
+
+def test_review_p2f_only_project_surfaces_are_filtered_out(tmp_path, monkeypatch):
+    """An entry mixing global and project surfaces keeps its global ones outside a project."""
+    contract = tmp_path / "contract.json"
+    contract.write_text(json.dumps({"install_verify": [{
+        "label": "Mixed tool",
+        "detect": ["~/.mixed"],
+        "surfaces": [
+            {"label": "global skills", "path": "~/.mixed/skills", "kind": "nonempty_dir"},
+            {"label": "project skills", "path": "{project}/.mixed/skills", "kind": "nonempty_dir"},
+        ],
+    }]}), encoding="utf-8")
+    monkeypatch.setattr(runner, "_CONTRACT_JSON", contract)
+    home = tmp_path / "home"
+    (home / ".mixed" / "skills").mkdir(parents=True)
+    (home / ".mixed" / "skills" / "x").write_text("x", encoding="utf-8")
+    skipped: list = []
+    check = _by_label(runner._verify_checks(home, home, skipped))["Mixed tool"]
+    assert [name for name, _ in check[1]] == ["global skills"]
+    assert _all_ok(check)
+    assert skipped == ["Mixed tool"]
+
+
+def test_review_p2f_the_skip_note_prints_under_quiet(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    _mk_antigravity_ide(home)
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
+    args = runner.build_parser().parse_args(["verify", "--target", str(home), "--quiet"])
+
+    assert runner.cmd_verify(args) == 0
+
+    output = capsys.readouterr().out
+    assert output.count("[verify] skipped project checks: the home folder is not a project") == 1
