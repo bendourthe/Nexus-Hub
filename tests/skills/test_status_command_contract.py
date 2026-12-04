@@ -54,7 +54,7 @@ def test_title_sections_spacing_and_bar_are_executable(rendered, mode):
     bars = re.findall(r"([\u25b0\u25b1]+) \d+%", output)
     assert bars and all(len(bar) == 10 for bar in bars)
     assert not re.search(r"[\\](?:[()\[\]])|[$]", output)
-    positions = [output.index(f"### {h}") for h in ("\U0001F3AF Goals", "\U0001F64B Decisions waiting", "\U0001F504 Running")]
+    positions = [output.index(h) for h in ("## Action needed", "Next release ETA", "### \U0001F3AF Goals", "### \U0001F504 Running")]
     assert positions == sorted(positions)
 
 
@@ -67,7 +67,7 @@ def test_full_includes_all_rows_totals_and_evidence(rendered):
     assert "Source:" in output and "Confidence" not in output and "As of" not in output
 
 
-def test_decision_details_only_in_full_report(rendered):
+def test_both_report_sizes_repeat_the_full_decision(rendered):
     module, snapshot = rendered
     snapshot["decisions"] = [{"id": "1", "title": "Choose packaging", "detail": "A is recommended because it preserves consumers", "options": [{"option": "A (recommended)", "effect": "Keep compatibility"}, {"option": "B", "effect": "Require migration"}], "reply": "Reply A or B"}]
     full = module.render(snapshot, "full")
@@ -75,7 +75,7 @@ def test_decision_details_only_in_full_report(rendered):
     assert "#### 1\ufe0f\u20e3 Decision #1: Choose packaging" in full
     assert "| Option | What it means | Effect |" in squash(full) and "preserves consumers" in full
     assert "#### 1\ufe0f\u20e3 Decision #1: Choose packaging" in compact
-    assert "| Option | What it means | Effect |" in squash(compact) and "preserves consumers" not in compact
+    assert "| Option | What it means | Effect |" in squash(compact) and "preserves consumers" in compact
 
 
 @pytest.mark.parametrize("mode", ["compact", "full"])
@@ -222,7 +222,7 @@ def test_documented_compact_decision_example_equals_renderer_output(rendered):
 def test_contract_states_escaping_and_layout_rules():
     formats = read(FORMATS)
     for expected in ("## Release table", "## Rendering rules", "Never emit a bare `$`", "capped at 48 characters",
-                     "never `#` bars", "short italic footer", "Decisions waiting", "separated by a `---` rule", "Options not supplied", "No output contains `&nbsp;`", "Verbatim output rule"):
+                     "never `#` bars", "short italic footer", "Decisions waiting", "separated by a `---` rule", "without complete options", "No output contains `&nbsp;`", "Verbatim output rule"):
         assert expected in formats
 
 

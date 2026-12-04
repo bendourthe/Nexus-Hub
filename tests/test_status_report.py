@@ -86,7 +86,7 @@ def test_compact_lists_decisions_and_running_with_counts(report, snapshot):
     assert "### \U0001F64B Decisions waiting\n\n#### 1\ufe0f\u20e3 Decision #1: Pick A" in text
     assert "| A" in text and "| B" in text and "Decline and preserve current state" in text
     assert "Reply A or B\n" in text
-    assert "- d" not in text
+    assert "\n\nd\n\n" in text
     assert "- PR 1 \u25b0\u25b0\u25b0\u25b0\u25b0\u25b0\u25b0\u25b0\u25b0\u25b1 90%: checks\n- Fix: second pass\n" in text
     snapshot["decisions"][0]["reply"] = " "
     with pytest.raises(ValueError):
@@ -145,6 +145,39 @@ def test_timer_requests_resume_new_decisions_and_terminal_rules(report, snapshot
     snapshot["active"] = False
     assert report.select_report(snapshot, previous, "checkpoint")["mode"] == "full"
     assert report.select_report(snapshot, previous, "request")["mode"] == "full"
+
+
+def test_watcher_emits_periodic_updates_only_for_observed_running_job(report, snapshot):
+    snapshot["running"] = observed_jobs([{"name": "GitHub CI", "state": "running",
+        "done": None, "total": None, "elapsed": "1 min", "remaining": "not estimated (no task list)"}])
+    previous = report.select_report(snapshot, None, "request")["receipt"]
+    snapshot["observed_at"] = "2026-11-16T12:04:59Z"
+    assert report.select_report(snapshot, previous, "watch")["mode"] == "none"
+    snapshot["observed_at"] = "2026-11-16T12:05:00Z"
+    assert report.select_report(snapshot, previous, "watch")["mode"] == "compact"
+    snapshot["running"] = []
+    previous = report.select_report(snapshot, None, "request")["receipt"]
+    snapshot["observed_at"] = "2026-11-16T12:10:00Z"
+    assert report.select_report(snapshot, previous, "watch")["mode"] == "none"
+
+
+@pytest.mark.parametrize("mode", ["compact", "full"])
+def test_waiting_decision_precedes_release_estimate(report, snapshot, mode):
+    snapshot["continuation"]["requests"] = [required_decision()]
+    output = report.render(snapshot, mode)
+    assert output.index("## Action needed") < output.index("Next release ETA")
+    assert "Reply A or B" in output
+    assert required_decision()["detail"] in output
+    assert "No action needed" not in output
+
+
+def test_pending_choice_text_is_not_truncated(report, snapshot):
+    decision = required_decision()
+    effect = "Keep the previously approved scope while leaving the newer release pending until the owner explicitly reviews it."
+    decision["options"][1]["effect"] = effect
+    snapshot["continuation"]["requests"] = [decision]
+    for mode in ("compact", "full"):
+        assert effect in report.render(snapshot, mode)
 
 
 def required_capture():

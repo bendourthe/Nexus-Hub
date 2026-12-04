@@ -31,6 +31,32 @@ describe("manifest", () => {
     expect(view).toMatchObject({ id: SettingsViewProvider.viewType, type: "webview" });
   });
 
+  it("contributes Nexus-Hub: Undo vendor changes and registers the uninstall restore as a plain Node script", () => {
+    expect(manifest.contributes.commands).toEqual(expect.arrayContaining([{ command: "nexusHubSettings.undoVendorChanges", title: "Undo vendor changes", category: "Nexus-Hub" }]));
+    expect(manifest.scripts["vscode:uninstall"]).toBe("node ./scripts/uninstall-restore.js");
+    const script = fs.readFileSync(path.join(ext, "scripts", "uninstall-restore.js"), "utf8");
+    expect(script).not.toMatch(/require\(["']vscode["']\)|from ["']vscode["']/);
+    // The modules the script loads from out/ must not reach the editor API either.
+    const reached = new Set<string>(), queue = ["vendorReceipts", "vendorUiInstall"];
+    while (queue.length) {
+      const name = queue.shift()!;
+      if (reached.has(name)) { continue; }
+      reached.add(name);
+      const source = fs.readFileSync(path.join(ext, "src", name + ".ts"), "utf8");
+      expect(source, name).not.toMatch(/from ["']vscode["']/);
+      for (const [, local] of source.matchAll(/from "\.\/([\w.-]+)"/g)) { queue.push(local!); }
+    }
+    expect([...reached]).toEqual(expect.arrayContaining(["vendorReceipts", "vendorUiInstall", "vendorUiPatch", "nativeRecovery", "nativeEffort", "cursorEffort"]));
+    // Exactly one script ships, because the uninstall hook runs it from the installed copy; every other script stays forbidden.
+    expect(verify.STATIC_REQUIRED).toEqual(expect.arrayContaining(["scripts/uninstall-restore.js", "qualified-builds.json"]));
+    expect(verify.collectErrors([...verify.STATIC_REQUIRED], verify.STATIC_REQUIRED)).toEqual([]);
+    expect(verify.collectErrors([...verify.STATIC_REQUIRED, "scripts/live-check.js", "scripts/uninstall-restore.js.map"], verify.STATIC_REQUIRED)).toHaveLength(2);
+    expect(verify.collectErrors(verify.STATIC_REQUIRED.filter((file) => file !== "scripts/uninstall-restore.js"), verify.STATIC_REQUIRED)).toEqual(["missing required packaged file: scripts/uninstall-restore.js"]);
+    expect(fs.readFileSync(path.join(ext, ".vscodeignore"), "utf8").split(/\r?\n/)).toEqual(expect.arrayContaining(["scripts/**", "!scripts/uninstall-restore.js"]));
+    // The bundled qualified list is plain data that ships at the extension root.
+    expect(JSON.parse(fs.readFileSync(path.join(ext, "qualified-builds.json"), "utf8")).schema).toBe(1);
+  });
+
   it("supports untrusted workspaces only in a limited, read-only way, and runs on the UI side", () => {
     expect(manifest.capabilities.untrustedWorkspaces.supported).toBe("limited");
     expect(manifest.capabilities.untrustedWorkspaces.description).toMatch(/cannot change anything/);

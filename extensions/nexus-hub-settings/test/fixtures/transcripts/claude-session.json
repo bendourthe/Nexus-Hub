@@ -1,0 +1,42 @@
+{
+  "note": "Constructed from the documented message shapes (Codex app-server: initialize, model/list, config/read, thread/start, turn/start; Claude Code stream-json control requests) and the shapes this extension already tests. Not captured from a live vendor process. Each entry is one line with its own line ending.",
+  "provider": "claude",
+  "lines": [
+    {
+      "from": "client",
+      "line": "{\"type\":\"control_request\",\"request_id\":\"init-1\",\"request\":{\"subtype\":\"initialize\",\"hooks\":null}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"type\":\"control_response\",\"response\":{\"request_id\":\"init-1\",\"subtype\":\"success\",\"response\":{\"commands\":[],\"models\":[],\"fast_mode_state\":\"off\"}}}\n"
+    },
+    {
+      "from": "client",
+      "line": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"café\"}}\r\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-1\"}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}\n"
+    },
+    {
+      "from": "client",
+      "line": "{\"type\":\"control_request\",\"request_id\":\"perm-1\",\"request\":{\"subtype\":\"set_permission_mode\",\"mode\":\"plan\"}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"type\":\"control_response\",\"response\":{\"request_id\":\"perm-1\",\"subtype\":\"success\"}}\n"
+    },
+    {
+      "from": "native",
+      "line": "plain diagnostic line\r\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"s-1\"}"
+    }
+  ]
+}

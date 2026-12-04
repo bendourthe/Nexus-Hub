@@ -2,7 +2,7 @@
   "name": "nexus-hub-settings",
   "displayName": "Nexus Hub",
   "description": "Set one shared effort preference and control the main Nexus-Hub protections from a compact settings panel",
-  "version": "0.8.21",
+  "version": "0.8.22",
   "publisher": "nexus-hub",
   "icon": "icon.png",
   "repository": {
@@ -67,6 +67,11 @@
         "title": "Codex History (this computer)",
         "category": "Nexus Hub",
         "icon": "$(history)"
+      },
+      {
+        "command": "nexusHubSettings.undoVendorChanges",
+        "title": "Undo vendor changes",
+        "category": "Nexus-Hub"
       },
       {
         "command": "nexusHubSettings.refreshCodexTab",
@@ -148,6 +153,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
+    "vscode:uninstall": "node ./scripts/uninstall-restore.js",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "test": "vitest run",

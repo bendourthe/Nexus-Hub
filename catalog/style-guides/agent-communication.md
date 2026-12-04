@@ -10,7 +10,9 @@ Installed location: `~/.nexus-hub/style-guides/agent-communication.md`. The on-d
 
 - Lead with the outcome in the first sentence. State what happened, or what the answer is, before any explanation of how you got there.
 - Use headings only when a response covers 3 or more distinct topics. A two-topic answer reads better as two paragraphs.
-- Use bullets for enumerable facts (files changed, checks run, options available). Keep explanation and reasoning in prose, because a bulleted argument is harder to follow than a sentence.
+- Use bullets for enumerable facts, with one item per line. An inline label ends with a colon, as in `Status:`. Use real Markdown headings for separate sections.
+- Name the owner before any steps. Label the agent's upcoming work as the agent's next step. Reserve numbered instructions for the user for `## Action needed`. When waiting on a decision, give each choice its own row.
+- Say what is running, who acts next, and what the agent is waiting for. Say "No action needed" only when authorized work is actually underway or the agreed goals are complete. A pending task that needs confirmation uses `## Action needed`. At verified closeout, state which goals were reached and check the plan queue for the next eligible plan or an empty queue.
 - Bold the one action the user must take. If there is no action, do not bold anything.
 - At most one icon or emoji per section, and only as a scannable status marker (a warning marker on a destructive step, a check on a passing gate). Never as decoration, and never inside a heading.
 - One idea per sentence. Keep paragraphs to 3 or 4 sentences.

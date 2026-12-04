@@ -5,7 +5,11 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
-import { installLiveEffort, prepareWindowsRuntime } from "../src/liveEffort";
+import { NEXT_SESSION, effortTiming, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings } from "../src/liveEffort";
+import { vendorBinaryPath } from "../src/liveEffortProxy";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { readEditorState, updateEditorState } from "../src/vendorReceipts";
 import { stub, Uri } from "./vscode-stub";
 
 const extension = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,8 +21,8 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
   async function installation() {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-install-live-")); directories.push(directory); vi.stubEnv("NEXUS_HUB_HOME", directory);
     for (const [id, binary] of [["anthropic.claude-code", "resources/native-binary/claude.exe"], ["openai.chatgpt", "bin/windows-x86_64/codex.exe"]]) {
-      const location = path.join(directory, id!, binary!); await fs.mkdir(path.dirname(location), { recursive: true }); await fs.writeFile(location, "native-test-placeholder");
-      stub.vendorExtensions.set(id!, { extensionPath: path.join(directory, id!), isActive: true });
+      const location = path.join(directory, id! + "-1.0.0", binary!); await fs.mkdir(path.dirname(location), { recursive: true }); await fs.writeFile(location, "native-test-placeholder");
+      stub.vendorExtensions.set(id!, { extensionPath: path.join(directory, id! + "-1.0.0"), isActive: true });
     }
     stub.defaults["claudeCode.claudeProcessWrapper"] = ""; stub.defaults["chatgpt.cliExecutable"] = "";
     const saved = new Map<string, unknown>();
@@ -30,6 +34,9 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
     expect(stub.updates.map((entry) => entry.key)).toEqual(["claudeCode.claudeProcessWrapper", "chatgpt.cliExecutable"]);
     expect(await bridge!.summary()).toMatchObject({ reloadRequired: true, connected: 0 });
     expect(saved.get("live-effort-original:claudeCode.claudeProcessWrapper")).toEqual({ present: false, value: undefined });
+    // The previous values and the launchers are mirrored to a file for the uninstall script and the wrapper, which have no editor API.
+    const mirrored = await readEditorState(path.join(process.env.NEXUS_HUB_HOME!, "native-ui"), path.dirname(extension));
+    expect(mirrored).toMatchObject({ extensionPath: extension, settings: { "claudeCode.claudeProcessWrapper": { present: false, launcher: stub.user["claudeCode.claudeProcessWrapper"] }, "chatgpt.cliExecutable": { present: false, launcher: stub.user["chatgpt.cliExecutable"] } } });
     const first = { ...stub.user }; await installLiveEffort(context); expect(stub.user).toEqual(first); expect(stub.updates).toHaveLength(2);
     stub.user["claudeCode.claudeProcessWrapper"] = "C:\\custom\\claude.exe"; stub.user["chatgpt.cliExecutable"] = "C:\\custom\\codex.exe";
     const customized = { ...stub.user }; const again = await installLiveEffort(context);
@@ -162,4 +169,163 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
     await expect(prepareWindowsRuntime(extension, directory)).rejects.toThrow("preserved");
     expect(await fs.readFile(runtime.script, "utf8")).toBe("user modification");
   }, 45000);
+});
+
+describe("launch settings and Nexus-Hub: Undo vendor changes", () => {
+  async function fixture() {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-wrapper-reset-")); directories.push(directory); vi.stubEnv("NEXUS_HUB_HOME", directory);
+    stub.defaults["claudeCode.claudeProcessWrapper"] = ""; stub.defaults["chatgpt.cliExecutable"] = "";
+    const saved = new Map<string, unknown>();
+    const context = { extensionUri: Uri.file(path.join(directory, "extensions", "nexus-hub.nexus-hub-settings-0.0.0")), globalState: { get: (key: string) => saved.get(key), update: async (key: string, value: unknown) => { if (value === undefined) { saved.delete(key); } else { saved.set(key, value); } } } } as unknown as vscode.ExtensionContext;
+    const wrapper = (name: string): string => path.join(directory, "live-effort", name, "bridge.exe");
+    return { directory, context, saved, wrapper, storage: path.join(directory, "native-ui"), root: path.join(directory, "extensions") };
+  }
+
+  it("resets each wrapper setting to its recorded previous value, from the editor's own record or the mirrored file", async () => {
+    const { context, saved, wrapper, storage, root } = await fixture();
+    stub.user["chatgpt.cliExecutable"] = wrapper("codex-1"); stub.user["claudeCode.claudeProcessWrapper"] = wrapper("claude-1");
+    saved.set("live-effort-original:chatgpt.cliExecutable", { present: true, value: "C:\\tools\\codex.exe" });
+    await updateEditorState(storage, root, (state) => ({ ...state, settings: { "claudeCode.claudeProcessWrapper": { present: false, launcher: wrapper("claude-1") } } }));
+    expect(await resetWrapperSettings(context)).toEqual(["Reset claudeCode.claudeProcessWrapper to its default (not set).", "Reset chatgpt.cliExecutable to its previous value."]);
+    expect(stub.user["chatgpt.cliExecutable"]).toBe("C:\\tools\\codex.exe");
+    expect("claudeCode.claudeProcessWrapper" in stub.user).toBe(false);
+    expect(saved.size).toBe(0);
+    expect((await readEditorState(storage, root)).settings).toBeUndefined();
+    // Nothing points at a Nexus-Hub wrapper any more: a second run changes nothing.
+    expect(await resetWrapperSettings(context)).toEqual([]);
+  });
+
+  it("leaves a value the user set, never restores a wrapper as the previous value, and reports a refused change", async () => {
+    const { context, saved, wrapper } = await fixture();
+    stub.user["chatgpt.cliExecutable"] = "C:\\mine\\codex.exe"; stub.user["claudeCode.claudeProcessWrapper"] = wrapper("claude-2");
+    saved.set("live-effort-original:claudeCode.claudeProcessWrapper", { present: true, value: wrapper("claude-1") });
+    expect(await resetWrapperSettings(context)).toEqual(["Reset claudeCode.claudeProcessWrapper to its default (not set)."]);
+    expect(stub.user["chatgpt.cliExecutable"]).toBe("C:\\mine\\codex.exe");
+    stub.user["claudeCode.claudeProcessWrapper"] = wrapper("claude-2"); stub.failUpdate.add("claudeCode.claudeProcessWrapper");
+    const [line] = await resetWrapperSettings(context);
+    expect(line).toContain("Not reset claudeCode.claudeProcessWrapper:"); expect(line).toContain("Remove it in the editor's settings.");
+    expect(stub.user["claudeCode.claudeProcessWrapper"]).toBe(wrapper("claude-2"));
+  });
+
+  it("writes no launch setting while vendor changes are off", async () => {
+    const { context, directory, storage, root } = await fixture();
+    for (const [id, binary] of [["anthropic.claude-code", "resources/native-binary/claude.exe"], ["openai.chatgpt", "bin/windows-x86_64/codex.exe"]]) {
+      const location = path.join(directory, id! + "-1.0.0", binary!); await fs.mkdir(path.dirname(location), { recursive: true }); await fs.writeFile(location, "native-test-placeholder");
+      stub.vendorExtensions.set(id!, { extensionPath: path.join(directory, id! + "-1.0.0"), isActive: true });
+    }
+    await updateEditorState(storage, root, (state) => ({ ...state, vendorChangesOff: "2026-12-03T00:00:00.000Z" }));
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    try { expect(await installLiveEffort(context)).toBeUndefined(); } finally { Object.defineProperty(process, "platform", platform); }
+    expect(stub.updates).toEqual([]);
+    expect(await fs.readdir(directory)).not.toContain("live-effort");
+  });
+});
+
+describe("the wrapper on macOS and Linux", () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  afterEach(() => Object.defineProperty(process, "platform", platform));
+
+  it("writes a shell launcher that quotes every path and passes arguments through untouched", () => {
+    const script = shellLauncher("/Applications/It's Code.app/Code Helper (Plugin)", "/home/u/.nexus-hub/live-effort/runtime-1/proxy.js", "/home/u/.nexus-hub/live-effort/codex-1/bridge.json");
+    expect(script.split("\n")).toEqual([
+      "#!/bin/sh",
+      "# Nexus-Hub live-effort launcher. No shell expansion of arguments, no terminal, no credentials.",
+      `NEXUS_EFFORT_CLIENT_PID="$PPID" ELECTRON_RUN_AS_NODE=1 exec '/Applications/It'\\''s Code.app/Code Helper (Plugin)' '/home/u/.nexus-hub/live-effort/runtime-1/proxy.js' '/home/u/.nexus-hub/live-effort/codex-1/bridge.json' "$@"`,
+      "",
+    ]);
+  });
+
+  it.each(["linux", "darwin"] as const)("connects both vendors on %s through a launcher script, storing no vendor binary path", async (name) => {
+    Object.defineProperty(process, "platform", { ...platform, value: name });
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-live-posix-")); directories.push(directory); vi.stubEnv("NEXUS_HUB_HOME", path.join(directory, "hub"));
+    const extensions = path.join(directory, "extensions");
+    for (const [id, provider] of [["anthropic.claude-code", "claude"], ["openai.chatgpt", "codex"]] as const) {
+      const root = path.join(extensions, `${id}-1.0.0-${name}-${process.arch}`), binary = path.join(root, vendorBinaryPath(provider, name));
+      await fs.mkdir(path.dirname(binary), { recursive: true }); await fs.writeFile(binary, "native-test-placeholder");
+      stub.vendorExtensions.set(id, { extensionPath: root, isActive: false });
+    }
+    stub.defaults["claudeCode.claudeProcessWrapper"] = ""; stub.defaults["chatgpt.cliExecutable"] = "";
+    const saved = new Map<string, unknown>();
+    const context = { extensionUri: Uri.file(extension), globalStorageUri: Uri.file(path.join(directory, "profile")), globalState: { get: (key: string) => saved.get(key), update: async (key: string, value: unknown) => { saved.set(key, value); } } } as unknown as vscode.ExtensionContext;
+    const bridge = await installLiveEffort(context);
+    expect((await bridge!.summary()).error).toBeUndefined();
+    expect(stub.updates.map((entry) => entry.key)).toEqual(["claudeCode.claudeProcessWrapper", "chatgpt.cliExecutable"]);
+    for (const [setting, provider, id] of [["claudeCode.claudeProcessWrapper", "claude", "anthropic.claude-code"], ["chatgpt.cliExecutable", "codex", "openai.chatgpt"]] as const) {
+      const launcher = String(stub.user[setting]);
+      expect(path.basename(launcher)).toBe("bridge");
+      const configuration = JSON.parse(await fs.readFile(path.join(path.dirname(launcher), "bridge.json"), "utf8"));
+      expect(configuration).toMatchObject({ provider, vendor: { extensionsRoot: extensions, id } });
+      expect(configuration.target).toBeUndefined();
+      expect(JSON.stringify(configuration)).not.toContain("1.0.0");
+      const text = await fs.readFile(launcher, "utf8");
+      expect(text.startsWith("#!/bin/sh\n")).toBe(true);
+      expect(text).toContain(`'${configuration.script}' '${path.join(path.dirname(launcher), "bridge.json")}' "$@"`);
+      // The wrapper files are complete next to the script, so a later extension update cannot break a running session.
+      expect((await fs.readdir(path.dirname(configuration.script))).sort()).toEqual(expect.arrayContaining(["proxy.js", "safeRead.js", "nativeStreamProcess.js"]));
+    }
+    // A second start changes nothing: the launch setting does not move when the vendor updates.
+    const again = { ...stub.user }; await installLiveEffort(context);
+    expect(stub.user).toEqual(again); expect(stub.updates).toHaveLength(2);
+  }, 45000);
+
+  it("reports the expected path when a vendor has no binary for this platform", async () => {
+    Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-live-posix-")); directories.push(directory); vi.stubEnv("NEXUS_HUB_HOME", path.join(directory, "hub"));
+    const root = path.join(directory, "extensions", `openai.chatgpt-1.0.0-linux-${process.arch}`); await fs.mkdir(root, { recursive: true });
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: root, isActive: false }); stub.defaults["chatgpt.cliExecutable"] = "";
+    const context = { extensionUri: Uri.file(extension), globalStorageUri: Uri.file(path.join(directory, "profile")), globalState: { get: () => undefined, update: async () => undefined } } as unknown as vscode.ExtensionContext;
+    const bridge = await installLiveEffort(context);
+    expect((await bridge!.summary()).error).toBe(`The codex native executable is unavailable: the Codex native binary was not found at ${path.join(root, vendorBinaryPath("codex", "linux"))}.`);
+    expect(stub.updates).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")("runs: the launcher starts the wrapper, which starts the newest vendor binary and relays its streams", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-live-run-")); directories.push(directory);
+    const runtime = await preparePortableRuntime(extension, directory);
+    const vendor = path.join(directory, "extensions", `openai.chatgpt-1.0.0-${process.platform}-${process.arch}`), binary = path.join(vendor, vendorBinaryPath("codex"));
+    await fs.mkdir(path.dirname(binary), { recursive: true });
+    await fs.writeFile(binary, "#!/bin/sh\necho \"args:$*\"\ncat\n"); await fs.chmod(binary, 0o755);
+    const configuration = path.join(directory, "bridge.json"), launcher = path.join(directory, "bridge");
+    await fs.writeFile(configuration, JSON.stringify({ provider: "codex", vendor: { extensionsRoot: path.join(directory, "extensions"), id: "openai.chatgpt" }, preferences: path.join(directory, "preferences.json"), statusDirectory: path.join(directory, "status") }));
+    await fs.writeFile(launcher, shellLauncher(process.execPath, runtime.script, configuration)); await fs.chmod(launcher, 0o755);
+    const child = promisify(execFile)(launcher, ["two words", "it's"], { timeout: 20000 });
+    child.child.stdin!.end("line one\nline two");
+    expect((await child).stdout).toBe("args:two words it's\nline one\nline two");
+  }, 45000);
+});
+
+describe("when a saved effort takes effect", () => {
+  it("claims a live change only for sessions that read it back", () => {
+    expect(effortTiming(0, 0)).toBe("Applies at the next session.");
+    expect(NEXT_SESSION).toBe("Applies at the next session.");
+    expect(effortTiming(2, 2)).toBe("Confirmed by read-back in 2 connected sessions. New sessions start with it.");
+    expect(effortTiming(1, 1)).toBe("Confirmed by read-back in 1 connected session. New sessions start with it.");
+    expect(effortTiming(3, 1)).toBe("Applies at the next session. 1 of 3 connected sessions confirmed it by read-back.");
+    expect(effortTiming(1, 0)).toBe("Applies at the next session. 0 of 1 connected session confirmed it by read-back.");
+  });
+
+  it.each([
+    ["claude", "CLAUDE_CONFIG_DIR", ".claude", "settings.json", "effortLevel", "Claude Code"],
+    ["codex", "CODEX_HOME", ".codex", "config.toml", "model_reasoning_effort", "Codex"],
+  ] as const)("names the documented %s settings file and reports its path when it cannot be written", async (provider, variable, folder, file, key, label) => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-layer-one-")); directories.push(home);
+    expect(nextSessionSettings({}, home)[provider]).toEqual({ file: path.join(home, folder, file), key, label });
+    const custom = path.join(home, "custom");
+    expect(nextSessionSettings({ [variable]: custom }, home)[provider].file).toBe(path.join(custom, file));
+    expect(nextSessionSettings({ [variable]: "relative" }, home)[provider].file).toBe(path.join(home, folder, file));
+    // Not created yet, or present and writable: nothing to report.
+    expect(await unwritableSettings([provider], {}, home)).toEqual([]);
+    await fs.mkdir(path.join(home, folder)); await fs.writeFile(path.join(home, folder, file), "");
+    expect(await unwritableSettings([provider], {}, home)).toEqual([]);
+    // The folder is a file, so the settings file can never be written there.
+    await fs.writeFile(custom, "not a folder");
+    expect(await unwritableSettings([provider], { [variable]: custom }, home)).toEqual([`${label}: the settings file ${path.join(custom, file)} cannot be written, so ${key} for new sessions was not saved there.`]);
+    await fs.chmod(path.join(home, folder, file), 0o444);
+    try {
+      const readOnly = await unwritableSettings([provider], {}, home);
+      // Windows and a root user can still write a read-only file; everywhere else the path is reported.
+      if (readOnly.length) { expect(readOnly).toEqual([`${label}: the settings file ${path.join(home, folder, file)} cannot be written, so ${key} for new sessions was not saved there.`]); }
+    } finally { await fs.chmod(path.join(home, folder, file), 0o644); }
+  });
 });

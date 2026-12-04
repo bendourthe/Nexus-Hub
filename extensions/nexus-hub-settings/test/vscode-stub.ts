@@ -113,6 +113,8 @@ export const stub = {
   folders: undefined as { uri: Uri }[] | undefined,
   warnings: [] as { message: string; options: unknown; buttons: string[] }[],
   infos: [] as string[],
+  infoAnswer: (_buttons: string[]): string | undefined => undefined,
+  channels: [] as { name: string; lines: string[]; shown: number }[],
   warningAnswer: (buttons: string[]): string | undefined => buttons[0],
   opened: [] as string[],
   watchers: [] as Watcher[],
@@ -141,6 +143,8 @@ export const stub = {
     this.folders = undefined;
     this.warnings = [];
     this.infos = [];
+    this.infoAnswer = () => undefined;
+    this.channels = [];
     this.warningAnswer = (buttons) => buttons[0];
     this.opened = [];
     this.watchers = [];
@@ -216,9 +220,14 @@ export const workspace = {
 };
 
 export const window = {
-  async showInformationMessage(message: string): Promise<undefined> {
+  async showInformationMessage(message: string, ...buttons: string[]): Promise<string | undefined> {
     stub.infos.push(message);
-    return undefined;
+    return stub.infoAnswer(buttons);
+  },
+  createOutputChannel(name: string) {
+    const channel = { name, lines: [] as string[], shown: 0, appendLine(line: string) { channel.lines.push(line); }, show() { channel.shown += 1; }, dispose() {} };
+    stub.channels.push(channel);
+    return channel;
   },
   async showWarningMessage(message: string, options: unknown, ...buttons: string[]): Promise<string | undefined> {
     stub.warnings.push({ message, options, buttons });
