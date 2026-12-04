@@ -2011,6 +2011,9 @@ def cmd_record_render(ck: ModuleType, args: argparse.Namespace) -> int:
             check=lambda pending: approval_page.render_page(
                 approval_page.render_data(pending, scope=token, blocker=blocker, display=display)
             ),
+            describe=lambda pending: approval_page.summary_block(
+                approval_page.render_data(pending, scope=token, blocker=blocker, display=display)
+            ),
             deadline=rctx.budget.deadline,
         )
     except approval_binding.Refusal as refusal:

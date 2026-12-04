@@ -511,6 +511,11 @@ def _check_transcript_deadline() -> None:
         raise ValueError('transcript observation exceeded its operation deadline')
 
 
+def _described(pending: dict) -> tuple[object, object]:
+    """The sealed summary block of a round and its completeness; (None, None) for an older round."""
+    return pending.get('chat_summary'), pending.get('summary_complete')
+
+
 @_transcript_operation
 @_round_transaction
 def render(
@@ -530,8 +535,15 @@ def render(
     allowed_cwds: set[str] | None = None,
     recovery_condition: dict | None = None,
     render_context: dict | None = None,
+    describe: Callable[[dict], tuple[str, bool]] | None = None,
 ) -> dict:
     """Open a new approval round for `key`, invalidating any older round.
+
+    `describe` receives the round before it is sealed and returns the summary block
+    the agent prints in chat and whether that summary is complete
+    (approval_page.summary_block). Both are sealed into the round: the turn-end
+    observer recognizes the delivered summary from it, and an incomplete summary never
+    enables a one-word reply. A round whose summary text changed is replaced, not reused.
 
     `check` receives the sealed round before anything is written and may raise
     (approval_page.PageError when the page cannot be rendered): then no file
@@ -563,12 +575,14 @@ def render(
             superseded = []
         else:
             if (old.get('action') == action and old.get('session') == session
-                    and old.get('platform') == platform and old.get('allow_short_reply', False) == allow_short_reply
+                    and old.get('platform') == platform
+                    and old.get('allow_short_reply', False) == bool(allow_short_reply and old.get('summary_complete', True))
                     and bool(old.get('transcript_source')) == (host_transcript is not None)
                     and (host_transcript is None or old['transcript_source']['path'] == str(host_transcript.resolve()))
                     and canonical(old.get('recovery_condition')) == canonical(recovery_condition)
                     and canonical(old.get('render_context')) == canonical(render_context)
                     and canonical(old['page']) == canonical(page)
+                    and (describe is None or _described(old) == describe(old))
                     and (host_transcript is None or _transcript_round_reusable(runs, key, secret, old, allowed_cwds or set()))):
                 if check is not None:
                     check(old)
@@ -601,6 +615,14 @@ def render(
         pending['recovery_condition'] = json.loads(canonical(recovery_condition))
     if render_context is not None:
         pending['render_context'] = json.loads(canonical(render_context))
+    if describe is not None:
+        summary, complete = describe(pending)
+        if not isinstance(summary, str) or not summary.strip() or type(complete) is not bool:
+            raise Refusal('pending-unreadable')
+        pending['chat_summary'] = summary
+        pending['summary_complete'] = complete
+        # An incomplete summary hides nothing, but it is too long to stand for the round.
+        pending['allow_short_reply'] = bool(allow_short_reply and complete)
     if host_transcript is not None:
         if not session:
             raise Refusal('session-mismatch')
@@ -1263,9 +1285,37 @@ def _question_marker(runs: Path, secret: bytes, session: str) -> dict:
     return value
 
 
+def _round_data(pending: dict, fallback: object = None) -> dict | None:
+    """The render data of a sealed round, or None when its scope cannot be named.
+
+    The blocker index of an answer comes from the sealed page, never from a caller.
+    """
+    scope = pending['page'].get('scope', {})
+    label = scope.get('minor') if scope.get('kind') == 'minor' else scope.get('version') if scope.get('kind') == 'plan' else fallback
+    if not isinstance(label, str) or not SCOPE_RE.fullmatch(label):
+        return None
+    blocker = pending['page'].get('blocker')
+    index = blocker.get('index') if isinstance(blocker, dict) else None
+    return approval_page.render_data(pending, scope=label, blocker=index if type(index) is int else None,
+                                     display=(pending.get('render_context') or {}).get('display'))
+
+
+def summary_first(message: object, summary: object) -> bool:
+    """True when a delivered message opens with the round's summary block, exactly once.
+
+    Leading whitespace is ignored. Because the block must be the first thing in the
+    message, no comment, code fence or collapsed block can wrap it, and a second copy
+    (a quoted or altered restatement) refuses.
+    """
+    if not isinstance(message, str) or not isinstance(summary, str) or not summary.strip():
+        return False
+    text, block = normalize(message), normalize(summary)
+    return text.startswith(block) and text.count(block) == 1
+
+
 def observe_issued_request(runs: Path, key: str, secret: bytes, record: dict, message: object,
                            *, observer_session: str | None = None) -> bool:
-    """Bind a delivered Stop response to a complete native review page.
+    """Bind a delivered Stop response to a native review page or its summary block.
 
     Rendering, an attempted tool invocation and a bare approval line do not
     establish issuance. Unsupported provider evidence stays unsupported. This
@@ -1281,18 +1331,18 @@ def observe_issued_request(runs: Path, key: str, secret: bytes, record: dict, me
         pending = _read_pending(path, secret)
         if not pending_matches_owner(pending, record, session):
             return False
-        scope = pending['page'].get('scope', {})
-        label = scope.get('minor') if scope.get('kind') == 'minor' else scope.get('version') if scope.get('kind') == 'plan' else record.get('version')
-        if not isinstance(label, str) or not SCOPE_RE.fullmatch(label):
-            return False
-        try:
-            data = approval_page.render_data(pending, scope=label, blocker=None, display=pending.get('render_context', {}).get('display'))
-            page = approval_page.render_page(data)
-            review = page.replace('To approve, paste this line', 'Compatibility paste option').replace('Paste this line as your whole message, with nothing added.', 'For the primary decision, reply Approve, Yes or Continue. Decline leaves the action unapproved.')
-        except (approval_page.PageError, KeyError, TypeError, ValueError):
-            return False
-        if not any(normalize(text) in normalize(message) for text in (page, review)):
-            return False
+        shown = isinstance(pending.get('chat_summary'), str) and normalize(pending['chat_summary']) in normalize(message)
+        if not shown:
+            # The whole page also counts; a round sealed without a summary has only this path.
+            data = _round_data(pending, record.get('version'))
+            if data is None:
+                return False
+            try:
+                page = approval_page.render_page(data)
+            except (approval_page.PageError, KeyError, TypeError, ValueError):
+                return False
+            if normalize(page) not in normalize(message):
+                return False
         marker = _question_marker(runs, secret, session)
         issued = _unresolved_issued(runs, secret, marker.get('issued_rounds', []))
         if not isinstance(issued, list) or len(issued) > 64:
@@ -1355,14 +1405,23 @@ def _question_payload(payload: dict) -> tuple[str, str, list[dict]] | None:
     return tool, call, questions
 
 
+BOX_LABELS = (frozenset({'Approve', 'Decline'}), frozenset({'Approve', 'Decline', 'Other'}))
+
+
 def _reviewed_question(pending: dict, question: dict, marker: dict) -> tuple[str, str] | None:
-    scope = pending['page'].get('scope', {})
-    label = scope.get('minor') if scope.get('kind') == 'minor' else scope.get('version') if scope.get('kind') == 'plan' else None
-    if not isinstance(label, str):
+    """(question text, page digest) when a host box belongs to this exact round, else None.
+
+    A box is bound by the one-line question the renderer built for this round, which
+    carries the round id, and by the digest of the sealed page. Page text copied into the
+    box is not evidence and is not needed. A box drawn by an older helper has no round id
+    in its text; it still counts through its challenge field after the round was issued.
+    """
+    data = _round_data(pending)
+    if data is None:
         return None
-    data = approval_page.render_data(pending, scope=label, blocker=None, display=pending.get('render_context', {}).get('display'))
     try:
-        expected = approval_page.question_data(data)
+        scope = str(data['scope'])
+        expected = approval_page.question_line(approval_page.question_effect(data), scope, pending['nonce'])
     except (approval_page.PageError, ValueError, KeyError, TypeError):
         return None
     text = next((question.get(field) for field in ('question', 'title', 'prompt')
@@ -1370,17 +1429,17 @@ def _reviewed_question(pending: dict, question: dict, marker: dict) -> tuple[str
     options = question.get('options')
     labels = [row.get('label') if isinstance(row, dict) else row for row in options] if isinstance(options, list) else []
     if (not isinstance(text, str) or any(not isinstance(label, str) for label in labels)
-            or set(labels) != {'Approve', 'Decline'} or len(labels) != 2):
+            or len(labels) != len(set(labels)) or frozenset(labels) not in BOX_LABELS):
         return None
-    if expected['question'] not in text:
-        return None
-    complete = any(normalize(page) in normalize(text) for page in (expected['review_page'], approval_page.render_page(data)))
-    prior = any(row.get('nonce') == pending['nonce'] and row.get('session') == pending['session']
-                for row in marker.get('issued_rounds', []))
-    challenge = question.get('challenge') == pending['nonce'] or question.get('id') == 'native_' + pending['nonce']
-    if not complete and not (prior and challenge):
-        return None
-    return text, digest(expected['review_page'])
+    bound = normalize(expected) in normalize(text)
+    if not bound:
+        legacy = expected.rsplit(' (round ', 1)[0]
+        prior = any(row.get('nonce') == pending['nonce'] and row.get('session') == pending['session']
+                    for row in marker.get('issued_rounds', []))
+        challenge = question.get('challenge') == pending['nonce'] or question.get('id') == 'native_' + pending['nonce']
+        if not (normalize(legacy) in normalize(text) and prior and challenge):
+            return None
+    return text, hashlib.sha256(canonical(pending['page'])).hexdigest()
 
 
 def _question_attempt(pending: dict, key: str, tool: str, call: str, index: int,

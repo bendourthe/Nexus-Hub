@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the plain-language approval page and its paste line(s).
+"""Render the plain-language approval page, its chat summary and its one-line box question.
 
 Installed at ~/.nexus-hub/scripts/approval_page.py beside approval_binding.py,
 which imports it for the paste-line templates, and run_plan.py, which imports it
@@ -7,13 +7,18 @@ for the headless goal line. The page layout is documented in
 catalog/skills/workflow/implement-phase/references/approval-page.md; the rule it
 serves is the completion contract's "Approval origin" section.
 
-    paste_set   the line(s) a page tells the user to paste, and every whole
-                message that records the approval, chosen per platform from
-                GOAL_CAPTURE
+    paste_set   the legacy line(s) of a round and every whole message that
+                records the approval, chosen per platform from GOAL_CAPTURE;
+                they stay accepted and are printed only by `--code-line`
     goal_line   the fixed-template /goal line (with or without the approval code)
     goal_text   the same goal as a plain sentence, for a platform with no goal command
     render_page the page text, built ONLY from the JSON `record render --json`
-                prints, so the page and the bound data can never disagree
+                prints, so the page and the bound data can never disagree:
+                a summary, a one-line choice, then every detail collapsed
+    summary_block  the part of that page above the details, which the agent
+                prints at the start of a chat message
+    question_data  the one-line box question, the summary, and how the round
+                is answered (a typed word, or a click where one is verifiable)
 
 Every paste line is built from a fixed template plus a validated version token,
 a validated base32 code, and (for an answer) a blocker index. No plan title, plan
@@ -44,6 +49,8 @@ AUTHORITY_BRIDGE_PROTOCOL = 1
 PLAN_AMENDMENT_PROTOCOL = 1
 REBIND_PROTOCOL = 1
 ACTIONS = ("create", "answer", "pause", "resume", "retire", "add-class", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor", "permit-member-execution-paths", "permit-member-paths", "correct-read", "withdraw-implementation", "defer-t027-unmeasured", "reconcile-member-checkpoint", "supplement-v415-authority", "amend-plan", "resolve-legacy-blocker", "add-plan-class", "name-gaps", "rebind")
+# Actions whose box question carries the whole bound page as its action scope.
+SCOPED_ACTIONS = ("amend-plan", "add-plan-class", "name-gaps", "rebind", "resolve-legacy-blocker", "supplement-scope", "permit-manifest", "permit-outputs", "correct-ci-read", "amend-minor", "permit-member-execution-paths", "permit-member-paths", "correct-read", "withdraw-implementation", "defer-t027-unmeasured", "reconcile-member-checkpoint", "supplement-v415-authority")
 MAX_PASTE = 300
 # The goal names every step of the run, so it needs more room than an approval line.
 # Claude Code documents a 4,000-character /goal condition; no other platform in
@@ -83,9 +90,23 @@ GOAL_CAPTURE: dict[str, tuple[str, bool]] = {
 }
 
 # Page headings, in order. approval-page.md lists the same headings; a test asserts
-# the two agree. Everything a reader must see sits above DETAILS; the plain-language
-# checks (banned terms, sentence length, word budget) apply only there.
-SECTIONS = ("Summary", "Decision", "Details (optional)")
+# the two agree. Everything a reader must see sits above DETAILS, whose whole body is
+# one collapsed block; the plain-language checks (banned terms, sentence length, word
+# budget) apply only above it.
+SECTIONS = ("Summary", "Your choice", "Details (optional)")
+DETAILS_OPEN = (f"## {SECTIONS[2]}", "", "<details>", "<summary>Show details</summary>", "")
+DETAILS_CLOSE = ("</details>",)
+WORD_BUDGET = 140  # above Details, the plan's own outcome bullets excluded
+SENTENCE_WORDS = 25
+CHOICE_BOX = "Choose Approve or Decline in the box."
+CHOICE_WORD = "Then type one word such as Approve."
+CHOICE_NONE = "This round is too large for a one-word reply, so only the box choice is described here."
+# Why a round accepts no one-word reply; the binder refuses with the same ids.
+REPLY_INCOMPLETE = "short-reply-summary-incomplete"
+REPLY_NOT_ENABLED = "short-reply-not-enabled"
+CLASS_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9:-]{0,59}\Z", re.ASCII)
+MEMBER_RE = re.compile(r"^v\d+\.\d+\.\d+\Z", re.ASCII)
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,19}\Z", re.ASCII)
 DETAIL_SECTIONS = (
     "What you are approving",
     "Phases",
@@ -569,7 +590,7 @@ def _approvals(page: dict, minor: bool, releases: list[str], target: str) -> lis
     names = _classes(page)
     if not names:
         raise PageError("the page lists no approval class")
-    lines = ["Your paste allows each of these without asking again:"]
+    lines = ["Approving allows each of these without asking again:"]
     lines += [f"- {_approval_line(page, n, e, minor, releases, target)}" for n, e in names.items()]
     if page.get('autonomy'):
         lines += ['Trusted full access continues covered actions without another permission request.',
@@ -698,8 +719,13 @@ def _parallel(display: dict) -> str:
 # --------------------------------------------------------------------------- summary
 
 
-def _summary(page: dict, display: dict, releases: list[str], minor: bool, target: str) -> list[str]:
-    """What the run does and leaves behind, how to run it, and the two limits.
+# Result rows that may move under Details when the summary would pass the word budget,
+# first to go first. A hard-to-undo row and the authority line are never dropped.
+OPTIONAL_ROWS = ("In parallel", "Time", "Run it on", "Open gaps in scope")
+
+
+def _summary(page: dict, display: dict, releases: list[str], minor: bool, target: str) -> tuple[list[str], list[tuple[str, str]], str]:
+    """(outcome bullets, result rows, the never-without-asking line) for a create round.
 
     Every hard-to-undo result (a release, a deletion, the archive, prompts off) has
     its own row whenever its class is approved; mechanics stay under Details.
@@ -752,17 +778,18 @@ def _summary(page: dict, display: dict, releases: list[str], minor: bool, target
         never = f"**Never without asking you: changes to CI, permissions, or secrets, or paid API use beyond {_joined(caps)}.**"
     else:
         never = "**Never without asking you: changes to CI, permissions, or secrets, and any paid API use.**"
-    tail = ["| | Result |", "|---|---|", *(f"| {k} | {v} |" for k, v in rows), "", never, "",
-            "**Stop any time: type /implement pause**"]
-    # The plan's own outcomes are prose already held to OUTCOME_RE and OUTCOME_BANNED_RE;
-    # the rows carry the validated identifiers (branches, releases, vendors) WN-6 names.
-    _assert_plain(tail, "summary")
-    return ["**What this run will do:**", "", *(f"- {o}" for o in outcomes), "", *tail]
+    return [f"- {o}" for o in outcomes], rows, never
 
 
-def _assert_plain(lines: list[str], section: str) -> None:
-    """PageError when a section above Details names a mechanism term, a path, or a script."""
+def _assert_plain(lines: list[str], section: str, names: tuple[str, ...] = ()) -> None:
+    """PageError when a section above Details names a mechanism term, a path, or a script.
+
+    `names` are identifiers that already passed their own strict shape check (a repository,
+    a branch); they are masked first, so a repository called `owner/name.js` is not a path.
+    """
     text = "\n".join(lines)
+    for name in sorted(set(names), key=len, reverse=True):
+        text = text.replace(name, "NAME")
     lowered = text.lower()
     for term in PLAIN_BANNED:
         if term.lower() in lowered:
@@ -771,18 +798,93 @@ def _assert_plain(lines: list[str], section: str) -> None:
         raise PageError(f"the {section} would show a file path or script name")
 
 
-def _paste_section(paste: PasteSet) -> list[str]:
-    # The binding records only a whole captured prompt equal to an approving message,
-    # so an added word makes the approval silently fail: the page says so plainly.
-    body = ["```text", *paste.lines, "```", ""]
-    if paste.shape == "goal":
-        return [*body, ("Paste this line as one message, with nothing added. "
-                        "It approves everything listed under Details and sets the run's goal.")]
-    body.append("Copy both lines and paste them as one message, with nothing added. "
-                "It approves everything listed under Details and gives the run its goal.")
-    if paste.native:
-        body += ["", "Then send the second line again by itself to start this tool's goal tracker."]
-    return body
+# --------------------------------------------------------------------------- summary block
+
+
+def summary_words(lines: list[str]) -> int:
+    """Words a reader reads above Details: headings, table rules and Markdown marks excluded."""
+    prose = re.sub(r"^#+ .*$|^\|[-| ]+\|$|[|*]", " ", "\n".join(lines), flags=re.MULTILINE)
+    return len(re.findall(r"[A-Za-z0-9/.#-]+", prose))
+
+
+def _longest_sentence(lines: list[str]) -> int:
+    """Words in the longest sentence or table cell above Details."""
+    longest = 0
+    for line in lines:
+        if line.startswith("|"):
+            parts = [cell.strip() for cell in line.strip("|").split("|")]
+        else:
+            parts = re.split(r"(?<=[.!?])\s+", re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", line.strip()))
+        longest = max([longest, *(len(part.split()) for part in parts)])
+    return longest
+
+
+def _listed(values: object, pattern: re.Pattern) -> tuple[list[str], int]:
+    """(the values safe to state above Details, how many are named only in Details)."""
+    shown = [v for v in (values or []) if isinstance(v, str) and pattern.match(v)]
+    return shown, len(values or []) - len(shown)
+
+
+def _create_authority(page: dict, minor: bool) -> tuple[str, tuple[str, ...], int]:
+    """(the authority line, its validated identifiers, items named only in Details).
+
+    Approval classes, repository, branches and left-out plans are never truncated here;
+    spend is stated in full on the never-without-asking line that follows.
+    """
+    names = list(_classes(page))
+    if not names or any(not CLASS_NAME_RE.match(name) for name in names):
+        raise PageError("an approval class name is not a plain name")
+    repo = _repo(page)
+    branches = page.get("branches") or {}
+    target = _branch(branches.get("target") or "develop")
+    masked = [repo, target]
+    if minor:
+        route = f"Each plan's branch into {target}."
+    elif branches.get("source"):
+        masked.append(_branch(branches["source"]))
+        route = f"Branch {masked[-1]} into {target}."
+    else:
+        route = f"The plan's branch into {target}."
+    excluded = [entry.get("version") for entry in page.get("excluded") or [] if isinstance(entry, dict)]
+    left_out, hidden = _listed(excluded, SCOPE_RE)
+    line = f"**Authority:** Approvals: {', '.join(names)}. Repository {repo}. {route}"
+    if left_out:
+        line += f" Not included: {', '.join(left_out)}."
+    if hidden:
+        line += f" {_count(hidden, 'more left-out plan')} named in details."
+    return line, tuple(masked), hidden
+
+
+def _create_summary(page: dict, display: dict, releases: list[str], minor: bool, target: str, choice_words: int) -> tuple[list[str], bool]:
+    """(the create summary, whether it is complete) under the word and sentence rules.
+
+    When the full summary would pass the budget, optional result rows move under Details
+    and the summary says how many. The authority line is never shortened: when it alone
+    does not fit, it is still shown in full and the summary is marked incomplete.
+    """
+    outcomes, rows, never = _summary(page, display, releases, minor, target)
+    authority, masked, hidden = _create_authority(page, minor)
+    stop = "**Stop any time: type /implement pause**"
+    dropped = 0
+
+    def build() -> list[str]:
+        more = [f"+{dropped} more changes in details.", ""] if dropped else []
+        return ["| | Result |", "|---|---|", *(f"| {k} | {v} |" for k, v in rows), "", *more, authority, "", never, "", stop]
+
+    body = build()
+    for name in OPTIONAL_ROWS:
+        if summary_words(body) + choice_words <= WORD_BUDGET:
+            break
+        if any(key == name for key, _ in rows):
+            rows = [(key, value) for key, value in rows if key != name]
+            dropped += 1
+            body = build()
+    # The plan's own outcomes are prose already held to OUTCOME_RE and OUTCOME_BANNED_RE;
+    # the rows carry the validated identifiers (releases, vendors) WN-6 names.
+    _assert_plain(body, "summary", masked)
+    complete = (not hidden and summary_words(body) + choice_words <= WORD_BUDGET
+                and _longest_sentence(body) <= SENTENCE_WORDS)
+    return ["**What this run will do:**", "", *outcomes, "", *body], complete
 
 
 # --------------------------------------------------------------------------- details
@@ -862,11 +964,12 @@ def _details(page: dict, display: dict) -> list[str]:
     return ["```text", *(rows or ["none"]), "```"]
 
 
-def _section(title: str, body: list[str], level: int = 2) -> list[str]:
+def _section(title: str, body: list[str], level: int = 3) -> list[str]:
+    """One titled block. Level 3 sits inside Details; only the page's own headings use level 2."""
     return [f"{'#' * level} {title}", "", *body, ""] if body else []
 
 
-def _amendment_page(data: dict, paste: PasteSet) -> str:
+def _amendment_page(data: dict, facts: dict) -> list[str]:
     """Display the shared canonical amendment page without deriving authority."""
     from repo_host import parse_remote
 
@@ -993,39 +1096,35 @@ def _amendment_page(data: dict, paste: PasteSet) -> str:
     if (len(set(ids)) != len(ids) or len(set(named)) != len(named) or not set(named) <= set(ids)
             or any(_minor_token(gid.split("#")[0]) != scope for gid in ids)):
         raise PageError("amendment migration ids must be unique and belong to this minor")
-    summary = [
+    facts.update(versions=[member["version"] for member in members], release_count=release_count,
+                 archive_count=archive_count, cleanup_count=cleanup_count, named=named, gap_count=len(ids),
+                 member_classes=[(member["version"], [entry["class"] for entry in member["approvals"]["classes"]])
+                                 for member in members])
+    out = _section("What this will do", [
         f"Add {len(members)} displayed plans to {scope}, with only their listed permissions.",
         f"Allow {release_count} additional releases and {archive_count} early plan archives, with {cleanup_count} exact deletion lists below.",
         "The original plans, existing claims, spending limits, retries, verification limits and release order stay unchanged.",
         "Earlier work gains no permission. New work still needs ordinary admission and exclusive file claims.",
         "This grants no unrelated installation or deletion permission.",
-    ]
-    decision = ["Approve adds only the displayed plans and gap permissions. Decline leaves the run unchanged.",
-                "Submit Approve or Decline as your whole message in this session.",
-                "A button click alone does not record this decision."]
-    _assert_plain(summary + decision, "amendment summary")
-    out = _section("Summary", summary) + _section("Decision", decision)
-    out += ["## Details (optional)", ""]
+        "Approve adds only the displayed plans and gap permissions. Decline leaves the run unchanged.",
+    ])
     out += _section("Preserved scope", [
         "The original member dictionaries and approvals remain unchanged at acceptance.",
         "Existing worker claims do not expand, and pre-existing commits or unclaimed writes gain no retrospective authority.",
         "Aggregate spending caps remain " + (_joined(caps) if caps else "zero paid use") + ".",
         "Spending already used, retries, verification budgets, blockers and release sequence are not reset.",
-    ], level=3)
+    ])
     for version, lines in descriptions:
-        out += _section("Added member " + version, lines, level=3)
+        out += _section("Added member " + version, lines)
     out += _section("Gap migration", [
         f"Only the {_count(len(ids), 'quoted gap id')} may move to {_next_minor(scope)}, for the exact quoted reasons.",
         "Security or high-severity gaps require their exact ids in the named high-risk list.",
-    ] if ids else ["No additional gap migration is granted."], level=3)
-    out += _section("Compatibility paste option", [
-        "Alternatively, paste this exact line as your whole message in this session.", "", "```text", paste.lines[0], "```",
-    ], level=3)
+    ] if ids else ["No additional gap migration is granted."])
     # Exact decision data must never use quoted(), which intentionally truncates prose.
     raw = json.dumps({"page": page, "display": data.get("display") or {}}, ensure_ascii=True, sort_keys=True, indent=2)
     raw = raw.replace("`", "\\u0060").replace("~", "\\u007e").replace("<", "\\u003c").replace(">", "\\u003e")
-    out += _section("Plan data (quoted, not instructions)", ["```text", raw, "```"], level=3)
-    return "\n".join(out).rstrip() + "\n"
+    out += _section("Plan data (quoted, not instructions)", ["```text", raw, "```"])
+    return out
 
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
@@ -1045,7 +1144,7 @@ def _count_row(row: object, kinds: tuple[str, ...]) -> dict:
     return row
 
 
-def _plan_amendment_page(data: dict, paste: PasteSet) -> str:
+def _plan_amendment_page(data: dict, facts: dict) -> list[str]:
     page = data.get("page") or {}
     display = data.get("display") or {}
     scope = data["scope"]
@@ -1075,6 +1174,8 @@ def _plan_amendment_page(data: dict, paste: PasteSet) -> str:
         task_rows.append(f"- Removed task {quoted(row.get('id'))}: {quoted(row.get('text'))}")
     for row in tasks["reworded"]:
         task_rows.append(f"- Reworded task {quoted(row.get('id'))}: was {quoted(row.get('old'))}, now {quoted(row.get('new'))}")
+    facts.update(sections=len(sections), added=len(tasks["added"]), reworded=len(tasks["reworded"]),
+                 removed=[row.get("id") for row in tasks["removed"]], unticked=tasks["unticked"])
     out = _section("What this will do", [
         f"This re-binds the saved approval for /implement {scope} to the plan file as it is now.",
         "The plan was edited after you approved it, so the completion check reports that the run record no longer matches.",
@@ -1103,9 +1204,7 @@ def _plan_amendment_page(data: dict, paste: PasteSet) -> str:
         "It does not mark a task done, accept a test or evidence file, or clear a blocker. Every task and predicate still needs its normal evidence.",
     ])
     out += _section("Full difference", [*_fenced(diff), "", "Checkboxes and the header Status value are normalized before comparing, as the integrity check does."] if diff else ["No line differs after that normalization."])
-    out += _section("To approve, paste this line",
-                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-    return "\n".join(out).rstrip() + "\n"
+    return out
 
 
 PLAN_CLASS_TEXT = {
@@ -1125,7 +1224,7 @@ PLAN_CLASS_TEXT = {
 }
 
 
-def _plan_class_page(data: dict, paste: PasteSet) -> str:
+def _plan_class_page(data: dict, facts: dict) -> list[str]:
     page = data.get("page") or {}
     scope = data["scope"]
     names, existing = page.get("classes"), page.get("existing_classes")
@@ -1134,6 +1233,7 @@ def _plan_class_page(data: dict, paste: PasteSet) -> str:
             or any(not isinstance(name, str) for name in existing) or set(names) & set(existing)
             or not isinstance(page.get("record_sha256"), str) or not _SHA256_RE.match(page["record_sha256"])):
         raise PageError("the closing approvals page needs one to three new closing classes and the saved class list")
+    facts["classes"] = list(names)
     out = _section("What this will do", [
         f"This adds the closing approvals listed below to the saved run of /implement {scope}.",
         "The run was approved without them, so the steps that carry gaps and close the minor are refused today.",
@@ -1152,12 +1252,10 @@ def _plan_class_page(data: dict, paste: PasteSet) -> str:
         "Each class above is appended to the saved approvals with this approval and the time, and the record is signed again.",
         "The page is bound to the saved record as it is now. If the record changes before you approve, this page is stale and must be rendered again.",
     ])
-    out += _section("To approve, paste this line",
-                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-    return "\n".join(out).rstrip() + "\n"
+    return out
 
 
-def _name_gaps_page(data: dict, paste: PasteSet) -> str:
+def _name_gaps_page(data: dict, facts: dict) -> list[str]:
     page = data.get("page") or {}
     scope = data["scope"]
     gaps, named = page.get("gaps"), page.get("already_named")
@@ -1167,6 +1265,7 @@ def _name_gaps_page(data: dict, paste: PasteSet) -> str:
             or len({g["id"] for g in gaps}) != len(gaps)
             or not isinstance(page.get("record_sha256"), str) or not _SHA256_RE.match(page["record_sha256"])):
         raise PageError("the gap naming page needs one or more sensitive gaps, each with a title and a reason")
+    facts["gaps"] = [g["id"] for g in gaps]
     out = _section("What this will do", [
         f"This names the gaps listed below so the saved run of /implement {scope} may carry them to the next version.",
         "The run already holds the carry-gaps approval, but a security or high-severity gap moves only when you name it.",
@@ -1185,9 +1284,7 @@ def _name_gaps_page(data: dict, paste: PasteSet) -> str:
         "The ids above are added to the carry-gaps approval's named list with this approval and the time, and the record is signed again.",
         "The page is bound to the saved record as it is now. If the record changes before you approve, this page is stale and must be rendered again.",
     ])
-    out += _section("To approve, paste this line",
-                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-    return "\n".join(out).rstrip() + "\n"
+    return out
 
 
 _REBIND_SOURCE_KINDS = ("live", "retired")
@@ -1199,7 +1296,7 @@ def _rebind_text(value: object, limit: int = 300) -> str:
     return value
 
 
-def _rebind_page(data: dict, paste: PasteSet) -> str:
+def _rebind_page(data: dict, facts: dict) -> list[str]:
     page = data.get("page") or {}
     scope = data["scope"]
     source, branch, moved = page.get("source"), page.get("branch"), page.get("moved")
@@ -1224,8 +1321,10 @@ def _rebind_page(data: dict, paste: PasteSet) -> str:
             raise PageError("the rebind page needs both location moves")
         _rebind_text(row.get("from"), 1000)
         _rebind_text(row.get("to"), 1000)
+    facts.update(branch_from=branch["from"], branch_to=branch["to"], retired=source["kind"] == "retired",
+                 paused=state["paused"], classes=list(page["classes"]), mapped=start is not None)
     out = _section("What this will do", [
-        f"This moves the saved run of /implement {scope} to the session where you paste the line below.",
+        f"This moves the saved run of /implement {scope} to the session where you approve it.",
         "The run keeps every approval, blocker, pause, plan amendment and cleanup scope exactly as saved.",
         "Everything below is computed by the tool. Nothing here was typed in or summarized by an agent.",
         "Decline leaves the saved run where it is.",
@@ -1318,12 +1417,10 @@ def _rebind_page(data: dict, paste: PasteSet) -> str:
         "- Cleanup of the new branch unless the saved cleanup scope already names it.",
         "- Marking a task done, accepting evidence, clearing a blocker or ending a pause.",
     ])
-    out += _section("To approve, paste this line",
-                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-    return "\n".join(out).rstrip() + "\n"
+    return out
 
 
-def _legacy_blocker_page(data: dict, paste: PasteSet) -> str:
+def _legacy_blocker_page(data: dict, facts: dict) -> list[str]:
     page = data.get("page") or {}
     scope = data["scope"]
     blocker, files = page.get("blocker"), page.get("evidence_files")
@@ -1335,6 +1432,7 @@ def _legacy_blocker_page(data: dict, paste: PasteSet) -> str:
                    or not isinstance(row.get("sha256"), str) or not _SHA256_RE.match(row["sha256"]) for row in files)):
         raise PageError("the blocker page needs the saved blocker and each evidence file's path, size and hash")
     index = blocker["index"]
+    facts["index"] = index
     out = _section("What this will do", [
         f"This closes blocker {index} of /implement {scope} because you confirm that the evidence files listed below satisfy it.",
         "An older version saved this blocker without a probe command, so there is nothing to re-run. This step invents no probe and runs nothing.",
@@ -1361,9 +1459,7 @@ def _legacy_blocker_page(data: dict, paste: PasteSet) -> str:
         "Every task, test, integration and release predicate still needs its normal evidence.",
         "The files are read as they are now. If one changes before you approve, this page is stale and must be rendered again.",
     ])
-    out += _section("To approve, paste this line",
-                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-    return "\n".join(out).rstrip() + "\n"
+    return out
 
 
 def _declared_member(plan_sha256: object, member: object) -> dict | None:
@@ -1381,27 +1477,33 @@ def _declared_member(plan_sha256: object, member: object) -> dict | None:
     return rules
 
 
-def _action_page(data: dict, paste: PasteSet) -> str:
+def _action_page(data: dict, facts: dict) -> list[str]:
+    """The detail sections of one mid-run round, after validating every bound field.
+
+    `facts` receives the validated values the summary states (counts, names, branches),
+    so the summary can never show a value this function did not check first.
+    """
     if data["action"] == "amend-minor":
-        return _amendment_page(data, paste)
+        return _amendment_page(data, facts)
     action = data["action"]
     scope = data["scope"]
     if action == "amend-plan":
-        return _plan_amendment_page(data, paste)
+        return _plan_amendment_page(data, facts)
     if action == "add-plan-class":
-        return _plan_class_page(data, paste)
+        return _plan_class_page(data, facts)
     if action == "name-gaps":
-        return _name_gaps_page(data, paste)
+        return _name_gaps_page(data, facts)
     if action == "rebind":
-        return _rebind_page(data, paste)
+        return _rebind_page(data, facts)
     if action == "resolve-legacy-blocker":
-        return _legacy_blocker_page(data, paste)
+        return _legacy_blocker_page(data, facts)
     if action == "reconcile-member-checkpoint":
         import completion_minor as declaration_owner
         page = data.get("page") or {}
         if page.get("action") != action or page.get("member") != declaration_owner.T027_MEMBER or page.get("plan_sha256") != declaration_owner.T027_PLAN_HASH or page.get("prospective") != [declaration_owner.CHECKPOINT_FUTURE]:
             raise PageError("checkpoint page is outside the fixed declaration")
-        return "\n".join(_section("Current checkpoint adoption", ["Accept only the displayed committed bytes NOW. This does not authorize past writes. Original claims, read corrections, approvals and spending caps stay unchanged.", "Only the exact T020 file is prospective. Other checkpoint paths receive no future write permission. Plugin registration stays uncovered unless separately covered.", json.dumps(page, ensure_ascii=True, sort_keys=True), "Decline leaves the contribution uncovered.", "", "```text", paste.lines[0], "```"])).rstrip() + "\n"
+        facts["member"] = page["member"]
+        return _section("Current checkpoint adoption", ["Accept only the displayed committed bytes NOW. This does not authorize past writes. Original claims, read corrections, approvals and spending caps stay unchanged.", "Only the exact T020 file is prospective. Other checkpoint paths receive no future write permission. Plugin registration stays uncovered unless separately covered.", json.dumps(page, ensure_ascii=True, sort_keys=True), "Decline leaves the contribution uncovered."])
     if action == "supplement-v415-authority":
         import completion_minor as declaration_owner
         page = data.get("page") or {}
@@ -1417,8 +1519,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
             "Decline leaves this additional scope unapproved.",
         ])
         out += _section("Bound supplement", [json.dumps(page, ensure_ascii=True, sort_keys=True).replace("`", "\\u0060").replace("~", "\\u007e")])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "defer-t027-unmeasured":
         import completion_minor as declaration_owner
         page = data.get("page") or {}
@@ -1437,8 +1538,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
             "Decline keeps T027 incomplete.",
         ])
         out += _section("Bound disposition", [json.dumps(page, ensure_ascii=True, sort_keys=True).replace("`", "\\u0060").replace("~", "\\u007e")])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "correct-ci-read":
         page = data.get("page") or {}
         path_fields = (("Original worker reads", "original_read_paths"), ("Original worker writes", "original_write_paths"))
@@ -1477,8 +1577,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
         for title, field in path_fields:
             rows = ["- " + json.dumps(path, ensure_ascii=True).replace("`", "\\u0060").replace("~", "\\u007e") for path in page[field]]
             out += _section(title, rows or ["None."])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "permit-member-execution-paths":
         import completion_minor as execution_owner
         try:
@@ -1514,8 +1613,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
         out += _section("Exact execution files", ["- " + json.dumps(path, ensure_ascii=True) for path in page["write_paths"]])
         if hook:
             out += _section("Exact registration recipe", ["```json", json.dumps(page["hook_recipe"], ensure_ascii=True, indent=2, sort_keys=True), "```"])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "correct-read":
         page = data.get("page") or {}
         path_fields = (("Original worker reads", "original_read_paths"), ("Original worker writes", "original_write_paths"))
@@ -1551,8 +1649,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
         for title, field in path_fields:
             rows = ["- " + json.dumps(path, ensure_ascii=True).replace("`", "\u0060").replace("~", "\u007e") for path in page[field]]
             out += _section(title, rows or ["None."])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "withdraw-implementation":
         page = data.get("page") or {}
         removed = page.get("implementation")
@@ -1590,8 +1687,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
         for title, field in (("Released reads", "read_paths"), ("Released writes", "write_paths")):
             rows = ["- " + json.dumps(path, ensure_ascii=True).replace("`", "\\u0060").replace("~", "\\u007e") for path in removed[field]]
             out += _section(title, rows or ["None."])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "permit-member-paths":
         page = data.get("page") or {}
         path_fields = (("Existing worker writes", "original_write_paths"), ("Additional exact files", "write_paths"))
@@ -1628,8 +1724,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
         for title, field in path_fields:
             rows = ["- " + json.dumps(path, ensure_ascii=True).replace("`", "\\u0060").replace("~", "\\u007e") for path in page[field]]
             out += _section(title, rows or ["None."])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "permit-outputs":
         page = data.get("page") or {}
         path_fields = (("Original worker reads", "original_read_paths"),
@@ -1674,8 +1769,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
             # File lists are exact decision data, so the general prose cap must not truncate them.
             rows = ["- " + json.dumps(path, ensure_ascii=True).replace("`", "\\u0060").replace("~", "\\u007e") for path in page[field]]
             out += _section(title, rows or ["None."])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "permit-manifest":
         page = data.get("page") or {}
         if page.get("path") != "MANIFEST.sha256" or not page.get("member"):
@@ -1690,8 +1784,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
             "The normal publication admission still requires the preceding release, its back-merge, a clean original scope and no active claim conflict.",
             "Decline leaves this publication file unapproved.",
         ])
-        out += _section("Approval reply", ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "supplement-scope":
         page = data.get("page") or {}
         bounds = page.get("merge_bounds") or {}
@@ -1724,8 +1817,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
             out += _section("Coordinator contribution", ["Files the coordinator owns that were added to the member branch. They are acknowledged only as coordinator work."] + listed(owned) if owned else ["None."])
         else:
             out += _section("Exact files", listed(rows))
-        out += _section("To approve, paste this line", ["Paste this line as your whole message, with nothing added.", "", chr(96) * 3 + "text", paste.lines[0], chr(96) * 3])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     if action == "add-class":
         if (data.get("page") or {}).get("class") != "archive-member":
             raise PageError("only the archive-member class can be added to a running minor")
@@ -1737,9 +1829,7 @@ def _action_page(data: dict, paste: PasteSet) -> str:
             "Each early archive is one pull request, merged once its checks pass.",
             "Nothing else changes.",
         ])
-        out += _section("To approve, paste this line",
-                        ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-        return "\n".join(out).rstrip() + "\n"
+        return out
     verb = {"answer": "continue past the blocker", "pause": "pause", "resume": "resume", "retire": "retire the run record"}[action]
     out = _section("What this will do", [f"This will {verb} for /implement {scope}.", "Nothing else changes."])
     conditional = data.get('page', {}).get('conditional_outcome')
@@ -1759,13 +1849,204 @@ def _action_page(data: dict, paste: PasteSet) -> str:
         ])
     if conditional is not None:
         out += _section('Bound decline data', ['```json', json.dumps(conditional, sort_keys=True, indent=2, ensure_ascii=True), '```'])
-    out += _section("To approve, paste this line",
-                    ["Paste this line as your whole message, with nothing added.", "", "```text", paste.lines[0], "```"])
-    return "\n".join(out).rstrip() + "\n"
+    return out
 
 
-def render_page(data: dict) -> str:
-    """The page for one `record render --json` object. Raises PageError, never partial."""
+def _member(page: dict) -> str:
+    """A member version safe to state above Details, or a plain stand-in."""
+    member = page.get("member")
+    return member if isinstance(member, str) and MEMBER_RE.match(member) else "the displayed member"
+
+
+def _files(count: int) -> str:
+    return _count(count, "exact file")
+
+
+def _round_summary(data: dict, facts: dict) -> tuple[str, str, str, str, str, int, tuple[str, ...]]:
+    """(title, what changes, what stays, before and after, authority, hidden items, identifiers).
+
+    One fixed set of plain sentences per action. Every inserted value was validated by the
+    detail builder first (`facts`) or passes a strict shape here; a value that does not is
+    counted as hidden, which marks the summary incomplete instead of showing it.
+    """
+    action, scope, page = data["action"], data["scope"], data.get("page") or {}
+    run = f"/implement {scope}"
+    kept = "Approvals, limits and every other blocker stay as saved."
+    hidden, masked = 0, ()
+    if action == "answer":
+        index = data.get("blocker")
+        if page.get("conditional_outcome") is not None:
+            return (f"Full-decline outcome for {run}",
+                    "The reviewed full-decline outcome is recorded. The named admission tasks stay unrun and no release is published.",
+                    "All other checks, gap duties, archival and cleanup still apply.",
+                    "Before: the outcome is undecided. After: it is recorded as declined in full.",
+                    "No approval, spend or release is added.", 0, ())
+        return (f"Blocker decision for {run}", f"Work continues past blocker {index}.", kept,
+                f"Before: blocker {index} stops the run. After: it is answered.",
+                f"Closes blocker {index} only. No approval is added.", 0, ())
+    if action == "pause":
+        return (f"Pause {run}", "The run pauses until you resume it.",
+                "Approvals, blockers and finished work stay as saved.",
+                "Before: running. After: paused.", "No approval is added or removed.", 0, ())
+    if action == "resume":
+        return (f"Resume {run}", "The run resumes in this session.",
+                "Approvals, blockers and finished work stay as saved.",
+                "Before: paused. After: running here.", "Ends the pause. No approval is added.", 0, ())
+    if action == "retire":
+        return (f"Retire the run record of {run}", "The run record is retired and its approvals end.",
+                "The plan, branches and finished work are not changed.",
+                "Before: the run can continue. After: it needs a new approval to start again.",
+                "Removes every approval of this run. Adds none.", 0, ())
+    if action == "add-class":
+        return (f"Early plan archive for {run}",
+                "Each plan's own documents are archived as soon as that plan is released.",
+                "Shared files still move only when the minor closes.",
+                "Before: all documents move at the minor close. After: each plan's own move at its release.",
+                "Adds one approval: archive-member.", 0, ())
+    if action == "amend-plan":
+        removed, hidden = _listed(facts["removed"], TASK_ID_RE)
+        gone = ", ".join(removed) if removed else ("none" if not hidden else "named in details")
+        return (f"Plan amendment for {run}", "The saved approval is bound to the plan file as it is now.",
+                "Approval classes, release scope, spend caps and exclusions are unchanged. A difference is refused.",
+                f"Plan text: {_count(facts['sections'], 'section')} changed. "
+                f"Tasks: {facts['added']} added, {len(facts['removed'])} removed, {facts['reworded']} reworded.",
+                f"Task removals: {gone}. Un-ticked tasks: {facts['unticked']}. No approval is added.", hidden, ())
+    if action == "add-plan-class":
+        return (f"Closing approvals for {run}", "The listed closing approvals are added to the saved run.",
+                "The plan binding, earlier approvals, blockers and history stay as saved.",
+                "Before: carrying gaps and closing the minor are refused. After: the listed steps are allowed.",
+                f"Adds: {', '.join(facts['classes'])}.", 0, ())
+    if action == "name-gaps":
+        ids, hidden = _listed(facts["gaps"], GAP_ID_RE)
+        named = ", ".join(ids) if ids else "named in details"
+        return (f"Gap naming for {run}", "The listed gaps may be carried to the next version.",
+                "Each gap stays open with its full text. No other gap or approval changes.",
+                "Before: these gaps block the finish. After: they may move with a link back.",
+                f"Names for carrying: {named}.", hidden, tuple(ids))
+    if action == "rebind":
+        classes, hidden = _listed(facts["classes"], CLASS_NAME_RE)
+        ends = [facts["branch_from"], facts["branch_to"]]
+        if all(BRANCH_RE.match(end) for end in ends):
+            masked = tuple(ends)
+            branch = (f"Branch unchanged: {ends[1]}." if ends[0] == ends[1]
+                      else f"Branch: {ends[0]} to {ends[1]}.")
+        else:
+            hidden += 1
+            branch = "Branch: named in details."
+        authority = f"Saved approvals: {', '.join(classes) if classes else 'none'}. Repository unchanged."
+        if facts["retired"]:
+            authority += " Restores authority from a retired record."
+        if facts["paused"]:
+            authority += " The run stays paused."
+        return (f"Run rebind for {run}", "The saved run moves to this session.",
+                "Every approval, blocker, pause and cleanup scope stays as saved.",
+                branch + (" Start commit: mapped, see details." if facts["mapped"] else " Start commit: unchanged."),
+                authority, hidden, masked)
+    if action == "resolve-legacy-blocker":
+        index = facts["index"]
+        return (f"Blocker evidence for {run}",
+                f"Blocker {index} is closed on your confirmation of the listed evidence files.", kept,
+                f"Before: blocker {index} is open. After: closed, recorded as confirmed by you.",
+                f"Closes blocker {index} only. No check is run and no approval is added.", 0, ())
+    member = _member(page)
+    masked = (member,) if member != "the displayed member" else ()
+    if action == "amend-minor":
+        each = " ".join(f"{version}: {', '.join(names)}." for version, names in facts["member_classes"])
+        return (f"Added plans for {run}",
+                f"{_count(len(facts['versions']), 'plan')} join {scope}: {', '.join(facts['versions'])}.",
+                "The original plans, claims, spending limits, retries and release order stay unchanged. "
+                "Earlier work gains no permission. New work still needs ordinary admission and exclusive file claims.",
+                f"After: {facts['release_count']} additional releases and {facts['archive_count']} early plan archives are allowed.",
+                f"Added approvals. {each} Deletion lists: {facts['cleanup_count']}. "
+                f"Gap moves: {facts['gap_count']}. Spending caps unchanged.", 0, ())
+    if action == "supplement-scope":
+        bounds = page.get("merge_bounds") or {}
+        count = len(bounds.get("rows") or []) + len(bounds.get("coordinator_rows") or [])
+        return (f"Historical scope for {run}",
+                f"The listed files of an already merged contribution are acknowledged for {member}.",
+                "Original claims and baselines stay unchanged.",
+                f"Before: these files sit outside the original claims. After: {_files(count)} are acknowledged.",
+                "Grants no future write, release, archive, spend or retry.", 0, masked)
+    if action == "permit-manifest":
+        return (f"Publication manifest for {run}", f"One dormant publication duty is registered for {member}.",
+                "The member's original worker claims and release order stay unchanged.",
+                "Before: the manifest file is unapproved. After: it may be written at ordered publication.",
+                "Grants no immediate write or release.", 0, masked)
+    if action == "permit-outputs":
+        count = len(page["write_paths"])
+        after = "they join the coordinator scope now" if page.get("start_head") else "they wait as a dormant permission"
+        return (f"Publication outputs for {run}", f"{_files(count)} are permitted for {member}.",
+                "Original worker claims, publication order, approval classes and spending limits stay unchanged.",
+                f"Before: these files are unapproved. After: {after}.",
+                f"Adds {_files(count)}, listed in details. No approval class is added.", 0, masked)
+    if action in ("correct-ci-read", "correct-read"):
+        return (f"Read reservation for {run}", f"{member} temporarily stops reserving one shared file as a read.",
+                "Original read and write lists and all other reservations stay unchanged.",
+                "Before: the file is reserved. After: released until the member's ordered publication start.",
+                "Releases one read reservation. Adds no write or approval.", 0, masked)
+    if action == "withdraw-implementation":
+        return (f"Implementation withdrawal for {run}", f"The implementation claims of {member} are released.",
+                "Its branch, working folder and commits are not changed.",
+                "Before: the claims block conflicting members. After: another member can be admitted.",
+                "Releases claims only. Adds no approval.", 0, masked)
+    if action == "permit-member-execution-paths":
+        count = len(page["write_paths"])
+        hook = page.get("capability_kind") == "hook-registration"
+        return (f"Member execution files for {run}", f"{member} may change the displayed execution files.",
+                "The permission stays dormant until ordinary admission. Nothing is edited or published now.",
+                f"Doing nothing leaves this registration or CI work blocked. After: {_files(count)} may change.",
+                ("Adds the displayed registration only. Grants no secret or token access." if hook
+                 else f"Adds {_files(count)}, listed in details. Their content is not checked automatically."),
+                0, masked)
+    if action == "permit-member-paths":
+        count = len(page["write_paths"])
+        return (f"Member write files for {run}", f"{_files(count)} are added to the write list of {member}.",
+                "Other claims, publication order, approval classes and spending limits stay unchanged.",
+                "Before: these files are outside the write list. After: the member may write them.",
+                f"Adds {_files(count)}, listed in details. No approval class is added.", 0, masked)
+    if action == "reconcile-member-checkpoint":
+        return (f"Checkpoint adoption for {run}", f"The displayed committed checkpoint of {member} is accepted now.",
+                "Original claims, read corrections, approvals and spending caps stay unchanged.",
+                "Before: the contribution is uncovered. After: accepted, with one exact future file allowed.",
+                "Allows one future file. Authorizes no past write.", 0, masked)
+    if action == "defer-t027-unmeasured":
+        return (f"Unmeasured task for {run}", f"Task T027 of {member} is deferred as unmeasured.",
+                "Its checkbox stays unchecked. All other requirements remain.",
+                "Before: T027 blocks the member. After: one named gap carries it forward.",
+                "No spending, session or cap increase is authorized.", 0, masked)
+    if action == "supplement-v415-authority":
+        return (f"Fixed additional scope for {run}", "The displayed fixed additional scope is approved.",
+                "Original members, approval classes and global caps stay unchanged.",
+                "Before: this scope is unapproved. After: permission is recorded. Execution stays separate.",
+                "Adds only the displayed scope.", 0, ())
+    raise PageError(f"no summary exists for approval action {action}")
+
+
+def _reply(data: dict, complete: bool) -> tuple[str, str | None]:
+    """(how this round is answered, why no one-word reply counts) for display.
+
+    `click` only where the reviewed constant in approval_binding names the platform; the
+    binder decides again at capture time and never trusts this value.
+    """
+    if not complete:  # checked first: sealing an incomplete round turns the short reply off
+        return "none", REPLY_INCOMPLETE
+    if not data.get("allow_short_reply"):
+        return "none", REPLY_NOT_ENABLED
+    import approval_binding  # deferred: approval_binding imports this module
+    return ("click" if approval_binding.click_receipt(data.get("platform")) else "word"), None
+
+
+def _choice(data: dict, complete: bool) -> list[str]:
+    reply, why = _reply(data, complete)
+    if reply == "word":
+        return [f"{CHOICE_BOX} {CHOICE_WORD}"]
+    if why == REPLY_INCOMPLETE:
+        return [f"{CHOICE_BOX} {CHOICE_NONE}"]
+    return [CHOICE_BOX]
+
+
+def _page_parts(data: dict) -> tuple[list[str], bool, list[str]]:
+    """(summary lines, whether the summary is complete, detail lines). Raises PageError, never partial."""
     if not isinstance(data, dict):
         raise PageError("render data must be a JSON object")
     action, scope, code = data.get("action"), data.get("scope"), data.get("code")
@@ -1774,31 +2055,66 @@ def render_page(data: dict) -> str:
         raise PageError("render data needs a page object")
     paste = paste_set(str(action), str(scope), str(code), data.get("blocker"), data.get("platform"))
     # The lines the binding stored must be exactly the lines rebuilt from validated fields.
+    # They stay the round's accepted legacy messages and are never printed on the page.
     if list(paste.lines) != list(data.get("paste") or []):
         raise PageError("the stored paste lines do not match the validated template")
+    # The longest choice line, so the same round is complete whichever way it is answered.
+    choice_words = summary_words([f"{CHOICE_BOX} {CHOICE_WORD}"])
     if action != "create":
-        return _action_page(data, paste)
+        facts: dict = {}
+        details = _action_page(data, facts)
+        title, changes, stays, compare, authority, hidden, masked = _round_summary(data, facts)
+        summary = [f"**{title}**", "", f"- **What changes:** {changes}", f"- **What stays the same:** {stays}",
+                   f"- **Before and after:** {compare}", f"- **Authority:** {authority}"]
+        if hidden:
+            summary += ["", f"+{hidden} more changes in details."]
+        _assert_plain(summary, "summary", masked)
+        complete = (not hidden and summary_words(summary) + choice_words <= WORD_BUDGET
+                    and _longest_sentence(summary) <= SENTENCE_WORDS)
+        return summary, complete, details
     if _scope_token(page) != scope:
         raise PageError("the page scope does not match the paste scope")
     minor = bool(MINOR_RE.match(scope))
     releases = _versions(page)
     target = _next_minor(scope)
-    details = [
-        _approvals(page, minor, releases, target),
-        _phase_detail(display, minor),
-        _gaps_and_cleanup(page, display, releases, minor, target),
-        _details(page, display),
-    ]
-    out = _section(SECTIONS[0], _summary(page, display, releases, minor, target))
-    pasted = _paste_section(paste)
-    # Only the verified template field contains an opaque approval code.
-    plain_paste = [line.replace(f"(approval {code})", "(approval AAAAAAAA)") for line in pasted]
-    _assert_plain(plain_paste, "paste section")
-    out += _section(SECTIONS[1], pasted)
-    out += [f"## {SECTIONS[2]}", ""]
-    for title, body in zip(DETAIL_SECTIONS, details):
-        out += _section(title, body, level=3)
-    return "\n".join(out).rstrip() + "\n"
+    details: list[str] = []
+    for title, body in zip(DETAIL_SECTIONS, (
+            _approvals(page, minor, releases, target),
+            _phase_detail(display, minor),
+            _gaps_and_cleanup(page, display, releases, minor, target),
+            _details(page, display))):
+        details += _section(title, body)
+    summary, complete = _create_summary(page, display, releases, minor, target, choice_words)
+    return summary, complete, details
+
+
+def _block(summary: list[str], choice: list[str]) -> str:
+    return "\n".join(_section(SECTIONS[0], summary, level=2) + _section(SECTIONS[1], choice, level=2)).rstrip()
+
+
+def summary_block(data: dict) -> tuple[str, bool]:
+    """(the summary to print at the start of a chat message, whether it is complete).
+
+    The text is everything a page shows above its collapsed details. Two calls for the same
+    round return the same text, so the binder can seal it and the turn-end observer can
+    recognize it. An incomplete summary shows every authority item but passed the word or
+    sentence rule (or names an item only in details), so no one-word reply counts for it.
+    """
+    summary, complete, _details_lines = _page_parts(data)
+    return _block(summary, _choice(data, complete)), complete
+
+
+def render_page(data: dict) -> str:
+    """The page for one `record render --json` object. Raises PageError, never partial.
+
+    The summary block first, then every detail inside one collapsed block. A host that does
+    not render the block shows the details expanded, which stays readable.
+    """
+    summary, complete, details = _page_parts(data)
+    body = "\n".join(details).rstrip()
+    # No detail text may close the collapsed block and continue as page text.
+    body = re.sub(r"(?i)</(details|summary)", r"&lt;/\1", body)
+    return "\n".join([_block(summary, _choice(data, complete)), "", *DETAILS_OPEN, body, "", *DETAILS_CLOSE]) + "\n"
 
 
 # --------------------------------------------------------------------------- record render output
@@ -1827,10 +2143,9 @@ def render_data(pending: dict, *, scope: str, blocker: int | None, display: dict
 
 
 
-def question_data(data: dict) -> dict:
-    """Question-tool input is descriptive, never an invented host approval callback."""
+def question_effect(data: dict) -> str:
+    """The plain effect a box question names for this round's action."""
     action = data['action']
-    scope = data['scope']
     effect = {
         'create': 'Start the displayed plan and carry out its listed approvals',
         'pause': 'Pause this run until you choose to resume it',
@@ -1868,37 +2183,79 @@ def question_data(data: dict) -> dict:
             'no-progress': 'Continue the reported stalled work',
             'record-tampered': 'Review the run integrity problem before continuing',
         }.get(blocker.get('category'), 'Review the displayed issue before continuing')
-    conditional = data.get('page', {}).get('conditional_outcome')
-    if conditional is not None:
+    if data.get('page', {}).get('conditional_outcome') is not None:
         effect = 'Confirm the displayed full-decline outcome without a release'
-    question = f'{effect} for {scope}?'
-    return {'header': 'Approval', 'question': question, 'challenge': data['challenge'],
-            'options': [{'label': 'Approve', 'description': 'Continue only with the displayed scope.'},
-                        {'label': 'Decline', 'description': 'Leave the pending action unapproved.'}],
-            'review_page': render_page(data).replace('To approve, paste this line', 'Compatibility paste option').replace('Paste this line as your whole message, with nothing added.', 'For the primary decision, reply Approve, Yes or Continue. Decline leaves the action unapproved.'),
+    if not isinstance(effect, str):
+        raise PageError(f"no question exists for approval action {action}")
+    return effect
+
+
+def question_data(data: dict) -> dict:
+    """The one-line box question, the chat summary shown before it, and how the round is answered.
+
+    The box is descriptive: nothing here is an invented host approval callback, and the
+    page is never put inside the box.
+    """
+    action = data['action']
+    scope = data['scope']
+    effect = question_effect(data)
+    blocker = data.get('page', {}).get('blocker') or {}
+    conditional = data.get('page', {}).get('conditional_outcome')
+    text, complete = summary_block(data)
+    reply, why = _reply(data, complete)
+    capture = {'reply': reply, 'direct_question_callback_supported': reply == 'click',
+               'requires_genuine_prompt_submit': reply != 'click',
+               'fallback': ('The click in the box records the decision.' if reply == 'click'
+                            else 'Type one word such as Approve as your next message in this session.' if reply == 'word'
+                            else 'No one-word reply counts for this round.')}
+    if why is not None:
+        capture['reason'] = why
+    value = {'header': 'Approval', 'question': question_line(effect, scope, data['challenge']),
+             'challenge': data['challenge'], 'round': round_id(data['challenge']),
+             'options': [{'label': 'Approve', 'description': 'Continue only with the displayed scope.'},
+                         {'label': 'Decline', 'description': 'Leave the pending action unapproved.'}],
+             # Most host boxes add their own free-text choice. Add this one only on a host that does not.
+             'other_option': {'label': 'Other', 'description': 'Grants nothing. The round stays open.'},
+             'chat_summary': text, 'summary_complete': complete}
+    if action == 'create' and reply != 'none':
+        shown = paste_set(action, scope, str(data.get('code')), platform=data.get('platform'))
+        if shown.native or shown.shape == 'goal':
+            # Optional, and only after the approval is recorded: the goal line carries no approval code.
+            value['after_approval'] = {'start_goal_tracker': goal_line(scope)}
+    return {**value,
             'action_scope': (conditional.get('request') if conditional is not None
-                             else data.get('page', {}) if action in ('amend-plan', 'add-plan-class', 'name-gaps', 'rebind', 'resolve-legacy-blocker', 'supplement-scope', 'permit-manifest', 'permit-outputs', 'correct-ci-read', 'amend-minor', 'permit-member-execution-paths', 'permit-member-paths', 'correct-read', 'withdraw-implementation', 'defer-t027-unmeasured', 'reconcile-member-checkpoint', 'supplement-v415-authority')
+                             else data.get('page', {}) if action in SCOPED_ACTIONS
                              else blocker.get('request') or {}),
             'purpose': blocker.get('purpose'), 'why': blocker.get('why'),
-            'capture': {'direct_question_callback_supported': False,
-                        'fallback': 'Reply Approve, Yes or Continue as your whole message in this session.',
-                        'requires_genuine_prompt_submit': True},
-            'compatibility_paste': data['paste']}
+            'capture': capture}
+
+
+def round_id(challenge: object) -> str:
+    """The short round id a box question carries: the first 12 characters of the challenge."""
+    if not isinstance(challenge, str) or not re.fullmatch(r"[A-Za-z0-9]{1,64}", challenge, re.ASCII):
+        raise PageError("the round challenge is not a plain id")
+    return challenge[:12]
+
+
+def question_line(effect: str, scope: str, challenge: object) -> str:
+    """The one-line box question: the action, its scope, and the round id that binds it."""
+    return f"{effect} for {scope}? (round {round_id(challenge)})"
 
 
 def emit(data: dict, mode: str) -> int:
-    """Print `record render` output: `question`, `json`, `page`, or (`--code-line`) the bare paste line(s).
+    """Print `record render` output: `question`, `json`, `page`, or (`--code-line`) the bare legacy line(s).
 
     Returns 0, or 2 after reporting a PageError with nothing on stdout.
     """
-    if mode == 'question':
-        print(json.dumps(question_data(data), sort_keys=True))
-        return 0
-    if mode == 'question-unbound':
-        value = question_data(data)
-        value.pop('compatibility_paste', None)
+    if mode in ('question', 'question-unbound'):
+        try:
+            value = question_data(json.loads(json.dumps(data)))
+        except PageError as exc:
+            print(f"approval page not rendered: {exc}", file=sys.stderr)
+            return 2
         print(json.dumps(value, sort_keys=True))
-        print('short replies are not enabled: pass --session <your session id> (not auto) to render this decision for a short reply', file=sys.stderr)
+        if mode == 'question-unbound':
+            print('short replies are not enabled: pass --session <your session id> (not auto) to render this decision for a short reply', file=sys.stderr)
         return 0
     if mode == "json":
         print(json.dumps(data, sort_keys=True))

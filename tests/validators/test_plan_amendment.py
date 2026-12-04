@@ -116,9 +116,9 @@ def test_amend_page_shows_the_derived_diff_and_what_approval_means(run):
         "adds no approval class, release or publication scope, spend cap, exclusion or permission",
     ):
         assert text in page, text
-    assert (
-        "Approve the displayed plan amendment for /implement v0.2.0 (approval " in page
-    )
+    assert page.startswith("## Summary\n\n**Plan amendment for /implement v0.2.0**")
+    assert "(approval " not in page and "paste" not in page.lower()
+    assert page.index("## Details (optional)") < page.index("Full difference") < page.rindex("</details>")
 
 
 def test_amend_round_trip_rebinds_the_hash_and_keeps_everything_else(run):
@@ -413,7 +413,9 @@ def test_the_question_form_describes_each_repair_without_a_host_callback(run):
     assert question["question"].startswith("Re-bind the saved run approval to the displayed plan changes")
     assert question["action_scope"]["action"] == "amend-plan"
     assert question["capture"]["direct_question_callback_supported"] is False
-    assert "Full difference" in question["review_page"]
+    assert "review_page" not in question and "\n" not in question["question"]
+    assert question["chat_summary"].startswith("## Summary\n\n**Plan amendment for /implement v0.2.0**")
+    assert "Full difference" not in question["chat_summary"], "the difference stays in the collapsed details"
 
 
 def test_the_matching_helper_protocol_is_declared_by_every_participant():

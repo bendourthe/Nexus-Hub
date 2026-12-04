@@ -36,7 +36,7 @@ def prepare(tmp_path, monkeypatch):
     rendered = fx.run('record', 'render', PLAN_REL, '--session', SESSION,
         '--approvals', str(spec), '--question', **NO_WINDOW)
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
-    return fx, spec, SimpleNamespace(stdout=json.loads(rendered.stdout)['review_page'])
+    return fx, spec, SimpleNamespace(stdout=json.loads(rendered.stdout)['chat_summary'])
 
 
 def test_precreate_descriptor_and_delivered_owner_request(tmp_path, monkeypatch):
@@ -171,7 +171,7 @@ def test_schema1_pause_then_resume_preserves_historical_result(tmp_path, monkeyp
     before = path.read_bytes()
     observer_scope = SimpleNamespace(minor=False, label=str(ctx.plan), repo_root=ctx.root, observer_session='second-owner')
     assert approval_binding.observe_issued_request(fx.runs, path.stem, ck._secret(False), record,
-        json.loads(resume_page.stdout)['review_page'], observer_session='second-owner')
+        json.loads(resume_page.stdout)['chat_summary'], observer_session='second-owner')
     projected = run_plan.native_owner_observation(observer_scope, path, record, original_frame)
     assert projected['work'][0]['id'] == 'native-approved-next-task'
     assert projected['work'][0]['authorized'] is False and projected['completion']['verified'] is False
@@ -179,7 +179,7 @@ def test_schema1_pause_then_resume_preserves_historical_result(tmp_path, monkeyp
     assert observer_state['work'][0]['authorized'] is False
     sidecar_before = run_plan.continuation_path(path).read_bytes()
     completion_gate._precreate_stop({'session_id': 'second-owner',
-        'last_assistant_message': json.loads(resume_page.stdout)['review_page']}, 'second-owner')
+        'last_assistant_message': json.loads(resume_page.stdout)['chat_summary']}, 'second-owner')
     capsys.readouterr()
     assert path.read_bytes() == before
     assert ck.resolve_plan_controller(path)[1]['session_id'] == SESSION

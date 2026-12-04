@@ -760,7 +760,7 @@ def test_native_page_discloses_exact_capability_before_capture(execution, versio
     text = shown.stdout.lower()
     for required in (version, "approve", "doing nothing", "blocked", "permission", "secret", "unchanged"):
         assert required in text
-    assert text.index("doing nothing") < text.index("## approval reply")
+    assert text.index("doing nothing") < text.index("## your choice")
     for path in execution.paths(version):
         assert path in shown.stdout
     if version in RECIPES:
@@ -774,7 +774,8 @@ def test_native_page_discloses_exact_capability_before_capture(execution, versio
                                "--execution", str(request))
         assert raw.returncode == 0, raw.stdout + raw.stderr
         reply = raw.stdout.splitlines()[0]
-        before_reply = shown.stdout[:shown.stdout.index(reply)]
+        assert reply not in shown.stdout, "the page shows no line to copy"
+        before_reply = shown.stdout
         if version == "v4.15.5":
             assert "nonblocking advisory notice" in before_reply
         else:

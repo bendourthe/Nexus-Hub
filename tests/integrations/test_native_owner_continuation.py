@@ -301,7 +301,7 @@ def test_native_result_refresh_is_claimed_once_without_any_prior_sidecar(owner, 
 def _native_question(owner):
     data = approval_page.render_data(owner.pending, scope='v4.15', blocker=None, display=None)
     question = approval_page.question_data(data)
-    return {'title': question['review_page'] + '\n\n' + question['question'],
+    return {'title': question['question'],
             'options': ['Approve', 'Decline']}
 
 
@@ -390,7 +390,8 @@ def test_async_reply_missing_call_round_or_review_binding_never_becomes_consent(
     accepted = binding.observe_question_attempt(owner.runs, 'fixture', owner.secret, owner.record, event)
     prompt = _question_envelope(owner, call='wrong-call' if change == 'wrong-call' else 'fixture-question-call')
     if change == 'altered-question':
-        prompt = prompt.replace('Nothing else changes.', 'Different review text.')
+        assert '(round ' in prompt
+        prompt = prompt.replace('(round ', '(round 0')  # another round's id
     _real_prompt_capture(owner, prompt)
     assert binding.issued_requests(owner.runs, 'fixture', owner.secret, owner.record) == []
     assert not binding.used_path(owner.runs, 'fixture').exists()

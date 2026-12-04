@@ -57,9 +57,11 @@ The renderer's `SECTIONS` and `DETAIL_SECTIONS` tuples list these headings in th
     - Run it on, and Time: as above, when the plan names a tier and effort per phase.
     - In parallel: the versions of the plans that can run beside this one, "No other queued plan can", or "Not checked yet".
 
-    Then two bold lines describe the run's actual exclusions and spend cap, and how to stop it. Derive allowed scoped actions and exclusions from native policy rather than claiming that all CI, permission and secret work always needs another prompt. Keep the stop action visible.
-2. **Decision**: the native structured question names the concrete action, its effect and Approve/Decline choices. Expose clickable choices through the available host question tool. Report whether direct receipt capture is supported; where unsupported, explain once that the user must submit the native short reply as a real message. Never label an unrecorded click as captured approval. Keep compatibility code and optional native goal instructions after the primary decision.
-3. **Details (optional)**: technical subsections, in this order:
+    Then an **Authority** line names every approval class, the repository, the branch route and any plan left out, never shortened. Two bold lines follow: the run's actual exclusions and spend cap, and how to stop it. Derive allowed scoped actions and exclusions from native policy rather than claiming that all CI, permission and secret work always needs another prompt. Keep the stop action visible.
+
+    A mid-run round uses the same heading with five fixed lines instead: a bold title naming the action and scope, then "What changes", "What stays the same", "Before and after" and "Authority".
+2. **Your choice**: one line. "Choose Approve or Decline in the box." and, where a typed word records the decision, "Then type one word such as Approve." No line to copy and no approval code appears here or anywhere on the page.
+3. **Details (optional)**: one collapsed block (`<details>`) under this heading. A host that does not collapse it shows it expanded. For a create round it holds these technical subsections, in this order:
     - **What you are approving**: one bullet per approval class in the hashed page, in the page's order, each with its validated bound.
     - **Phases**: one table row per phase (open tasks, model tier, effort), the whole-run setting, the phases to switch up for, and how the time estimate is computed.
     - **Gaps and cleanup**: the open-gap count per version, the gap ids that may move to `{next}` (with the security or high-severity ids the user approves by name), the cleanup rule and its re-check right before each removal, and the releases, tags, pull requests, and removals to expect today.

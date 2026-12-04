@@ -153,7 +153,7 @@ def test_schema1_explicit_observer_cli_preserves_native_owner(tmp_path, monkeypa
         "resume" if resume else "pause", "--question", creationflags=FLAGS)
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     record = json.loads(path.read_text())
-    page = json.loads(rendered.stdout)["review_page"]
+    page = json.loads(rendered.stdout)["chat_summary"]
     assert approval_binding.observe_issued_request(fx.runs, path.stem, ck._secret(False), record,
         page, observer_session=observer)
     sidecar = _save_private_wait(fx, path, ctx.plan, observer)

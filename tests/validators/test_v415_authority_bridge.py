@@ -78,7 +78,7 @@ def capture_supplement(fx, log: Transcript, kind: str, payload: dict):
     context, record = ck.resolve_minor_controller(fx.record_path(), CODEX_SESSION, minor_protocol=1, execution_protocol=1)
     secret = ck._secret(create=False)
     assert not binding.observe_issued_request(fx.runs, fx.record_path().stem, secret, record, rendered.stdout)
-    displayed = json.loads(rendered.stdout)["review_page"]
+    displayed = json.loads(rendered.stdout)["chat_summary"]
     assert binding.observe_issued_request(fx.runs, fx.record_path().stem, secret, record, displayed)
     before = fx.record_path().read_bytes()
     missing = fx.run("record", cm.AUTHORITY_BRIDGE_ACTION, "--minor", "v4.15", "--session", CODEX_SESSION, "--authority", str(path))
@@ -314,7 +314,7 @@ def test_unconsumed_bridge_page_cannot_follow_native_record_changes(bridge_case)
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     context, record = ck.resolve_minor_controller(fx.record_path(), CODEX_SESSION, minor_protocol=1, execution_protocol=1)
     assert binding.observe_issued_request(fx.runs, fx.record_path().stem, ck._secret(create=False), record,
-                                          json.loads(rendered.stdout)["review_page"])
+                                          json.loads(rendered.stdout)["chat_summary"])
     worker = fx.worker("v4.15.0")
     member = fx.member("v4.15.0")
     text = (worker / member["plan_path"]).read_text(encoding="utf-8")
@@ -342,7 +342,7 @@ def test_consumed_supplement_write_recovers_after_genuine_owner_resume(bridge_ca
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     context, record = ck.resolve_minor_controller(fx.record_path(), CODEX_SESSION, minor_protocol=1, execution_protocol=1)
     assert binding.observe_issued_request(fx.runs, fx.record_path().stem, ck._secret(create=False), record,
-                                          json.loads(rendered.stdout)["review_page"])
+                                          json.loads(rendered.stdout)["chat_summary"])
     log.now = time.time() - 1
     log.user("Approve")
     before = fx.record_path().read_bytes()

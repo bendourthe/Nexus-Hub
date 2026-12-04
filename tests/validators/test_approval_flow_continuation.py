@@ -567,7 +567,7 @@ def test_real_cli_capture_create_authorize_decline_answer_and_mode_change(tmp_pa
     answer_args = ('record', 'render', PLAN_REL, '--session', CLI_SESSION, '--action', 'answer', '--blocker', '0', '--question')
     answer = fx.run(*answer_args)
     assert answer.returncode == 0, answer.stdout + answer.stderr
-    assert 'Continue the scoped build' in json.loads(answer.stdout)['review_page']
+    assert json.loads(answer.stdout)['purpose'] == 'Continue the scoped build'
     capture('Decline')
     consume_args = ('record', 'answer', PLAN_REL, '--session', CLI_SESSION, '--blocker', '0')
     assert fx.run(*consume_args).returncode == 3

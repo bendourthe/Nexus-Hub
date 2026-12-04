@@ -3879,6 +3879,7 @@ def cmd_record_render(args: argparse.Namespace) -> int:
             host_transcript=Path(args.host_transcript) if getattr(args, 'host_transcript', None) else None,
             allowed_cwds=_host_cwds(ctx),
             check=lambda pending: approval_page.render_page(data_of(pending)),
+            describe=lambda pending: approval_page.summary_block(data_of(pending)),
             render_context={'descriptor': plan_owner_descriptor(ctx),
                             'display': None if args.action in PLAN_REPAIR_ACTIONS else display},
             recovery_condition=approval_binding.resume_condition(loaded[1]) if args.action == 'resume' else None,
@@ -3896,9 +3897,11 @@ def emit_approval(data: dict, mode: str, pending: dict) -> int:
     """Describe the actual selected evidence source without claiming a host callback."""
     if mode in ('question', 'question-unbound') and pending.get('transcript_source') is not None:
         value = approval_page.question_data(data)
+        # The transcript source changes where the typed word is read, never how the round is answered.
         value['capture'].update({'source': 'codex-host-transcript', 'requires_genuine_prompt_submit': False,
-                                'requires_genuine_transcript_user_event': True,
-                                'fallback': 'Reply Approve, Yes or Continue as a new whole user message in this session.'})
+                                'requires_genuine_transcript_user_event': True})
+        if value['capture']['reply'] == 'word':
+            value['capture']['fallback'] = 'Type one word such as Approve as a new whole user message in this session.'
         print(json.dumps(value, sort_keys=True))
         return 0
     return approval_page.emit(data, mode)
