@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 164
+**Open items**: 188
 
 ## v4.15.0
 
@@ -4525,3 +4525,258 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | DF-108 | The panel's Apply to host tools button stayed visible after a successful set in Manual and Auto | v4.15.10 | `approvals_state` compared each posture row's value with the derived value, but the row joins every control value that maps to the native value with a slash, so Codex `approval_policy` `on-request` read `ask/accept-edits` and never equaled `ask` or `accept-edits`. `host_tools_match` was therefore false outside full-auto. The derived value now matches when it is one of the slash-separated values; `tests/settings_control/test_approvals.py` sets Manual and Auto against a Codex config and asserts the match, and a non-matching Codex value still reports not matched. |
 | DF-107 | The runbook rendered before it created, so a full-auto run never started without a question | v4.15.10 | Runbook step 3 now reads the mode first and, in `full-auto` with baseline classes only and no autonomy policy, runs `record create` before any render, falling back to the render on `STOPPED` or `BLOCKED: approval-not-covered`; the baseline classes come from the new `check_plan_completion.py baseline-classes` helper. `tests/validators/test_runbook_create_before_render.py`. A plain `/implement` session (record b5) did not read the runbook, so the implement-phase skill body and the `/implement` command now name the same rule. Record b6 read the runbook and ran the mode check, but `approval_mode.py show` printed `auto (no-guard)` for a sealed full-auto because it passed no host; `show` now takes the host from the session. Records b7 and b8 closed the remaining gaps (the session id for the create-first path, and a hint on `--session auto`); record b8 (agent-run, plain prompt, full-auto) printed `RECORDED ... (full-auto mode)` with no question and no render, so the path is proven end to end. No instruction template or platform mirror carries the step. |
 | DF-105 | The approval-mode guard was not registered for the PowerShell tool | v4.15.10 | `catalog/hooks/settings.json` now lists `PowerShell` in the guard's matcher; `test_approval_mode_guard.py` derives the shell tools every other guard covers and asserts the guard covers them, and a PowerShell tool call is blocked like a Bash call. Codex derives its registration from the same file and has no PowerShell tool name; Cursor, Antigravity and Copilot do not register this guard. |
+
+## v4.15.20
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 11 | 0 |
+| Bugs / regressions (BG) | 1 | 0 |
+| Warnings (WN) | 6 | 0 |
+| Missing tests / coverage gaps (MT) | 2 | 0 |
+| Quality-gate gaps (QG) | 4 | 0 |
+
+### Open Items
+
+#### DF-113: The newest stable Codex build is not qualified
+
+**Source phase**: v4.15.20 Phase 3, confirmed in Phase 4
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 3.2 and the MVP cut-line
+
+**Reason**: `python scripts/vendor_qualify.py --vendor codex --dry-run` reports "Codex 26.1123.101703 (marketplace, win32-x64): not qualified. Anchor `codex.host.activation-end`: not found. No candidate was written." Open VSX gives the same result for 26.1123.92249. The end of Codex's activation function changed, so no list entry can qualify this build with today's recipe. On it, Fast mode sync in open conversations, single-tab Refresh and the Open Codex tab button show `pending`; effort through the wrapper, and Refresh and Restart through the editor's own commands, keep working.
+
+**Suggested next step**: derive the new activation-end anchor from the 26.1123 host bundle, add it to `_codex_host` and to `codexUiApi`'s insertion point, re-run the generator on 26.1120.50957 (must still reproduce its profile) and on 26.1123.101703, then let the daily job propose the entry.
+
+#### DF-114: Fast mode in open conversations stays on the adapter
+
+**Source phase**: v4.15.20 Phase 2
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 2.2 (T009)
+
+**Reason**: the plan moves every layer 2 feature onto the wrapper. Claude Code Fast mode at launch is on the wrapper; the live change in open conversations stays on the layer 3 adapter, because the only documented read-back re-sends `initialize`, which a wrapper cannot do safely. No documented Codex service-tier control was found. On an unqualified build this feature is `pending`.
+
+**Suggested next step**: re-check the vendors' documentation at each capability-matrix review; move the row to layer 2 when a documented control with a read-back exists.
+
+#### DF-115: Layer 3 features are Windows-only, and the daily job also proposes macOS and Linux entries
+
+**Source phase**: v4.15.20 Phase 4 (implementation convergence)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), Goal and sub-task 3.3
+
+**Reason**: the capability matrix lists the layer 3 features (Fast mode in open conversations, single-tab Refresh, Cursor effort and Fast mode sync) as "Not offered" on macOS and Linux, because `installNativeUi` runs only on Windows. The daily job still qualifies `darwin-arm64`, `darwin-x64` and `linux-x64` packages and proposes list entries for them that no installed copy uses.
+
+**Suggested next step**: decide whether to offer layer 3 on macOS and Linux (then the entries are needed) or to limit the workflow's target loop to `win32-x64` until then.
+
+#### DF-116: Codex pre-release builds are not qualified
+
+**Source phase**: v4.15.20 Phase 4 (Tier 3 deep pass, fix cycle 2)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 3.2
+
+**Reason**: Codex publishes each build twice: a stable version (26.1123.101703) and a pre-release under another number (26.51123.101703). The generator read the newest version, which was the pre-release, so every proposed entry would have carried a number no stable install reports. It now reads the newest stable version on both registries. A user who opted in to Codex pre-releases stays `pending`.
+
+**Suggested next step**: if pre-release users matter, add a second pass for the pre-release channel; the bytes are usually the same, so the profile can be shared and only the list entry differs.
+
+#### DF-117: An undo that could not reset a launch setting does not offer a retry
+
+**Source phase**: v4.15.20 Phase 4 (adversarial pass, F-3 and F-8)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 1.3 (T003)
+
+**Reason**: "Retry Undo" is offered only while receipts remain. If the files were restored but `chatgpt.cliExecutable` or `claudeCode.claudeProcessWrapper` could not be reset, or a second window wrote the setting again during the undo (`installLiveEffort` reads the off state before a step that can take 30 seconds), the dialog says the settings were reset and offers no retry. Mitigated in this phase: while vendor changes are off, the wrapper passes everything through unchanged, so the stale setting changes no traffic. Found by code reading; not reproduced in an editor.
+
+**Suggested next step**: count launch settings that still point under `live-effort` toward the "left" total so the retry is offered, and re-read the off state inside the pass lock immediately before `config.update`.
+
+#### DF-118: A revoked change is restored only by a trusted local Windows window
+
+**Source phase**: v4.15.20 Phase 4 (implementation convergence, G8)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), Goal ("automatically when it is no longer allowed")
+
+**Reason**: the start-up and periodic restore run inside `installNativeUi`, which returns early in an untrusted workspace, a remote window, or off Windows. A change the shipped list no longer allows therefore waits for the first trusted local Windows window, or for the undo command.
+
+**Suggested next step**: run the receipt restore (`unqualified`, no adoption) before the trust and remote checks; restoring the vendor's own bytes is safe in any trust state.
+
+#### DF-119: Cursor's workbench and its checksum are restored from separate receipts
+
+**Source phase**: v4.15.20 Phase 4 (implementation convergence, G9)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 3.4 (T015)
+
+**Reason**: if one of the two files is locked during a restore, Cursor is left with a `product.json` checksum that does not match its workbench until the next pass. The skipped file is listed, and the next start retries it.
+
+**Suggested next step**: restore the pair together (checksum first, or roll both back) and report a half-restored pair as one line.
+
+#### DF-120: The list does not pin the manifest bytes the menu and checksum recipes change
+
+**Source phase**: v4.15.20 Phase 4 (adversarial pass, F-11)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 3.1 (T012)
+
+**Reason**: a list entry's `files` holds hashes of the JavaScript files only. `codex-tab-menu` edits `package.json` and the Cursor recipe edits `product.json` on any file of a listed version. Impact is low: both edits refuse a file whose structure differs, and the restore is hash-exact.
+
+**Suggested next step**: add the manifest hash to `files` for entries that list those recipes, and have the generator emit it.
+
+#### DF-121: The wrapper starts the newest installed Codex folder, not the running profile's
+
+**Source phase**: v4.15.20 Phase 4 (adversarial pass, LV-2)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 2.2 (T009)
+
+**Reason**: `resolveVendorBinary` takes the newest folder that is not marked obsolete. With editor profiles that pin different Codex versions, or while a newer folder is still unpacking, the wrapper can start another version's binary or fail to start. Claude Code is not affected (it passes its binary path). Needs a live check.
+
+**Suggested next step**: prefer the folder the current profile registers in `extensions.json`; test with two profiles.
+
+#### DF-122: Obsolete developer scripts in the Settings extension
+
+**Source phase**: v4.15.20 Phase 4 (architecture refactor)
+
+**Plan reference**: [last-phase evidence](development/v4.15.20-last-phase-evidence.md#architecture-refactor)
+
+**Reason**: `scripts/verify-vendor-ui-adapters.js` and `scripts/verify-cursor-ui-adapter.js` call an API Phase 1 changed and are unreferenced; `scripts/redesign-smoke.py` waits for a control the panel no longer has (stale before this plan). All three are outside the plan's write claim.
+
+**Suggested next step**: delete the two `verify-*` scripts; update or remove `redesign-smoke.py`.
+
+#### DF-123: The daily workflow cannot be dispatched until it is on the default branch
+
+**Source phase**: v4.15.20 Phase 4 (CI/CD comparison)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 4.10 ("dispatch `vendor-canary.yml` once manually")
+
+**Reason**: GitHub runs `schedule` and `workflow_dispatch` only for a workflow file on the default branch (`main`). After the merge to `develop`, the workflow exists only there, so the manual dispatch 4.10 asks for is not possible until the release reaches `main`. After that, a scheduled run uses the workflow file from `main` and the script and extension code from `develop` (both jobs check out `develop`), so a change to the script's command line must stay compatible with the released workflow file. **Owner**: coordinator for 4.10, CI owner afterwards.
+
+**Suggested next step**: dispatch once right after the release that carries the workflow to `main` and quote the run; until then record 4.10's dispatch as waiting on the release.
+
+#### WN-59: Cursor's uninstall hook is unverified
+
+**Source phase**: v4.15.20 Phase 1
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-tasks 1.3 and 4.2
+
+**Reason**: no official Cursor document found on 2026-12-03 states whether Cursor runs an extension's `vscode:uninstall` script. In Cursor the uninstall restore is best effort; "Nexus-Hub: Undo vendor changes" is the supported path, and the wrapper passes through once the extension is gone.
+
+**Suggested next step**: uninstall the extension in a Cursor install with a patched workbench and check `~/.nexus-hub/native-ui/uninstall-restore.log`; record the result in the capability matrix.
+
+#### WN-60: A rewritten wrapper line is serialized again
+
+**Source phase**: v4.15.20 Phase 4 (adversarial pass, F-5)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 2.2 (exact pass-through contract)
+
+**Reason**: lines the contract lists for rewriting pass through `JSON.parse` and `JSON.stringify`, so bytes outside the named field can change: an integer above 2^53 loses precision, `1.0` becomes `1`, and escapes are normalized. Every other line is byte-identical (tested). Real traffic uses small ids, so impact is low.
+
+**Suggested next step**: splice the new value into the original text, or pass a line with an unsafe integer through unchanged and state that in `WRAPPER_CONTRACT`.
+
+#### WN-61: A receipt's root and path are not checked against the editor's folders
+
+**Source phase**: v4.15.20 Phase 4 (adversarial pass, F-6)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 1.2 (T002)
+
+**Reason**: a hand-written receipt whose `root` lies outside the extensions folder, or a directory junction inside a vendor folder, lets a restore write outside the vendor folder. The write is always the backup whose hash equals the recorded original, over a file whose hash equals the recorded output, and it needs write access to `~/.nexus-hub/native-ui`, which is the same user.
+
+**Suggested next step**: require `root` inside the receipt's extensions root (or equal to the Cursor application root) and compare the real path of the target's folder before writing.
+
+#### WN-62: The storage lock is broken after 60 seconds whatever its holder is doing
+
+**Source phase**: v4.15.20 Phase 4 (adversarial pass, F-7)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 1.2 (T002)
+
+**Reason**: a holder whose timers did not run for a minute (a suspended computer, a blocked event loop) loses the lock while it still works, and two passes can run at once.
+
+**Suggested next step**: store the holder's process id in the lock and break it only when that process is gone.
+
+#### WN-63: Refresh and Restart explain on click instead of being disabled
+
+**Source phase**: v4.15.20 Phase 4 (implementation convergence, G3)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 1.6 (T006)
+
+**Reason**: the plan says a command missing on an old editor build is "shown disabled with the version". The buttons stay enabled and the click shows a message that names the missing command and the editor version. No button is dead, which is the Goal; the presentation differs from the task text.
+
+**Suggested next step**: accept the click-time message, or disable the buttons from the panel model with the same reason.
+
+#### WN-64: The Cursor qualification script refuses a Cursor that Nexus-Hub already changed
+
+**Source phase**: v4.15.20 Phase 4 (Tier 3 deep pass)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 3.4 (T015)
+
+**Reason**: `node scripts/qualify-vendor-build.js --dry-run` on the development computer prints "Cursor 3.29.9 did not qualify. Anchor list.version: this version is already qualified with different files." The installed workbench holds Nexus-Hub's change, so its hash differs from the listed one. A new, unlisted Cursor build is never changed, so the script works for the case it exists for; the message is misleading for a listed build.
+
+**Suggested next step**: read the original from the receipt's backup when the workbench carries a receipt, or say "already qualified" when the version is listed.
+
+#### MT-11: The POSIX wrapper launcher has not run on hosted macOS or Linux
+
+**Source phase**: v4.15.20 Phase 2
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 2.2 (T009)
+
+**Reason**: the automated launcher run and the read-only settings check are skipped on Windows. They were run once by hand through `sh` on the development computer. The hosted Settings workflow runs on `ubuntu-latest`, so Linux runs at the integration pull request for the first time; no hosted macOS leg exists. The Windows launcher has the same limit in reverse (MT-8).
+
+**Suggested next step**: quote the Linux result from the integration pull request here; add a macOS leg together with the Windows leg of MT-8.
+
+#### MT-12: Claude Code is not run at process level across a vendor update
+
+**Source phase**: v4.15.20 Phase 2 (Not Done)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), Phase 2 Verification Expectation
+
+**Reason**: `wrapperUpdate.test.ts` replaces the Codex folder and observes the new binary. Claude Code passes its own binary path at every start, so no stored path can go stale, and the fallback lookup is unit tested; no stand-in Claude Code session was run across a folder replacement.
+
+**Suggested next step**: add a stand-in Claude Code process test that replaces the folder and asserts the new binary, the settings argument and the read-back.
+
+#### QG-14: The protocol transcripts are constructed, not recorded
+
+**Source phase**: v4.15.20 Phase 2
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 2.2 (byte-identical transcript test)
+
+**Reason**: the two fixtures under `test/fixtures/transcripts/` follow the documented message shapes and the shapes the extension already tests; no live vendor session was captured. They say so in their `note` field. A vendor message shape the documentation does not show is not covered.
+
+**Suggested next step**: record one real Codex and one real Claude Code session through the wrapper on a maintainer computer, remove account data, and replace the fixtures.
+
+#### QG-15: The generator runs its own recipe checks, not the extension's recipe tests
+
+**Source phase**: v4.15.20 Phase 4 (implementation convergence, G4)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 3.2 (T013)
+
+**Reason**: the plan says the generator "runs the recipe tests against the copy". It applies the candidate with the extension's compiled patch code, syntax-checks the result with Node and runs 4 to 11 checks written in the script; it does not run the extension's Vitest recipe tests against the copy.
+
+**Suggested next step**: accept the in-script checks as the form of this requirement, or run the recipe tests against the patched copy in the `qualify` job.
+
+#### QG-16: Rendered and live surfaces are only partly exercised
+
+**Source phase**: v4.15.20 Phase 4 (Tier 3 deep pass)
+
+**Plan reference**: [last-phase evidence](development/v4.15.20-last-phase-evidence.md#tier-3-deep-pass)
+
+**Reason**: the panel's new list was rendered in Chromium at three widths with the visual-defect detector (pass). The full `[[accessibility-engineering]]` and `[[hallmark-design]]` audits were not run, and nothing was exercised inside a real VS Code or Cursor window (the undo command, the Refresh and Restart dialogs, the reload prompt, editor profiles).
+
+**Suggested next step**: the maintainer's live checks in the human testing list; run the two audits if the panel's Details section changes again.
+
+#### QG-17: The maintainer's live checks are not recorded yet
+
+**Source phase**: v4.15.20 Phase 4 (4.8)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), sub-task 4.8
+
+**Reason**: the five live checks 4.8 asks for (undo on both computers, live effort switch, Codex update with the editor open, a day without a Claude Code sign-out, the Cursor script) need the maintainer's computers and were not run by the agent. **Owner**: maintainer.
+
+**Suggested next step**: run the list under "Human/manual testing suggestions" and record each result in that section.
+
+#### BG-8: `run-plan` refuses to reconcile a full-auto record created without a captured question
+
+**Source phase**: v4.15.20 run (coordinator observation, 2026-12-03)
+
+**Plan reference**: [v4.15.20 plan](plans/v4.15.20-vendor-integration-safety.md), run goal note; approval modes in [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: for a plan run whose record was created in full-auto without a captured question, `run-plan` stops with "run-plan: reconciliation required: native run authority could not be verified". The record is valid under decision D9 (a baseline full-auto plan run starts without a question), so the reconcile step rejects authority the create step granted. This plan changed no approval or run-record code. **Owner**: catalog maintainer.
+
+**Suggested next step**: reproduce with a fresh full-auto baseline record, then teach the reconcile check the same provenance `record create` writes for that case, with a failing test first.

@@ -1,6 +1,8 @@
 /** Provider-owned lifecycle recovery, registered without minified variable names or version allowlists. */
 export type RecoveryProvider = "claude" | "codex";
 export const RECOVERY_KEY = "nexusHub.nativeRecovery.v1";
+/** Written only to a build whose qualified-list entry names this recipe. `patchNativeRecovery` itself also recognizes earlier field patches for the restore. */
+export const RECOVERY_RECIPE_ID = "native-recovery-anchor";
 interface Connection {
   startCodexProcess(): { success: boolean; errorMessage?: string };
   initialized: boolean;
@@ -48,6 +50,12 @@ export function patchNativeRecovery(provider: RecoveryProvider, source: string):
     result = result.slice(0, at) + hook.code + result.slice(at);
   }
   return result;
+}
+
+/** True when a qualified recovery recipe is loaded in this window and has registered the provider's own lifecycle owner. */
+export function recoveryConnected(provider: RecoveryProvider): boolean {
+  const state = (globalThis as typeof globalThis & { [key: symbol]: Registry | undefined })[Symbol.for(RECOVERY_KEY)];
+  return provider === "codex" ? !!state?.codex : !!state?.claude;
 }
 
 export function restartNativeProvider(provider: RecoveryProvider): Promise<{ sessions: number }> {

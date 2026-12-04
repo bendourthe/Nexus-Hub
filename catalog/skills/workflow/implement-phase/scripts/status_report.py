@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 CONTRACT = "portable-status-v1"
-EVENTS = ("start", "resume", "request", "checkpoint", "turn-end", "progress")
+EVENTS = ("start", "resume", "request", "checkpoint", "turn-end", "progress", "watch")
 RESOURCES = ("SKILL.md", "references/progress-reporting.md", "references/status-formats.md",
              "references/status-snapshot.json", "scripts/status_report.py", "scripts/status_snapshot.py",
              "scripts/continuation_state.py")
@@ -32,7 +32,6 @@ RELEASE_ICON, PROGRESS_ICON = "\U0001F680", "\U0001F4CA"
 IDLE_ICON = "\u26a0\ufe0f"
 IDLE_KINDS = ("unadmitted", "resumable", "needs-user")
 CELL_MAX = 48
-OPTION_MAX = 72  # decision options must stay readable in full
 # A token with any of these is shown as a code span: hosts (Codex, Claude Code) read
 # backslash-paren and dollar pairs as math and read * _ [ ] as emphasis or links.
 _LITERAL = re.compile(r"[$*_\[\]\\`&<>]")
@@ -254,8 +253,8 @@ def estimate_parts(data: dict, state: dict) -> list[str]:
     return parts
 
 
-def required_parts(state: dict) -> list[str]:
-    """Full steps and exact handles are never shortened to fit a table cell."""
+def observation_parts(state: dict) -> list[str]:
+    """Show observed dependencies and reconciliation separately from user actions."""
     parts = []
     if state.get('objective_complete') is False:
         parts.extend(['---', '### Objective reconciliation',
@@ -266,25 +265,6 @@ def required_parts(state: dict) -> list[str]:
         parts.extend(["---", "### Native goal observation",
                       f"Observed {text(native['status'])} at {text(native['observed_at'])}; resume API: {capability}.",
                       "Native state reconciliation remains required. This marker does not stop other authorized work."])
-    actions = [r for r in state["requests"] if (r["kind"] == "action" or r.get("manual_capture") is True) and not r.get("native_reconciliation")]
-    if actions:
-        parts.extend(["---", "### Required actions"])
-        for index, action in enumerate(actions, 1):
-            if action.get("review_page"):
-                review = str(action['review_page']).replace('\r\n', '\n').replace('\r', '\n')
-                review = ''.join(char for char in review if char == '\n' or 32 <= ord(char) != 127)
-                longest = max((len(match.group()) for match in re.finditer(r'`+', review)), default=0)
-                fence = '`' * max(3, longest + 1)
-                parts.extend(['Native scope review:', fence + 'text\n' + review + '\n' + fence, 'Answer in the choice box.'])
-            parts.extend([f"#### {index}. {text(action['title'])}",
-                          "Prerequisites: " + "; ".join(text(s) for s in action["prerequisites"]),
-                          "\n".join(f"{n}. {text(step)}" for n, step in enumerate(action["steps"], 1)),
-                          f"Expected result: {text(action['expected_result'])}",
-                          f"Acknowledgment: {text(action['acknowledgment'])}"])
-    questions = [r for r in state["requests"] if r["kind"] == "question" and not r.get("native_reconciliation")]
-    if questions:
-        parts.extend(["---", "### Source questions", "\n".join(
-            f"{n}. {text(question.get('question') or question['title'])}" for n, question in enumerate(questions, 1))])
     internal = [request['native_reconciliation'] for request in state['requests'] if request.get('native_reconciliation')]
     if internal:
         parts.extend(['---', '### Controller reconciliation'])
@@ -305,6 +285,44 @@ def required_parts(state: dict) -> list[str]:
             parts.extend([f"- {text(item['title'])}: {text(item['evidence'])}",
                           f"  Observed: {text(item['observed_at'])}; resume when: {text(item['resume_when'])}"])
     return parts
+
+
+def user_action_parts(state: dict, decisions: list[dict]) -> list[str]:
+    """Put the full user action before estimates and workflow detail."""
+    parts = []
+    actions = [r for r in state["requests"] if (r["kind"] == "action" or r.get("manual_capture") is True) and not r.get("native_reconciliation")]
+    if actions:
+        parts.extend(["### Required actions"])
+        for index, action in enumerate(actions, 1):
+            if action.get("review_page"):
+                review = str(action['review_page']).replace('\r\n', '\n').replace('\r', '\n')
+                review = ''.join(char for char in review if char == '\n' or 32 <= ord(char) != 127)
+                longest = max((len(match.group()) for match in re.finditer(r'`+', review)), default=0)
+                fence = '`' * max(3, longest + 1)
+                parts.extend(['Native scope review:', fence + 'text\n' + review + '\n' + fence,
+                              'Answer in the choice box.'])
+            parts.extend([f"#### {index}. {text(action['title'])}",
+                          "Prerequisites: " + "; ".join(text(s) for s in action["prerequisites"]),
+                          "\n".join(f"{n}. {text(step)}" for n, step in enumerate(action["steps"], 1)),
+                          f"Expected result: {text(action['expected_result'])}",
+                          f"Acknowledgment: {text(action['acknowledgment'])}"])
+    questions = [r for r in state["requests"] if r["kind"] == "question" and not r.get("native_reconciliation")]
+    if questions:
+        parts.extend(["### Source questions", "\n".join(
+            f"{n}. {text(question.get('question') or question['title'])}" for n, question in enumerate(questions, 1))])
+    if decisions:
+        parts.append(f"### {WAIT_ICON} Decisions waiting")
+        for number, decision in enumerate(decisions, 1):
+            parts.extend(decision_parts(decision, number=number))
+    return ["## Action needed", *parts] if parts else []
+
+
+def required_parts(state: dict) -> list[str]:
+    """Return the content checked by the installed implementation Stop gate."""
+    action = user_action_parts(state, [])
+    if not action and pending_decisions(state):
+        action = ["## Action needed"]
+    return [*action, *observation_parts(state)]
 
 
 def progress_parts(done: int | None, total: int | None) -> tuple[str, str]:
@@ -398,21 +416,18 @@ def render(data: dict, mode: str) -> str:
         rbar, rtasks = progress_parts(*counts(r))
         rows.append([f"**{cell(r['name'])}**", cell(r["goals"]), rbar, rtasks, cell(r["elapsed"]), remaining_with_dependency(r)])
     rows.append(["**Total**", "", f"**{bar}**", f"**{tasks}**", f"**{cell(data['elapsed'])}**", f"**{cell(data['remaining'])}**"])
-    parts = [*( [state_heading(state)] if state_heading(state) else []), "## Progress Update", f"### {RELEASE_ICON} Release status", release_table(data, bar, tasks, released),
+    parts = [*( [state_heading(state)] if state_heading(state) else []), "## Progress Update", *user_action_parts(state, data["decisions"]), f"### {RELEASE_ICON} Release status", release_table(data, bar, tasks, released),
              *estimate_parts(data, state),
              f"### {PROGRESS_ICON} Version progress",
              table(("Version", "Goals", "Progress", "Tasks", "Elapsed", "Remaining"), rows),
              *idle_parts(data, full=True),
-             *required_parts(state),
+             *observation_parts(state),
              *authority_parts(data),
              "---", f"### {GOALS_ICON} Goals",
              table(("Goal", "Scope", "Done when", "State"),
-                   [[cell(g[k]) for k in ("goal", "scope", "done_when", "state")] for g in data["goals"]]),
-             "---", f"### {WAIT_ICON} Decisions waiting"]
+                   [[cell(g[k]) for k in ("goal", "scope", "done_when", "state")] for g in data["goals"]])]
     if not data["decisions"]:
-        parts.append("No decisions waiting.")
-    for number, decision in enumerate(data["decisions"], 1):
-        parts.extend(decision_parts(decision, with_detail=True, number=number))
+        parts.extend(["---", f"### {WAIT_ICON} Decisions waiting", "No decisions waiting."])
     parts.extend(["---", f"### {RUN_ICON} Running"])
     if not data["running"]:
         parts.append(empty_running(state))
@@ -422,7 +437,7 @@ def render(data: dict, mode: str) -> str:
             rbar, rtasks = progress_parts(*counts(r))
             run_rows.append([running_label(r), rbar, rtasks, cell(r["state"]), cell(r["elapsed"]), cell(r["remaining"])])
         parts.append(table(("Item", "Progress", "Tasks", "State", "Elapsed", "Remaining"), run_rows))
-    parts.extend([f"State: {state['state'].replace('_', ' ')}", f"*Source: {text(data['source'], 100)}*"])
+    parts.extend([*next_parts(data, state), f"State: {state['state'].replace('_', ' ')}", f"*Source: {text(data['source'], 100)}*"])
     return "\n\n".join(parts) + "\n"
 
 
@@ -440,16 +455,16 @@ def idle_parts(data: dict, full: bool) -> list[str]:
     return [*head, "\n".join(f"- {text(i['member'])} ({text(i['kind'])}): {text(i['detail'])}" for i in idle)]
 
 
-def decision_parts(decision: dict, with_detail: bool, number: int = 1) -> list[str]:
+def decision_parts(decision: dict, with_detail: bool = True, number: int = 1) -> list[str]:
     """One decision as a heading, optional explanation bullet, options table and optional reply line."""
     icon = keycap(str(number))
     parts = [f"#### {icon + ' ' if icon else ''}Decision #{number}: {text(decision['title'])}"]
     if with_detail:
-        parts.append(f"- {text(decision['detail'])}")
+        parts.append(text(decision["detail"]))
     options = decision.get("options") or []
     if options:
         parts.append(table(("Option", "What it means", "Effect"),
-                           [[cell(o["option"]), text(o.get("meaning") or "-", OPTION_MAX), text(o["effect"], OPTION_MAX)] for o in options]))
+                           [[text(o["option"]), text(o.get("meaning") or "-"), text(o["effect"])] for o in options]))
     else:
         parts.append("Options not supplied")
     if decision.get("reply") and options:
@@ -476,15 +491,16 @@ def release_table(data: dict, bar: str, tasks: str, released: str) -> str:
 
 def _compact(data: dict, bar: str, tasks: str, released: str, state: dict) -> str:
     goals = "\n".join(f"- {text(g['goal'])} - {text(g['done_when'])} ({text(g['state'])})" for g in data["goals"]) or "None."
-    decisions = "\n\n".join("\n\n".join(decision_parts(d, with_detail=False, number=number)) for number, d in enumerate(data["decisions"], 1)) or "No decisions waiting."
+    no_decisions = ["---", f"### {WAIT_ICON} Decisions waiting", "No decisions waiting."] if not data["decisions"] else []
     running = "\n".join(_running_bullet(r) for r in data["running"]) or empty_running(state)
-    parts = [*([state_heading(state)] if state_heading(state) else []), "## Progress Update", release_table(data, bar, tasks, released),
+    parts = [*([state_heading(state)] if state_heading(state) else []), "## Progress Update", *user_action_parts(state, data["decisions"]), release_table(data, bar, tasks, released),
              *estimate_parts(data, state),
              *idle_parts(data, full=False),
-             *required_parts(state),
+             *observation_parts(state),
              "---", f"### {GOALS_ICON} Goals", goals,
-             "---", f"### {WAIT_ICON} Decisions waiting", decisions,
+             *no_decisions,
              "---", f"### {RUN_ICON} Running", running,
+             *next_parts(data, state),
              f"State: {state['state'].replace('_', ' ')}",
              '*Full report: /progress, or ask for "full progress".*']
     return "\n\n".join(parts) + "\n"
@@ -496,6 +512,17 @@ def empty_running(state: dict) -> str:
     if state["state"] == "working":
         return "No separate process is running; authorized work is available."
     return "No process is running; the waiting or terminal condition is shown above."
+
+
+def next_parts(data: dict, state: dict) -> list[str]:
+    if state["state"] == "working":
+        return ["### Next", f"Nexus-Hub owns the next step. {text(state['reason'])}"]
+    if state["state"] == "verified_complete":
+        if "next_queued_plan" not in data:
+            return ["### Next", "This run is complete. The plan queue has yet to be checked."]
+        plan = data["next_queued_plan"]
+        return ["### Next", f"Next queued plan for review: {text(plan)}" if plan else "No plans are marked queued."]
+    return []
 
 
 def _running_bullet(row: dict) -> str:
@@ -536,7 +563,8 @@ def select_report(data: dict, previous: dict | None, event: str, interval: int =
     if event not in EVENTS or type(interval) is not int or interval <= 0:
         raise ValueError("invalid event or interval")
     now = timestamp(data["observed_at"])
-    decisions = pending_decisions(continuation(data))
+    state = continuation(data)
+    decisions = pending_decisions(state)
     same = isinstance(previous, dict) and all(previous.get(k) == v for k, v in
         (("contract", CONTRACT), ("run_id", data["run_id"]), ("scope", data["scope"])))
     if same:
@@ -562,6 +590,9 @@ def select_report(data: dict, previous: dict | None, event: str, interval: int =
             mode = "full"
         elif current_hash != previous.get("fingerprint"):
             mode = "full" if event in ("start", "resume") else "compact"
+        elif (event == "watch" and (now - timestamp(previous["observed_at"])).total_seconds() >= interval
+              and any(job["status"] == "running" for job in state["jobs"])):
+            mode = "compact"
     receipt = previous
     if mode != "none":
         receipt = {"contract": CONTRACT, "run_id": data["run_id"], "scope": data["scope"],

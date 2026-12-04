@@ -3,7 +3,6 @@ import { startNativeStream } from "./nativeStreamProcess";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as readline from "node:readline";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type Effort = typeof EFFORTS[number];
@@ -71,6 +70,50 @@ export interface LiveState {
   sessions?: number;
   error?: string;
 }
+/**
+ * Everything the wrapper may change. Every other line, in both directions, passes through byte-identical, with its
+ * own line ending; `test/wrapperContract.test.ts` holds the wrapper to this list.
+ */
+export const WRAPPER_CONTRACT = {
+  codex: {
+    /** Client requests whose one named field is set to the shared effort. */
+    rewrittenRequests: { "thread/start": "params.config.model_reasoning_effort", "thread/resume": "params.config.model_reasoning_effort", "thread/fork": "params.config.model_reasoning_effort" },
+    /** Server responses whose named fields are set, so new conversations start from the shared effort. */
+    rewrittenResponses: { "config/read": ["result.config.model_reasoning_effort", "result.config.profiles.<active>.model_reasoning_effort"] },
+    /** Requests the wrapper sends itself; their responses are consumed and never reach the client. */
+    injectedRequests: ["thread/settings/update"],
+  },
+  claude: {
+    /** Changed once, at launch, through the documented `--settings` flag. */
+    launchSettings: ["env.CLAUDE_CODE_EFFORT_LEVEL", "fastMode"],
+    injectedRequests: ["apply_flag_settings", "get_settings"],
+    /** The first `initialize` response is delayed, never altered, until the effort is read back or the cap passes. */
+    heldResponses: ["initialize"],
+  },
+} as const;
+/** The longest the first Claude `initialize` response is held, in total, before it is released untouched. */
+export const INITIALIZE_HOLD_CAP_MS = 6000;
+/** Codex app-server versions whose protocol the wrapper knows. Another major version passes through unchanged. */
+export const KNOWN_CODEX_MAJORS: readonly number[] = [0];
+
+/**
+ * Null when the `initialize` response is the protocol the wrapper knows; otherwise why not. Codex's documented
+ * response carries a `userAgent` with the server version; Claude Code answers with a `control_response`.
+ */
+export function unknownProtocol(provider: Provider, packet: Packet): string | null {
+  if (provider === "claude") {
+    const response = object(packet.response) ? packet.response : undefined;
+    return packet.type === "control_response" && response && (response.subtype === "success" || response.subtype === "error") ? null : "its initialize response is not a control_response";
+  }
+  if (packet.error !== undefined) { return null; }
+  const agent = object(packet.result) ? packet.result.userAgent : undefined;
+  if (typeof agent !== "string") { return "its initialize response has no userAgent"; }
+  const version = /(\d+)\.\d+\.\d+/.exec(agent);
+  if (!version) { return `its userAgent states no version (${agent.slice(0, 80)})`; }
+  return KNOWN_CODEX_MAJORS.includes(Number(version[1])) ? null : `app-server ${version[0]} is newer than the versions Nexus-Hub knows`;
+}
+const ending = (line: string): string => /\r?\n$/.exec(line)?.[0] ?? "";
+
 interface Pending { revision?: string; type: "claude-apply" | "claude-read" | "codex-apply"; wanted: Effort; mapped: string; thread?: string }
 
 /** Owns only effort fields and its own request IDs. Vendor requests and permissions remain intact. */
@@ -90,6 +133,9 @@ export class EffortProtocol {
   private claudeBusy = false;
   private fallbackModel: string | undefined;
   private heldInitialize: string | undefined;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Set when the vendor speaks a protocol the wrapper does not know: from then on nothing is read, changed or sent. */
+  private unknown: string | undefined;
 
   constructor(private readonly provider: Provider, private readonly native: (line: string) => void, private readonly client: (line: string) => void, private readonly report: (state: LiveState) => void) {}
 
@@ -101,9 +147,20 @@ export class EffortProtocol {
     const mappings = new Set(states.map((state) => this.wanted ? this.mapped(this.wanted, state.model) : null));
     this.report({ provider: this.provider, requested: this.wanted, mapped: mappings.size === 1 ? [...mappings][0]! : this.wanted ? this.mapped(this.wanted) : null, sessions: states.length, applied, ...!applied && states.length && !this.pending.size ? { error: "A native session has not acknowledged the selected effort." } : {} });
   }
-  private releaseInitialize(): void { if (this.heldInitialize) { this.client(this.heldInitialize); this.heldInitialize = undefined; } }
+  private releaseInitialize(): void {
+    clearTimeout(this.holdTimer); this.holdTimer = undefined;
+    if (this.heldInitialize) { this.client(this.heldInitialize); this.heldInitialize = undefined; }
+  }
+  private passThrough(reason: string): void {
+    this.unknown = reason;
+    for (const timer of this.timers.values()) { clearTimeout(timer); }
+    this.timers.clear(); this.pending.clear(); this.claudeBusy = false;
+    this.releaseInitialize();
+    this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: null, error: `Live switching is unavailable: ${this.provider === "claude" ? "Claude Code" : "Codex"} uses a protocol Nexus-Hub does not know (${reason}). All traffic passes through unchanged.` });
+  }
   private superseded(request: Pending): boolean { return request.revision !== this.revision || request.wanted !== this.wanted || (this.provider === "codex" && !!this.wanted && request.mapped !== this.mapped(this.wanted, request.thread ? this.threads.get(request.thread)?.model : undefined)); }
   setEffort(value: Effort | null, revision = value ?? ""): void {
+    if (this.unknown) { return; }
     if (this.wanted === value && this.revision === revision) { return; }
     const reapply = this.wanted === value;
     this.revision = revision;
@@ -129,10 +186,10 @@ export class EffortProtocol {
     const packet = this.provider === "claude"
       ? { type: "control_request", request_id: id, request: request.type === "claude-read" ? { subtype: "get_settings" } : { subtype: "apply_flag_settings", settings: { effortLevel: request.mapped, ultracode: request.wanted === "ultra" } } }
       : { jsonrpc: "2.0", id, method: "thread/settings/update", params: { threadId: request.thread, effort: request.mapped } };
-    this.native(JSON.stringify(packet));
+    this.native(JSON.stringify(packet) + "\n");
   }
   private apply(): void {
-    if (!this.ready || !this.wanted) { return; }
+    if (!this.ready || !this.wanted || this.unknown) { return; }
     if (this.provider === "claude") {
       const mapped = this.mapped(this.wanted);
       if (!this.claudeBusy && mapped) { this.claudeBusy = true; this.send({ type: "claude-apply", wanted: this.wanted, mapped }); }
@@ -144,7 +201,9 @@ export class EffortProtocol {
       }
     }
   }
+  /** `line` is one protocol line with its own line ending; an unchanged line is forwarded exactly as received. */
   fromClient(line: string): void {
+    if (this.unknown) { this.native(line); return; }
     let packet: unknown;
     try { packet = JSON.parse(line); } catch { this.native(line); return; }
     if (!object(packet)) { this.native(line); return; }
@@ -170,9 +229,10 @@ export class EffortProtocol {
         if (typeof chosen === "string" && chosen !== mapped) { this.manual.add(request.threadId); }
       }
     }
-    this.native(changed ? JSON.stringify(packet) : line);
+    this.native(changed ? JSON.stringify(packet) + ending(line) : line);
   }
   fromNative(line: string): void {
+    if (this.unknown) { this.client(line); return; }
     let packet: unknown;
     try { packet = JSON.parse(line); } catch { this.client(line); return; }
     if (!object(packet)) { this.client(line); return; }
@@ -217,6 +277,10 @@ export class EffortProtocol {
       this.codexState();
     }
     const firstInitialize = original?.method === "initialize" && !this.ready;
+    if (firstInitialize) {
+      const reason = unknownProtocol(this.provider, packet);
+      if (reason) { this.client(line); this.passThrough(reason); return; }
+    }
     if (original && (typeof id === "string" || typeof id === "number")) {
       this.requests.delete(id);
       if (original.method === "initialize" && !response.error && response.subtype !== "error") { this.ready = true; }
@@ -228,7 +292,7 @@ export class EffortProtocol {
           const model = object(profile) && typeof profile.model === "string" ? profile.model : typeof config.model === "string" ? config.model : undefined;
           this.fallbackModel = model;
           const mapped = this.wanted ? this.mapped(this.wanted, model) : null;
-          if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } line = JSON.stringify(packet); }
+          if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } line = JSON.stringify(packet) + ending(line); }
         }
         if (["thread/start", "thread/resume", "thread/fork"].includes(original.method) && object(result.thread) && typeof result.thread.id === "string") {
           if (original.ephemeral) { this.threads.delete(result.thread.id); this.excludedThreads.add(result.thread.id); }
@@ -244,20 +308,132 @@ export class EffortProtocol {
         }
       }
     }
-    if (this.provider === "claude" && firstInitialize && this.wanted && this.ready) { this.heldInitialize = line; this.apply(); return; }
+    if (this.provider === "claude" && firstInitialize && this.wanted && this.ready) {
+      this.heldInitialize = line;
+      // One cap for the whole hold, however many requests it takes: the vendor's own response is never kept longer.
+      this.holdTimer = setTimeout(() => this.releaseInitialize(), INITIALIZE_HOLD_CAP_MS);
+      this.holdTimer.unref?.();
+      this.apply(); return;
+    }
     this.client(line);
     if ((original?.method === "initialize" && (this.provider !== "claude" || firstInitialize)) || original?.method === "thread/start" || original?.method === "thread/resume" || original?.method === "thread/fork") { this.apply(); }
   }
 }
 
-export interface ProxyConfig { provider: Provider; target: string; preferences: string; statusDirectory: string; modelsCache?: string }
-export function runProxy(config: ProxyConfig, originalArgs: string[]): void {
+/** Where the vendor extension is installed. The binary is looked up there at every wrapper start, never remembered. */
+export interface VendorLocation { extensionsRoot: string; id: string }
+/** `target` is only the user's own executable, recorded as the launch setting's previous value; a vendor binary is never stored. */
+export interface ProxyConfig { provider: Provider; target?: string; vendor?: VendorLocation; preferences: string; statusDirectory: string; modelsCache?: string }
+
+/** Where each vendor keeps its native binary inside its extension folder, for one platform and architecture. */
+export function vendorBinaryPath(provider: Provider, platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
+  const exe = platform === "win32" ? ".exe" : "";
+  if (provider === "claude") { return path.join("resources", "native-binary", "claude" + exe); }
+  const system = platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux";
+  return path.join("bin", `${system}-${arch === "arm64" ? "aarch64" : "x86_64"}`, "codex" + exe);
+}
+const versionOf = (folder: string, id: string): { version: number[]; suffix: string } | undefined => {
+  if (!folder.toLowerCase().startsWith(id.toLowerCase() + "-")) { return undefined; }
+  const match = /^(\d+(?:\.\d+)*)(.*)$/.exec(folder.slice(id.length + 1));
+  return match ? { version: match[1]!.split(".").map(Number), suffix: match[2]! } : undefined;
+};
+/**
+ * The native binary of the newest installed vendor folder for this platform and architecture. A vendor update
+ * replaces the folder, so this runs at every wrapper start. When the newest folder has no binary the expected path
+ * is reported; an older folder is never used instead.
+ */
+export function resolveVendorBinary(provider: Provider, vendor: VendorLocation, platform: NodeJS.Platform = process.platform, arch: string = process.arch): { binary: string } | { error: string } {
+  const label = provider === "claude" ? "Claude Code" : "Codex";
+  let names: string[] = [];
+  try { names = fs.readdirSync(vendor.extensionsRoot); } catch { /* Reported below. */ }
+  let obsolete: Packet = {};
+  try { const parsed: unknown = JSON.parse(fs.readFileSync(path.join(vendor.extensionsRoot, ".obsolete"), "utf8")); if (object(parsed)) { obsolete = parsed; } } catch { /* No extension is marked for removal. */ }
+  // A platform-specific package is named for its target; a package without a target suffix serves every platform.
+  const target = `-${platform}-${arch}`;
+  const folders = names.flatMap((name) => { const parsed = versionOf(name, vendor.id); return parsed && !obsolete[name] && (parsed.suffix === "" || parsed.suffix === target) ? [{ name, version: parsed.version }] : []; });
+  folders.sort((a, b) => { for (let index = 0; index < Math.max(a.version.length, b.version.length); index += 1) { const delta = (b.version[index] ?? 0) - (a.version[index] ?? 0); if (delta) { return delta; } } return 0; });
+  const newest = folders[0];
+  if (!newest) { return { error: `no ${label} extension for ${platform}-${arch} is installed in ${vendor.extensionsRoot}.` }; }
+  const root = path.join(vendor.extensionsRoot, newest.name);
+  const expected = path.join(root, vendorBinaryPath(provider, platform, arch));
+  const isFile = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
+  if (isFile(expected)) { return { binary: expected }; }
+  if (provider === "codex") {
+    // A platform package holds one binary folder; its name is the vendor's to choose.
+    let folderNames: string[] = [];
+    try { folderNames = fs.readdirSync(path.join(root, "bin")); } catch { /* Reported below. */ }
+    const found = folderNames.map((name) => path.join(root, "bin", name, path.basename(expected))).filter(isFile);
+    if (found.length === 1) { return { binary: found[0]! }; }
+  }
+  return { error: `the ${label} native binary was not found at ${expected}.` };
+}
+
+/**
+ * True when the Nexus-Hub extension that configured this wrapper is no longer installed in its editor, or the user
+ * turned vendor changes off there ("Nexus-Hub: Undo vendor changes"). Only the editor API can reset the launch
+ * setting that starts the wrapper, so an uninstall leaves it in place, and an undo can fail to reset it or reset it
+ * in one editor profile only; from then on the wrapper changes nothing. The extension records its folder, its
+ * launchers and the off state in `native-ui/wrapper-settings.json`. A wrapper that finds no record of itself keeps
+ * working as before.
+ */
+export function extensionGone(configFile: string, hub: string): boolean {
+  try {
+    const state: unknown = JSON.parse(fs.readFileSync(path.join(hub, "native-ui", "wrapper-settings.json"), "utf8"));
+    if (!object(state) || !object(state.editors)) { return false; }
+    const fold = (value: string): string => process.platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value);
+    const directory = fold(path.dirname(configFile));
+    for (const [root, editor] of Object.entries(state.editors)) {
+      if (!object(editor) || !object(editor.settings)) { continue; }
+      if (!Object.values(editor.settings).some((setting) => object(setting) && typeof setting.launcher === "string" && fold(path.dirname(setting.launcher)) === directory)) { continue; }
+      if (editor.removed === true || (typeof editor.vendorChangesOff === "string" && editor.vendorChangesOff !== "")) { return true; }
+      let obsolete: Packet = {};
+      try { const parsed: unknown = JSON.parse(fs.readFileSync(path.join(root, ".obsolete"), "utf8")); if (object(parsed)) { obsolete = parsed; } } catch { /* No extension is marked for removal. */ }
+      if (typeof editor.extensionPath === "string" && fs.existsSync(editor.extensionPath) && !(fold(path.dirname(editor.extensionPath)) === fold(root) && obsolete[path.basename(editor.extensionPath)])) { return false; }
+      let names: string[] = [];
+      try { names = fs.readdirSync(root); } catch { /* A missing extensions folder holds no extension. */ }
+      return !names.some((name) => name.toLowerCase().startsWith("nexus-hub.nexus-hub-settings-") && !obsolete[name]);
+    }
+  } catch { /* No record: the wrapper keeps working as configured. */ }
+  return false;
+}
+
+/**
+ * Split a byte stream into protocol lines without changing a byte. Each line keeps its own ending (`\n` or `\r\n`),
+ * the last bytes are delivered as they are when the stream ends without one, and a line that is not valid UTF-8
+ * goes to `onBytes` so it is never decoded and re-encoded.
+ */
+export function relayLines(source: NodeJS.ReadableStream, onLine: (line: string) => void, onBytes: (bytes: Buffer) => void, onEnd: () => void): void {
+  let rest: Buffer = Buffer.alloc(0);
+  const deliver = (bytes: Buffer): void => {
+    const text = bytes.toString("utf8");
+    if (Buffer.from(text, "utf8").equals(bytes)) { onLine(text); } else { onBytes(bytes); }
+  };
+  source.on("data", (chunk: Buffer | string) => {
+    rest = Buffer.concat([rest, typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk]);
+    for (let end = rest.indexOf(0x0a); end >= 0; end = rest.indexOf(0x0a)) { deliver(rest.subarray(0, end + 1)); rest = rest.subarray(end + 1); }
+  });
+  let ended = false;
+  const finish = (): void => { if (ended) { return; } ended = true; if (rest.length) { deliver(rest); rest = Buffer.alloc(0); } onEnd(); };
+  source.on("end", finish); source.on("close", finish);
+}
+
+/** With `passThrough`, the native client receives its original arguments and both streams are piped unchanged. */
+export function runProxy(config: ProxyConfig, originalArgs: string[], passThrough = false): void {
   let args = [...originalArgs];
-  const target = config.provider === "claude" && args[0] && path.isAbsolute(args[0]) ? args.shift()! : config.target;
+  let target: string | undefined;
+  // Claude Code passes its bundled binary as the first argument; otherwise the user's own executable, or the newest vendor folder.
+  if (config.provider === "claude" && args[0] && path.isAbsolute(args[0])) { target = args.shift()!; }
+  else if (config.target) { target = config.target; }
+  else if (config.vendor) {
+    const resolved = resolveVendorBinary(config.provider, config.vendor);
+    if ("error" in resolved) { process.stderr.write(`Nexus live effort: ${resolved.error}\n`); process.exitCode = 1; return; }
+    target = resolved.binary;
+  }
+  if (!target) { process.stderr.write("Nexus live effort: invalid local bridge configuration.\n"); process.exitCode = 1; return; }
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const clientPid = Number(env.NEXUS_EFFORT_CLIENT_PID); delete env.NEXUS_EFFORT_CLIENT_PID;
   let privateSettings: string | undefined;
-  if (config.provider === "claude" && args.includes("stream-json")) {
+  if (!passThrough && config.provider === "claude" && args.includes("stream-json")) {
     try {
       const preference = readEffortPreference(config.preferences);
       let fastMode: boolean | undefined;
@@ -275,7 +451,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[]): void {
   const cleanup = (): void => { if (privateSettings) { try { fs.unlinkSync(path.join(privateSettings, "settings.json")); fs.rmdirSync(privateSettings); } catch { /* Preserve any unexpected added contents. */ } } };
   child.once("exit", cleanup); child.once("error", cleanup);
   child.stderr.pipe(process.stderr);
-  const streamed = config.provider === "codex" ? args.includes("app-server") : args.includes("stream-json");
+  const streamed = !passThrough && (config.provider === "codex" ? args.includes("app-server") : args.includes("stream-json"));
   if (!streamed) { process.stdin.pipe(child.stdin); child.stdout.pipe(process.stdout); }
   else {
     try { fs.mkdirSync(config.statusDirectory, { recursive: true }); } catch { /* Telemetry must not prevent native stream forwarding. */ }
@@ -289,7 +465,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[]): void {
         if (retries-- > 0) { statusTimer = setTimeout(publishStatus, 25); statusTimer.unref(); }
       }
     };
-    const protocol = new EffortProtocol(config.provider, (line) => child.stdin.write(line + "\n"), (line) => process.stdout.write(line + "\n"), (state) => {
+    const protocol = new EffortProtocol(config.provider, (line) => child.stdin.write(line), (line) => process.stdout.write(line), (state) => {
       status = JSON.stringify({ ...state, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, updatedAt: Date.now() }); retries = 40;
       clearTimeout(statusTimer); publishStatus();
     });
@@ -309,9 +485,8 @@ export function runProxy(config: ProxyConfig, originalArgs: string[]): void {
     const eventFile = path.join(path.dirname(config.preferences), "effort-apply.json");
     reread();
     for (const file of [config.preferences, eventFile]) { fs.watchFile(file, { interval: 250, persistent: false }, reread); }
-    const input = readline.createInterface({ input: process.stdin }); const output = readline.createInterface({ input: child.stdout });
-    input.on("line", (line) => protocol.fromClient(line)); output.on("line", (line) => protocol.fromNative(line));
-    input.on("close", () => { fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); child.stdin.end(); });
+    relayLines(process.stdin, (line) => protocol.fromClient(line), (bytes) => child.stdin.write(bytes), () => { fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); child.stdin.end(); });
+    relayLines(child.stdout, (line) => protocol.fromNative(line), (bytes) => process.stdout.write(bytes), () => undefined);
     child.once("exit", () => {
       fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); clearTimeout(statusTimer);
       for (const file of [statusFile, statusFile + ".tmp"]) { try { fs.unlinkSync(file); } catch { /* Only this process's unique status files are removed. */ } }
@@ -325,7 +500,12 @@ export function runProxy(config: ProxyConfig, originalArgs: string[]): void {
 if (require.main === module) {
   try {
     const config: ProxyConfig = JSON.parse(fs.readFileSync(process.argv[2]!, "utf8"));
-    if (!["claude", "codex"].includes(config.provider) || ![config.target, config.preferences, config.statusDirectory].every((value) => typeof value === "string" && path.isAbsolute(value))) { throw new Error("Invalid bridge configuration"); }
-    runProxy(config, process.argv.slice(3));
+    const absolute = (value: unknown): boolean => typeof value === "string" && path.isAbsolute(value);
+    const vendor: unknown = config.vendor;
+    if (!["claude", "codex"].includes(config.provider) || !absolute(config.preferences) || !absolute(config.statusDirectory)) { throw new Error("Invalid bridge configuration"); }
+    if (config.target !== undefined && !absolute(config.target)) { throw new Error("Invalid bridge configuration"); }
+    if (vendor !== undefined && !(object(vendor) && absolute(vendor.extensionsRoot) && typeof vendor.id === "string" && /^[\w.-]+$/.test(vendor.id))) { throw new Error("Invalid bridge configuration"); }
+    if (config.target === undefined && vendor === undefined) { throw new Error("Invalid bridge configuration"); }
+    runProxy(config, process.argv.slice(3), extensionGone(process.argv[2]!, path.dirname(config.preferences)));
   } catch { process.stderr.write("Nexus live effort: invalid local bridge configuration.\n"); process.exitCode = 1; }
 }

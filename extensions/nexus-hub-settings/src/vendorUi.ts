@@ -4,13 +4,26 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
 import { readEffortPreference } from "./liveEffortProxy";
-import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, withNativeUiPass } from "./vendorUiInstall";
+import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, restoreVendorChanges, restoreVendorChangesUnlocked, vendorBuildStatus, withNativeUiPass, type EditorScope, type VendorBuildStatus, type VendorRestoreResult } from "./vendorUiInstall";
 import { applyNativeEffort } from "./nativeEffort";
 import type { UiVendor } from "./vendorUiPatch";
+import { inScope, listReceipts, readEditorState, samePath, updateEditorState } from "./vendorReceipts";
 import { CURSOR_EFFORT_COMMAND, CURSOR_FAST_COMMAND } from "./cursorEffort";
 import { readSessionDefaults, SESSION_DEFAULTS_FILE } from "./sessionDefaults";
 
-export interface UiEffortSummary { reloadRequired: boolean; errors: string[] }
+export interface UiEffortSummary {
+  reloadRequired: boolean;
+  /** Problems that need the user: a failed adapter, or a vendor file that could not be restored. */
+  errors: string[];
+  /** One line per installed build that is not on the qualified list. Nothing was written to such a build. */
+  pending?: string[];
+  /** Vendor files restored to their original in this session. */
+  notes?: string[];
+  /** Nexus-Hub: Undo vendor changes was used; nothing is written until the user turns vendor changes back on. */
+  vendorChangesOff?: boolean;
+}
+/** The first start of this release gives every earlier vendor change a receipt and restores the unqualified ones. */
+export const FIELD_RESTORE_ID = "v4.15.20";
 interface NativeApi { nexusEffortBridgeVersion: number; applyNexusEffort(value: string, revision: string): unknown; applyNexusDefaults?(settings: {effort?: string; effortRevision?: string; fastMode?: boolean; fastRevision?: string}): unknown }
 const providers: { vendor: Exclude<UiVendor, "cursor">; id: string; label: string }[] = [
   { vendor: "claude", id: "anthropic.claude-code", label: "Claude Code" },
@@ -25,11 +38,92 @@ export interface NativeUiOptions {
   rescanMs?: number;
   /** Wait after the editor reports an extension change, so a build that is still being unpacked is complete. */
   changeDelayMs?: number;
-  /** Called once per patch of a vendor build that was not running when it was patched. */
-  onReloadRequired?: () => void;
+  /**
+   * Called with lines the user has not been told yet: `pending` once per build on this computer, `restored` for
+   * each restore. The caller shows them; the same lines stay in `summary()`.
+   */
+  announce?: (kind: "pending" | "restored", lines: string[]) => void;
 }
-export interface NativeUiHandle { summary(): UiEffortSummary; synchronize(): Promise<void>; ready: Promise<void> }
-interface Target { item: { vendor: Exclude<UiVendor, "cursor">; id: string; label: string; extension: { extensionPath: string; isActive: boolean; exports?: unknown } }; root: string; running: boolean }
+export interface NativeUiHandle {
+  summary(): UiEffortSummary;
+  synchronize(): Promise<void>;
+  ready: Promise<void>;
+  /** Show the result of Nexus-Hub: Undo vendor changes, or of turning vendor changes back on, in this window's summary. */
+  record(lines: string[], vendorChangesOff: boolean): void;
+}
+interface Target { item: { vendor: Exclude<UiVendor, "cursor">; id: string; label: string; extension: { extensionPath: string; isActive: boolean; exports?: unknown } }; root: string }
+
+/** What is not active on a build the qualified list does not cover. Undefined when everything is qualified. */
+export function pendingLine(label: string, vendor: UiVendor, status: VendorBuildStatus): string | undefined {
+  const parts: string[] = [];
+  if (vendor === "cursor") { if (!status.exact) { parts.push("effort and Fast mode sync in Cursor's Agent"); } }
+  else {
+    if (!status.exact && !status.effort) { parts.push("the effort shown in open conversations"); }
+    if (!status.exact) { parts.push("Fast mode sync in open conversations"); }
+    if (!status.exact && vendor === "codex") { parts.push("single-tab Refresh"); }
+    if (!status.exact && !status.recovery) { parts.push(`${label}-only Restart`); }
+    if (vendor === "codex" && !status.menu) { parts.push("the Open Codex tab button"); }
+  }
+  if (!parts.length) { return undefined; }
+  // Codex and Claude Code builds are proposed by the daily qualification job; a Cursor build is qualified by the maintainer's local script.
+  const when = vendor === "cursor" ? ": run the Cursor qualification script" : ", usually within a day of the vendor release";
+  return `${label}: pending for ${status.version}${when}. Not active on this build: ${parts.join(", ")}. No ${label.replace(/ update$/, "")} file was changed.`;
+}
+
+/** The extensions folders and, in Cursor, the application folder of the running editor. `~/.nexus-hub/native-ui` is shared by every editor, so every restore is limited to these. */
+export async function resolveEditorScope(context: { extensionUri?: { fsPath: string } }): Promise<{ scope: EditorScope; key: string }> {
+  const candidates: string[] = [];
+  if (context.extensionUri?.fsPath) { candidates.push(path.dirname(context.extensionUri.fsPath)); }
+  for (const provider of providers) {
+    const extension = vscode.extensions?.getExtension(provider.id);
+    if (extension?.extensionPath) { candidates.push(path.dirname(extension.extensionPath)); }
+  }
+  const extensionsRoots: string[] = [];
+  for (const candidate of candidates) {
+    for (const root of [path.resolve(candidate), await fs.realpath(candidate).catch(() => undefined)]) {
+      if (root && !extensionsRoots.some((known) => samePath(known, root))) { extensionsRoots.push(root); }
+    }
+  }
+  let cursorRoot: string | undefined;
+  if (vscode.env.appName === "Cursor" && vscode.env.appRoot) { cursorRoot = await fs.realpath(vscode.env.appRoot).catch(() => path.resolve(vscode.env.appRoot)); }
+  return { scope: { extensionsRoots, cursorRoot }, key: extensionsRoots[0] ?? cursorRoot ?? "editor" };
+}
+const nativeStorage = (): string => path.join(installRoot(process.env, os.homedir()), "native-ui");
+
+export async function vendorChangesOff(context: { extensionUri?: { fsPath: string } }): Promise<boolean> {
+  const { key } = await resolveEditorScope(context);
+  return !!(await readEditorState(nativeStorage(), key).catch(() => ({} as { vendorChangesOff?: string }))).vendorChangesOff;
+}
+/**
+ * Nexus-Hub: Undo vendor changes. Vendor changes are turned off first, so no window writes again while the restore
+ * runs; then every change of this editor is restored from its receipt, including earlier ones that had none.
+ */
+export async function undoVendorChanges(context: { extensionUri?: { fsPath: string } }): Promise<VendorRestoreResult> {
+  const storage = nativeStorage();
+  const { scope, key } = await resolveEditorScope(context);
+  await updateEditorState(storage, key, (state) => ({ ...state, vendorChangesOff: new Date().toISOString() }));
+  try { return await restoreVendorChanges(storage, scope, "all"); }
+  catch (error) {
+    // The restore did not run, so nothing is undone yet: the next run of the command must offer the undo again.
+    await updateEditorState(storage, key, (state) => ({ ...state, vendorChangesOff: undefined })).catch(() => undefined);
+    throw error;
+  }
+}
+/** Receipts of this editor that an undo left behind, for example a file that was locked or had changed. */
+export async function remainingVendorChanges(context: { extensionUri?: { fsPath: string } }): Promise<number> {
+  const { scope } = await resolveEditorScope(context);
+  const restore = { extensionsRoots: scope.extensionsRoots, roots: scope.cursorRoot ? [scope.cursorRoot] : [] };
+  return (await listReceipts(nativeStorage())).filter((entry) => entry.receipt && inScope(entry.receipt, restore)).length;
+}
+/** Run the restore again while vendor changes stay off. */
+export async function retryUndoVendorChanges(context: { extensionUri?: { fsPath: string } }): Promise<VendorRestoreResult> {
+  const { scope } = await resolveEditorScope(context);
+  return restoreVendorChanges(nativeStorage(), scope, "all");
+}
+export async function allowVendorChanges(context: { extensionUri?: { fsPath: string } }): Promise<void> {
+  const { key } = await resolveEditorScope(context);
+  await updateEditorState(nativeStorage(), key, (state) => ({ ...state, vendorChangesOff: undefined }));
+}
 
 /** Splits an extension folder name into its version and platform suffix, e.g. `26.1123.91003` and `-win32-x64`. */
 function versionOf(folder: string, id: string): { version: number[]; suffix: string } | undefined {
@@ -58,11 +152,11 @@ export async function newestVendorFolder(runningPath: string, id: string): Promi
 }
 
 /** True the first time a patch write is reported, across every window and every restart. A failed record reports nothing. */
-async function claimReloadPrompt(storage: string, keys: string[]): Promise<boolean> {
+async function claimReloadPrompt(storage: string, keys: string[], name = "reload-prompts.json"): Promise<boolean> {
   if (!keys.length) { return false; }
   try {
     return await withNativeUiPass(storage, async () => {
-      const file = path.join(storage, "reload-prompts.json");
+      const file = path.join(storage, name);
       let seen: string[] = [];
       try { const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8")); if (Array.isArray(parsed)) { seen = parsed.filter((entry): entry is string => typeof entry === "string"); } } catch { /* First prompt. */ }
       const fresh = keys.filter((key) => !seen.includes(key));
@@ -87,63 +181,97 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   const setupErrors: string[] = [];
   const installed = new Set<string>();
   const portable = new Set<string>();
+  /** Vendor folders some recipe is qualified for. Only these can carry a Nexus-Hub change, so only these can need a reload. */
+  const managed = new Set<string>();
+  const pending = new Map<string, string>();
+  /** Vendors with a change that could not be restored. Nothing more is written to them until that is resolved. */
+  const blocked = new Set<UiVendor>();
+  const notes: string[] = [];
+  let off = false;
   let reloadStale = false;
   let cursorInstalled = false;
-  let current: UiEffortSummary = { reloadRequired: false, errors: setupErrors };
   const storage = path.join(hub, "native-ui");
   const hostStart = options.hostStart ?? Date.now() - process.uptime() * 1000;
   const addError = (message: string): void => { if (!setupErrors.includes(message)) { setupErrors.push(message); } };
-  /** The running build of each vendor, plus a newer build already on disk, which loads patched on its first start. */
-  const discover = async (includeRunning: boolean): Promise<Target[]> => {
-    const targets: Target[] = [];
-    for (const item of available) {
-      if (includeRunning) { targets.push({ item, root: item.extension.extensionPath, running: true }); }
-      try {
-        const newest = await newestVendorFolder(item.extension.extensionPath, item.id);
-        if (newest) { targets.push({ item, root: newest, running: false }); }
-      } catch { /* A folder that cannot be listed is left alone. */ }
-    }
-    return targets;
+  const snapshot = (reloadRequired: boolean, errors: string[]): UiEffortSummary => ({
+    reloadRequired, errors,
+    ...(pending.size && !off ? { pending: [...pending.values()] } : {}),
+    ...(notes.length ? { notes: [...notes] } : {}),
+    ...(off ? { vendorChangesOff: true } : {}),
+  });
+  let current: UiEffortSummary = snapshot(false, setupErrors);
+  /** A restored file is a note; a file that could not be restored needs the user and is an error. */
+  const absorb = (lines: string[]): void => {
+    const fresh = lines.filter((line) => !notes.includes(line) && !setupErrors.includes(line));
+    for (const line of fresh) { if (line.startsWith("Restored ")) { notes.push(line); } else { addError(line); } }
+    notes.splice(0, Math.max(0, notes.length - 40));
+    if (fresh.length) { options.announce?.("restored", fresh); }
   };
-  /** One pass at a time across every window: all layers of an install finish together, and later windows find them done. Returns the roots it wrote. */
-  const installPass = async (targets: Target[], withCursor: boolean): Promise<string[]> => {
-    const wrote: string[] = [];
-    if (withCursor && cursor) {
-      try { await installVendorUi("cursor", vscode.env.appRoot, storage); cursorInstalled = true; }
+  const setPending = (key: string, line: string | undefined): void => { if (line) { pending.set(key, line); } else { pending.delete(key); } };
+  /** Each pending build is announced once per computer; the pass lock must not be held, because the record takes it. */
+  const announcePending = async (): Promise<void> => {
+    if (off || !options.announce) { return; }
+    for (const line of pending.values()) { if (await claimReloadPrompt(storage, [line], "pending-notices.json")) { options.announce("pending", [line]); } }
+  };
+  const ownScope = (): Promise<{ scope: EditorScope; key: string }> => resolveEditorScope(context);
+  /** The running build of each vendor. A newer build on disk is never written before it runs: it is only reported. */
+  const discover = (): Target[] => available.map((item) => ({ item, root: item.extension.extensionPath }));
+  /** One pass at a time across every window: all layers of an install finish together, and later windows find them done. */
+  const installPass = async (targets: Target[], editorKey: string): Promise<void> => {
+    if (cursor && blocked.has("cursor")) { addError("Cursor: not changed, because an earlier change could not be restored."); }
+    else if (cursor) {
+      try {
+        const result = await installVendorUi("cursor", vscode.env.appRoot, storage, { extensionsRoot: editorKey });
+        if (result?.pending) { setPending("cursor", pendingLine("Cursor", "cursor", { version: result.version, exact: false, menu: false, recovery: false, effort: false })); }
+        else { cursorInstalled = true; }
+      }
       catch (error) { addError(`Cursor: ${error instanceof Error ? error.message : "Native effort installation failed."}`); }
     }
-    for (const { item, root, running } of targets) {
-      try {
-        const result = await installVendorUi(item.vendor, root, storage);
-        let changed = result.changed;
-        // A menu-only build has no effort bridge, so it must not be polled as an outdated adapter.
-        if (!result.menuOnly) { if (running) { installed.add(item.id); } }
-        else {
-          changed = await installProviderRecovery(item.vendor, root, storage) || changed;
-          changed = await installPortableEffort(item.vendor, root, storage) || changed;
-          if (running) { portable.add(item.id); }
-        }
-        if (changed) { wrote.push(root); }
-      }
-      catch (error) { addError(`${item.label}${running ? "" : " update"}: ${error instanceof Error ? error.message : "Native UI installation failed."}`); }
-    }
-    return wrote;
-  };
-  /** A build that was not running gets its Codex manifest cache refreshed so its first start reads the edited manifest. */
-  const refreshCaches = async (targets: Target[]): Promise<void> => {
     for (const { item, root } of targets) {
-      if (item.vendor !== "codex") { continue; }
-      try { await refreshManifestScanCache(root, storage, (await managedFileTimes("codex", root)).manifest); } catch { /* Advisory. */ }
+      if (blocked.has(item.vendor)) { addError(`${item.label}: not changed, because an earlier change could not be restored.`); continue; }
+      try {
+        const status = await vendorBuildStatus(item.vendor, root);
+        setPending(item.id, pendingLine(item.label, item.vendor, status));
+        const result = await installVendorUi(item.vendor, root, storage);
+        if (!result.pending || status.recovery || status.effort) { managed.add(root); }
+        // A menu-only build has no effort bridge, so it must not be polled as an outdated adapter.
+        if (!result.menuOnly) { installed.add(item.id); continue; }
+        // The anchor recipes run only on a build the qualified list names them for; otherwise the build stays untouched.
+        if (status.recovery) { await installProviderRecovery(item.vendor, root, storage); }
+        if (status.effort) { await installPortableEffort(item.vendor, root, storage); portable.add(item.id); }
+      }
+      catch (error) { addError(`${item.label}: ${error instanceof Error ? error.message : "Native UI installation failed."}`); }
     }
   };
   const initial = async (): Promise<void> => {
-    const targets = await discover(true);
-    try { await withNativeUiPass(storage, async () => { await installPass(targets, true); await refreshCaches(targets.filter((target) => !target.running)); }); }
+    const targets = discover();
+    const { scope, key } = await ownScope();
+    try {
+      await withNativeUiPass(storage, async () => {
+        // The editor state is read inside the pass: Nexus-Hub: Undo vendor changes sets it and then waits for this
+        // same lock, so a window that starts during an undo sees vendor changes off before it could write anything.
+        const state = await readEditorState(storage, key).catch(() => ({} as Awaited<ReturnType<typeof readEditorState>>));
+        off = !!state.vendorChangesOff;
+        // Restores come first. The first start of this release also gives earlier changes a receipt (the field restore);
+        // every start restores changes whose recipe the qualified list does not allow on that build.
+        try {
+          const adopt = state.fieldRestore !== FIELD_RESTORE_ID;
+          const result = await restoreVendorChangesUnlocked(storage, scope, "unqualified", { adopt });
+          absorb(result.lines);
+          // A failed restore blocks further changes to that vendor: a second change on top of an unknown state is never made.
+          for (const entry of [...result.report.skipped, ...result.field.unrecognized]) { blocked.add(entry.vendor); }
+          // The field restore is done only when every marked file was recognized; otherwise the next start lists the rest again.
+          if (adopt && !result.field.unrecognized.length) { await updateEditorState(storage, key, (saved) => ({ ...saved, fieldRestore: FIELD_RESTORE_ID })); }
+        } catch (error) { addError(`Vendor files were not checked for earlier changes: ${error instanceof Error ? error.message : "unknown error"}`); }
+        if (!off) { await installPass(targets, key); }
+      });
+    }
     catch (error) { addError(error instanceof Error ? error.message : "Native UI installation failed."); }
+    await announcePending();
     // A reload is needed only when this editor process started before a file it loaded was written, and only
     // the first time that write is reported: later windows and restarts find it recorded.
     const keys: string[] = [];
-    for (const { item, root } of targets.filter((target) => target.running)) {
+    for (const { item, root } of targets.filter((target) => !off && managed.has(target.root))) {
       try {
         const times = await managedFileTimes(item.vendor, root);
         const stamp = `${root}|${times.code}|${times.manifest}`;
@@ -155,18 +283,18 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
       } catch { /* The reload hint is advisory; a file that cannot be inspected raises none. */ }
     }
     reloadStale = await claimReloadPrompt(storage, [...new Set(keys)]);
-    current = { reloadRequired: reloadStale, errors: setupErrors };
+    current = snapshot(reloadStale, setupErrors);
   };
   const ready = initial();
   void ready.catch(() => undefined);
   if (!options.background) { await ready; }
   let running = false;
-  const pending = new Map<string, Promise<unknown>>();
+  const updates = new Map<string, Promise<unknown>>();
   const updateProvider = async (id: string, work: () => Promise<unknown>): Promise<void> => {
-    let update = pending.get(id);
+    let update = updates.get(id);
     if (!update) {
-      update = Promise.resolve().then(work); pending.set(id, update);
-      void update.then(() => pending.delete(id), () => pending.delete(id));
+      update = Promise.resolve().then(work); updates.set(id, update);
+      void update.then(() => updates.delete(id), () => updates.delete(id));
     }
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try { await Promise.race([update, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("The native update timed out.")), 5000); })]); }
@@ -179,9 +307,9 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
       await ready.catch(() => undefined);
       const preference = readEffortPreference(path.join(hub, "preferences.json"));
       const session = readSessionDefaults(path.join(hub, SESSION_DEFAULTS_FILE));
-      if (!preference && session.fastMode === null) { return; }
+      if (!preference && session.fastMode === null) { current = snapshot(current.reloadRequired, [...setupErrors]); return; }
       const defaults = {effort: preference?.value, effortRevision: preference?.revision, fastMode: session.fastMode ?? undefined, fastRevision: session.fastMode === null ? undefined : String(session.fastMode) + ":" + session.fastRevision};
-      const next: UiEffortSummary = { reloadRequired: reloadStale, errors: [...setupErrors] };
+      const next: UiEffortSummary = snapshot(reloadStale, [...setupErrors]);
       if (cursorInstalled) {
         const commands = await vscode.commands.getCommands(true);
         if (!commands.includes(CURSOR_EFFORT_COMMAND)) { next.reloadRequired = true; }
@@ -219,19 +347,26 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   // Revision-aware messages initialize new composers without resetting manual choices. Unopened vendors are not activated.
   const timer = setInterval(() => void synchronize().catch(() => undefined), 1000);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
-  // A build installed while the editor runs is patched before its first start, and its reload is reported once.
+  // A build installed while the editor runs is never written before it runs. The rescan only detects it, reports
+  // what is pending on it, and restores changes the qualified list no longer allows.
   let rescanning = false;
   const rescan = async (): Promise<void> => {
     if (rescanning || !vscode.workspace.isTrusted) { return; }
     rescanning = true;
     try {
       await ready.catch(() => undefined);
-      const targets = await discover(false);
-      if (!targets.length) { return; }
-      const wrote = await withNativeUiPass(storage, async () => { const written = await installPass(targets, false); await refreshCaches(targets.filter((target) => written.includes(target.root))); return written; });
-      const keys: string[] = [];
-      for (const root of wrote) { keys.push(`${root}|patched|${(await managedFileTimes(targets.find((target) => target.root === root)!.item.vendor, root)).code}`); }
-      if (await claimReloadPrompt(storage, keys)) { options.onReloadRequired?.(); }
+      const { scope } = await ownScope();
+      absorb((await restoreVendorChanges(storage, scope, "unqualified", { adopt: false })).lines);
+      for (const item of available) {
+        let line: string | undefined;
+        try {
+          const newest = await newestVendorFolder(item.extension.extensionPath, item.id);
+          if (newest) { line = pendingLine(`${item.label} update`, item.vendor, await vendorBuildStatus(item.vendor, newest)); }
+        } catch { /* A folder that is still being unpacked is read at the next check. */ }
+        setPending(item.id + ":update", line);
+      }
+      await announcePending();
+      current = snapshot(current.reloadRequired, [...new Set([...current.errors, ...setupErrors])]);
     } catch { /* The next check tries again. */ }
     finally { rescanning = false; }
   };
@@ -240,5 +375,11 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   const rescanTimer = setInterval(() => void rescan(), options.rescanMs ?? 600_000);
   context.subscriptions.push({ dispose: () => { clearInterval(rescanTimer); clearTimeout(changeTimer); changeSubscription?.dispose(); } });
   if (options.background) { void synchronize().catch(() => undefined); } else { await synchronize(); }
-  return { summary: () => ({ ...current, errors: [...current.errors] }), synchronize, ready };
+  const record = (lines: string[], vendorChangesOff: boolean): void => {
+    off = vendorChangesOff;
+    if (off) { installed.clear(); portable.clear(); cursorInstalled = false; }
+    absorb(lines);
+    current = snapshot(off ? false : current.reloadRequired, [...setupErrors]);
+  };
+  return { summary: () => ({ ...current, errors: [...current.errors] }), synchronize, ready, record };
 }

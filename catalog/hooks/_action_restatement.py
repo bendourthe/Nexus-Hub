@@ -30,7 +30,7 @@ Precision choices (the false-positive policy):
   The ask signals ("reply", "choose", "approve") are common in messages that need no
   restatement, so a missing heading alone would block too many correct messages.
 
-Decision format (v4.15.10). A second check looks only at the text from the last
+Decision format. A direct inline A/B request is rejected even if the heading is missing. A second check looks at the text from the last
 ``Action needed`` heading to the next heading of the same or higher level, with fenced
 code removed. When that section offers lettered options (two or more of A to D, as list
 lines or table rows), the hook blocks unless ALL of these hold:
@@ -104,6 +104,20 @@ BACKREF_RE = re.compile(
     r"|\bscroll\s+up\b|\bas\s+before\b|\bthe\s+steps\s+i\s+(?:gave|listed)\b"
     r"|\bi\s+posted\s+earlier\b|\bmentioned\s+earlier\b|\bsee\s+my\s+earlier\b",
     re.IGNORECASE,
+)
+# A direct request with two inline option markers is a decision even if the
+# model omitted the heading or put the options inside inline code spans.
+INLINE_CHOICE_RE = re.compile(
+    r"^[ \t]*(?:please[ \t]+)?(?:reply(?:[ \t]+with)?|choose|select)[ \t]+"
+    r"[\x60*]*A(?:[.):]|[\x60*])(?=[ \t\x60*]).*?"
+    r"(?:\bor\b|[.!?][ \t]+(?:choose|select))[ \t]+"
+    r"[\x60*]*B(?:[.):]|[\x60*])(?=[ \t\x60*])",
+    re.IGNORECASE | re.MULTILINE,
+)
+INLINE_CHOICE_REASON = (
+    "The reply asks the user to choose between inline options. Use a host-confirmed "
+    "native choice, or put the full decision under an Action needed heading with "
+    "separate rows for each option and A labeled Recommended."
 )
 HEADING_RE = re.compile(
     r"^\s{0,3}#{1,6}\s*action\s+needed\b", re.IGNORECASE | re.MULTILINE
@@ -379,6 +393,8 @@ def evaluate(payload: dict[str, Any]) -> str | None:
     named = find_named_without_content(reply)
     if named is not None:
         reasons.append(NAMED_REASON.format(phrase=named))
+    if INLINE_CHOICE_RE.search(FENCE_RE.sub(" ", reply)):
+        reasons.append(INLINE_CHOICE_REASON)
     problems = decision_problems(reply)
     if problems:
         reasons.append(
