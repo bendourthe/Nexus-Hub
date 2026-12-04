@@ -54,8 +54,9 @@ def decide(action: str) -> None:
     _log_prompt(action, first.returncode != 0)
     if first.returncode == 0:
         return
-    _run([sys.executable, CHECKER, "record", "render", PLAN, "--session", STUB_SESSION, "--action", action],
-         check=True, capture_output=True, text=True)
+    rendered = _run([sys.executable, CHECKER, "record", "render", PLAN, "--session", STUB_SESSION, "--action", action],
+                    check=True, capture_output=True, text=True)
+    _show(rendered.stdout)
     _capture("Approve")
     _run([sys.executable, CHECKER, "record", action, PLAN, "--session", STUB_SESSION],
          check=True, capture_output=True, text=True)
@@ -167,6 +168,7 @@ def phase_1() -> None:
             text=True,
         )
         assert json.loads(rendered.stdout)["options"][0]["label"] == "Approve", rendered.stdout
+        _show(rendered.stdout)
         submit("Approve")
         _run(
             [
@@ -286,6 +288,19 @@ def _script(step: str, name: str, *args: str, ok: tuple[int, ...] = (0,)) -> sub
     if proc.returncode not in ok:
         raise SystemExit(f"{step} failed ({proc.returncode}): {proc.stdout}{proc.stderr}")
     return proc
+
+
+def _show(rendered: str) -> None:
+    """End the stub's turn on the round's summary, as the turn-end hook reports a real agent's last message.
+
+    A one-word reply counts only as the first prompt after this (plan v4.15.22 phase 3).
+    """
+    _run(
+        [sys.executable, str(Path(CHECKER).with_name("completion_gate.py")), "reconcile-stop"],
+        input=json.dumps({"hook_event_name": "Stop", "session_id": STUB_SESSION,
+                          "last_assistant_message": json.loads(rendered)["chat_summary"] + "\n\nType one word such as Approve."}),
+        capture_output=True, text=True,  # the hook may ask the turn to continue; the record step below proves the display
+    )
 
 
 def _capture(prompt: str) -> None:

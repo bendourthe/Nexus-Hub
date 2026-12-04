@@ -636,6 +636,30 @@ def _unverified_stop(payload: dict, record_path: Path, reason: str) -> int:
     )
 
 
+def _observe_shown_round(payload: dict, session: str) -> None:
+    """Record that this turn ended on the active approval round's summary (v4.15.22).
+
+    Display evidence only: it grants nothing and consumes nothing. The binder accepts a
+    one-word reply only as the first prompt after this observation. The message comes
+    from the host's turn-end hook input; a host that does not deliver it records nothing.
+    """
+    message = payload.get('last_assistant_message')
+    if not isinstance(message, str) or not message.strip() or os.environ.get('NEXUS_RUNNER_LAUNCH') == '1':
+        return
+    runs = _runs_dir()
+    # No session marker means no round was opened for a one-word reply in this session.
+    if not (runs / 'questions' / (hashlib.sha256(session.encode()).hexdigest() + '.json')).exists():
+        return
+    try:
+        import approval_binding
+        secret = approval_binding.run_secret(runs, create=False)
+        if secret:
+            approval_binding.observe_shown_round(runs, secret, session, message)
+    except Exception as exc:  # observation only: a failure records no display and never blocks the stop
+        print(f'[Nexus-Hub: implementation-state] The shown approval round could not be recorded ({type(exc).__name__}). '
+              'A one-word reply will be refused until the round is shown again.', file=sys.stderr)
+
+
 def _cmd_stop(reconcile_only: bool = False) -> int:
     payload = _read_payload()
     session = _session(payload)
@@ -644,6 +668,7 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
     if reconcile_only and payload.get('hook_event_name') in {'PreToolUse', 'preToolUse', 'PostToolUse', 'postToolUse'}:
         return _observe_question_event(payload)
     _observe_permission(payload)
+    _observe_shown_round(payload, session)
     session = _session(payload)
     found = find_record(session)
     if found is None:

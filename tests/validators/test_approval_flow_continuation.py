@@ -540,6 +540,10 @@ def test_real_cli_capture_create_authorize_decline_answer_and_mode_change(tmp_pa
             text=True, capture_output=True, env=fx.env, check=False)
         assert result.returncode == 0, result.stderr
 
+    def show(asked):
+        """The turn ends on the round's summary, as the turn-end hook reports it (v4.15.22)."""
+        assert binding.observe_shown_round(fx.runs, (fx.runs / '.secret').read_bytes(), CLI_SESSION, asked['chat_summary'])
+
     approvals = fx.approvals()
     spec = json.loads(approvals.read_text(encoding='utf-8'))
     spec['autonomy'] = {'corrections': 'within-approved-scope', 'correction_paths': ['src/a.py'],
@@ -552,6 +556,7 @@ def test_real_cli_capture_create_authorize_decline_answer_and_mode_change(tmp_pa
     question = json.loads(first.stdout)
     assert question['capture']['direct_question_callback_supported'] is False
     assert json.loads(fx.run(*args).stdout)['challenge'] == question['challenge']
+    show(question)
     capture('Approve')
     created = fx.run('record', 'create', PLAN_REL, '--session', CLI_SESSION, '--approvals', str(approvals))
     assert created.returncode == 0, created.stdout + created.stderr
@@ -568,9 +573,13 @@ def test_real_cli_capture_create_authorize_decline_answer_and_mode_change(tmp_pa
     answer = fx.run(*answer_args)
     assert answer.returncode == 0, answer.stdout + answer.stderr
     assert json.loads(answer.stdout)['purpose'] == 'Continue the scoped build'
+    show(json.loads(answer.stdout))
     capture('Decline')
     consume_args = ('record', 'answer', PLAN_REL, '--session', CLI_SESSION, '--blocker', '0')
     assert fx.run(*consume_args).returncode == 3
+    again = fx.run(*answer_args)  # a declined round is closed, so the decision is rendered and shown again
+    assert again.returncode == 0, again.stdout + again.stderr
+    show(json.loads(again.stdout))
     capture('Approve')
     assert fx.run(*consume_args).returncode == 0
     assert fx.run(*consume_args).returncode != 0

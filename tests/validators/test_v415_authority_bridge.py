@@ -25,6 +25,7 @@ import approval_binding as binding
 import check_plan_completion as ck
 import run_plan
 
+from .test_approval_reply_binding import show_rendered_round
 from .test_codex_transcript_approval import Transcript, SESSION as CODEX_SESSION
 from .test_minor_execution_permission import (
     ExecutionMinor, SESSION, _git, _isolated_git_config, _no_transport_overrides, _private_native_home,
@@ -54,6 +55,7 @@ def resume(fx, log: Transcript, session: str = CODEX_SESSION):
     rendered = fx.render(session, "--action", "resume", "--question", "--host-transcript", str(log.path))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     log.now = time.time() - 1
+    show_rendered_round(fx.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user("Approve")
     result = fx.run("record", "resume", "--minor", "v4.15", "--session", session)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -85,6 +87,7 @@ def capture_supplement(fx, log: Transcript, kind: str, payload: dict):
     assert missing.returncode != 0
     assert fx.record_path().read_bytes() == before
     log.now = time.time() - 1
+    show_rendered_round(fx.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user("Approve")
     result = fx.run("record", cm.AUTHORITY_BRIDGE_ACTION, "--minor", "v4.15", "--session", CODEX_SESSION, "--authority", str(path))
     assert result.returncode == 0, result.stdout + result.stderr
@@ -325,6 +328,7 @@ def test_unconsumed_bridge_page_cannot_follow_native_record_changes(bridge_case)
     assert admitted.returncode == 0, admitted.stdout + admitted.stderr
     before = fx.record_path().read_bytes()
     log.now = time.time() - 1
+    show_rendered_round(fx.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user("Approve")
     stale = fx.run("record", cm.AUTHORITY_BRIDGE_ACTION, "--minor", "v4.15", "--session", CODEX_SESSION, "--authority", str(path))
     assert stale.returncode != 0 and "page-changed" in stale.stdout
@@ -344,6 +348,7 @@ def test_consumed_supplement_write_recovers_after_genuine_owner_resume(bridge_ca
     assert binding.observe_issued_request(fx.runs, fx.record_path().stem, ck._secret(create=False), record,
                                           json.loads(rendered.stdout)["chat_summary"])
     log.now = time.time() - 1
+    show_rendered_round(fx.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user("Approve")
     before = fx.record_path().read_bytes()
     driver = fx.tmp / "cut-after-bridge-capture.py"

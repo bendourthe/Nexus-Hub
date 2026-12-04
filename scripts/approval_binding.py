@@ -166,6 +166,9 @@ REASONS = (
     "recovery-context-changed",
     "recovery-claim-owner-unavailable",
     "approval-round-busy",
+    "short-reply-undisplayed",
+    "short-reply-summary-incomplete",
+    "declined",
 )
 
 
@@ -718,17 +721,32 @@ def consume(
         raise Refusal('code-used')
     matched = event['prompt'] if event is not None else None
     short = None
-    if matched is None and pending.get('allow_short_reply') and events:
+    if matched is None and events:
         candidate = events[-1]
-        question = candidate.get('question') or {}
         at = candidate.get('at')
-        if (question == {'key': key, 'nonce': pending['nonce']}
-                and isinstance(at, (int, float)) and at >= pending['rendered_at']
-                and candidate['prompt'] in SHORT_REPLIES):
-            if not event_available(runs, session, candidate):
-                raise Refusal('code-used')
-            event, short = candidate, SHORT_REPLIES[candidate['prompt']]
-            matched = candidate['prompt']
+        word = SHORT_REPLIES.get(candidate['prompt'])
+        declined = candidate['prompt'] in DECLINE_DIGESTS
+        if ((word or declined) and isinstance(at, (int, float)) and not isinstance(at, bool)
+                and at >= pending['rendered_at']):
+            if pending.get('summary_complete') is False:
+                raise Refusal('short-reply-summary-incomplete')
+            if pending.get('allow_short_reply') and 'chat_summary' in pending:
+                if not event_available(runs, session, candidate):
+                    raise Refusal('code-used')
+                if not _shown_round(runs, key, secret, pending, session, events, candidate):
+                    raise Refusal('short-reply-undisplayed')
+                if declined:
+                    decline_round(runs, key, secret, pending, session, candidate)
+                event, short = candidate, word
+                matched = candidate['prompt']
+            elif (pending.get('allow_short_reply') and word in LEGACY_SIGNED_REPLIES
+                    and candidate.get('question') == {'key': key, 'nonce': pending['nonce']}):
+                # A round sealed by an older helper has no summary to show. It keeps exactly the
+                # rule and the three words it was sealed under, and the next render replaces it.
+                if not event_available(runs, session, candidate):
+                    raise Refusal('code-used')
+                event, short = candidate, word
+                matched = candidate['prompt']
     if matched is None:
         if superseded & set(digests):
             raise Refusal("code-superseded")
@@ -769,7 +787,86 @@ def consume(
 
 # --------------------------------------------------------------------------- host context and continuation
 
-SHORT_REPLIES = {digest(word): word for word in ('Approve', 'Yes', 'Continue')}
+# The owner's word sets (decision of 2026-12-02), exact and case-sensitive. A word counts only
+# as the user's first message after the exact round was shown (`_shown_round`). No other
+# copy of these words exists: every reader uses these constants or `signed_reply_texts`.
+APPROVE_REPLIES = ('Approve', 'approve', 'Approved', 'approved', 'Continue', 'continue', 'Yes',
+                   'Go ahead', 'go ahead', 'Go', 'go', 'Agreed', 'agreed')
+# A decline is never an accepted text: it travels only through `decline_round`, which raises.
+DECLINE_REPLIES = ('Decline', 'decline', 'No', 'no')
+# Frozen: the words history signed before the sets above existed. Never extend it.
+LEGACY_SIGNED_REPLIES = ('Approve', 'Yes', 'Continue')
+SHORT_REPLIES = {digest(word): word for word in APPROVE_REPLIES}
+DECLINE_DIGESTS = {digest(word): word for word in DECLINE_REPLIES}
+
+
+def signed_reply_texts() -> frozenset[str]:
+    """Every one-word text a signed history entry may carry; a decline word is never one."""
+    return frozenset(APPROVE_REPLIES) | frozenset(LEGACY_SIGNED_REPLIES)
+
+
+def _display_marker(runs: Path, key: str, secret: bytes, pending: dict, session: str) -> dict | None:
+    """The sealed turn-end evidence that exactly this round's summary was shown, or None.
+
+    None when the round has no summary, when another round or a later render is active in
+    the session, or when the display was observed before the round's latest activation.
+    """
+    try:
+        marker = _question_marker(runs, secret, session)
+    except (Refusal, OSError, ValueError, TypeError):
+        return None
+    shown, summary = marker.get('shown'), pending.get('chat_summary')
+    if (not isinstance(summary, str) or pending.get('summary_complete') is not True
+            or marker.get('key') != key or marker.get('nonce') != pending['nonce']
+            or not isinstance(shown, dict) or set(shown) != _SHOWN_FIELDS
+            or shown['key'] != key or shown['nonce'] != pending['nonce']
+            or shown['summary_sha256'] != digest(summary)
+            or type(shown['at']) not in (int, float) or type(marker.get('last_activation_at')) not in (int, float)
+            or not pending['rendered_at'] <= marker['last_activation_at'] <= shown['at']):
+        return None
+    return shown
+
+
+def _shown_round(runs: Path, key: str, secret: bytes, pending: dict, session: str,
+                 events: list[dict], candidate: dict) -> bool:
+    """True when `candidate` is the user's first captured prompt after this round was shown.
+
+    The capture hook stamped the prompt with the session's active round; the turn-end
+    observer recorded that the delivered message opened with this round's summary; nothing
+    was rendered or activated in the session since; and no other prompt came in between.
+    Any other prompt therefore closes the window, and the round must be shown again.
+    """
+    shown = _display_marker(runs, key, secret, pending, session)
+    if shown is None or candidate.get('question') != {'key': key, 'nonce': pending['nonce']}:
+        return False
+    later = [row for row in events if type(row.get('at')) in (int, float) and row['at'] >= shown['at']]
+    return len(later) == 1 and later[0] == candidate
+
+
+def decline_round(runs: Path, key: str, secret: bytes, pending: dict, session: str, event: dict) -> None:
+    """Close a round the user declined. Always raises: `Refusal('declined')` on success.
+
+    It checks what an approval checks (the sealed current round, its bound session, an
+    unused reply, the shown round), then claims the reply and removes the round so neither
+    can be used again. It writes nothing to a run record, closes no blocker, and returns
+    nothing, so no caller can go on to write an approval after a decline.
+    """
+    current = _read_pending(pending_path(runs, key), secret)
+    bound = current.get('session')
+    if current['nonce'] != pending['nonce'] or not bound or bound != session:
+        raise Refusal('session-mismatch')
+    if event.get('prompt') not in DECLINE_DIGESTS or not current.get('allow_short_reply'):
+        raise Refusal('approval-not-captured')
+    if not event_available(runs, session, event):
+        raise Refusal('code-used')
+    if not _shown_round(runs, key, secret, current, session, capture_events(runs, session), event):
+        raise Refusal('short-reply-undisplayed')
+    _claim_event(runs, session, event)
+    pending_path(runs, key).unlink()
+    raise Refusal('declined')
+
+
+_SHOWN_FIELDS = {'key', 'nonce', 'at', 'summary_sha256', 'message_sha256'}
 
 _CAPTURE_FIELDS = {'origin', 'session_id', 'permission_mode', 'prompt_sha256', 'event_id', 'at'}
 _TRANSCRIPT_FIELDS = _CAPTURE_FIELDS | {'transcript_path', 'transcript_proof'}
@@ -912,7 +1009,7 @@ def _read_transcript(path: Path, session: str, allowed_cwds: set[str], *,
                 if _human_user_event(row, payload):
                     message = payload['message']
                     text_bytes = message.encode('utf-8')
-                    ordinary = (message not in ('Approve', 'Yes', 'Continue')
+                    ordinary = (message not in APPROVE_REPLIES and message not in DECLINE_REPLIES
                                 and not re.fullmatch(r'.*\(approval [A-Z2-7]{8}\)', message))
                     event = {'at': at, 'offset': offset, 'sha256': hashlib.sha256(line).hexdigest(),
                              'prompt_sha256': digest(message), 'text_utf8_length': len(text_bytes),
@@ -1025,7 +1122,9 @@ def _transcript_round_reusable(runs: Path, key: str, secret: bytes, pending: dic
             return False
         event = scanned['post_boundary_event']
         return (any(_event_matches(event, message) for message in pending.get('approve_lines') or [])
-                or (pending.get('allow_short_reply') and any(_event_matches(event, message) for message in SHORT_REPLIES.values())
+                or (pending.get('allow_short_reply')
+                    and any(_event_matches(event, message) for message in
+                            ((*APPROVE_REPLIES, *DECLINE_REPLIES) if 'chat_summary' in pending else LEGACY_SIGNED_REPLIES))
                     and type(question.get('activated_at')) in (int, float)
                     and event['at'] >= question['activated_at']))
     except Refusal:
@@ -1119,10 +1218,16 @@ def _consume_transcript(runs: Path, key: str, secret: bytes, pending: dict, sess
             raise Refusal('approval-not-captured')
         if not event['context'] or not event['context']['valid'] or event['context']['permission_mode'] != 'bypassPermissions':
             raise Refusal('approval-not-captured')
-        permitted_messages = [*(pending.get('approve_lines') or []), *('Approve', 'Yes', 'Continue')]
+        summarized = 'chat_summary' in pending
+        words = (*APPROVE_REPLIES, *DECLINE_REPLIES) if summarized else LEGACY_SIGNED_REPLIES
+        permitted_messages = [*(pending.get('approve_lines') or []), *words]
         message = next((text for text in permitted_messages if _event_matches(event, text)), None)
         exact = message in (pending.get('approve_lines') or [])
-        short = pending.get('allow_short_reply') and message in ('Approve', 'Yes', 'Continue')
+        declined = not exact and summarized and message in DECLINE_REPLIES
+        word = not exact and message in words
+        if word and pending.get('summary_complete') is False:
+            raise Refusal('short-reply-summary-incomplete')
+        short = pending.get('allow_short_reply') and word
         if short:
             question = json.loads(question_path(runs, session).read_text(encoding='utf-8'))
             if (question.get('key') != key or question.get('nonce') != pending['nonce']
@@ -1131,6 +1236,11 @@ def _consume_transcript(runs: Path, key: str, secret: bytes, pending: dict, sess
                     or event['at'] < question['activated_at']
                     or not hmac.compare_digest(str(question.get('mac', '')), _seal(secret, question))):
                 raise Refusal('approval-not-captured')
+            # The single user event after the render boundary must also follow the display.
+            # A round sealed by an older helper has no summary and keeps its earlier rule.
+            shown = _display_marker(runs, key, secret, pending, session) if summarized else None
+            if summarized and (shown is None or event['at'] < shown['at']):
+                raise Refusal('short-reply-undisplayed')
         if not (exact or short) or (pasted_line is not None and pasted_line != message):
             raise Refusal('approval-not-captured')
         proof = {'source': source, 'event_offset': event['offset'], 'event_sha256': event['sha256'],
@@ -1151,6 +1261,11 @@ def _consume_transcript(runs: Path, key: str, secret: bytes, pending: dict, sess
         # The exclusive receipt is the cross-record consumption claim. A concurrent
         # consumer can never turn this same source event into a second decision.
         _check_transcript_deadline()
+        if declined:
+            # Same one-use claim as an approval; nothing is retained for a record to read.
+            _claim_transcript(runs, context, secret)
+            pending_path(runs, key).unlink()
+            raise Refusal('declined')
         pending['capture'] = context
         pending['pasted'] = message
         _retain_used_round(runs, key, secret, pending)
@@ -1251,7 +1366,8 @@ def activate_question(runs: Path, key: str, secret: bytes, pending: dict) -> Non
     if (not pending.get('allow_short_reply') and pending.get('action') != 'resume') or not pending.get('session'):
         return
     with _question_mutation(runs, str(pending['session'])):
-        active = {'key': key, 'nonce': pending['nonce'], 'session': pending['session']}
+        active = {'key': key, 'nonce': pending['nonce'], 'session': pending['session'],
+                  'last_activation_at': _clock()}
         if pending.get('transcript_source') is not None:
             active['activated_at'] = _clock()
             try:
@@ -1311,6 +1427,35 @@ def summary_first(message: object, summary: object) -> bool:
         return False
     text, block = normalize(message), normalize(summary)
     return text.startswith(block) and text.count(block) == 1
+
+
+def observe_shown_round(runs: Path, secret: bytes, session: str, message: object) -> bool:
+    """Record that a delivered turn-end message opened with the active round's summary block.
+
+    This is display evidence only: it grants nothing and consumes nothing. It is the one
+    thing that opens the window in which the user's next prompt may answer the round with
+    a single word. The message must come from the host's turn-end hook input, never from
+    a file or an agent-supplied argument.
+    """
+    if runner_launched() or not isinstance(session, str) or not session or not isinstance(message, str):
+        return False
+    with _question_mutation(runs, session):
+        marker = _question_marker(runs, secret, session)
+        key, nonce = marker.get('key'), marker.get('nonce')
+        if not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', key) or not isinstance(nonce, str):
+            return False
+        path = pending_path(runs, key)
+        if not path.is_file() or path.is_symlink():
+            return False
+        pending = _read_pending(path, secret)
+        if (pending.get('session') != session or pending['nonce'] != nonce or not pending.get('allow_short_reply')
+                or pending.get('summary_complete') is not True
+                or not summary_first(message, pending.get('chat_summary'))):
+            return False
+        marker['shown'] = {'key': key, 'nonce': nonce, 'at': _clock(),
+                           'summary_sha256': digest(pending['chat_summary']), 'message_sha256': digest(message)}
+        _write_question_marker(runs, secret, session, marker)
+        return True
 
 
 def observe_issued_request(runs: Path, key: str, secret: bytes, record: dict, message: object,
@@ -1381,6 +1526,22 @@ CLICK_RECEIPTS: dict[str, tuple[str, str]] = {}
 def click_receipt(platform: object) -> tuple[str, str] | None:
     """The reviewed click receipt for a platform; an unknown platform has none."""
     return CLICK_RECEIPTS.get(platform) if isinstance(platform, str) else None
+
+
+_ANSWER_FIELDS = ('answers', 'answer', 'response', 'selected', 'selection')
+
+
+def _prefilled(value: object) -> bool:
+    """True when a question tool input already carries an answer field."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if len(value) <= 1_048_576 else None
+        except ValueError:
+            return True
+    if not isinstance(value, dict):
+        return True
+    questions = value.get('questions') if isinstance(value.get('questions'), list) else []
+    return any(name in row for row in (value, *(q for q in questions if isinstance(q, dict))) for name in _ANSWER_FIELDS)
 
 
 def _question_payload(payload: dict) -> tuple[str, str, list[dict]] | None:
@@ -1473,6 +1634,8 @@ def observe_question_attempt(runs: Path, key: str, secret: bytes, record: dict, 
     if not pending_matches_owner(pending, record, payload['session_id']):
         return False
     tool, call, questions = parsed
+    if _prefilled(payload.get('tool_input')):
+        return False  # The model supplied an answer with the question: nothing was asked.
     with _question_mutation(runs, pending['session']):
         marker = _question_marker(runs, secret, pending['session'])
         if marker.get('issued_rounds'):
@@ -1668,8 +1831,14 @@ def pending_native_reply(runs: Path, key: str, pending: dict) -> dict | None:
         return None
     for event in reversed(events):
         exact = event['prompt'] in pending['paste_digests']
-        short = (pending.get('allow_short_reply') and event['prompt'] in SHORT_REPLIES
-                 and event.get('question') == {'key': key, 'nonce': pending['nonce']})
+        if 'chat_summary' in pending:
+            secret = run_secret(runs, create=False)
+            short = bool(pending.get('allow_short_reply') and secret and event['prompt'] in SHORT_REPLIES
+                         and _shown_round(runs, key, secret, pending, pending['session'], events, event))
+        else:
+            short = bool(pending.get('allow_short_reply')
+                         and SHORT_REPLIES.get(event['prompt']) in LEGACY_SIGNED_REPLIES
+                         and event.get('question') == {'key': key, 'nonce': pending['nonce']})
         if (type(event.get('at')) in (int, float) and event['at'] >= pending['rendered_at']
                 and (exact or short) and event_available(runs, pending['session'], event)):
             return host_capture_context(event, pending['session'])
@@ -1915,7 +2084,7 @@ def recover_consumed_round(runs: Path, key: str, secret: bytes | None, *, action
         if not claimed_resume_context_valid(runs, pending, allowed_cwds or set()):
             raise Refusal('recovery-context-changed')
     wanted = set(pending.get('paste_digests', []))
-    if pending.get('allow_short_reply') and pending.get('pasted') in ('Approve', 'Yes', 'Continue'):
+    if pending.get('allow_short_reply') and pending.get('pasted') in signed_reply_texts():
         wanted.add(digest(pending['pasted']))
     if context.get('prompt_sha256') not in wanted:
         raise Refusal('approval-not-captured')
