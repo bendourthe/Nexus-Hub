@@ -2,8 +2,8 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bundledQualifiedBuilds, listedFileMismatch, qualifiedEntries, qualifiedRecipes, type QualifiedBuild } from "../src/vendorQualification";
-import { installProviderRecovery, installVendorUi, restoreVendorChanges, restoreVendorUi } from "../src/vendorUiInstall";
+import { bundledQualifiedBuilds, listedFileMismatch, listedMatch, qualifiedEntries, qualifiedRecipes, recipeQualifiedForFile, type QualifiedBuild } from "../src/vendorQualification";
+import { installPortableEffort, installProviderRecovery, installVendorUi, restoreVendorChanges, restoreVendorUi } from "../src/vendorUiInstall";
 import { UI_RECIPES, uiHash } from "../src/vendorUiPatch";
 import { listReceipts } from "../src/vendorReceipts";
 
@@ -81,6 +81,47 @@ describe("a listed build whose files do not match the listed hashes", () => {
     // An edit by someone else on top of it is a mismatch again.
     await fs.appendFile(path.join(root, "out", "extension.js"), "/* edited */");
     await expect(installProviderRecovery("codex", root, storage, { qualified })).rejects.toThrow("does not match the listed build");
+  });
+});
+
+describe("review fix P2-f: only the entry whose hashes match decides the recipes", () => {
+  const other = uiHash("the same version as another registry ships it");
+
+  it("returns the recipes of the matching entries and none of an entry listed for other bytes", async () => {
+    const hashes: Record<string, string> = { "a.js": "1".repeat(64) };
+    const original = async (relative: string) => hashes[relative];
+    const builds = [listed(hashes, ["native-recovery-anchor"]), listed({ "a.js": "9".repeat(64) }, ["native-recovery-anchor", "codex-tab-menu", "native-effort-anchor"], "linux-x64")];
+    expect(qualifiedRecipes("codex", VERSION, builds)).toEqual(["native-recovery-anchor", "codex-tab-menu", "native-effort-anchor"]);
+    expect(await listedMatch("codex", VERSION, original, builds)).toEqual({ recipes: ["native-recovery-anchor"] });
+    // Two matching entries (the same bytes on two targets) add up; a version with no matching entry allows nothing.
+    expect((await listedMatch("codex", VERSION, original, [...builds, listed(hashes, ["codex-tab-menu"], "darwin-arm64")])).recipes).toEqual(["native-recovery-anchor", "codex-tab-menu"]);
+    expect(await listedMatch("codex", VERSION, original, [builds[1]!])).toEqual({ recipes: [], mismatch: "a.js" });
+    expect(await listedMatch("codex", VERSION, original, [])).toEqual({ recipes: [] });
+  });
+
+  it("writes nothing for a recipe that is listed only for other bytes under the same version", async () => {
+    const qualified = [listed({ "out/extension.js": uiHash(CODEX_EXT) }, ["native-recovery-anchor"]), listed({ "out/extension.js": other }, ["codex-tab-menu", "native-effort-anchor"], "linux-x64")];
+    expect(await installVendorUi("codex", root, storage, { qualified })).toMatchObject({ changed: false, pending: true });
+    expect(await installPortableEffort("codex", root, storage, { qualified })).toBe(false);
+    expect(await fs.readFile(path.join(root, "package.json"), "utf8")).toBe(manifest());
+    expect(await listReceipts(storage)).toEqual([]);
+    // The recipe of the matching entry still runs.
+    expect(await installProviderRecovery("codex", root, storage, { qualified })).toBe(true);
+    expect((await listReceipts(storage)).map((item) => item.receipt?.recipe)).toEqual(["native-recovery-anchor"]);
+  });
+
+  it("restores a change whose recipe stays listed only for other bytes", async () => {
+    const mine = { "out/extension.js": uiHash(CODEX_EXT) };
+    await installProviderRecovery("codex", root, storage, { qualified: [listed(mine)] });
+    // The next release keeps the recipe for this version, but only on the other registry's bytes.
+    const next = [listed(mine, []), listed({ "out/extension.js": other }, ["native-recovery-anchor"], "linux-x64")];
+    expect(recipeQualifiedForFile("codex", VERSION, "native-recovery-anchor", "out/extension.js", mine["out/extension.js"]!, next)).toBe(false);
+    expect(recipeQualifiedForFile("codex", VERSION, "native-recovery-anchor", "out/extension.js", mine["out/extension.js"]!, [listed(mine)])).toBe(true);
+    // A file the entry does not name (the manifest of the menu edit) is judged by the recipe alone.
+    expect(recipeQualifiedForFile("codex", VERSION, "codex-tab-menu", "package.json", "5".repeat(64), [listed(mine, ["codex-tab-menu"])])).toBe(true);
+    const result = await restoreVendorChanges(storage, { extensionsRoots: [extensions] }, "unqualified", { qualified: next, adopt: false });
+    expect(result.report.restored.map((entry) => entry.relative)).toEqual(["out/extension.js"]);
+    expect(await fs.readFile(path.join(root, "out", "extension.js"), "utf8")).toBe(CODEX_EXT);
   });
 });
 

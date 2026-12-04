@@ -369,10 +369,12 @@ export function resolveVendorBinary(provider: Provider, vendor: VendorLocation, 
 }
 
 /**
- * True when the Nexus-Hub extension that configured this wrapper is no longer installed in its editor. Only the
- * editor API can reset the launch setting that starts the wrapper, so an uninstall leaves it in place; from then on
- * the wrapper changes nothing. The extension records its folder and launchers in `native-ui/wrapper-settings.json`.
- * A wrapper that finds no record of itself keeps working as before.
+ * True when the Nexus-Hub extension that configured this wrapper is no longer installed in its editor, or the user
+ * turned vendor changes off there ("Nexus-Hub: Undo vendor changes"). Only the editor API can reset the launch
+ * setting that starts the wrapper, so an uninstall leaves it in place, and an undo can fail to reset it or reset it
+ * in one editor profile only; from then on the wrapper changes nothing. The extension records its folder, its
+ * launchers and the off state in `native-ui/wrapper-settings.json`. A wrapper that finds no record of itself keeps
+ * working as before.
  */
 export function extensionGone(configFile: string, hub: string): boolean {
   try {
@@ -383,7 +385,7 @@ export function extensionGone(configFile: string, hub: string): boolean {
     for (const [root, editor] of Object.entries(state.editors)) {
       if (!object(editor) || !object(editor.settings)) { continue; }
       if (!Object.values(editor.settings).some((setting) => object(setting) && typeof setting.launcher === "string" && fold(path.dirname(setting.launcher)) === directory)) { continue; }
-      if (editor.removed === true) { return true; }
+      if (editor.removed === true || (typeof editor.vendorChangesOff === "string" && editor.vendorChangesOff !== "")) { return true; }
       let obsolete: Packet = {};
       try { const parsed: unknown = JSON.parse(fs.readFileSync(path.join(root, ".obsolete"), "utf8")); if (object(parsed)) { obsolete = parsed; } } catch { /* No extension is marked for removal. */ }
       if (typeof editor.extensionPath === "string" && fs.existsSync(editor.extensionPath) && !(fold(path.dirname(editor.extensionPath)) === fold(root) && obsolete[path.basename(editor.extensionPath)])) { return false; }

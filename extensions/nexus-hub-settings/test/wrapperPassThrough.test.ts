@@ -60,6 +60,13 @@ describe("whether the extension that configured the wrapper is still installed",
     expect(extensionGone(config, hub)).toBe(true);
     fs.rmSync(folder, { recursive: true }); fs.rmSync(path.join(extensions, ".obsolete"));
     expect(extensionGone(config, hub)).toBe(true);
+    // Deep-pass fix: after "Undo vendor changes" the wrapper changes nothing, even where the launch setting could not be reset.
+    const kept = installed("nexus-hub.nexus-hub-settings-0.9.2");
+    writeState({ extensionPath: kept, vendorChangesOff: "2026-12-03T10:00:00.000Z", settings: settings() });
+    expect(extensionGone(config, hub)).toBe(true);
+    writeState({ extensionPath: kept, vendorChangesOff: "", settings: settings() });
+    expect(extensionGone(config, hub)).toBe(false);
+    fs.rmSync(kept, { recursive: true });
     // A development copy outside the extensions folder is present for as long as it exists.
     const development = path.join(scratch, "checkout"); fs.mkdirSync(development);
     writeState({ extensionPath: development, settings: settings() });
@@ -102,6 +109,15 @@ describe("the wrapper process with no extension installed", () => {
     expect(result.argv).toEqual(args);
     expect(result.stdout.equals(TRAFFIC)).toBe(true);
     expect(fs.readdirSync(hub).filter((name) => name.startsWith("live-effort-settings-"))).toEqual([]);
+  }, 30000);
+
+  it("passes traffic through unchanged while vendor changes are turned off", async () => {
+    writeState({ extensionPath: installed(), vendorChangesOff: "2026-12-03T10:00:00.000Z", settings: settings() });
+    const args = ["--output-format", "stream-json"];
+    const result = await run("claude", args, TRAFFIC);
+    expect(result.argv).toEqual(args);
+    expect(result.stdout.equals(TRAFFIC)).toBe(true);
+    expect(fs.existsSync(path.join(hub, "live-effort", "sessions"))).toBe(false);
   }, 30000);
 
   it("still applies the shared preference while the extension is installed", async () => {

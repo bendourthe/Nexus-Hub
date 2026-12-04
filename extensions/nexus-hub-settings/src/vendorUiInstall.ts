@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { CODEX_MENU_RECIPE_ID, EXACT_RECIPE_IDS, codexTabManifest, patchedUiSource, recipeForVersion, uiHash, type UiRecipe, type UiVendor } from "./vendorUiPatch";
-import { listedFileMismatch, qualifiedRecipes, type QualifiedBuild } from "./vendorQualification";
+import { listedMatch, qualifiedRecipes, recipeQualifiedForFile, type QualifiedBuild } from "./vendorQualification";
 import { cursorProductManifest } from "./cursorEffort";
 import { Script } from "node:vm";
 import { patchNativeRecovery, RECOVERY_KEY, RECOVERY_RECIPE_ID, type RecoveryProvider } from "./nativeRecovery";
@@ -56,11 +56,12 @@ function onQualifiedBuild<T>(version: string, work: () => T): T {
 const editorRoot = (root: string, hooks: AdapterHooks): string => hooks.extensionsRoot ?? path.dirname(root);
 /**
  * A version on the list is trusted only with the listed files. A build whose files differ is not changed and is
- * reported: it is another build under the same version, or someone edited it.
+ * reported: it is another build under the same version, or someone edited it. Returns the recipes of the entries
+ * this build matches; a recipe listed only for other bytes under the same version is not among them.
  */
-async function assertListedFiles(storage: string, vendor: UiVendor, version: string, root: string, hooks: AdapterHooks): Promise<void> {
+async function assertListedFiles(storage: string, vendor: UiVendor, version: string, root: string, hooks: AdapterHooks): Promise<readonly string[]> {
   const known = (await listReceipts(storage)).flatMap(item => item.receipt && samePath(item.receipt.root, root) ? [item.receipt] : []);
-  const mismatch = await listedFileMismatch(vendor, version, async (relative) => {
+  const { recipes, mismatch } = await listedMatch(vendor, version, async (relative) => {
     const text = await fs.readFile(path.join(root, relative), "utf8").catch(() => undefined);
     if (text === undefined) { return undefined; }
     const hash = uiHash(text);
@@ -69,6 +70,7 @@ async function assertListedFiles(storage: string, vendor: UiVendor, version: str
     return receipt?.original ?? hash;
   }, hooks.qualified);
   if (mismatch) { throw new Error(`${VENDOR_LABELS[vendor]} ${version} is on the qualified list, but ${mismatch} does not match the listed build, so nothing was changed. This build needs to be qualified again.`); }
+  return recipes;
 }
 /** Record the receipt, then write. A write that did not happen leaves no receipt behind. */
 async function writeWithReceipt(storage: string, receipt: Parameters<typeof recordReceipt>[1], file: string, before: string, after: string): Promise<VendorReceipt> {
@@ -86,7 +88,7 @@ export async function installProviderRecovery(vendor: RecoveryProvider, extensio
   const status = buildStatus(vendor, manifestText, hooks);
   // An unqualified build is never written.
   if (!status.recovery) { return false; }
-  await assertListedFiles(storage, vendor, status.version, root, hooks);
+  if (!(await assertListedFiles(storage, vendor, status.version, root, hooks)).includes(RECOVERY_RECIPE_ID)) { return false; }
   const relative = vendor === "codex" ? "out/extension.js" : "extension.js";
   const file = await target(root, relative);
   const before = await fs.readFile(file, "utf8");
@@ -111,7 +113,7 @@ export async function installPortableEffort(vendor: RecoveryProvider, extension:
   const status = buildStatus(vendor, manifestText, hooks);
   // An unqualified build is never written.
   if (!status.effort) { return false; }
-  await assertListedFiles(storage, vendor, status.version, root, hooks);
+  if (!(await assertListedFiles(storage, vendor, status.version, root, hooks)).includes(EFFORT_RECIPE_ID)) { return false; }
   const candidates = vendor === "claude" ? ["webview/index.js"] : (await fs.readdir(await target(root, "webview/assets"))).filter(name => /^(app-initial|use-model-settings)-.*\.js$/.test(name)).map(name => "webview/assets/" + name);
   const plans: {relative: string; file: string; before: string; after: string}[] = [];
   for (const relative of candidates) {
@@ -251,13 +253,15 @@ async function installVendorUiLocked(vendor: UiVendor, root: string, storage: st
   const manifestText = await fs.readFile(manifestPath, "utf8");
   const status = buildStatus(vendor, manifestText, hooks);
   const version = status.version;
-  const recipe: UiRecipe | undefined = status.exact ? recipeForVersion(vendor, version) : undefined;
+  // Nothing is qualified for this version: it stays untouched and the caller reports it as pending.
+  if (!status.exact && !status.menu) { return { changed: false, receipt: "", menuOnly: true, pending: true, version }; }
+  // Only the recipes of the list entries whose files are this build's files are allowed.
+  const allowed = await assertListedFiles(storage, vendor, version, root, hooks);
+  const recipe: UiRecipe | undefined = status.exact && allowed.includes(EXACT_RECIPE_IDS[vendor]) ? recipeForVersion(vendor, version) : undefined;
   const menuOnly = !recipe;
   // The Codex tab menu and Cursor's integrity entry are written only on a build the qualified list allows them on.
-  const extra = vendor === "codex" ? status.menu : vendor === "cursor" && !!recipe;
-  // Nothing is qualified for this build: it stays untouched and the caller reports it as pending.
+  const extra = vendor === "codex" ? status.menu && allowed.includes(CODEX_MENU_RECIPE_ID) : vendor === "cursor" && !!recipe;
   if (!recipe && !extra) { return { changed: false, receipt: "", menuOnly: true, pending: true, version }; }
-  await assertListedFiles(storage, vendor, version, root, hooks);
   // Each vendor version installs into its own directory, so a menu-only receipt never shares a directory with a pinned one.
   const directory = path.join(storage, vendor + "-" + uiHash(root).slice(0, 20));
   const backups = path.join(directory, "originals");
@@ -456,7 +460,7 @@ export async function restoreVendorChangesUnlocked(storage: string, scope: Edito
   const report = await restoreReceiptsUnlocked(storage, {
     extensionsRoots: scope.extensionsRoots,
     roots: scope.cursorRoot ? [scope.cursorRoot] : [],
-    only: mode === "all" ? undefined : receipt => !qualifiedRecipes(receipt.vendor, receipt.build, hooks.qualified).includes(receipt.recipe),
+    only: mode === "all" ? undefined : receipt => !recipeQualifiedForFile(receipt.vendor, receipt.build, receipt.recipe, receipt.relative, receipt.original, hooks.qualified),
   }, hooks);
   // The editor caches parsed manifests; a restored Codex manifest is read again only after its index is touched.
   for (const entry of report.restored) {

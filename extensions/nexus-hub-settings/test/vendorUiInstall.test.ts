@@ -68,9 +68,10 @@ describe("the bundled qualified list", () => {
 
   it("qualifies nothing for an empty entry and rejects a malformed list", () => {
     expect(qualifiedRecipes("codex", UNVERIFIED, [{ vendor: "codex", version: UNVERIFIED, files: {}, recipes: [] }])).toEqual([]);
-    const entry = (fields: Record<string, unknown>) => JSON.stringify({ schema: 1, builds: [{ vendor: "codex", version: "1", source: "marketplace", target: "win32-x64", files: {}, recipes: [], ...fields }] });
-    expect(parseQualifiedBuilds(entry({}))).toEqual([{ vendor: "codex", version: "1", source: "marketplace", target: "win32-x64", files: {}, recipes: [] }]);
-    for (const text of ["{}", entry({ vendor: "other" }), entry({ files: { a: "nothex" } }), entry({ recipes: "all" }), entry({ source: undefined }), entry({ target: "" }), entry({ version: 1 })]) {
+    const entry = (fields: Record<string, unknown>) => JSON.stringify({ schema: 1, builds: [{ vendor: "codex", version: "1", source: "marketplace", target: "win32-x64", files: { "a.js": "a".repeat(64) }, recipes: [], ...fields }] });
+    expect(parseQualifiedBuilds(entry({}))).toEqual([{ vendor: "codex", version: "1", source: "marketplace", target: "win32-x64", files: { "a.js": "a".repeat(64) }, recipes: [] }]);
+    // Review fix P2-f: an entry without file hashes would qualify every build of that version, so the shipped list may not hold one.
+    for (const text of ["{}", entry({ vendor: "other" }), entry({ files: {} }), entry({ files: [] }), entry({ files: { a: "nothex" } }), entry({ recipes: "all" }), entry({ source: undefined }), entry({ target: "" }), entry({ version: 1 })]) {
       expect(() => parseQualifiedBuilds(text)).toThrow("qualified build list is invalid");
     }
   });

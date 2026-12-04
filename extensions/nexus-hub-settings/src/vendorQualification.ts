@@ -33,7 +33,7 @@ export function parseQualifiedBuilds(text: string): QualifiedBuild[] {
     const files = entry?.files ?? {};
     const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
     if (!entry || !VENDORS.includes(entry.vendor as string) || !text(entry.version) || !text(entry.source) || !text(entry.target)
-      || typeof files !== "object" || Array.isArray(files) || Object.values(files).some((hash) => typeof hash !== "string" || !HASH.test(hash))
+      || typeof files !== "object" || Array.isArray(files) || Object.keys(files).length === 0 || Object.values(files).some((hash) => typeof hash !== "string" || !HASH.test(hash))
       || !Array.isArray(entry.recipes) || entry.recipes.some((recipe) => typeof recipe !== "string")) { throw new Error("The qualified build list is invalid."); }
     return { vendor: entry.vendor as QualifiedVendor, version: entry.version, source: entry.source, target: entry.target, files: { ...files }, recipes: [...entry.recipes] };
   });
@@ -58,13 +58,23 @@ export function qualifiedRecipes(vendor: QualifiedVendor, version: string, build
   return [...new Set(qualifiedEntries(vendor, version, builds).flatMap((build) => build.recipes))];
 }
 
+/** What the list allows on the build that is actually installed. */
+export interface ListedMatch {
+  /** Recipes of the entries whose file hashes all match this build. Empty when no entry matches. */
+  recipes: readonly string[];
+  /** The first file that matches no entry for this version; undefined when an entry matches or the version is not listed. */
+  mismatch?: string;
+}
 /**
- * A listed version is only qualified when its files are the listed ones. Returns the first file that matches no
- * entry for this version, or undefined when one entry matches completely. `originalHash` gives the hash of the
- * vendor's own bytes for a file: its current hash, or the recorded original when Nexus-Hub already changed it.
+ * A listed version is only qualified when its files are the listed ones, and only for the recipes of the entries
+ * that match: two registries can ship different code under one version, and what was qualified for one of them is
+ * not allowed on the other. `originalHash` gives the hash of the vendor's own bytes for a file: its current hash,
+ * or the recorded original when Nexus-Hub already changed it.
  */
-export async function listedFileMismatch(vendor: QualifiedVendor, version: string, originalHash: (relative: string) => Promise<string | undefined>, builds: readonly QualifiedBuild[] = bundledQualifiedBuilds()): Promise<string | undefined> {
+export async function listedMatch(vendor: QualifiedVendor, version: string, originalHash: (relative: string) => Promise<string | undefined>, builds: readonly QualifiedBuild[] = bundledQualifiedBuilds()): Promise<ListedMatch> {
   let first: string | undefined;
+  let matched = false;
+  const recipes = new Set<string>();
   const known = new Map<string, string | undefined>();
   for (const entry of qualifiedEntries(vendor, version, builds)) {
     let mismatch: string | undefined;
@@ -72,8 +82,20 @@ export async function listedFileMismatch(vendor: QualifiedVendor, version: strin
       if (!known.has(relative)) { known.set(relative, await originalHash(relative)); }
       if (known.get(relative) !== listed) { mismatch = relative; break; }
     }
-    if (!mismatch) { return undefined; }
-    first ??= mismatch;
+    if (mismatch) { first ??= mismatch; continue; }
+    matched = true;
+    for (const recipe of entry.recipes) { recipes.add(recipe); }
   }
-  return first;
+  return matched ? { recipes: [...recipes] } : { recipes: [], mismatch: first };
+}
+/** The first file that matches no entry for this version, or undefined when one entry matches completely. */
+export async function listedFileMismatch(vendor: QualifiedVendor, version: string, originalHash: (relative: string) => Promise<string | undefined>, builds: readonly QualifiedBuild[] = bundledQualifiedBuilds()): Promise<string | undefined> {
+  return (await listedMatch(vendor, version, originalHash, builds)).mismatch;
+}
+/**
+ * Whether a change already made may stay: some entry for the build lists the recipe, and that entry does not name
+ * other bytes for the changed file. `original` is the hash of the vendor's own bytes the receipt recorded.
+ */
+export function recipeQualifiedForFile(vendor: QualifiedVendor, version: string, recipe: string, relative: string, original: string, builds: readonly QualifiedBuild[] = bundledQualifiedBuilds()): boolean {
+  return qualifiedEntries(vendor, version, builds).some((entry) => entry.recipes.includes(recipe) && (entry.files[relative] ?? original) === original);
 }

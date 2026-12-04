@@ -124,7 +124,7 @@ export async function refreshCodexTab(): Promise<void> {
     const api = await providerApi("codex");
     if (typeof api.nexusRefreshTab === "function") { await api.nexusRefreshTab(); return; }
     const build = vendorBuild("codex");
-    const pending = `Single-tab Refresh is pending for Codex ${build}: Nexus-Hub has no qualified adapter for this build and changed no Codex file.`;
+    const pending = `Single-tab Refresh is not active for Codex ${build} in this window: the build is pending qualification, vendor changes are turned off, or the window has not been reloaded since Nexus-Hub set it up.`;
     if (!(await vscode.commands.getCommands(true)).includes(RELOAD_WEBVIEWS_COMMAND)) {
       await vscode.window.showWarningMessage(`Refresh is not available. ${pending} This editor does not provide "Developer: Reload Webviews" (${RELOAD_WEBVIEWS_COMMAND}; ${COMMAND_SINCE}). No editor was changed.`);
       return;
@@ -155,7 +155,7 @@ export async function restartProvider(provider: "claude" | "codex"): Promise<voi
       return;
     }
     const build = vendorBuild(provider);
-    const pending = `${name}-only Restart is pending for ${name} ${build}: Nexus-Hub has no qualified adapter for this build and changed no ${name} file.`;
+    const pending = `${name}-only Restart is not active for ${name} ${build} in this window: the build is pending qualification, vendor changes are turned off, or the window has not been reloaded since Nexus-Hub set it up.`;
     if (!(await vscode.commands.getCommands(true)).includes(RESTART_EXTENSION_HOST_COMMAND)) {
       await vscode.window.showWarningMessage(`Restart is not available. ${pending} This editor does not provide "Developer: Restart Extension Host" (${RESTART_EXTENSION_HOST_COMMAND}; ${COMMAND_SINCE}). Nothing was restarted.`);
       return;

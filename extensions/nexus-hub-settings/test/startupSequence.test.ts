@@ -12,7 +12,7 @@ import { Uri, stub, extensions as stubExtensions } from "./vscode-stub";
 // time. These tests therefore replace the list lookup: `ANCHORS` models a build qualified for the anchor recipes and
 // the Codex tab menu, and an empty list models a build nothing is qualified for.
 const qualified = vi.hoisted(() => ({ recipes: [] as string[] }));
-vi.mock("../src/vendorQualification", async (original) => ({ ...(await original<typeof import("../src/vendorQualification")>()), qualifiedRecipes: () => qualified.recipes }));
+vi.mock("../src/vendorQualification", async (original) => ({ ...(await original<typeof import("../src/vendorQualification")>()), qualifiedRecipes: () => qualified.recipes, listedMatch: async () => ({ recipes: qualified.recipes }), recipeQualifiedForFile: (_vendor: string, _version: string, recipe: string) => qualified.recipes.includes(recipe) }));
 const ANCHORS = ["codex-tab-menu", "native-recovery-anchor", "native-effort-anchor"];
 // Each test starts real installers (file writes and a syntax check in a child process) several times; a loaded runner needs more than the default.
 vi.setConfig({ testTimeout: 20_000 });

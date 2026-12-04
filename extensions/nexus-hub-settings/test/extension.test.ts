@@ -309,14 +309,14 @@ it("refreshes only the focused Codex tab and explains every unavailable state", 
   (stub.vendorExtensions.get("openai.chatgpt") as { packageJSON?: unknown }).packageJSON = { version: "26.1201.5" };
   focus(codexTab()); await refreshCodexTab();
   expect(activateCodex).toHaveBeenCalled();
-  expect(stub.warnings.at(-1)).toMatchObject({ buttons: [], message: 'Refresh is not available. Single-tab Refresh is pending for Codex 26.1201.5: Nexus-Hub has no qualified adapter for this build and changed no Codex file. This editor does not provide "Developer: Reload Webviews" (workbench.action.webview.reloadWebviewAction; VS Code 1.85 and later provide it). No editor was changed.' });
+  expect(stub.warnings.at(-1)).toMatchObject({ buttons: [], message: 'Refresh is not available. Single-tab Refresh is not active for Codex 26.1201.5 in this window: the build is pending qualification, vendor changes are turned off, or the window has not been reloaded since Nexus-Hub set it up. This editor does not provide "Developer: Reload Webviews" (workbench.action.webview.reloadWebviewAction; VS Code 1.85 and later provide it). No editor was changed.' });
   expect(stub.executed).not.toContain("workbench.action.reloadWindow");
   // With the public command, it is offered behind a confirmation that names its whole-window effect, and runs only when confirmed.
   const reloadWebviews = vi.fn(); stub.commands.set("workbench.action.webview.reloadWebviewAction", reloadWebviews);
   stub.warningAnswer = () => undefined; await refreshCodexTab();
   expect(stub.warnings.at(-1)).toMatchObject({ message: "Reload every webview in this window?", options: { modal: true }, buttons: ["Reload All Webviews"] });
   const detail = (stub.warnings.at(-1)!.options as { detail: string }).detail;
-  expect(detail).toContain("Single-tab Refresh is pending for Codex 26.1201.5");
+  expect(detail).toContain("Single-tab Refresh is not active for Codex 26.1201.5 in this window");
   expect(detail).toContain("It reloads every webview in this window, not only this Codex tab: other Codex tabs, Claude Code panels, previews and the Nexus Hub panel reload too");
   expect(reloadWebviews).not.toHaveBeenCalled();
   stub.warningAnswer = (buttons) => buttons[0]; await refreshCodexTab();
@@ -347,13 +347,13 @@ it.each([["claude", "anthropic.claude-code", "Claude Code"], ["codex", "openai.c
   stub.vendorExtensions.set(id, {extensionPath: "", isActive: true, exports: undefined, packageJSON: {version: "9.9.9"}} as never);
   // Without the public command the button states the reason and the pending build, and restarts nothing.
   await restartProvider(provider);
-  expect(stub.warnings.at(-1)).toMatchObject({ buttons: [], message: `Restart is not available. ${name}-only Restart is pending for ${name} 9.9.9: Nexus-Hub has no qualified adapter for this build and changed no ${name} file. This editor does not provide "Developer: Restart Extension Host" (workbench.action.restartExtensionHost; VS Code 1.85 and later provide it). Nothing was restarted.` });
+  expect(stub.warnings.at(-1)).toMatchObject({ buttons: [], message: `Restart is not available. ${name}-only Restart is not active for ${name} 9.9.9 in this window: the build is pending qualification, vendor changes are turned off, or the window has not been reloaded since Nexus-Hub set it up. This editor does not provide "Developer: Restart Extension Host" (workbench.action.restartExtensionHost; VS Code 1.85 and later provide it). Nothing was restarted.` });
   const restartHost = vi.fn(); stub.commands.set("workbench.action.restartExtensionHost", restartHost);
   stub.warningAnswer = () => undefined;
   await restartProvider(provider);
   expect(stub.warnings.at(-1)).toMatchObject({ message: "Restart every extension in this window?", options: { modal: true }, buttons: ["Restart All Extensions"] });
   const detail = (stub.warnings.at(-1)!.options as { detail: string }).detail;
-  expect(detail).toContain(`${name}-only Restart is pending for ${name} 9.9.9`);
+  expect(detail).toContain(`${name}-only Restart is not active for ${name} 9.9.9 in this window`);
   expect(detail).toContain(`It restarts every extension in this window, not only ${name}`);
   expect(detail).not.toContain("keep running");
   expect(restartHost).not.toHaveBeenCalled();
@@ -366,7 +366,7 @@ it.each([["claude", "anthropic.claude-code", "Claude Code"], ["codex", "openai.c
 it("names a build whose manifest states no version without inventing one", async () => {
   stub.vendorExtensions.set("openai.chatgpt", {extensionPath: "", isActive: true, exports: undefined});
   await restartProvider("codex");
-  expect(stub.warnings.at(-1)?.message).toContain("Codex-only Restart is pending for Codex this build");
+  expect(stub.warnings.at(-1)?.message).toContain("Codex-only Restart is not active for Codex this build in this window");
 });
 
 it("explains an unadapted vendor build that exports nothing instead of throwing a TypeError", async () => {
@@ -376,7 +376,7 @@ it("explains an unadapted vendor build that exports nothing instead of throwing 
   const restart = stub.warnings.at(-1)?.message ?? "";
   expect(restart).not.toContain("TypeError");
   // No adapter is loaded for this build: the state is named with its build instead of failing after a confirmation.
-  expect(restart).toContain("Codex-only Restart is pending for Codex 26.1111.21308");
+  expect(restart).toContain("Codex-only Restart is not active for Codex 26.1111.21308 in this window");
   expect(stub.warnings.at(-1)?.buttons).toEqual([]);
   expect(stub.executed).not.toContain("workbench.action.reloadWindow");
   expect(stub.executed).not.toContain("workbench.action.restartExtensionHost");
