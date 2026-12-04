@@ -1,5 +1,10 @@
 # Nexus-Hub Progress Dashboard
 
+## Communication Contract Enforcement
+
+- [x] Reproduce the malformed inline push decision and the missing owner-action and periodic progress output.
+- [ ] Qualify status routing, visible decisions and timed progress in live Claude Code, Codex, Cursor and Antigravity sessions. Record native display limits and the supported Nexus-Hub reporting surface for each host.
+
 ## Bounded Autonomy Comparison
 
 **Status, 2026-11-30:** The maintainer confirmed adoption target v4.22.17. The [comparison](releases/v4/v4.22/comparisons/v4.22.17-comparison-bounded-autonomy-and-ambitious-goals.md) recommends three skill-native teaching additions: optional ambition refinement, an acceptance contract that separates required and stretch outcomes, and current Swarm guidance through existing orchestration owners. Source screening found zero scanner findings; source instructions remain untrusted comparison data. Both queues and the target minor were assessed; existing plans were not edited. No implementation or release work was performed.

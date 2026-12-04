@@ -27,7 +27,7 @@ signed or amended in that have no worker, blocked lanes whose prerequisite has
 been released, and lanes blocked on a user action for over an hour. They are
 measured by ``lane_health.py`` from the record and its heartbeats, never typed in.
 
-Read-only: runs ``git`` read commands only and writes nothing but stdout.
+Observation reads Git and never writes run state. An explicit --output path publishes a Markdown report.
 """
 
 from __future__ import annotations
@@ -42,6 +42,8 @@ import re
 import statistics
 import subprocess
 import sys
+import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -392,7 +394,8 @@ def build(
         members = {v: p for v, p in members.items() if v.startswith(scope + ".")}
     if not members:
         raise ValueError(f"no plan found for {scope}")
-    rate = release_rate(repo, plan_files(root, "v*.md"))
+    all_plans = plan_files(root, "v*.md")
+    rate = release_rate(repo, all_plans)
     rows = [
         measure_row(repo, v, members[v], now, rate, overlay)
         for v in sorted(members, key=vkey)
@@ -484,6 +487,19 @@ def build(
     if observation.get("authority_bridge"):
         snapshot["authority_bridge"] = copy.deepcopy(observation["authority_bridge"])
     snapshot["continuation"] = _STATE.reconcile(observation, snapshot.get("previous_continuation"))
+    if snapshot["continuation"]["state"] == "verified_complete":
+        queued = None
+        for version in sorted(all_plans.keys() - repo.tag_names - members.keys(), key=vkey):
+            path = all_plans[version]
+            if not path.is_relative_to(root / "docs/releases"):
+                continue
+            plan = repo.plan_text(path, repo.base)
+            if re.search(r"^\*\*Status\*\*:\s*queued\b", plan, re.IGNORECASE | re.MULTILINE):
+                done, total = count_tasks(plan)
+                if done < total:
+                    queued = f"{version} - {plan_title(path)}"
+                    break
+        snapshot["next_queued_plan"] = queued
     return snapshot
 
 
@@ -566,7 +582,74 @@ def continuation_overlay(path: Path, repo: Path, scope: str, record_path: Path |
     return {"continuation": frame["observation"], "previous_continuation": frame["disposition"]}
 
 
-def main() -> int:
+def read_snapshot(args: argparse.Namespace) -> dict:
+    """Read a fresh observation without writing run state."""
+    overlay = (
+        json.loads(args.overlay.read_text(encoding="utf-8-sig"))
+        if args.overlay
+        else {}
+    )
+    now = datetime.now(timezone.utc)
+    record_path = None
+    if args.record or args.observer_session:
+        native_dir = str(native_scripts_dir())
+        if native_dir not in sys.path:
+            sys.path.insert(0, native_dir)
+    if args.record:
+        spec = importlib.util.spec_from_file_location("nexus_lane_health", Path(__file__).with_name("lane_health.py"))
+        lanes = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lanes)
+        record_path = lanes.resolve_record(args.record, args.runs_dir or lanes.default_runs_dir())
+    elif args.observer_session:
+        import check_plan_completion as ck
+        resolved = ck.precreate_owner_context(args.observer_session, allow_resume=True)
+        if resolved is None:
+            raise ValueError('no sealed native pre-create or resume context for this session')
+        record_path = resolved[1]
+    continuation_path = args.continuation or (record_path.with_name(record_path.stem + ".continuation.json") if record_path else None)
+    if continuation_path is not None and (args.continuation or continuation_path.is_file()):
+        observed = continuation_overlay(continuation_path, args.repo.resolve(), args.scope, record_path, args.observer_session)
+        if "continuation" in overlay or "previous_continuation" in overlay:
+            raise ValueError("overlay cannot replace the bound controller continuation")
+        overlay.update(observed)
+    idle = (
+        idle_lanes(args.record, args.runs_dir, args.repo.resolve(), now)
+        if args.record and re.fullmatch(r'v\d+\.\d+', args.scope)
+        else None
+    )
+    return build(
+        args.repo.resolve(),
+        args.scope,
+        overlay,
+        args.integration_branch,
+        now,
+        idle,
+        record_path,
+        args.observer_session,
+    )
+
+
+def publish_report(content: str, path: Path | None, previous: str | None, *, watch: bool) -> None:
+    """Publish a complete report and preserve any existing or externally edited file."""
+    if path is None:
+        print(content, end="\n" if watch else "", flush=True)
+    elif previous is None:
+        with path.open("x", encoding="utf-8", newline="\n") as output:
+            output.write(content)
+    else:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n",
+                                         dir=path.parent, delete=False) as output:
+            temporary = Path(output.name)
+            output.write(content)
+        try:
+            if path.is_symlink() or path.read_bytes() != previous.encode("utf-8"):
+                raise ValueError("progress output file was changed outside the watcher")
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--repo", type=Path, default=Path("."))
     parser.add_argument(
@@ -584,53 +667,38 @@ def main() -> int:
     parser.add_argument("--runs-dir", type=Path, help="default ~/.nexus-hub/runs")
     parser.add_argument("--continuation", type=Path, help="bound controller observation frame; read-only")
     parser.add_argument("--observer-session", "--session", dest="observer_session", help="internal host session for report visibility or sealed pre-create context; grants no authority")
-    args = parser.parse_args()
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--report", action="store_true", help="render a full Markdown status report")
+    output.add_argument("--watch", action="store_true", help="print updates while observing the run")
+    parser.add_argument("--output", type=Path, help="write the latest Markdown report to a new file")
+    args = parser.parse_args(argv)
+    if args.output and not (args.report or args.watch):
+        parser.error("--output requires --report or --watch")
     if args.runs_dir:
         os.environ['NEXUS_HUB_RUNS_DIR'] = str(args.runs_dir.resolve())
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     try:
-        overlay = (
-            json.loads(args.overlay.read_text(encoding="utf-8-sig"))
-            if args.overlay
-            else {}
-        )
-        now = datetime.now(timezone.utc)
-        record_path = None
-        if args.record or args.observer_session:
-            sys.path.insert(0, str(native_scripts_dir()))
-        if args.record:
-            spec = importlib.util.spec_from_file_location("nexus_lane_health", Path(__file__).with_name("lane_health.py"))
-            lanes = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(lanes)
-            record_path = lanes.resolve_record(args.record, args.runs_dir or lanes.default_runs_dir())
-        elif args.observer_session:
-            import check_plan_completion as ck
-            resolved = ck.precreate_owner_context(args.observer_session, allow_resume=True)
-            if resolved is None:
-                raise ValueError('no sealed native pre-create or resume context for this session')
-            record_path = resolved[1]
-        continuation_path = args.continuation or (record_path.with_name(record_path.stem + ".continuation.json") if record_path else None)
-        if continuation_path is not None and (args.continuation or continuation_path.is_file()):
-            observed = continuation_overlay(continuation_path, args.repo.resolve(), args.scope, record_path, args.observer_session)
-            if "continuation" in overlay or "previous_continuation" in overlay:
-                raise ValueError("overlay cannot replace the bound controller continuation")
-            overlay.update(observed)
-        idle = (
-            idle_lanes(args.record, args.runs_dir, args.repo.resolve(), now)
-            if args.record and re.fullmatch(r'v\d+\.\d+', args.scope)
-            else None
-        )
-        snapshot = build(
-            args.repo.resolve(),
-            args.scope,
-            overlay,
-            args.integration_branch,
-            now,
-            idle,
-            record_path,
-            args.observer_session,
-        )
+        if args.report or args.watch:
+            spec = importlib.util.spec_from_file_location("nexus_status_report", Path(__file__).with_name("status_report.py"))
+            status_report = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(status_report)
+
+            previous = None
+            displayed = None
+            while True:
+                snapshot = read_snapshot(args)
+                observation = status_report.select_report(snapshot, previous, "watch" if previous else "request")
+                if observation["report"]:
+                    publish_report(observation["report"], args.output, displayed, watch=args.watch)
+                    displayed = observation["report"]
+                    previous = observation["receipt"]
+                if not args.watch or status_report.continuation(snapshot)["state"] == "verified_complete":
+                    return 0
+                time.sleep(15)
+        snapshot = read_snapshot(args)
+    except KeyboardInterrupt:
+        return 130
     except (OSError, ValueError, TypeError, KeyError, SystemExit) as exc:
         print(f"status snapshot unavailable: {exc}", file=sys.stderr)
         return 2
