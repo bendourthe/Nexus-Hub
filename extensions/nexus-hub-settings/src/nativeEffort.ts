@@ -3,6 +3,8 @@ import { CLAUDE_UI_ADOPT } from "./vendorUiPatch";
 
 const LEVELS = ["low", "medium", "high", "xhigh", "max", "ultra"];
 export const EFFORT_MARKER = "nexusHub.nativeEffort.v1";
+/** Written only to a build whose qualified-list entry names this recipe. `patchNativeEffortView` itself also recognizes earlier field patches for the restore. */
+export const EFFORT_RECIPE_ID = "native-effort-anchor";
 interface ClaudeOwner {
   channels: Map<string, unknown>;
   shutDown?: boolean;

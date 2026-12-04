@@ -284,6 +284,13 @@ jobs:
           pip install -e "extensions/nexus-context-compressor/[dev]"
           pip install -e "extensions/nexus-memory/[dev]"
 
+      - name: Fetch historical approval helper fixtures
+        if: matrix.shard == 'validators'
+        run: |
+          git fetch --no-tags --depth=1 origin 73efff30b2ddec00c69b3d45abb3c1cd5d57ad63 1dc21b92db664347d18ff591e02e1e73c0d8c867
+          git cat-file -e 73efff30b2ddec00c69b3d45abb3c1cd5d57ad63:scripts/check_plan_completion.py
+          git cat-file -e 1dc21b92db664347d18ff591e02e1e73c0d8c867:scripts/check_plan_completion.py
+
       - name: Test profile groups
         # `tests` runs the WHOLE catalog/hooks/tests and tests/ trees rather
         # than enumerating directories. The enumeration was a standing

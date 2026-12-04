@@ -4,7 +4,7 @@
  * resets"). The dashboard still shows a Limit Resets row, matching the Codex
  * monitor, but it states that the count is not reported and links to the
  * claude.ai usage page; no code path reaches anything but the existing usage
- * read and token refresh.
+ * read.
  */
 import * as fs from "fs";
 import * as os from "os";
@@ -65,7 +65,7 @@ describe("no code path sends a request other than the usage read", () => {
     });
   }
 
-  it("statically: fetch only in the provider, and only the usage read, token refresh, and usage page URLs", () => {
+  it("statically: fetch only in the provider, and only the usage read and usage page URLs", () => {
     const urls = new Set<string>();
     const fetchSites: string[] = [];
     for (const file of sourceFiles(SRC)) {
@@ -82,7 +82,6 @@ describe("no code path sends a request other than the usage read", () => {
         "http://www.w3.org/2000/svg",
         "https://api.anthropic.com/api/oauth/usage",
         "https://claude.ai/settings/usage",
-        "https://console.anthropic.com/v1/oauth/token",
       ].sort(),
     );
   });

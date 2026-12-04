@@ -1,41 +1,129 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { codexTabManifest, patchedUiSource, recipeForVersion, UI_RECIPES, uiHash, type UiRecipe, type UiVendor } from "./vendorUiPatch";
+import { CODEX_MENU_RECIPE_ID, EXACT_RECIPE_IDS, codexTabManifest, patchedUiSource, recipeForVersion, uiHash, type UiRecipe, type UiVendor } from "./vendorUiPatch";
+import { listedMatch, qualifiedRecipes, recipeQualifiedForFile, type QualifiedBuild } from "./vendorQualification";
 import { cursorProductManifest } from "./cursorEffort";
 import { Script } from "node:vm";
-import { patchNativeRecovery, type RecoveryProvider } from "./nativeRecovery";
-import { patchNativeEffortView, EFFORT_MARKER } from "./nativeEffort";
+import { patchNativeRecovery, RECOVERY_KEY, RECOVERY_RECIPE_ID, type RecoveryProvider } from "./nativeRecovery";
+import { patchNativeEffortView, EFFORT_MARKER, EFFORT_RECIPE_ID } from "./nativeEffort";
 import { execFile } from "node:child_process";
+import { VENDOR_LABELS, describeRestore, discardUnusedReceipt, listReceipts, passLock, recordReceipt, restoreReceipts, restoreReceiptsUnlocked, samePath, withStorageLock, type RestoreHooks, type RestoreReport, type VendorReceipt } from "./vendorReceipts";
 
-/** Back up and register native lifecycle owners independently of the optional composer adapters. */
-export async function installProviderRecovery(vendor: RecoveryProvider, extension: string, storage: string): Promise<boolean> {
+/** Test seam and call options shared by every adapter operation. */
+export interface AdapterHooks {
+  /** Runs after validation and immediately before each write, so a test can model a concurrent update. */
+  beforeWrite?(file: string): Promise<void> | void;
+  /** Runs after each exact-adapter write, so a test can model a failure between two files of one build. */
+  afterWrite?(file: string): Promise<void> | void;
+  /** Replaces the bundled qualified list in tests. The product never passes it. */
+  qualified?: readonly QualifiedBuild[];
+  /** Extensions folder of the running editor, recorded in receipts. Defaults to the folder that holds the vendor extension. */
+  extensionsRoot?: string;
+}
+
+/** Which recipes the bundled qualified list allows on one installed build. A recipe that is not allowed is never written. */
+export interface VendorBuildStatus { version: string; exact: boolean; menu: boolean; recovery: boolean; effort: boolean }
+function manifestVersion(vendor: UiVendor, text: string): string {
+  const manifest = JSON.parse(text);
+  if (vendor === "cursor") {
+    if (manifest.name !== "Cursor" || typeof manifest.version !== "string") { throw new Error("The Cursor application identity is not recognized."); }
+    return manifest.version;
+  }
+  const identity = vendor === "claude" ? ["anthropic", "claude-code"] : ["openai", "chatgpt"];
+  if (typeof manifest.publisher !== "string" || manifest.publisher.toLowerCase() !== identity[0] || manifest.name !== identity[1] || typeof manifest.version !== "string") { throw new Error(`The ${vendor} extension identity is not recognized.`); }
+  return manifest.version;
+}
+function buildStatus(vendor: UiVendor, manifestText: string, hooks: AdapterHooks): VendorBuildStatus {
+  const version = manifestVersion(vendor, manifestText);
+  const recipes = qualifiedRecipes(vendor, version, hooks.qualified);
+  return {
+    version,
+    exact: recipes.includes(EXACT_RECIPE_IDS[vendor]) && !!recipeForVersion(vendor, version),
+    menu: vendor === "codex" && recipes.includes(CODEX_MENU_RECIPE_ID),
+    recovery: vendor !== "cursor" && recipes.includes(RECOVERY_RECIPE_ID),
+    effort: vendor !== "cursor" && recipes.includes(EFFORT_RECIPE_ID),
+  };
+}
+export async function vendorBuildStatus(vendor: UiVendor, extension: string, hooks: AdapterHooks = {}): Promise<VendorBuildStatus> {
+  return buildStatus(vendor, await fs.readFile(path.join(await fs.realpath(extension), "package.json"), "utf8"), hooks);
+}
+/** A qualified build whose anchor is missing or ambiguous is refused, and the message names the build that needs qualifying again. */
+function onQualifiedBuild<T>(version: string, work: () => T): T {
+  try { return work(); }
+  catch (error) { throw new Error(`${error instanceof Error ? error.message : "The vendor build does not match its recipe."} Build ${version} needs to be qualified again; nothing was changed.`); }
+}
+const editorRoot = (root: string, hooks: AdapterHooks): string => hooks.extensionsRoot ?? path.dirname(root);
+/**
+ * A version on the list is trusted only with the listed files. A build whose files differ is not changed and is
+ * reported: it is another build under the same version, or someone edited it. Returns the recipes of the entries
+ * this build matches; a recipe listed only for other bytes under the same version is not among them.
+ */
+async function assertListedFiles(storage: string, vendor: UiVendor, version: string, root: string, hooks: AdapterHooks): Promise<readonly string[]> {
+  const known = (await listReceipts(storage)).flatMap(item => item.receipt && samePath(item.receipt.root, root) ? [item.receipt] : []);
+  const { recipes, mismatch } = await listedMatch(vendor, version, async (relative) => {
+    const text = await fs.readFile(path.join(root, relative), "utf8").catch(() => undefined);
+    if (text === undefined) { return undefined; }
+    const hash = uiHash(text);
+    // A file Nexus-Hub already changed is judged by the original its receipt recorded.
+    const receipt = known.find(item => item.relative === relative && (item.written === hash || (item.earlier ?? []).includes(hash)));
+    return receipt?.original ?? hash;
+  }, hooks.qualified);
+  if (mismatch) { throw new Error(`${VENDOR_LABELS[vendor]} ${version} is on the qualified list, but ${mismatch} does not match the listed build, so nothing was changed. This build needs to be qualified again.`); }
+  return recipes;
+}
+/** Record the receipt, then write. A write that did not happen leaves no receipt behind. */
+async function writeWithReceipt(storage: string, receipt: Parameters<typeof recordReceipt>[1], file: string, before: string, after: string): Promise<VendorReceipt> {
+  const recorded = await recordReceipt(storage, receipt);
+  try { await replaceChecked(file, before, after); }
+  catch (error) { await discardUnusedReceipt(storage, recorded); throw error; }
+  return recorded;
+}
+
+/** Back up and register native lifecycle owners independently of the optional composer adapters, on a build qualified for this recipe. */
+export async function installProviderRecovery(vendor: RecoveryProvider, extension: string, storage: string, hooks: AdapterHooks = {}): Promise<boolean> {
   const root = await fs.realpath(extension);
-  const file = await target(root, vendor === "codex" ? "out/extension.js" : "extension.js");
+  const manifestPath = path.join(root, "package.json");
+  const manifestText = await fs.readFile(manifestPath, "utf8");
+  const status = buildStatus(vendor, manifestText, hooks);
+  // An unqualified build is never written.
+  if (!status.recovery) { return false; }
+  if (!(await assertListedFiles(storage, vendor, status.version, root, hooks)).includes(RECOVERY_RECIPE_ID)) { return false; }
+  const relative = vendor === "codex" ? "out/extension.js" : "extension.js";
+  const file = await target(root, relative);
   const before = await fs.readFile(file, "utf8");
-  const after = patchNativeRecovery(vendor, before);
+  const after = onQualifiedBuild(status.version, () => patchNativeRecovery(vendor, before));
   if (after === before) { return false; }
   new Script(after, { filename: file });
   const directory = path.join(storage, "recovery", vendor + "-" + uiHash(root).slice(0, 20));
   await fs.mkdir(directory, { recursive: true });
-  await immutable(path.join(directory, uiHash(before) + ".js"), before);
-  await replaceChecked(file, before, after);
+  const backup = path.join(directory, uiHash(before) + ".js");
+  await immutable(backup, before);
+  await hooks.beforeWrite?.(file);
+  await recheckIdentity(manifestPath, manifestText);
+  await writeWithReceipt(storage, { vendor, extensionsRoot: editorRoot(root, hooks), root, relative, original: uiHash(before), written: uiHash(after), backup, recipe: RECOVERY_RECIPE_ID, build: status.version, current: uiHash(before) }, file, before, after);
   return true;
 }
 
-/** Current native picker contracts are discovered independently of the vendor version. */
-export async function installPortableEffort(vendor: RecoveryProvider, extension: string, storage: string): Promise<boolean> {
+/** Current native picker contracts are discovered from the build's own code, on a build qualified for this recipe. */
+export async function installPortableEffort(vendor: RecoveryProvider, extension: string, storage: string, hooks: AdapterHooks = {}): Promise<boolean> {
   const root = await fs.realpath(extension);
+  const manifestPath = path.join(root, "package.json");
+  const manifestText = await fs.readFile(manifestPath, "utf8");
+  const status = buildStatus(vendor, manifestText, hooks);
+  // An unqualified build is never written.
+  if (!status.effort) { return false; }
+  if (!(await assertListedFiles(storage, vendor, status.version, root, hooks)).includes(EFFORT_RECIPE_ID)) { return false; }
   const candidates = vendor === "claude" ? ["webview/index.js"] : (await fs.readdir(await target(root, "webview/assets"))).filter(name => /^(app-initial|use-model-settings)-.*\.js$/.test(name)).map(name => "webview/assets/" + name);
-  const plans: {file: string; before: string; after: string}[] = [];
+  const plans: {relative: string; file: string; before: string; after: string}[] = [];
   for (const relative of candidates) {
     const file = await target(root, relative);
     const before = await fs.readFile(file, "utf8");
     if (vendor === "codex" && !before.includes("setModelAndReasoningEffortForNextTurn:") && !before.includes(EFFORT_MARKER)) { continue; }
-    try { plans.push({file, before, after: patchNativeEffortView(vendor, before)}); }
-    catch (error) { if (vendor === "claude") { throw error; } }
+    try { plans.push({relative, file, before, after: patchNativeEffortView(vendor, before)}); }
+    catch (error) { if (vendor === "claude") { onQualifiedBuild(status.version, () => { throw error; }); } }
   }
-  if (plans.length !== 1) { throw new Error("The native effort picker contract is unavailable or ambiguous; provider files were preserved."); }
+  if (plans.length !== 1) { throw new Error(`The native effort picker contract is unavailable or ambiguous; provider files were preserved. Build ${status.version} needs to be qualified again; nothing was changed.`); }
   const plan = plans[0]!;
   if (plan.before === plan.after) { return false; }
   const directory = path.join(storage, "effort", vendor + "-" + uiHash(root).slice(0, 20));
@@ -45,33 +133,23 @@ export async function installPortableEffort(vendor: RecoveryProvider, extension:
     await fs.writeFile(probe, plan.after, {flag: "wx"});
     await new Promise<void>((resolve, reject) => { execFile(process.execPath, ["--check", probe], {env: {...process.env, ELECTRON_RUN_AS_NODE: "1"}, windowsHide: true, shell: false, timeout: 15000, maxBuffer: 1024 * 1024}, error => error ? reject(new Error("Native effort syntax validation failed; provider files were preserved.")) : resolve()); });
   } finally { await fs.unlink(probe).catch(() => undefined); }
-  await immutable(path.join(directory, uiHash(plan.before) + ".js"), plan.before);
-  await replaceChecked(plan.file, plan.before, plan.after);
+  const backup = path.join(directory, uiHash(plan.before) + ".js");
+  await immutable(backup, plan.before);
+  await hooks.beforeWrite?.(plan.file);
+  await recheckIdentity(manifestPath, manifestText);
+  await writeWithReceipt(storage, { vendor, extensionsRoot: editorRoot(root, hooks), root, relative: plan.relative, original: uiHash(plan.before), written: uiHash(plan.after), backup, recipe: EFFORT_RECIPE_ID, build: status.version, current: uiHash(plan.before) }, plan.file, plan.before, plan.after);
   return true;
 }
 
 interface SavedFile { relative: string; original: string; written: string }
 interface Receipt { schema: 1; vendor: UiVendor; version: string; root: string; files: SavedFile[] }
 interface PlannedFile extends SavedFile { before: string; after: string; file: string; originalText: string }
-/** `menuOnly` means no composer adapter was installed; Codex can still receive its menu integration. */
-export interface UiInstallResult { changed: boolean; receipt: string; menuOnly: boolean }
-
 /**
- * Code adapters require the exact qualified build. The Codex tab menu edits only package.json and
- * `codexTabManifest` refuses a changed menu structure, so an unqualified Codex build still receives it.
+ * `menuOnly` means no composer adapter was installed. `pending` means the bundled qualified list allows nothing
+ * on this build, so no file was read for patching or written.
  */
-function validateManifest(vendor: UiVendor, text: string): { qualified: boolean; version: string; recipe?: UiRecipe } {
-  const manifest = JSON.parse(text);
-  if (vendor === "cursor") {
-    const recipe = manifest.name === "Cursor" && typeof manifest.version === "string" ? recipeForVersion("cursor", manifest.version) : undefined;
-    if (!recipe) { throw new Error("This Cursor version has not been qualified for live effort updates."); }
-    return { qualified: true, version: manifest.version, recipe };
-  }
-  const identity = vendor === "claude" ? ["anthropic", "claude-code"] : ["openai", "chatgpt"];
-  if (typeof manifest.publisher !== "string" || manifest.publisher.toLowerCase() !== identity[0] || manifest.name !== identity[1] || typeof manifest.version !== "string") { throw new Error(`The ${vendor} extension identity is not recognized.`); }
-  const recipe = recipeForVersion(vendor, manifest.version);
-  return recipe ? { qualified: true, version: manifest.version, recipe } : { qualified: false, version: manifest.version };
-}
+export interface UiInstallResult { changed: boolean; receipt: string; menuOnly: boolean; pending: boolean; version: string }
+
 async function target(root: string, relative: string): Promise<string> {
   const file = path.join(root, relative);
   if ((await fs.lstat(file)).isSymbolicLink() || await fs.realpath(file) !== file) { throw new Error("A native UI target is redirected and was preserved."); }
@@ -94,37 +172,13 @@ async function replaceChecked(file: string, before: string, after: string): Prom
   } finally { await fs.unlink(temporary).catch(() => undefined); }
 }
 
-/** Test seam: runs after validation and immediately before each write, so a test can model a concurrent update. */
-export interface AdapterHooks { beforeWrite?(file: string): Promise<void> | void }
-
-/**
- * One adapter operation at a time per receipt directory. A lock older than a minute is a crashed
- * operation and is removed; otherwise a waiting operation gives up without changing anything.
- */
-async function withAdapterLock<T>(directory: string, work: () => Promise<T>, waitMs = 10_000): Promise<T> {
-  await fs.mkdir(directory, { recursive: true });
-  const lock = path.join(directory, "adapter.lock");
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    try { await (await fs.open(lock, "wx")).close(); break; }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") { throw error; }
-      const stat = await fs.stat(lock).catch(() => undefined);
-      if (stat && Date.now() - stat.mtimeMs > 60_000) { await fs.unlink(lock).catch(() => undefined); continue; }
-      if (Date.now() >= deadline) { throw new Error("Another native UI operation is in progress. Nothing was changed."); }
-      await new Promise(resolve => setTimeout(resolve, 25));
-    }
-  }
-  try { return await work(); } finally { await fs.unlink(lock).catch(() => undefined); }
-}
-
 /**
  * Every window of every editor runs this extension at startup and they all patch the same vendor files.
  * One pass at a time across all of them keeps the layers of one install from interleaving with another
  * window's, so the work finishes in one pass and the windows that arrive later find it done.
  */
 export async function withNativeUiPass<T>(storage: string, work: () => Promise<T>): Promise<T> {
-  return withAdapterLock(path.join(storage, "pass"), work, 60_000);
+  return withStorageLock(passLock(storage), work, 60_000);
 }
 
 /** Newest write time of the vendor files this extension changes, so a window can tell whether its vendor loaded them before or after. */
@@ -167,10 +221,10 @@ async function recheckIdentity(manifestPath: string, manifestText: string): Prom
   if (await fs.readFile(manifestPath, "utf8") !== manifestText) { throw new Error("The native extension changed during the operation and was preserved."); }
 }
 
-/** Code adapters patch exact builds only. All targets are validated and backed up before the first replacement. */
+/** Code adapters patch exact qualified builds only. All targets are validated and backed up before the first replacement. */
 export async function installVendorUi(vendor: UiVendor, extension: string, storage: string, hooks: AdapterHooks = {}): Promise<UiInstallResult> {
   const root = await fs.realpath(extension);
-  return withAdapterLock(path.join(storage, vendor + "-" + uiHash(root).slice(0, 20)), () => installVendorUiLocked(vendor, root, storage, hooks));
+  return withStorageLock(path.join(storage, vendor + "-" + uiHash(root).slice(0, 20)), () => installVendorUiLocked(vendor, root, storage, hooks));
 }
 
 /**
@@ -197,13 +251,18 @@ function providerOnlyOutput(vendor: UiVendor, relative: string, original: string
 async function installVendorUiLocked(vendor: UiVendor, root: string, storage: string, hooks: AdapterHooks): Promise<UiInstallResult> {
   const manifestPath = path.join(root, "package.json");
   const manifestText = await fs.readFile(manifestPath, "utf8");
-  const build = validateManifest(vendor, manifestText);
-  const recipe = build.recipe;
+  const status = buildStatus(vendor, manifestText, hooks);
+  const version = status.version;
+  // Nothing is qualified for this version: it stays untouched and the caller reports it as pending.
+  if (!status.exact && !status.menu) { return { changed: false, receipt: "", menuOnly: true, pending: true, version }; }
+  // Only the recipes of the list entries whose files are this build's files are allowed.
+  const allowed = await assertListedFiles(storage, vendor, version, root, hooks);
+  const recipe: UiRecipe | undefined = status.exact && allowed.includes(EXACT_RECIPE_IDS[vendor]) ? recipeForVersion(vendor, version) : undefined;
   const menuOnly = !recipe;
-  // The protocol bridge applies effort independently of this optional native composer integration.
-  if (vendor === "claude" && menuOnly) { return { changed: false, receipt: "", menuOnly: true }; }
+  // The Codex tab menu and Cursor's integrity entry are written only on a build the qualified list allows them on.
+  const extra = vendor === "codex" ? status.menu && allowed.includes(CODEX_MENU_RECIPE_ID) : vendor === "cursor" && !!recipe;
+  if (!recipe && !extra) { return { changed: false, receipt: "", menuOnly: true, pending: true, version }; }
   // Each vendor version installs into its own directory, so a menu-only receipt never shares a directory with a pinned one.
-  const version = build.version;
   const directory = path.join(storage, vendor + "-" + uiHash(root).slice(0, 20));
   const backups = path.join(directory, "originals");
   const receiptPath = path.join(directory, "receipt.json");
@@ -224,7 +283,7 @@ async function installVendorUiLocked(vendor: UiVendor, root: string, storage: st
     if (current !== original && current !== after && !prior.has(uiHash(current)) && current !== providerOnlyOutput(vendor, relative, original)) { throw new Error("A customized native extension file was preserved."); }
     plan.push({ relative, file, before: current, after, original: originalHash, written: uiHash(after), originalText: original });
   }
-  if (vendor === "codex" || vendor === "cursor") {
+  if (extra) {
     const relative = vendor === "cursor" ? "product.json" : "package.json";
     const extraPath = await target(root, relative);
     const before = await fs.readFile(extraPath, "utf8");
@@ -234,76 +293,183 @@ async function installVendorUiLocked(vendor: UiVendor, root: string, storage: st
     if (!/^[a-f0-9]{64}$/.test(originalHash)) { throw new Error("The native menu backup reference is invalid."); }
     const original = knownWritten ? await fs.readFile(path.join(backups, originalHash), "utf8") : before;
     if (uiHash(original) !== originalHash) { throw new Error("The native menu backup was changed and was preserved."); }
-    const after = vendor === "cursor" ? cursorProductManifest(original, plan[0]!.written) : codexTabManifest(original);
+    const after = vendor === "cursor" ? cursorProductManifest(original, plan[0]!.written, plan[0]!.original) : codexTabManifest(original);
     plan.push({ relative, file: extraPath, before, after, original: originalHash, written: uiHash(after), originalText: original });
   }
   await fs.mkdir(backups, { recursive: true });
   for (const item of plan) {
     if (uiHash(item.originalText) === item.original) { await immutable(path.join(backups, item.original), item.originalText); }
   }
-  const written: PlannedFile[] = [];
+  const written: (PlannedFile & { receipt: VendorReceipt })[] = [];
   try {
     for (const item of plan) {
       if (item.before === item.after) { continue; }
       await hooks.beforeWrite?.(item.file);
       await recheckIdentity(manifestPath, manifestText);
-      await replaceChecked(item.file, item.before, item.after); written.push(item);
+      const recipeId = vendor === "codex" && item.relative === "package.json" ? CODEX_MENU_RECIPE_ID : EXACT_RECIPE_IDS[vendor];
+      const receipt = await writeWithReceipt(storage, { vendor, extensionsRoot: editorRoot(root, hooks), root, relative: item.relative, original: item.original, written: item.written, backup: path.join(backups, item.original), recipe: recipeId, build: version, current: uiHash(item.before) }, item.file, item.before, item.after);
+      written.push({ ...item, receipt });
+      await hooks.afterWrite?.(item.file);
     }
     const receipt: Receipt = { schema: 1, vendor, version, root, files: plan.map(({ relative, original, written }) => ({ relative, original, written })) };
     const text = JSON.stringify(receipt, null, 2) + "\n";
     if (savedText !== undefined) { if (savedText !== text) { await replaceChecked(receiptPath, savedText, text); } }
     else { await immutable(receiptPath, text); }
   } catch (error) {
+    // Each file is rolled back on its own: a rollback that fails must not hide the error that caused it, and a file
+    // that is back to what it was keeps no receipt for a write that no longer exists.
     for (const item of written.reverse()) {
-      if (await fs.readFile(item.file, "utf8") === item.after) { await replaceChecked(item.file, item.after, item.before); }
+      try {
+        if (await fs.readFile(item.file, "utf8") === item.after) { await replaceChecked(item.file, item.after, item.before); }
+        await discardUnusedReceipt(storage, item.receipt);
+      } catch { /* The receipt stays, so the restore still covers this file. */ }
     }
     throw error;
   }
-  return { changed: written.length > 0, receipt: receiptPath, menuOnly };
+  return { changed: written.length > 0, receipt: receiptPath, menuOnly, pending: false, version };
 }
 
-/** Restore only the exact adapter output, preserving any independent vendor or user update. */
-export async function restoreVendorUi(receiptPath: string, hooks: AdapterHooks = {}): Promise<void> {
-  return withAdapterLock(path.dirname(receiptPath), () => restoreVendorUiLocked(receiptPath, hooks));
+/**
+ * Undo every recorded change in one vendor folder. It reads receipts, backups and current file hashes only:
+ * no recipe is looked up and no qualification is checked, so it works for a build that left the qualified list.
+ */
+export async function restoreVendorUi(storage: string, extension: string, hooks: RestoreHooks = {}): Promise<RestoreReport> {
+  const root = await fs.realpath(extension).catch(() => path.resolve(extension));
+  return restoreReceipts(storage, { roots: [root] }, hooks);
 }
 
-async function restoreVendorUiLocked(receiptPath: string, hooks: AdapterHooks): Promise<void> {
-  const receipt = JSON.parse(await fs.readFile(receiptPath, "utf8")) as Receipt;
-  if (receipt.schema !== 1 || !Object.hasOwn(UI_RECIPES, receipt.vendor) || !Array.isArray(receipt.files) || typeof receipt.root !== "string" || !path.isAbsolute(receipt.root)) { throw new Error("Invalid native UI receipt"); }
-  const root = await fs.realpath(receipt.root);
-  const directory = path.dirname(receiptPath);
-  if (root !== receipt.root || path.basename(directory) !== receipt.vendor + "-" + uiHash(root).slice(0, 20)) { throw new Error("Invalid native UI receipt location"); }
-  const manifestPath = path.join(root, "package.json");
-  const manifestText = await fs.readFile(manifestPath, "utf8");
-  const build = validateManifest(receipt.vendor, manifestText);
-  const recipe = build.recipe;
-  if (receipt.version !== build.version) { throw new Error("Invalid native UI receipt location"); }
-  const allowed = new Set([...(recipe ? Object.keys(recipe.files) : []), ...(receipt.vendor === "codex" ? ["package.json"] : receipt.vendor === "cursor" ? ["product.json"] : [])]);
-  if (receipt.files.length !== allowed.size || new Set(receipt.files.map((file) => file.relative)).size !== allowed.size) { throw new Error("Incomplete native UI receipt"); }
-  const plan: { file: string; current: string; original: string }[] = [];
-  for (const entry of receipt.files) {
-    if (!allowed.has(entry.relative) || !/^[a-f0-9]{64}$/.test(entry.original) || !/^[a-f0-9]{64}$/.test(entry.written)) { throw new Error("Invalid native UI backup path"); }
-    const file = await target(root, entry.relative);
-    const original = await fs.readFile(path.join(directory, "originals", entry.original), "utf8");
-    if (uiHash(original) !== entry.original) { throw new Error("A native UI backup was changed and was preserved."); }
-    const core = receipt.files.find((file) => recipe !== undefined && Object.hasOwn(recipe.files, file.relative));
-    const after = entry.relative === "product.json" && receipt.vendor === "cursor" ? cursorProductManifest(original, core!.written) : entry.relative === "package.json" ? codexTabManifest(original) : patchedUiSource(receipt.vendor, entry.relative, original);
-    if (uiHash(after) !== entry.written) { throw new Error("Invalid native UI adapter output"); }
-    const current = await fs.readFile(file, "utf8");
-    if (uiHash(current) !== entry.written) { throw new Error("A native extension update or customization was preserved."); }
-    plan.push({ file, current, original });
-  }
-  const restored: typeof plan = [];
-  try {
-    for (const entry of plan) {
-      await hooks.beforeWrite?.(entry.file);
-      await recheckIdentity(manifestPath, manifestText);
-      await replaceChecked(entry.file, entry.current, entry.original); restored.push(entry);
+/* ------------------------------------------------------------------ */
+/*  Changes made before receipts existed                                */
+/* ------------------------------------------------------------------ */
+
+/** Where the running editor keeps its vendor code. */
+export interface EditorScope { extensionsRoots: string[]; cursorRoot?: string }
+export interface FieldReport {
+  /** Earlier changes that now have a receipt. */
+  adopted: { vendor: UiVendor; root: string; relative: string }[];
+  /** Files that carry a Nexus-Hub marker but match no saved original; they are left alone. */
+  unrecognized: { vendor: UiVendor; root: string; relative: string; reason: string }[];
+}
+const MARKERS = [RECOVERY_KEY, EFFORT_MARKER, "nexusEffortBridgeVersion", "nexusUseEffortBridge", "nexusHubSettings."];
+const HEX = /^[a-f0-9]{64}$/;
+const VENDOR_FOLDERS: { vendor: RecoveryProvider; prefix: string }[] = [{ vendor: "claude", prefix: "anthropic.claude-code-" }, { vendor: "codex", prefix: "openai.chatgpt-" }];
+const readText = (file: string): Promise<string | undefined> => fs.readFile(file, "utf8").catch(() => undefined);
+/** A file that already has a receipt belongs to the restore, which reports it once; the scan for earlier changes skips it. */
+const covered = (root: string, relative: string, _hash: string, known: VendorReceipt[]): boolean =>
+  known.some(receipt => samePath(receipt.root, root) && receipt.relative === relative);
+const leftAlone = (vendor: UiVendor): string => `it matches neither the vendor original nor what Nexus-Hub wrote, so it was left alone. Reinstall ${VENDOR_LABELS[vendor]} to get a clean copy.`;
+
+/** Exact-build and menu changes: the earlier per-folder `receipt.json` names the file, its original and its output. */
+async function adoptLegacyReceipts(storage: string, scope: EditorScope, known: VendorReceipt[], report: FieldReport): Promise<void> {
+  for (const name of await fs.readdir(storage).catch(() => [] as string[])) {
+    const match = /^(claude|codex|cursor)-[a-f0-9]{20}$/.exec(name);
+    if (!match) { continue; }
+    const vendor = match[1] as UiVendor;
+    let legacy: Partial<Receipt>;
+    try { legacy = JSON.parse(await fs.readFile(path.join(storage, name, "receipt.json"), "utf8")) as Partial<Receipt>; } catch { continue; }
+    if (!legacy || legacy.schema !== 1 || legacy.vendor !== vendor || typeof legacy.root !== "string" || !path.isAbsolute(legacy.root) || !Array.isArray(legacy.files) || name !== vendor + "-" + uiHash(legacy.root).slice(0, 20)) { continue; }
+    const root = legacy.root;
+    // `native-ui` is shared by every editor: only folders of the running editor are touched.
+    const extensionsRoot = vendor === "cursor" ? (scope.cursorRoot && samePath(scope.cursorRoot, root) ? scope.extensionsRoots[0] : undefined) : scope.extensionsRoots.find(candidate => samePath(candidate, path.dirname(root)));
+    if (!extensionsRoot) { continue; }
+    for (const entry of legacy.files) {
+      if (!entry || typeof entry.relative !== "string" || !HEX.test(String(entry.original)) || !HEX.test(String(entry.written)) || entry.relative.split(/[\\/]/).includes("..") || path.isAbsolute(entry.relative)) { continue; }
+      const text = await readText(path.join(root, entry.relative));
+      if (text === undefined) { continue; }
+      const hash = uiHash(text);
+      if (hash === entry.original || covered(root, entry.relative, hash, known)) { continue; }
+      if (hash !== entry.written) {
+        if (MARKERS.some(marker => text.includes(marker))) { report.unrecognized.push({ vendor, root, relative: entry.relative, reason: leftAlone(vendor) }); }
+        continue;
+      }
+      const recipe = vendor === "codex" && entry.relative === "package.json" ? CODEX_MENU_RECIPE_ID : EXACT_RECIPE_IDS[vendor];
+      known.push(await recordReceipt(storage, { vendor, extensionsRoot, root, relative: entry.relative, original: entry.original, written: entry.written, backup: path.join(storage, name, "originals", entry.original), recipe, build: typeof legacy.version === "string" ? legacy.version : "unknown", current: hash }));
+      report.adopted.push({ vendor, root, relative: entry.relative });
     }
-  } catch (error) {
-    for (const entry of restored.reverse()) {
-      if (await fs.readFile(entry.file, "utf8") === entry.original) { await replaceChecked(entry.file, entry.original, entry.current); }
-    }
-    throw error;
   }
+}
+
+/**
+ * Version-agnostic changes were stored as `<kind>/<vendor>-<hash(root)>/<hash(original)>.js` with no path. A file
+ * that carries the marker is matched to the saved original whose re-patch equals the file's current bytes.
+ */
+async function adoptAnchorPatches(storage: string, scope: EditorScope, known: VendorReceipt[], report: FieldReport): Promise<void> {
+  for (const extensionsRoot of scope.extensionsRoots) {
+    for (const entry of await fs.readdir(extensionsRoot, { withFileTypes: true }).catch(() => [])) {
+      const folder = VENDOR_FOLDERS.find(item => entry.name.toLowerCase().startsWith(item.prefix));
+      if (!folder || !entry.isDirectory()) { continue; }
+      const vendor = folder.vendor;
+      let root: string;
+      try { root = await fs.realpath(path.join(extensionsRoot, entry.name)); } catch { continue; }
+      let build = "unknown";
+      try { build = manifestVersion(vendor, await fs.readFile(path.join(root, "package.json"), "utf8")); } catch { /* The folder name still identifies it in the report. */ }
+      const assets = vendor === "codex" ? (await fs.readdir(path.join(root, "webview", "assets")).catch(() => [] as string[])).filter(name => /^(app-initial|use-model-settings)-.*\.js$/.test(name)).map(name => "webview/assets/" + name) : ["webview/index.js"];
+      const kinds = [
+        { kind: "recovery", marker: RECOVERY_KEY, recipe: RECOVERY_RECIPE_ID, files: [vendor === "codex" ? "out/extension.js" : "extension.js"], patch: (text: string) => patchNativeRecovery(vendor, text) },
+        { kind: "effort", marker: EFFORT_MARKER, recipe: EFFORT_RECIPE_ID, files: assets, patch: (text: string) => patchNativeEffortView(vendor, text) },
+      ];
+      for (const { kind, marker, recipe, files, patch } of kinds) {
+        for (const relative of files) {
+          const text = await readText(path.join(root, relative));
+          if (text === undefined || !text.includes(marker)) { continue; }
+          const hash = uiHash(text);
+          if (covered(root, relative, hash, known)) { continue; }
+          const directory = path.join(storage, kind, vendor + "-" + uiHash(root).slice(0, 20));
+          const saved = (await fs.readdir(directory).catch(() => [] as string[])).filter(name => /^[a-f0-9]{64}\.js$/.test(name));
+          let found: { original: string; backup: string } | undefined;
+          for (const name of saved) {
+            const backup = path.join(directory, name);
+            const original = await readText(backup);
+            if (original === undefined || uiHash(original) !== name.slice(0, 64)) { continue; }
+            let output: string | undefined;
+            try { output = patch(original); } catch { /* This original belongs to another file. */ }
+            if (output === text) { found = { original: name.slice(0, 64), backup }; break; }
+          }
+          if (!found) {
+            report.unrecognized.push({ vendor, root, relative, reason: saved.length ? leftAlone(vendor) : `its saved original is missing, so nothing was written. Reinstall ${VENDOR_LABELS[vendor]} to get a clean copy.` });
+            continue;
+          }
+          known.push(await recordReceipt(storage, { vendor, extensionsRoot, root, relative, original: found.original, written: hash, backup: found.backup, recipe, build, current: hash }));
+          report.adopted.push({ vendor, root, relative });
+        }
+      }
+    }
+  }
+}
+
+/** Give every earlier change in the running editor's folders a receipt, so the receipt-only restore can undo it. Runs inside the pass lock. */
+export async function adoptFieldPatches(storage: string, scope: EditorScope): Promise<FieldReport> {
+  const report: FieldReport = { adopted: [], unrecognized: [] };
+  if (!scope.extensionsRoots.length) { return report; }
+  const known = (await listReceipts(storage)).flatMap(item => item.receipt ? [item.receipt] : []);
+  await adoptLegacyReceipts(storage, scope, known, report);
+  await adoptAnchorPatches(storage, scope, known, report);
+  return report;
+}
+
+export interface VendorRestoreResult { report: RestoreReport; field: FieldReport; lines: string[] }
+/** `adopt: false` skips the scan for earlier changes that have no receipt; receipts are still restored. */
+export type VendorRestoreOptions = AdapterHooks & RestoreHooks & { adopt?: boolean };
+/**
+ * Adopt earlier changes, then restore. `unqualified` restores only changes whose recipe the bundled list does not
+ * allow on that build (the one-time field restore and every later start); `all` is Nexus-Hub: Undo vendor changes.
+ * The choice of what to restore reads the list; the restore itself reads receipts only. Runs inside the pass lock.
+ */
+export async function restoreVendorChangesUnlocked(storage: string, scope: EditorScope, mode: "unqualified" | "all", hooks: VendorRestoreOptions = {}): Promise<VendorRestoreResult> {
+  const field = hooks.adopt === false ? { adopted: [], unrecognized: [] } : await adoptFieldPatches(storage, scope);
+  const report = await restoreReceiptsUnlocked(storage, {
+    extensionsRoots: scope.extensionsRoots,
+    roots: scope.cursorRoot ? [scope.cursorRoot] : [],
+    only: mode === "all" ? undefined : receipt => !recipeQualifiedForFile(receipt.vendor, receipt.build, receipt.recipe, receipt.relative, receipt.original, hooks.qualified),
+  }, hooks);
+  // The editor caches parsed manifests; a restored Codex manifest is read again only after its index is touched.
+  for (const entry of report.restored) {
+    if (entry.vendor !== "codex" || entry.relative !== "package.json") { continue; }
+    try { await refreshManifestScanCache(entry.root, storage, (await fs.stat(path.join(entry.root, "package.json"))).mtimeMs); } catch { /* Advisory. */ }
+  }
+  const lines = [...describeRestore(report), ...field.unrecognized.map(item => `Not restored ${VENDOR_LABELS[item.vendor]}: ${item.relative} in ${path.basename(item.root)}: ${item.reason}`)];
+  return { report, field, lines };
+}
+export async function restoreVendorChanges(storage: string, scope: EditorScope, mode: "unqualified" | "all", hooks: VendorRestoreOptions = {}): Promise<VendorRestoreResult> {
+  return withNativeUiPass(storage, () => restoreVendorChangesUnlocked(storage, scope, mode, hooks));
 }

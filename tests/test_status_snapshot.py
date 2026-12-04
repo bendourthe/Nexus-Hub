@@ -110,6 +110,54 @@ def repo(tmp_path):
     return repo
 
 
+def test_progress_cli_renders_report_to_review_in_markdown_preview(repo, tmp_path):
+    overlay = tmp_path / "observations.json"
+    overlay.write_text(json.dumps({"manual_actions": [{"id": "review", "title": "Review the build",
+        "steps": ["Open the test build"], "prerequisites": ["Use the test workspace"],
+        "expected_result": "Build opens", "acknowledgment": "Reply with the result"}]}), encoding="utf-8")
+    output = tmp_path / "progress.md"
+    args = [sys.executable, str(ROOT / "scripts/nexus_hub_cli.py"), "progress",
+            "--repo", str(repo.root), "--scope", "v1.2.3", "--overlay", str(overlay), "--output", str(output)]
+    before = repo.git("rev-parse", "HEAD")
+    first = subprocess.run(args, capture_output=True, creationflags=FLAGS)
+    assert first.returncode == 0, first.stderr.decode()
+    shown = output.read_text(encoding="utf-8")
+    assert shown.index("## Action needed") < shown.index("Next release ETA")
+    assert "1. Open the test build" in shown and "Expected result: Build opens" in shown
+    assert repo.git("rev-parse", "HEAD") == before
+    second = subprocess.run(args, capture_output=True, creationflags=FLAGS)
+    assert second.returncode == 2
+    assert output.read_text(encoding="utf-8") == shown
+
+
+def test_watcher_preserves_user_edits_to_report_file(snapshot_module, tmp_path):
+    path = tmp_path / "progress.md"
+    snapshot_module.publish_report("original\n", path, None, watch=True)
+    snapshot_module.publish_report("latest\n", path, "original\n", watch=True)
+    assert path.read_text(encoding="utf-8") == "latest\n"
+    path.write_text("user edit\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="changed outside"):
+        snapshot_module.publish_report("replacement\n", path, "latest\n", watch=True)
+    assert path.read_text(encoding="utf-8") == "user edit\n"
+
+
+def test_closeout_checks_the_queue_without_starting_the_next_plan(repo, snapshot_module):
+    overlay = {"completion": {"verified": True, "evidence": "Release and plan checks passed"}}
+    def report():
+        snapshot = snapshot_module.build(repo.root, "v1.2.2", overlay, "develop", NOW)
+        return load("status_report").render(snapshot, "full")
+
+    assert "No plans are marked queued." in report()
+    candidate = repo.root / "docs/releases/v1/v1.2/plans/v1.2.4-work.md"
+    with candidate.open("a", encoding="utf-8") as handle:
+        handle.write("\n**Status**: Queued\n")
+    repo.git("add", str(candidate))
+    repo.git("commit", "-qm", "Queue next plan", when="2026-11-20T10:00:00Z")
+    before = repo.git("rev-parse", "HEAD")
+    assert "Next queued plan for review: v1.2.4" in report()
+    assert repo.git("rev-parse", "HEAD") == before
+
+
 def rows(snapshot):
     return {r["name"]: r for r in snapshot["rows"]}
 

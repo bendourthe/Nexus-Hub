@@ -21,6 +21,8 @@ def test_every_platform_has_reporting_instructions_or_native_skill(repo_root, ke
         assert "- Progress:" in rendered, key
         assert "implement-phase/scripts/status_report.py" in rendered, key
         assert "progress-reporting.md" in rendered and "status-formats.md" in rendered, key
+        assert "Show current activity and who acts next." in rendered, key
+        assert "what's the latest status?" in rendered, key
     else:
         assert key == "hermes" and integration.config["skills_subdir"] == "skills"
 

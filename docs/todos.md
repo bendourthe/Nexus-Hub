@@ -1,5 +1,10 @@
 # Nexus-Hub Progress Dashboard
 
+## Communication Contract Enforcement
+
+- [x] Reproduce the malformed inline push decision and the missing owner-action and periodic progress output.
+- [ ] Qualify status routing, visible decisions and timed progress in live Claude Code, Codex, Cursor and Antigravity sessions. Record native display limits and the supported Nexus-Hub reporting surface for each host.
+
 ## Bounded Autonomy Comparison
 
 **Status, 2026-11-30:** The maintainer confirmed adoption target v4.22.17. The [comparison](releases/v4/v4.22/comparisons/v4.22.17-comparison-bounded-autonomy-and-ambitious-goals.md) recommends three skill-native teaching additions: optional ambition refinement, an acceptance contract that separates required and stretch outcomes, and current Swarm guidance through existing orchestration owners. Source screening found zero scanner findings; source instructions remain untrusted comparison data. Both queues and the target minor were assessed; existing plans were not edited. No implementation or release work was performed.
@@ -227,9 +232,13 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 
 - [ ] Implement v4.15.22 after v4.15.21, starting with the click-verifiability evidence (Phase 1).
 
-**Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 0/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 0/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.
+**Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 0/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.
 
-- [ ] Implement v4.15.20 after the v4.15.19 patch, starting with receipts and the field restore (Phase 1).
+- [x] Implement v4.15.20 Phases 1 to 4 local work (T001 to T025).
+- [ ] Publish and integrate v4.15.20 (T026).
+- [ ] Qualify Codex 26.1123.101703 (new activation-end anchor), DF-113.
+- [ ] Maintainer live checks for v4.15.20, QG-17.
+- [ ] Dispatch vendor-canary.yml after the release reaches main, DF-123.
 - [ ] Implement v4.15.21 after v4.15.20 (its Phases 1, 3 and 4 may run in parallel with v4.15.20).
 
 **v4.15 local implementation, 2026-10-31:** The genuine minor approval is recorded for v4.15.0 through v4.15.4. Three isolated workers are admitted; the coordinator owns shared files and publication. The snapshot below counts locally checked task lines, not merged work or release completion. No v4.15 branch has been published or released.
