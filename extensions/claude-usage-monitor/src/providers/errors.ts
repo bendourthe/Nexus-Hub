@@ -18,7 +18,8 @@ export function describeProviderError(error: ProviderFetchError): string {
     case "invalid-credentials":
       return "Claude Code credentials are invalid.";
     case "token-expired":
-      return "Claude Code session has expired. Re-authenticate in Claude Code.";
+      // The provider never refreshes the token: Claude Code renews it, and the next poll reads the new one.
+      return error.statusText ?? "Claude Code session has expired. Re-authenticate in Claude Code.";
     case "token-refresh-failed":
       return "Could not refresh the Claude session token. Re-authenticate by running Claude Code.";
     case "token-invalid":

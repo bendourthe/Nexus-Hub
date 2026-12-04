@@ -11,6 +11,11 @@ describe("describeProviderError", () => {
     );
   });
 
+  it("shows an expired token as waiting for Claude Code, the text the provider returns", () => {
+    expect(describeProviderError({ code: "token-expired", statusText: "waiting for Claude Code" })).toBe("waiting for Claude Code");
+    expect(describeProviderError({ code: "token-expired" })).toBe("Claude Code session has expired. Re-authenticate in Claude Code.");
+  });
+
   it("appends the status code and text for an api-error", () => {
     expect(
       describeProviderError({ code: "api-error", statusCode: 500, statusText: "Server Error" }),

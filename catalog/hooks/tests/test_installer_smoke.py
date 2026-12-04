@@ -685,6 +685,8 @@ def test_installer_ps1_fallback_literal_matches_template():
 # so a future contributor can tell whether a new script belongs here or in the
 # installer copy blocks.
 DEV_ONLY_SCRIPTS = {
+    # Vendor qualification requires a checkout and compiled Settings patch code.
+    "vendor_qualify.py",
     # Repo-internal legacy-instruction tooling (v4.13.3): the fingerprint
     # builder walks git history of the shipped templates, and the measurement
     # script reports rendered instruction-file size and candidate legacy spans.

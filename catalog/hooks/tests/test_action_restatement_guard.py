@@ -390,6 +390,16 @@ def test_codex_stop_payload_is_enforced(run) -> None:
     assert "not rows of a Markdown table" in _blocked(run(payload))["reason"]
 
 
+@pytest.mark.parametrize("heading", ["", "## Action needed\n\n"])
+def test_milestone_inline_push_choice_requires_a_structured_decision(run, heading) -> None:
+    reply = heading + (
+        "Reply `A: Push to draft PR #36` to start GitHub CI on `5d73c8f`, "
+        "or `B: Keep the commit local`. The PR will stay a draft."
+    )
+    payload = json.dumps({"turn_id": "turn-1", "model": "any-model", "last_assistant_message": reply})
+    assert "separate rows" in _blocked(run(payload))["reason"]
+
+
 def test_codex_stop_payload_with_a_clean_decision_is_allowed(run) -> None:
     payload = json.dumps(
         {

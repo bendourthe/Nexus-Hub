@@ -737,6 +737,27 @@ def cmd_run_plan(argv: list[str]) -> int:
     return subprocess.run([sys.executable, str(helper), *argv], check=False).returncode
 
 
+def cmd_progress(argv: list[str]) -> int:
+    """Show verified workflow status in a terminal independent of the agent host."""
+    script = Path(__file__).resolve()
+    relative = Path("skills/workflow/implement-phase/scripts/status_snapshot.py")
+    candidates = (script.parents[1] / "catalog" / relative, install_home() / relative)
+    helper = next((path for path in candidates if path.is_file()), None)
+    if helper is None:
+        _eprint("Progress reporter missing. Re-run the Nexus-Hub installer.")
+        return 2
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("nexus_progress_snapshot", helper)
+    if spec is None or spec.loader is None:
+        _eprint("Progress reporter could not be loaded. Re-run the Nexus-Hub installer.")
+        return 2
+    snapshot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(snapshot)
+    output = [] if "--watch" in argv or "--report" in argv else ["--report"]
+    return snapshot.main([*output, *argv])
+
+
 def cmd_worktree(argv: list[str]) -> int:
     """Run `nexus-hub worktree` in-process from the installed nexus_worktrees sibling.
 
@@ -1700,11 +1721,14 @@ def build_parser() -> argparse.ArgumentParser:
     # `worktree` owns a nested parser in scripts/nexus_worktrees.py, so main() forwards it
     # before this parser runs; registered here only so `nexus-hub --help` lists it.
     sub.add_parser("worktree", add_help=False, help="Resolve, create, list, audit, migrate, and prune merged linked worktrees under one configured root.")
+    sub.add_parser("progress", add_help=False, help="Read or watch workflow status in the terminal.")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "progress":
+        return cmd_progress(raw[1:])
     if raw and raw[0] == "usage":
         return cmd_usage(raw[1:])
     if raw and raw[0] == "attribution":

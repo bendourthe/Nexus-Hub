@@ -8,6 +8,15 @@ import { installNativeUi } from "../src/vendorUi";
 import * as liveEffort from "../src/liveEffort";
 import { Uri, stub, extensions as stubExtensions } from "./vscode-stub";
 
+// The fixture builds are not on the bundled qualified list, and the product has no way to qualify a build at run
+// time. These tests therefore replace the list lookup: `ANCHORS` models a build qualified for the anchor recipes and
+// the Codex tab menu, and an empty list models a build nothing is qualified for.
+const qualified = vi.hoisted(() => ({ recipes: [] as string[] }));
+vi.mock("../src/vendorQualification", async (original) => ({ ...(await original<typeof import("../src/vendorQualification")>()), qualifiedRecipes: () => qualified.recipes, listedMatch: async () => ({ recipes: qualified.recipes }), recipeQualifiedForFile: (_vendor: string, _version: string, recipe: string) => qualified.recipes.includes(recipe) }));
+const ANCHORS = ["codex-tab-menu", "native-recovery-anchor", "native-effort-anchor"];
+// Each test starts real installers (file writes and a syntax check in a child process) several times; a loaded runner needs more than the default.
+vi.setConfig({ testTimeout: 20_000 });
+
 // These tests run the real installers on synthetic vendor trees and follow what a user sees across an install:
 // first start, reload, second start. A "host start" is the extension-host process start, which the reload rule reads.
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -35,12 +44,13 @@ function vendorsRunning(isActive = true): void {
   stub.vendorExtensions.set("anthropic.claude-code", { extensionPath: claude, isActive });
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: codex, isActive });
 }
-const context = () => ({ subscriptions: [] as { dispose(): unknown }[], extensionUri: Uri.file(path.join(scratch, "self")), globalStorageUri: Uri.file(path.join(scratch, "storage")), workspaceState: { get: () => undefined, update: async () => undefined } });
+const globalState = new Map<string, unknown>();
+const context = () => ({ subscriptions: [] as { dispose(): unknown }[], extensionUri: Uri.file(path.join(extensions, "nexus-hub.nexus-hub-settings-0.0.0")), globalStorageUri: Uri.file(path.join(scratch, "storage")), workspaceState: { get: () => undefined, update: async () => undefined }, globalState: { get: (key: string) => globalState.get(key), update: async (key: string, value: unknown) => { if (value === undefined) { globalState.delete(key); } else { globalState.set(key, value); } } } });
 /** The editor reloads: a new extension-host process starts after everything already written. */
 function reloadHost(): void { vi.spyOn(process, "uptime").mockReturnValue(0.001); }
 
 beforeEach(() => {
-  stub.reset(); Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  stub.reset(); Object.defineProperty(process, "platform", { ...platform, value: "win32" }); qualified.recipes = ANCHORS; globalState.clear();
   scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nhs-start-")));
   hub = path.join(scratch, "hub"); fs.mkdirSync(hub); fs.writeFileSync(path.join(hub, "preferences.json"), JSON.stringify({ default_effort: "medium" }));
   process.env.NEXUS_HUB_HOME = hub; extensions = path.join(scratch, "extensions");
@@ -121,7 +131,7 @@ describe("several windows starting together", () => {
     await pause(40); reloadHost();
     const settled = snapshot(scratch);
     const reloaded = await Promise.all([1, 2, 3, 4, 5].map(() => installNativeUi({ subscriptions } as never)));
-    for (const bridge of reloaded) { expect(bridge!.summary()).toEqual({ reloadRequired: false, errors: [] }); }
+    for (const bridge of reloaded) { expect(bridge!.summary().errors).toEqual([]); expect(bridge!.summary().reloadRequired).toBe(false); }
     expect(changedFiles(settled, snapshot(scratch))).toEqual([]);
     subscriptions.forEach((item) => item.dispose());
   });
@@ -148,57 +158,237 @@ describe("the editor's manifest cache", () => {
 
 describe("updates while the editor runs", () => {
   const nextCodex = (): string => path.join(extensions, "openai.chatgpt-26.9999.2-win32-x64");
-  const patchedCount = (root: string): number => fs.readFileSync(path.join(root, "out", "extension.js"), "utf8").split("nexusHub.nativeRecovery.v1:codex").length - 1;
 
-  it("patches a newer build once and prompts once, then a restart with nothing new stays silent", async () => {
+  it("never writes a newer build before it runs, even a qualified one, and patches it once it is the running build", async () => {
     vendorsRunning();
     const first = context();
     await ((await activate(first as never)).nativeUiReady); await pause(50);
-    await pause(40);
     expect(stub.warnings).toHaveLength(1);
     // VS Code unpacks the update next to the running build and marks the old one obsolete.
     tree(nextCodex(), { "package.json": manifest("openai", "chatgpt", "26.9999.2", true), "out/extension.js": CODEX_EXT, "webview/assets/app-initial-x.js": CODEX_WEB });
     fs.writeFileSync(path.join(extensions, ".obsolete"), JSON.stringify({ [path.basename(codex)]: true }));
-    const before = snapshot(scratch);
-    (stubExtensions as unknown as { fireChange(): void }).fireChange();
-    await until(() => stub.warnings.length >= 2);
-    const written = changedFiles(before, snapshot(scratch));
-    expect(written.some((file) => file.startsWith(nextCodex()) && file.endsWith(path.join("out", "extension.js")))).toBe(true);
-    expect(patchedCount(nextCodex())).toBe(1);
-    expect(stub.warnings).toHaveLength(2);
-    // The same change reported again finds the build already patched: no write, no prompt.
-    const settled = snapshot(scratch);
+    const before = snapshot(nextCodex());
     (stubExtensions as unknown as { fireChange(): void }).fireChange();
     await pause(1600);
-    expect(changedFiles(settled, snapshot(scratch))).toEqual([]);
-    expect(stub.warnings).toHaveLength(2);
+    expect(snapshot(nextCodex())).toEqual(before);
+    expect(stub.warnings).toHaveLength(1);
     first.subscriptions.forEach((item) => item.dispose());
 
-    // After the reload the new build is the running one and was patched before it started.
+    // After the reload the new build is the running one: it is patched then, with receipts, and that window is told once.
     await pause(40); reloadHost();
     stub.vendorExtensions.set("openai.chatgpt", { extensionPath: nextCodex(), isActive: true });
     const second = context();
-    const quiet = snapshot(scratch);
     await ((await activate(second as never)).nativeUiReady); await pause(50);
-    await pause(100);
-    expect(changedFiles(quiet, snapshot(scratch))).toEqual([]);
+    expect(fs.readFileSync(path.join(nextCodex(), "out", "extension.js"), "utf8").split("nexusHub.nativeRecovery.v1:codex").length - 1).toBe(1);
     expect(stub.warnings).toHaveLength(2);
     second.subscriptions.forEach((item) => item.dispose());
   });
 
-  it("prompts only one window when five windows see the same update", async () => {
+  it("reports an unqualified newer build as pending, once across five windows, and writes nothing to it", async () => {
     vendorsRunning();
     const subscriptions: { dispose(): unknown }[] = [];
-    let prompts = 0;
-    const handles = await Promise.all([1, 2, 3, 4, 5].map(() => installNativeUi({ subscriptions } as never, { changeDelayMs: 0, onReloadRequired: () => { prompts += 1; } })));
+    const announced: string[] = [];
+    const handles = await Promise.all([1, 2, 3, 4, 5].map(() => installNativeUi({ subscriptions } as never, { changeDelayMs: 0, announce: (kind, lines) => { if (kind === "pending") { announced.push(...lines); } } })));
     await Promise.all(handles.map((handle) => handle!.ready));
+    announced.length = 0; qualified.recipes = [];
     tree(nextCodex(), { "package.json": manifest("openai", "chatgpt", "26.9999.2", true), "out/extension.js": CODEX_EXT, "webview/assets/app-initial-x.js": CODEX_WEB });
+    const before = snapshot(nextCodex());
     (stubExtensions as unknown as { fireChange(): void }).fireChange();
-    await until(() => prompts >= 1);
+    await until(() => handles.every((handle) => handle!.summary().pending?.some((line) => line.startsWith("Codex update: pending for 26.9999.2, usually within a day of the vendor release."))));
     await pause(200);
-    expect(prompts).toBe(1);
-    expect(patchedCount(nextCodex())).toBe(1);
+    expect(announced.filter((line) => line.startsWith("Codex update: pending for 26.9999.2, usually within a day of the vendor release."))).toHaveLength(1);
+    expect(snapshot(nextCodex())).toEqual(before);
     subscriptions.forEach((item) => item.dispose());
+  });
+});
+
+describe("builds the qualified list does not name", () => {
+  const vendorFiles = (): Record<string, string> => ({ ...snapshotText(claude), ...snapshotText(codex) });
+  function snapshotText(dir: string, out: Record<string, string> = {}): Record<string, string> {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = path.join(dir, entry.name); if (entry.isDirectory()) { snapshotText(full, out); } else { out[full] = fs.readFileSync(full, "utf8"); } }
+    return out;
+  }
+
+  it("are never written: the panel model and one notice per build say what is pending", async () => {
+    qualified.recipes = [];
+    vendorsRunning();
+    const before = vendorFiles();
+    const first = context();
+    const api = await activate(first as never); await api.nativeUiReady; await pause(50);
+    expect(vendorFiles()).toEqual(before);
+    expect(fs.existsSync(path.join(hub, "native-ui", "receipts"))).toBe(false);
+    expect(stub.warnings.map((warning) => warning.message)).toEqual([]);
+    expect(stub.infos.filter((text) => text.includes("pending for")).sort()).toEqual([
+      "Nexus Hub: Claude Code: pending for 9.9.9, usually within a day of the vendor release. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, Claude Code-only Restart. No Claude Code file was changed.",
+      "Nexus Hub: Codex: pending for 26.9999.1, usually within a day of the vendor release. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, single-tab Refresh, Codex-only Restart, the Open Codex tab button. No Codex file was changed.",
+    ]);
+    expect(stub.channels[0]!.lines.filter((line) => line.includes("pending for"))).toHaveLength(2);
+    first.subscriptions.forEach((item) => item.dispose());
+    // The next start shows the same state and does not repeat the notice.
+    await pause(40); reloadHost(); stub.infos.length = 0;
+    const second = context();
+    await ((await activate(second as never)).nativeUiReady); await pause(50);
+    expect(stub.infos).toEqual([]);
+    expect(vendorFiles()).toEqual(before);
+    second.subscriptions.forEach((item) => item.dispose());
+  });
+
+  it("restores, once, every change an earlier release made to them without a receipt", async () => {
+    vendorsRunning();
+    const originals = vendorFiles();
+    // An earlier release patched both builds; it stored originals but wrote no receipt and no editor state.
+    const earlier = context();
+    await ((await activate(earlier as never)).nativeUiReady); await pause(50);
+    earlier.subscriptions.forEach((item) => item.dispose());
+    expect(vendorFiles()).not.toEqual(originals);
+    fs.rmSync(path.join(hub, "native-ui", "receipts"), { recursive: true });
+    fs.rmSync(path.join(hub, "native-ui", "wrapper-settings.json"));
+    // This release: neither build is on the qualified list.
+    qualified.recipes = []; stub.infos.length = 0; stub.warnings.length = 0; stub.channels.length = 0;
+    await pause(40); reloadHost();
+    const first = context();
+    const api = await activate(first as never); await api.nativeUiReady; await pause(50);
+    expect(vendorFiles()).toEqual(originals);
+    expect(stub.infos.some((text) => text.startsWith("Nexus Hub restored 5 vendor files to the vendor's original"))).toBe(true);
+    expect(stub.channels[0]!.lines.filter((line) => line.includes(" Restored "))).toHaveLength(5);
+    expect(stub.infos.filter((text) => text.includes("pending for"))).toHaveLength(2);
+    expect(stub.warnings).toEqual([]);
+    first.subscriptions.forEach((item) => item.dispose());
+    // Nothing is left to restore, and nothing is patched again.
+    await pause(40); reloadHost(); stub.infos.length = 0;
+    const settled = snapshot(scratch);
+    const second = context();
+    await ((await activate(second as never)).nativeUiReady); await pause(50);
+    expect(changedFiles(settled, snapshot(scratch))).toEqual([]);
+    expect(stub.infos).toEqual([]);
+    second.subscriptions.forEach((item) => item.dispose());
+  });
+});
+
+describe("Nexus-Hub: Undo vendor changes", () => {
+  const read = (dir: string, out: Record<string, string> = {}): Record<string, string> => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const full = path.join(dir, entry.name); if (entry.isDirectory()) { read(full, out); } else { out[full] = fs.readFileSync(full, "utf8"); } }
+    return out;
+  };
+
+  it("restores every file, resets the launch settings to their previous values, and stays undone across reloads", async () => {
+    vendorsRunning();
+    const originals = { ...read(claude), ...read(codex) };
+    // The launch settings point at Nexus-Hub wrappers; Codex had a custom value before, Claude Code had none.
+    const wrapper = (name: string): string => path.join(hub, "live-effort", name, "bridge.exe");
+    stub.defaults["chatgpt.cliExecutable"] = ""; stub.defaults["claudeCode.claudeProcessWrapper"] = "";
+    stub.user["chatgpt.cliExecutable"] = wrapper("codex-1"); stub.user["claudeCode.claudeProcessWrapper"] = wrapper("claude-1");
+    globalState.set("live-effort-original:chatgpt.cliExecutable", { present: true, value: "C:\\tools\\codex.exe" });
+    const first = context();
+    const api = await activate(first as never); await api.nativeUiReady; await pause(50);
+    expect({ ...read(claude), ...read(codex) }).not.toEqual(originals);
+    stub.infos.length = 0;
+
+    stub.warningAnswer = () => undefined;
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect({ ...read(claude), ...read(codex) }).not.toEqual(originals);
+    stub.warningAnswer = (buttons) => buttons[0];
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.at(-1)).toMatchObject({ message: "Undo vendor changes?", options: { modal: true }, buttons: ["Undo Vendor Changes"] });
+    expect({ ...read(claude), ...read(codex) }).toEqual(originals);
+    expect(stub.user["chatgpt.cliExecutable"]).toBe("C:\\tools\\codex.exe");
+    expect("claudeCode.claudeProcessWrapper" in stub.user).toBe(false);
+    expect(globalState.has("live-effort-original:chatgpt.cliExecutable")).toBe(false);
+    expect(stub.infos.at(-1)).toBe("Nexus Hub restored 5 vendor files and reset 2 launch settings. Vendor changes are now off in this editor. Reload this window to load the original files.");
+    const lines = stub.channels[0]!.lines.join("\n");
+    expect(lines).toContain("Restored Codex 26.9999.1: package.json.");
+    expect(lines).toContain("Reset chatgpt.cliExecutable to its previous value.");
+    expect(lines).toContain("Reset claudeCode.claudeProcessWrapper to its default (not set).");
+    first.subscriptions.forEach((item) => item.dispose());
+
+    // A reload does not apply anything again while vendor changes are off.
+    await pause(40); reloadHost();
+    const second = context();
+    const reloaded = await activate(second as never); await reloaded.nativeUiReady; await pause(50);
+    expect({ ...read(claude), ...read(codex) }).toEqual(originals);
+    expect(fs.existsSync(path.join(hub, "native-ui", "receipts")) ? fs.readdirSync(path.join(hub, "native-ui", "receipts")) : []).toEqual([]);
+
+    // The same command turns vendor changes back on, behind its own confirmation.
+    stub.infoAnswer = () => "Show Details";
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.at(-1)).toMatchObject({ message: "Vendor changes are off in this editor.", buttons: ["Turn Vendor Changes Back On"] });
+    expect(stub.infos.at(-1)).toBe("Nexus Hub: vendor changes are on again. Reload this window to apply them.");
+    expect(stub.channels.at(-1)!.shown).toBe(1);
+    second.subscriptions.forEach((item) => item.dispose());
+    await pause(40); reloadHost();
+    const third = context();
+    await ((await activate(third as never)).nativeUiReady); await pause(50);
+    expect({ ...read(claude), ...read(codex) }).not.toEqual(originals);
+    third.subscriptions.forEach((item) => item.dispose());
+  });
+
+  it("does not let a window that starts during an undo write anything", async () => {
+    vendorsRunning();
+    const originals = { ...read(claude), ...read(codex) };
+    const { withNativeUiPass } = await import("../src/vendorUiInstall");
+    const { updateEditorState } = await import("../src/vendorReceipts");
+    // The undo has set vendor changes off and holds the pass for its restore; a second window starts meanwhile.
+    let release!: () => void, acquired!: () => void;
+    const holding = new Promise<void>((resolve) => { acquired = resolve; });
+    const undo = withNativeUiPass(path.join(hub, "native-ui"), () => new Promise<void>((resolve) => { release = resolve; acquired(); }));
+    await holding;
+    const starting = context();
+    const api = await activate(starting as never);
+    await pause(150);
+    await updateEditorState(path.join(hub, "native-ui"), extensions, (state) => ({ ...state, vendorChangesOff: new Date().toISOString() }));
+    release(); await undo; await api.nativeUiReady; await pause(50);
+    expect({ ...read(claude), ...read(codex) }).toEqual(originals);
+    expect(fs.existsSync(path.join(hub, "native-ui", "receipts"))).toBe(false);
+    expect(stub.warnings).toEqual([]);
+    starting.subscriptions.forEach((item) => item.dispose());
+  });
+
+  it("offers to retry an undo that could not restore every file, while vendor changes stay off", async () => {
+    vendorsRunning();
+    const originals = { ...read(claude), ...read(codex) };
+    const first = context();
+    await ((await activate(first as never)).nativeUiReady); await pause(50);
+    // One patched file is changed by someone else, so the undo leaves it alone.
+    const file = path.join(codex, "out", "extension.js"), patched = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, patched + "/* in use */");
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.map((warning) => warning.message).filter((message) => message.includes("could not be undone"))).toEqual([expect.stringContaining("1 item could not be undone: Not restored Codex 26.9999.1: out/extension.js")]);
+    expect(fs.readFileSync(file, "utf8")).toBe(patched + "/* in use */");
+    // The file is back to what Nexus-Hub wrote; running the command again offers the retry first.
+    fs.writeFileSync(file, patched);
+    stub.warningAnswer = () => undefined;
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.at(-1)).toMatchObject({ message: "Vendor changes are off in this editor.", buttons: ["Retry Undo", "Turn Vendor Changes Back On"] });
+    expect((stub.warnings.at(-1)!.options as { detail: string }).detail).toContain("1 vendor file was not restored by the last undo");
+    expect(fs.readFileSync(file, "utf8")).toBe(patched);
+    stub.warningAnswer = (buttons) => buttons[0];
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect({ ...read(claude), ...read(codex) }).toEqual(originals);
+    expect(stub.infos.at(-1)).toBe("Nexus Hub restored 1 vendor file. Vendor changes stay off in this editor. Reload this window to load the original files.");
+    // Nothing is left: the command is back to its plain off state.
+    stub.warningAnswer = () => undefined;
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.at(-1)?.buttons).toEqual(["Turn Vendor Changes Back On"]);
+    first.subscriptions.forEach((item) => item.dispose());
+  });
+
+  it("changes nothing in an untrusted workspace and reports a restore that could not run", async () => {
+    vendorsRunning();
+    const first = context();
+    await ((await activate(first as never)).nativeUiReady); await pause(50);
+    const patched = { ...read(claude), ...read(codex) };
+    stub.trusted = false;
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.at(-1)?.message).toBe("Trust this workspace to undo vendor changes. Nothing was changed.");
+    expect({ ...read(claude), ...read(codex) }).toEqual(patched);
+    stub.trusted = true;
+    // The editor state cannot be written: the command stops before any restore and says so.
+    fs.rmSync(path.join(hub, "native-ui", "state"), { recursive: true, force: true });
+    fs.writeFileSync(path.join(hub, "native-ui", "state"), "not a folder");
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.at(-1)?.message).toMatch(/^Vendor changes could not be undone: .* Run Nexus-Hub: Undo vendor changes again\.$/);
+    expect({ ...read(claude), ...read(codex) }).toEqual(patched);
+    first.subscriptions.forEach((item) => item.dispose());
   });
 });
 

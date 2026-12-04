@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.20] - 2026-12-04
+
+### Changed
+
+- **Implementation reports put required actions first.** Compact and full reports keep the complete question, each choice on a separate row, and an explicit next owner. Run `nexus-hub progress --scope <version> --record <record> --watch --output <new-report.md>` from the repository and open the report in a Markdown preview for updates independent of the chat model. Press Ctrl+C to stop watching. Native chat delivery varies by host.
+
+- **Nexus-Hub Settings no longer changes a Codex, Claude Code or Cursor build it has not qualified.** A vendor build is changed only when the list shipped inside the extension names that exact build and its files match. A newer build is left untouched and the panel shows it as pending, usually until a patch release within a day. Effort keeps working on a pending build through the wrapper, and Refresh and Restart use the editor's own commands behind a confirmation that says what else reloads.
+- **Every vendor change can be undone.** Each changed file gets a receipt. The new command "Nexus-Hub: Undo vendor changes" restores every file and the two launch settings, and keeps vendor changes off until you turn them back on. Changes made by earlier versions are found and restored once, and a change that is no longer allowed is restored at the next start. Uninstalling the extension restores the files where the editor supports it.
+- **The wrapper for live effort now runs on Windows, macOS and Linux** and finds the vendor's program again at every start, so a vendor update no longer leaves it pointing at a removed folder.
+- **The Claude usage monitor only reads Claude Code's sign-in.** It no longer refreshes the token or writes credentials, so it cannot sign you out of Claude Code. When the token has expired it shows "waiting for Claude Code".
+- New vendor builds are proposed by a daily job as a pull request for review (`.github/workflows/vendor-canary.yml`, `scripts/vendor_qualify.py`); Cursor builds through a local script. Design and alternatives: `docs/decisions/implemented/architecture/2026-12-02-three-layer-vendor-integration.md`; what works where: `docs/policy/vendor-capability-matrix.md`.
+
+### Fixed
+
+- The Codex Refresh button no longer does nothing on an unknown Codex version: it acts, or says why not and names the build.
+- The Restart confirmation no longer says other extensions keep running when the whole extension host restarts.
+- Nexus-Hub no longer keeps a path to a vendor folder that an auto-update removed, which could stop Codex from starting through the wrapper until the window was reloaded.
+
 ## [4.15.19] - 2026-12-03
 
 ### Fixed

@@ -109,7 +109,9 @@ The API returns a self-describing `limits` array plus the older flat fields. Eac
 
 The scoped weekly bar is labeled from `display_name` rather than from a hardcoded model name, and the flat sibling keys that carry the same numbers are rotating internal codenames, so they are deliberately not read.
 
-If credentials are missing or expired, the extension falls back gracefully to cached data.
+The credential is read-only. The extension never refreshes the token and never writes to `~/.claude/.credentials.json` or the macOS Keychain, because Claude Code's refresh token is single-use and a refresh from another program can sign you out of Claude Code. When the access token has expired, the extension sends no request, reports `waiting for Claude Code`, keeps showing cached data, and reads the credential again at the next poll. Claude Code renews the token itself the next time it runs.
+
+If credentials are missing, the extension falls back gracefully to cached data.
 
 ### Model Recommendations
 

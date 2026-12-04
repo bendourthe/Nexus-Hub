@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.19 -->
+<!-- nexus-hub-version: 4.15.20 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -10,12 +10,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.19
+## What's New in v4.15.20
 
-- A run that already holds the carry-gaps approval can now carry security or high-severity known gaps. A new naming round lists each item with its title and why it counts as sensitive, and the owner approves the exact list once; before, `minor_close.py carry` stopped with `REFUSED: security-not-named` and the plan could never complete.
-- An old-style P0 or P1 priority tag in a gap title counts as high severity, as the checker already applied; the completion contract now says so.
+- Nexus-Hub Settings changes vendor files only on qualified builds. Receipts and **Undo vendor changes** let you restore the affected files and launch settings.
+- Workflow reports put **Action needed** first and give each approval choice its own row. The new `nexus-hub progress` command can watch a run independently of the chat model and keep a Markdown report current.
+- The Claude usage monitor reads the sign-in token without refreshing or writing it.
 
-[Release details and earlier versions](CHANGELOG.md#41519---2026-12-03)
+[Release details and earlier versions](CHANGELOG.md#41520---2026-12-04)
 
 ## Installation
 

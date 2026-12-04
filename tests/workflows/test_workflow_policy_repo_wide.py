@@ -180,12 +180,33 @@ NO_CANCEL = {"release.yml", "post-merge.yml", "supply-chain-watch.yml"}
 #:     acquires new advisories WITHOUT changing. Filtering by path would reduce
 #:     them to auditing only trees that just changed, which case review already
 #:     covers.
-LIFECYCLE_EVENT_WORKFLOWS = {"post-merge.yml", "release.yml", "npm-audit.yml", "supply-chain-watch.yml"}
+#:   * vendor-canary.yml (v4.15.20) is scheduled for the same reason: a vendor
+#:     publishes a new build without anything in this repository changing.
+LIFECYCLE_EVENT_WORKFLOWS = {"post-merge.yml", "release.yml", "npm-audit.yml", "supply-chain-watch.yml", "vendor-canary.yml"}
+
+
+#: Workflows that set concurrency per JOB instead of for the workflow (v4.15.20).
+#:
+#: vendor-canary.yml has one job that only reads and one that pushes a branch
+#: and then opens a pull request. A workflow-level cancel would also cancel the
+#: second job between those two steps and leave a branch without a pull
+#: request. So the reading job cancels a superseded run, and the writing job
+#: runs one at a time and is never cancelled.
+JOB_SCOPED_CONCURRENCY = {"vendor-canary.yml": {"qualify": True, "propose": False}}
 
 
 @pytest.mark.parametrize("path", ALL)
 def test_superseded_runs_are_cancelled(path: Path) -> None:
     data = load(path)
+    if path.name in JOB_SCOPED_CONCURRENCY:
+        assert "concurrency" not in data, f"{path.name} sets concurrency per job; a workflow-level group would override that"
+        expected_jobs = JOB_SCOPED_CONCURRENCY[path.name]
+        assert set(data["jobs"]) == set(expected_jobs), f"{path.name} has a job without a declared concurrency rule"
+        for job, cancels in expected_jobs.items():
+            group = data["jobs"][job].get("concurrency")
+            assert group and group.get("group"), f"{path.name} job {job} declares no concurrency group"
+            assert group.get("cancel-in-progress") is cancels, f"{path.name} job {job} sets cancel-in-progress={group.get('cancel-in-progress')!r}; expected {cancels!r}"
+        return
     concurrency = data.get("concurrency")
     assert concurrency, f"{path.name} declares no concurrency group"
     expected = path.name not in NO_CANCEL
