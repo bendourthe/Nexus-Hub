@@ -1239,6 +1239,24 @@ GUIDE_BROWSER_REST = _guide_shard(
     "--ignore-glob=tests/guides/test_training_game_revision*.py",
 )
 
+# v4.15.21 (WN-36): the two guide game tests that once timed out on a hosted
+# runner, on their own, for guide-stability.yml to run ten times in a row. The
+# ten results are the gap's acceptance evidence; the tests also stay in their
+# normal guide-browser-game shard.
+GUIDE_STABILITY = Group(
+    name="guide-stability",
+    explicit_only=True,
+    commands=(
+        _pytest(
+            "guide game stability: revisions 10 and 13",
+            "tests/guides/test_training_game_revision10.py",
+            "tests/guides/test_training_game_revision13.py",
+            env={"NEXUS_REQUIRE_RENDER": "1"},
+            timeout=1800,
+        ),
+    ),
+)
+
 PRE_COMMIT = Group(
     name="pre-commit",
     explicit_only=True,
@@ -1505,6 +1523,7 @@ PROFILES: dict[str, tuple[Group, ...]] = {
         GUIDE_BROWSER_ENGINE,
         GUIDE_BROWSER_GAME,
         GUIDE_BROWSER_REST,
+        GUIDE_STABILITY,
         PROMISE_RESULTS,
     ),
     # Only what differs by host. Deliberately small: a leg that runs everywhere

@@ -90,7 +90,7 @@ def test_antigravity_ide_and_cli_global_pass(tmp_path):
     (cli / "skills" / "s" / "SKILL.md").write_text("s", encoding="utf-8")
     (cli / "settings.json").write_text('{"agentMode": "default"}', encoding="utf-8")
     proj = tmp_path / "proj"
-    proj.mkdir()
+    (proj / ".git").mkdir(parents=True)
 
     labels = _by_label(runner._verify_checks(home, proj))
     assert _all_ok(labels["Antigravity 2.0 IDE (global)"])
@@ -110,6 +110,14 @@ def test_antigravity_ide_and_cli_global_pass(tmp_path):
     (proj / ".agents" / "agents" / "planner.md").write_text("a", encoding="utf-8")
     labels2 = _by_label(runner._verify_checks(home, proj))
     assert _all_ok(labels2["Antigravity 2.0 (this project .agents/)"])
+
+    # v4.15.21: from the home folder the global surfaces still pass and the
+    # project entry is skipped, not reported as NEEDS-ACTION.
+    skipped: list = []
+    from_home = _by_label(runner._verify_checks(home, home, skipped))
+    assert _all_ok(from_home["Antigravity 2.0 IDE (global)"])
+    assert "Antigravity 2.0 (this project .agents/)" not in from_home
+    assert "Antigravity 2.0 (this project .agents/)" in skipped
 
     # An obsolete global destination alone must not satisfy current discovery.
     (cfg / "workflows").rename(cfg / "global_workflows")
@@ -217,6 +225,7 @@ def test_copilot_native_global_and_project_surfaces_pass(tmp_path):
         '{"version": 1, "hooks": {}}', encoding="utf-8"
     )
     project = tmp_path / "proj"
+    (project / ".git").mkdir(parents=True)
     github = project / ".github"
     (github / "agents").mkdir(parents=True)
     (github / "agents" / "planner.agent.md").write_text("a", encoding="utf-8")
@@ -244,6 +253,7 @@ def test_windsurf_native_global_and_project_surfaces_pass(tmp_path):
         '{"hooks": {"pre_run_command": []}}', encoding="utf-8"
     )
     project = tmp_path / "proj"
+    (project / ".git").mkdir(parents=True)
     (project / ".windsurf" / "skills").mkdir(parents=True)
     (project / ".windsurf" / "skills" / "x").write_text("x", encoding="utf-8")
     (project / ".windsurf" / "workflows").mkdir(parents=True)
@@ -434,6 +444,7 @@ def test_opencode_agents_verify_pass(tmp_path):
 def test_opencode_workspace_instruction_is_project_root_agents_md(tmp_path):
     home = tmp_path / "home"
     project = tmp_path / "proj"
+    (project / ".git").mkdir(parents=True)
     opencode = project / ".opencode"
     (opencode / "skills").mkdir(parents=True)
     (opencode / "skills" / "x").write_text("x", encoding="utf-8")
@@ -967,3 +978,85 @@ def test_an_unwritable_sidecar_falls_back_to_claude_md(tmp_path, monkeypatch):
 def _isolated_nexus_home_v4152(tmp_path, monkeypatch):
     """The merge owner keeps lock and backup state under NEXUS_HUB_HOME; never the real home."""
     monkeypatch.setenv("NEXUS_HUB_HOME", str(tmp_path / "nexus-home-v4152"))
+
+
+# ---------------------------------------------------------------------------
+# v4.15.21: the home folder and non-project folders are not projects
+# ---------------------------------------------------------------------------
+
+
+def _mk_antigravity_ide(home: Path) -> None:
+    cfg = home / ".gemini" / "config"
+    for sub, name in (("skills/s", "SKILL.md"), ("workflows", "c.md"), ("agents", "planner.md")):
+        (cfg / sub).mkdir(parents=True)
+        (cfg / sub / name).write_text("x", encoding="utf-8")
+    (home / ".gemini" / "GEMINI.md").write_text("# Nexus-Hub Skill Index\n", encoding="utf-8")
+
+
+def test_antigravity_project_entry_is_skipped_in_the_home_folder(tmp_path):
+    home = tmp_path / "home"
+    _mk_antigravity_ide(home)
+    skipped: list = []
+    labels = _by_label(runner._verify_checks(home, home, skipped))
+    assert _all_ok(labels["Antigravity 2.0 IDE (global)"])
+    assert not any("this project" in label for label in labels)
+    assert all("this project" in label for label in skipped)
+    assert "Antigravity 2.0 (this project .agents/)" in skipped
+
+
+def test_opencode_project_entry_is_skipped_in_the_home_folder(tmp_path):
+    """A home-root ~/.opencode (the obsolete layout) is not project evidence."""
+    home = tmp_path / "home"
+    (home / ".opencode" / "skills").mkdir(parents=True)
+    skipped: list = []
+    labels = _by_label(runner._verify_checks(home, home, skipped))
+    assert "OpenCode (this project)" not in labels
+    assert "OpenCode (this project)" in skipped
+
+
+def test_a_folder_without_git_or_workspace_file_is_not_a_project(tmp_path):
+    home = tmp_path / "home"
+    _mk_antigravity_ide(home)
+    folder = tmp_path / "downloads"
+    (folder / ".opencode").mkdir(parents=True)
+    skipped: list = []
+    labels = _by_label(runner._verify_checks(home, folder, skipped))
+    assert "Antigravity 2.0 (this project .agents/)" not in labels
+    assert "OpenCode (this project)" not in labels
+    assert {"Antigravity 2.0 (this project .agents/)", "OpenCode (this project)"} <= set(skipped)
+
+
+@pytest.mark.parametrize("marker", ["git-dir", "git-worktree-file", "workspace-file"])
+def test_a_real_project_missing_agents_workflows_still_needs_action(tmp_path, marker):
+    home = tmp_path / "home"
+    _mk_antigravity_ide(home)
+    project = tmp_path / "proj"
+    project.mkdir()
+    if marker == "git-dir":
+        (project / ".git").mkdir()
+    elif marker == "git-worktree-file":
+        (project / ".git").write_text("gitdir: /elsewhere/.git/worktrees/proj\n", encoding="utf-8")
+    else:
+        (project / "proj.code-workspace").write_text("{}", encoding="utf-8")
+    for sub in ("skills/s", "agents"):
+        (project / ".agents" / sub).mkdir(parents=True)
+        (project / ".agents" / sub / "x.md").write_text("x", encoding="utf-8")
+    labels = _by_label(runner._verify_checks(home, project))
+    check = labels["Antigravity 2.0 (this project .agents/)"]
+    assert not _all_ok(check)
+    assert dict(check[1])["workflows"] is False
+
+
+def test_verify_from_the_home_folder_prints_one_skip_note_and_no_project_alarm(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    _mk_antigravity_ide(home)
+    (home / ".opencode" / "skills").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
+    args = runner.build_parser().parse_args(["verify", "--target", str(home)])
+
+    assert runner.cmd_verify(args) == 0
+
+    output = capsys.readouterr().out
+    assert "this project" not in "\n".join(line for line in output.splitlines() if "NEEDS-ACTION" in line)
+    notes = [line for line in output.splitlines() if line.startswith("[verify] skipped project checks")]
+    assert len(notes) == 1 and "the home folder is not a project" in notes[0]

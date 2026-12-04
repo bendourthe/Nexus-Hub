@@ -9,6 +9,7 @@ Skipped without Playwright or Chromium; fail-closed under NEXUS_REQUIRE_RENDER=1
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -28,6 +29,34 @@ FINALE_ONLY = {"chain-blast", "flash", "rift", "light-bleed", "event-horizon", "
                "infall-debris", "stretched-ship", "new-universe", "prize-card"}
 NOVA_START, BOSS_AT = 3000, 3600          # ticks into level 3: the passage, then the boss's arrival
 STILL_START = 3300                        # the reduced-motion passage is 300 ticks
+
+
+#: WN-36: how long the observed state may stand still before a wait fails. A loaded runner stretches a
+#: page load and a frame-counted animation, so no wait has a wall-clock budget; it fails only on a stall.
+STALL_MS = 30000
+
+
+def _wait_for_state(pg, done: str, progress: str, what: str) -> None:
+    """Wait until ``done`` is truthy, failing only if ``progress`` stops changing for ``STALL_MS``.
+
+    The awaited state is the same one the test asserts, so nothing is loosened: the state must still
+    be reached, and a real hang still fails, now with the last observed progress in the message.
+    """
+    last = pg.evaluate(f"() => JSON.stringify({progress})")
+    while not pg.evaluate(f"() => Boolean({done})"):
+        try:
+            pg.wait_for_function(f"Boolean({done}) || JSON.stringify({progress}) !== {json.dumps(last)}", timeout=STALL_MS)
+        except Exception as exc:  # playwright's TimeoutError; the module is imported lazily
+            if "Timeout" not in type(exc).__name__:
+                raise
+            pytest.fail(f"{what}: no progress for {STALL_MS // 1000} s (last observed {last})")
+        last = pg.evaluate(f"() => JSON.stringify({progress})")
+
+
+#: The page has loaded when the document is complete and the fixed game exists; parsing and script
+#: execution move the element count and ready state, which is the progress a slow load still shows.
+PAGE_READY = "document.readyState === 'complete' && window.SkySentinel && SkySentinel.get('fixed')"
+PAGE_PROGRESS = "[document.readyState, document.getElementsByTagName('*').length, !!window.SkySentinel]"
 
 
 @pytest.fixture(scope="module")
@@ -56,8 +85,8 @@ def _open(browser, width: int = 1280, height: int = 900, motion: str = "no-prefe
     pg = ctx.new_page()
     errors: list[str] = []
     pg.on("pageerror", lambda exc: errors.append(str(exc)))
-    pg.goto(TRAINING.as_uri() + "#play-fixed")
-    pg.wait_for_function("window.SkySentinel && SkySentinel.get('fixed')")
+    pg.goto(TRAINING.as_uri() + "#play-fixed", wait_until="commit")
+    _wait_for_state(pg, PAGE_READY, PAGE_PROGRESS, "training page load")
     pg.evaluate("SkySentinel.manual(true)")
     pg.locator(HOST + " .ss-stage").scroll_into_view_if_needed()
     return ctx, pg, errors

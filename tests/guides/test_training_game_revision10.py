@@ -11,6 +11,7 @@ Skipped without Playwright or Chromium; fail-closed under NEXUS_REQUIRE_RENDER=1
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -24,6 +25,34 @@ SHIP_IDS = ["vanguard", "warden", "specter", "talon", "raptor"]
 CLASSES = ["gunship", "interceptor", "lancer", "bomber", "agent"]
 DOWNGRADES = ["mine", "freeze", "slowfire", "scramble"]
 INTRO, FINALE_LEN = 270, 760  # R40: the black-hole finale runs 760 ticks
+
+
+#: WN-36: how long the observed state may stand still before a wait fails. A loaded runner stretches a
+#: page load and a frame-counted animation, so no wait has a wall-clock budget; it fails only on a stall.
+STALL_MS = 30000
+
+
+def _wait_for_state(pg, done: str, progress: str, what: str) -> None:
+    """Wait until ``done`` is truthy, failing only if ``progress`` stops changing for ``STALL_MS``.
+
+    The awaited state is the same one the test asserts, so nothing is loosened: the state must still
+    be reached, and a real hang still fails, now with the last observed progress in the message.
+    """
+    last = pg.evaluate(f"() => JSON.stringify({progress})")
+    while not pg.evaluate(f"() => Boolean({done})"):
+        try:
+            pg.wait_for_function(f"Boolean({done}) || JSON.stringify({progress}) !== {json.dumps(last)}", timeout=STALL_MS)
+        except Exception as exc:  # playwright's TimeoutError; the module is imported lazily
+            if "Timeout" not in type(exc).__name__:
+                raise
+            pytest.fail(f"{what}: no progress for {STALL_MS // 1000} s (last observed {last})")
+        last = pg.evaluate(f"() => JSON.stringify({progress})")
+
+
+#: The page has loaded when the document is complete and the fixed game exists; parsing and script
+#: execution move the element count and ready state, which is the progress a slow load still shows.
+PAGE_READY = "document.readyState === 'complete' && window.SkySentinel && SkySentinel.get('fixed')"
+PAGE_PROGRESS = "[document.readyState, document.getElementsByTagName('*').length, !!window.SkySentinel]"
 
 
 @pytest.fixture(scope="module")
@@ -57,8 +86,8 @@ def _open(browser, width: int = 1280, height: int = 900, motion: str = "no-prefe
     pg = ctx.new_page()
     errors: list[str] = []
     pg.on("pageerror", lambda exc: errors.append(str(exc)))
-    pg.goto(TRAINING.as_uri() + "#play-fixed")
-    pg.wait_for_function("window.SkySentinel && SkySentinel.get('fixed')")
+    pg.goto(TRAINING.as_uri() + "#play-fixed", wait_until="commit")
+    _wait_for_state(pg, PAGE_READY, PAGE_PROGRESS, "training page load")
     pg.evaluate("SkySentinel.manual(true)")
     return ctx, pg, errors
 
@@ -451,7 +480,7 @@ def test_a_click_or_a_key_on_the_arena_skips_the_finale(browser) -> None:
         pg.keyboard.press("Space")
         st = pg.evaluate("SkySentinel.get('fixed').state()")
         assert st["finale"]["done"] and st["state"] == "over", "a key ends it; it never restarts the game"
-        pg.wait_for_function("NexusTrainingPage.reward()", timeout=5000)
+        _wait_for_state(pg, "NexusTrainingPage.reward()", "(s => [s.tick, s.finale.phase, s.finale.done, s.state])(SkySentinel.get('fixed').state())", "reward panel after a skipped finale")
     finally:
         assert not errors, errors
         ctx.close()
@@ -464,11 +493,12 @@ def test_the_finale_hands_off_to_the_reward_panel_in_real_time(browser) -> None:
             g.configure({{ level: 3, bossNow: true }}); g.start(); g.step(600);
             g.defeatBoss(); SkySentinel.manual(false); }}""")
         assert pg.evaluate("NexusTrainingPage.reward()") is False, "the panel waits for the finale"
-        # The finale is counted in frames (760 ticks, 12.7 s at 60 fps), so a loaded host stretches it;
-        # the waits allow for that while still requiring the panel to wait for the prize card.
-        pg.wait_for_function("SkySentinel.get('fixed').state().finale.phase === 'prize'", timeout=60000)
+        # The finale is counted in frames (760 ticks, 12.7 s at 60 fps), so a loaded host stretches it.
+        # WN-36: each wait follows the finale's own progress instead of a wall-clock budget, and the
+        # panel must still wait for the prize card.
+        _wait_for_state(pg, "SkySentinel.get('fixed').state().finale.phase === 'prize'", "(s => [s.tick, s.finale.phase, s.finale.done, s.state])(SkySentinel.get('fixed').state())", "finale reaching the prize card")
         assert pg.evaluate("NexusTrainingPage.reward()") is False
-        pg.wait_for_function("NexusTrainingPage.reward()", timeout=60000)
+        _wait_for_state(pg, "NexusTrainingPage.reward()", "(s => [s.tick, s.finale.phase, s.finale.done, s.state])(SkySentinel.get('fixed').state())", "reward panel after the finale")
         assert pg.locator("#trReward").is_visible() and pg.evaluate("document.activeElement.id") == "trReward"
     finally:
         assert not errors, errors

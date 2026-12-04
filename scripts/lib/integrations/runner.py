@@ -1364,6 +1364,34 @@ def _resolve_contract_path(spec: str, home: Path, target_root: Path) -> Path:
     return Path(spec)
 
 
+def _is_project_root(target_root: Path, home: Path) -> bool:
+    """True when ``target_root`` is a project whose ``{project}/`` surfaces mean something.
+
+    v4.15.21: verify used to treat whatever folder it ran in as a project, so a
+    run from the home folder reported "this project" NEEDS-ACTION lines for
+    Antigravity 2.0 and OpenCode that no action could clear. The home folder is
+    never a project; any other folder is one when it is a git checkout (``.git``
+    directory or worktree file) or holds a ``*.code-workspace`` file.
+    """
+    try:
+        if target_root.resolve() == home.resolve():
+            return False
+        if (target_root / ".git").exists():
+            return True
+        return any(target_root.glob("*.code-workspace"))
+    except OSError:
+        return False
+
+
+def _is_project_scoped(entry: dict) -> bool:
+    """An install_verify entry whose surfaces live in the open project."""
+    return any(
+        str(surface.get("path", "")).startswith("{project}/")
+        for surface in entry.get("surfaces", [])
+        if isinstance(surface, dict)
+    )
+
+
 def _evaluate_surface(surface: dict, home: Path, target_root: Path) -> tuple:
     """Evaluate one JSON surface check into ``(label, ok_bool)``."""
     label = str(surface.get("label", "?"))
@@ -1385,7 +1413,7 @@ def _evaluate_surface(surface: dict, home: Path, target_root: Path) -> tuple:
     return (label, ok)
 
 
-def _verify_checks(home: Path, target_root: Path) -> list:
+def _verify_checks(home: Path, target_root: Path, skipped: list | None = None) -> list:
     """Build the per-platform read-path checks from the machine-readable single
     source (docs/policy/platform-read-contracts.json, `install_verify`).
 
@@ -1395,6 +1423,10 @@ def _verify_checks(home: Path, target_root: Path) -> list:
     code-vs-contract guard (scripts/verify_platform_contracts.py) uses keeps the
     two verifiers from drifting apart. Fail-soft: an unreadable/absent JSON yields
     no checks (the advisory verify then reports no detected platforms).
+
+    Project-scoped entries are left out when ``target_root`` is not a project
+    (see `_is_project_root`); their labels are appended to ``skipped`` so the
+    caller can say so in one line instead of reporting a false NEEDS-ACTION.
     """
     try:
         data = json.loads(_CONTRACT_JSON.read_text(encoding="utf-8"))
@@ -1405,8 +1437,13 @@ def _verify_checks(home: Path, target_root: Path) -> list:
         return []
     checks: list = []
     detect_ctx = None
+    is_project = _is_project_root(target_root, home)
     for entry in entries:
         if not isinstance(entry, dict):
+            continue
+        if not is_project and _is_project_scoped(entry):
+            if skipped is not None:
+                skipped.append(str(entry.get("label", "?")))
             continue
         integration_key = entry.get("integration")
         spec_integ = None
@@ -1490,7 +1527,18 @@ def cmd_verify(args: argparse.Namespace) -> int:
             "the full catalog is present."
         )
 
-    checks = _verify_checks(home, target_root)
+    skipped: list = []
+    checks = _verify_checks(home, target_root, skipped)
+    if skipped and not args.quiet:
+        where = (
+            "the home folder"
+            if target_root.resolve() == home.resolve()
+            else f"{target_root} (no .git or *.code-workspace)"
+        )
+        print(
+            f"[verify] skipped project checks: {where} is not a project "
+            f"({', '.join(skipped)}); run verify inside a project to check them."
+        )
     if not checks:
         if not args.quiet:
             print("[verify] no supported platform config dirs detected under home.")
