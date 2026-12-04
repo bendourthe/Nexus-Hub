@@ -13,6 +13,8 @@ import { VENDOR_LABELS, describeRestore, discardUnusedReceipt, listReceipts, pas
 export interface AdapterHooks {
   /** Runs after validation and immediately before each write, so a test can model a concurrent update. */
   beforeWrite?(file: string): Promise<void> | void;
+  /** Runs after each exact-adapter write, so a test can model a failure between two files of one build. */
+  afterWrite?(file: string): Promise<void> | void;
   /** Replaces the bundled qualified list in tests. The product never passes it. */
   qualified?: readonly QualifiedBuild[];
   /** Extensions folder of the running editor, recorded in receipts. Defaults to the folder that holds the vendor extension. */
@@ -52,10 +54,11 @@ function onQualifiedBuild<T>(version: string, work: () => T): T {
 }
 const editorRoot = (root: string, hooks: AdapterHooks): string => hooks.extensionsRoot ?? path.dirname(root);
 /** Record the receipt, then write. A write that did not happen leaves no receipt behind. */
-async function writeWithReceipt(storage: string, receipt: Parameters<typeof recordReceipt>[1], file: string, before: string, after: string): Promise<void> {
+async function writeWithReceipt(storage: string, receipt: Parameters<typeof recordReceipt>[1], file: string, before: string, after: string): Promise<VendorReceipt> {
   const recorded = await recordReceipt(storage, receipt);
   try { await replaceChecked(file, before, after); }
   catch (error) { await discardUnusedReceipt(storage, recorded); throw error; }
+  return recorded;
 }
 
 /** Back up and register native lifecycle owners independently of the optional composer adapters, on a build qualified for this recipe. */
@@ -273,23 +276,29 @@ async function installVendorUiLocked(vendor: UiVendor, root: string, storage: st
   for (const item of plan) {
     if (uiHash(item.originalText) === item.original) { await immutable(path.join(backups, item.original), item.originalText); }
   }
-  const written: PlannedFile[] = [];
+  const written: (PlannedFile & { receipt: VendorReceipt })[] = [];
   try {
     for (const item of plan) {
       if (item.before === item.after) { continue; }
       await hooks.beforeWrite?.(item.file);
       await recheckIdentity(manifestPath, manifestText);
       const recipeId = vendor === "codex" && item.relative === "package.json" ? CODEX_MENU_RECIPE_ID : EXACT_RECIPE_IDS[vendor];
-      await writeWithReceipt(storage, { vendor, extensionsRoot: editorRoot(root, hooks), root, relative: item.relative, original: item.original, written: item.written, backup: path.join(backups, item.original), recipe: recipeId, build: version, current: uiHash(item.before) }, item.file, item.before, item.after);
-      written.push(item);
+      const receipt = await writeWithReceipt(storage, { vendor, extensionsRoot: editorRoot(root, hooks), root, relative: item.relative, original: item.original, written: item.written, backup: path.join(backups, item.original), recipe: recipeId, build: version, current: uiHash(item.before) }, item.file, item.before, item.after);
+      written.push({ ...item, receipt });
+      await hooks.afterWrite?.(item.file);
     }
     const receipt: Receipt = { schema: 1, vendor, version, root, files: plan.map(({ relative, original, written }) => ({ relative, original, written })) };
     const text = JSON.stringify(receipt, null, 2) + "\n";
     if (savedText !== undefined) { if (savedText !== text) { await replaceChecked(receiptPath, savedText, text); } }
     else { await immutable(receiptPath, text); }
   } catch (error) {
+    // Each file is rolled back on its own: a rollback that fails must not hide the error that caused it, and a file
+    // that is back to what it was keeps no receipt for a write that no longer exists.
     for (const item of written.reverse()) {
-      if (await fs.readFile(item.file, "utf8") === item.after) { await replaceChecked(item.file, item.after, item.before); }
+      try {
+        if (await fs.readFile(item.file, "utf8") === item.after) { await replaceChecked(item.file, item.after, item.before); }
+        await discardUnusedReceipt(storage, item.receipt);
+      } catch { /* The receipt stays, so the restore still covers this file. */ }
     }
     throw error;
   }
@@ -321,8 +330,9 @@ const MARKERS = [RECOVERY_KEY, EFFORT_MARKER, "nexusEffortBridgeVersion", "nexus
 const HEX = /^[a-f0-9]{64}$/;
 const VENDOR_FOLDERS: { vendor: RecoveryProvider; prefix: string }[] = [{ vendor: "claude", prefix: "anthropic.claude-code-" }, { vendor: "codex", prefix: "openai.chatgpt-" }];
 const readText = (file: string): Promise<string | undefined> => fs.readFile(file, "utf8").catch(() => undefined);
-const covered = (root: string, relative: string, hash: string, known: VendorReceipt[]): boolean =>
-  known.some(receipt => samePath(receipt.root, root) && receipt.relative === relative && (receipt.written === hash || (receipt.earlier ?? []).includes(hash)));
+/** A file that already has a receipt belongs to the restore, which reports it once; the scan for earlier changes skips it. */
+const covered = (root: string, relative: string, _hash: string, known: VendorReceipt[]): boolean =>
+  known.some(receipt => samePath(receipt.root, root) && receipt.relative === relative);
 const leftAlone = (vendor: UiVendor): string => `it matches neither the vendor original nor what Nexus-Hub wrote, so it was left alone. Reinstall ${VENDOR_LABELS[vendor]} to get a clean copy.`;
 
 /** Exact-build and menu changes: the earlier per-folder `receipt.json` names the file, its original and its output. */

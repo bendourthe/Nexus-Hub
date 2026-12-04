@@ -6,14 +6,58 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
-import { effort, type Provider, type ProxyConfig } from "./liveEffortProxy";
+import { effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
 
 const execute = promisify(execFile);
 const digest = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
 const owned = (root: string, file: unknown): file is string => typeof file === "string" && path.relative(root, file) !== "" && !path.relative(root, file).startsWith("..") && !path.isAbsolute(path.relative(root, file));
 const exists = async (file: string): Promise<boolean> => { try { return (await fs.stat(file)).isFile(); } catch { return false; } };
-export interface LiveEffortSummary { connected: number; applied: number; reloadRequired: boolean; missing?: string[]; error?: string }
+export interface LiveEffortSummary {
+  connected: number;
+  applied: number;
+  reloadRequired: boolean;
+  missing?: string[];
+  error?: string;
+  /** When the saved effort takes effect. A live change is stated only for sessions that confirmed it by read-back. */
+  timing?: string;
+}
+export const NEXT_SESSION = "Applies at the next session.";
+/** Honest timing: without a read-back from a connected session, a saved default is a next-session change. */
+export function effortTiming(connected: number, applied: number): string {
+  if (connected > 0 && applied >= connected) { return `Confirmed by read-back in ${connected} connected session${connected === 1 ? "" : "s"}. New sessions start with it.`; }
+  if (connected > 0) { return `${NEXT_SESSION} ${applied} of ${connected} connected session${connected === 1 ? "" : "s"} confirmed it by read-back.`; }
+  return NEXT_SESSION;
+}
+/** The documented settings file that carries each vendor's effort default for new sessions (layer 1 of the capability matrix). */
+export function nextSessionSettings(env: NodeJS.ProcessEnv, home: string): Record<Provider, { file: string; key: string; label: string }> {
+  const folder = (name: string, fallback: string): string => { const value = env[name]?.trim(); return value && path.isAbsolute(value) ? value : path.join(home, fallback); };
+  return {
+    claude: { file: path.join(folder("CLAUDE_CONFIG_DIR", ".claude"), "settings.json"), key: "effortLevel", label: "Claude Code" },
+    codex: { file: path.join(folder("CODEX_HOME", ".codex"), "config.toml"), key: "model_reasoning_effort", label: "Codex" },
+  };
+}
+/** A line naming each settings file that cannot be written, so a default that was not saved is never passed off as saved. */
+export async function unwritableSettings(providers: Provider[], env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): Promise<string[]> {
+  const lines: string[] = [];
+  const files = nextSessionSettings(env, home);
+  for (const provider of providers) {
+    const { file, key, label } = files[provider];
+    let writable = true;
+    try { await fs.access(file, fs.constants.W_OK); }
+    catch (error) {
+      // A file that does not exist yet is created on the first save, when its folder allows that.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        const parent = await fs.stat(path.dirname(file)).catch((missing: NodeJS.ErrnoException) => missing.code === "ENOENT" ? null : undefined);
+        // No folder yet: the first save creates it. Anything that is not a writable folder cannot hold the file.
+        writable = parent === null || (!!parent && parent.isDirectory() && await fs.access(path.dirname(file), fs.constants.W_OK).then(() => true, () => false));
+      }
+      else { writable = false; }
+    }
+    if (!writable) { lines.push(`${label}: the settings file ${file} cannot be written, so ${key} for new sessions was not saved there.`); }
+  }
+  return lines;
+}
 /** `stalled` names providers that started from an incomplete runtime before this activation repaired their launcher. */
 export interface LiveEffortBridge { directory: string; stalled: string[]; summary(): Promise<LiveEffortSummary> }
 
@@ -40,6 +84,24 @@ async function proxyModules(out: string): Promise<Map<string, Buffer>> {
     for (const [, local] of content.toString("utf8").matchAll(/require\("\.\/([\w.-]+)"\)/g)) { pending.push(local!.endsWith(".js") ? local! : local + ".js"); }
   }
   return modules;
+}
+
+/** The wrapper's Node files, copied outside the extension folder so a running session survives an extension update. Used on macOS and Linux, where the launcher is a shell script written per launch setting. */
+export async function preparePortableRuntime(extension: string, directory: string): Promise<{ script: string }> {
+  const modules = await proxyModules(path.join(extension, "out"));
+  const build = path.join(directory, "runtime-" + digest(Buffer.concat([...modules].flatMap(([name, content]) => [Buffer.from(name), content]))).slice(0, 20));
+  await fs.mkdir(build, { recursive: true });
+  const script = path.join(build, "proxy.js");
+  for (const [name, content] of modules) { await immutable(name === "liveEffortProxy.js" ? script : path.join(build, name), content); }
+  return { script };
+}
+const shellQuote = (value: string): string => "'" + value.replace(/'/g, "'\\''") + "'";
+/**
+ * The macOS and Linux launcher: starts the editor runtime as Node with the wrapper script and replaces itself with
+ * it, so the vendor's streams reach the wrapper directly. `$PPID` is the editor process that started the vendor.
+ */
+export function shellLauncher(runtime: string, script: string, configuration: string): string {
+  return ["#!/bin/sh", "# Nexus-Hub live-effort launcher. No shell expansion of arguments, no terminal, no credentials.", `NEXUS_EFFORT_CLIENT_PID="$PPID" ELECTRON_RUN_AS_NODE=1 exec ${shellQuote(runtime)} ${shellQuote(script)} ${shellQuote(configuration)} "$@"`, ""].join("\n");
 }
 
 /** Immutable runtime files survive extension updates. Existing customized files are never overwritten. */
@@ -94,9 +156,9 @@ export async function startedFromIncompleteRuntime(previousLauncher: unknown, di
   return false;
 }
 
-const WRAPPER_PROVIDERS: { provider: Provider; extension: string; setting: string; binary: string }[] = [
-  { provider: "claude", extension: "anthropic.claude-code", setting: "claudeCode.claudeProcessWrapper", binary: path.join("resources", "native-binary", "claude.exe") },
-  { provider: "codex", extension: "openai.chatgpt", setting: "chatgpt.cliExecutable", binary: path.join("bin", "windows-x86_64", "codex.exe") },
+const WRAPPER_PROVIDERS: { provider: Provider; extension: string; setting: string }[] = [
+  { provider: "claude", extension: "anthropic.claude-code", setting: "claudeCode.claudeProcessWrapper" },
+  { provider: "codex", extension: "openai.chatgpt", setting: "chatgpt.cliExecutable" },
 ];
 type WrapperContext = Pick<vscode.ExtensionContext, "extensionUri" | "globalState">;
 /** The editor's extensions folder: the key under which this editor's state is mirrored for the wrapper and the uninstall script. */
@@ -131,7 +193,8 @@ export async function resetWrapperSettings(context: WrapperContext): Promise<str
 export async function installLiveEffort(context: vscode.ExtensionContext): Promise<LiveEffortBridge | undefined> {
   const providers = WRAPPER_PROVIDERS;
   const available = providers.map((item) => ({ ...item, installed: vscode.extensions?.getExtension(item.extension) })).filter((item) => item.installed);
-  if (!available.length || !vscode.workspace.isTrusted || process.platform !== "win32") { return undefined; }
+  if (!available.length || !vscode.workspace.isTrusted || vscode.env.remoteName) { return undefined; }
+  const windows = process.platform === "win32";
   const hub = installRoot(process.env, os.homedir());
   const directory = path.join(hub, "live-effort");
   const storage = path.join(hub, "native-ui");
@@ -144,7 +207,8 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
   const stalled: string[] = [];
   try {
     await fs.mkdir(statuses, { recursive: true });
-    const runtime = await prepareWindowsRuntime(context.extensionUri.fsPath, directory);
+    // Windows needs a native executable in the launch setting; macOS and Linux run a shell script.
+    const runtime: { launcher?: string; script: string } = windows ? await prepareWindowsRuntime(context.extensionUri.fsPath, directory) : await preparePortableRuntime(context.extensionUri.fsPath, directory);
     inspector = runtime.launcher;
     for (const item of available) {
       try {
@@ -159,17 +223,22 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       const backup = `live-effort-original:${item.setting}`;
       if (context.globalState.get(backup) === undefined && !owned(directory, previous)) { await context.globalState.update(backup, { present: previous !== undefined, value: previous }); }
       const original = context.globalState.get<{ present: boolean; value?: unknown }>(backup);
-      const native = item.provider === "codex" && typeof original?.value === "string" && original.value.trim() ? original.value : path.join(item.installed!.extensionPath, item.binary);
       if (item.provider === "claude" && typeof original?.value === "string" && original.value.trim()) { throw new Error("A custom Claude process wrapper is already configured; it was preserved."); }
-      if (!path.isAbsolute(native) || !(await exists(native))) { throw new Error(`The ${item.provider} native executable is unavailable.`); }
-      const configuration: ProxyConfig & { runtime: string; script: string } = { provider: item.provider, target: native, preferences: path.join(hub, "preferences.json"), statusDirectory: statuses, modelsCache: path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "models_cache.json"), runtime: process.execPath, script: runtime.script };
+      // The user's own Codex executable stays the target. A vendor binary is never stored: the wrapper finds the
+      // newest installed vendor folder at every start, so a vendor update cannot leave a path to a removed folder.
+      const custom = item.provider === "codex" && typeof original?.value === "string" && original.value.trim() ? original.value : undefined;
+      const vendor = { extensionsRoot: path.dirname(item.installed!.extensionPath), id: item.extension };
+      if (custom !== undefined) { if (!path.isAbsolute(custom) || !(await exists(custom))) { throw new Error(`The ${item.provider} native executable is unavailable.`); } }
+      else { const found = resolveVendorBinary(item.provider, vendor); if ("error" in found) { throw new Error(`The ${item.provider} native executable is unavailable: ${found.error}`); } }
+      const configuration: ProxyConfig & { runtime: string; script: string } = { provider: item.provider, ...(custom !== undefined ? { target: custom } : { vendor }), preferences: path.join(hub, "preferences.json"), statusDirectory: statuses, modelsCache: path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "models_cache.json"), runtime: process.execPath, script: runtime.script };
       const serialized = JSON.stringify(configuration);
       const profile = digest(context.globalStorageUri.fsPath + serialized).slice(0, 20);
       const launchDirectory = path.join(directory, `${item.provider}-${profile}`);
       await fs.mkdir(launchDirectory, { recursive: true });
-      const executable = path.join(launchDirectory, "bridge.exe");
+      const executable = path.join(launchDirectory, windows ? "bridge.exe" : "bridge");
       await immutable(path.join(launchDirectory, "bridge.json"), serialized);
-      await immutable(executable, await fs.readFile(runtime.launcher));
+      if (runtime.launcher) { await immutable(executable, await fs.readFile(runtime.launcher)); }
+      else { await immutable(executable, shellLauncher(process.execPath, runtime.script, path.join(launchDirectory, "bridge.json"))); await fs.chmod(executable, 0o755); }
       // The uninstall script has no editor API: the previous value is mirrored to a file before the setting changes.
       mirror[item.setting] = { present: !!original?.present, value: original?.value, launcher: executable };
       await updateEditorState(storage, editorExtensionsRoot(context), (state) => ({ ...state, extensionPath: context.extensionUri.fsPath, removed: undefined, settings: { ...state.settings, ...mirror } }));
@@ -214,7 +283,9 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
         } catch { error ??= "The editor's agent connections could not be verified."; }
       }
       const missing = available.filter((item) => unbridged.includes(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
-      return { connected, applied, reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, ...error ? { error } : {} };
+      // A settings file that cannot be written is named: the default for new sessions was not saved there.
+      error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];
+      return { connected, applied, reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
     },
   };
 }

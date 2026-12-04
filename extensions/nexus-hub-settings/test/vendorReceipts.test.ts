@@ -215,3 +215,81 @@ describe("uninstall", () => {
     expect(storageFolder({ NEXUS_HUB_HOME: scratch }, "unused")).toBe(path.join(scratch, "native-ui"));
   }, 60000);
 });
+
+describe("review fixes: lock ownership", () => {
+  it("lets two waiters break one stale lock without ever running together", async () => {
+    const directory = passLock(storage), lock = path.join(directory, "adapter.lock");
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(lock, "token-of-a-crashed-operation");
+    const old = new Date(Date.now() - 120_000); await fs.utimes(lock, old, old);
+    let active = 0, peak = 0;
+    const work = async (): Promise<string> => { active += 1; peak = Math.max(peak, active); await new Promise((resolve) => setTimeout(resolve, 60)); active -= 1; return "done"; };
+    expect(await Promise.all([withStorageLock(directory, work), withStorageLock(directory, work), withStorageLock(directory, work)])).toEqual(["done", "done", "done"]);
+    expect(peak).toBe(1);
+    expect(await fs.readdir(directory)).toEqual([]);
+  });
+
+  it("never removes a lock that changed hands while it worked", async () => {
+    const directory = passLock(storage), lock = path.join(directory, "adapter.lock");
+    await withStorageLock(directory, async () => {
+      expect(await fs.readFile(lock, "utf8")).toMatch(/^[0-9a-f-]{36}$/);
+      // Another operation judged this one crashed and took the lock.
+      await fs.writeFile(lock, "another-holder");
+    });
+    expect(await fs.readFile(lock, "utf8")).toBe("another-holder");
+  });
+
+  it("leaves a fresh lock alone and gives up at the deadline", async () => {
+    const directory = passLock(storage), lock = path.join(directory, "adapter.lock");
+    await fs.mkdir(directory, { recursive: true }); await fs.writeFile(lock, "live-holder");
+    await expect(withStorageLock(directory, async () => "ran", 120)).rejects.toThrow("Another native UI operation is in progress");
+    expect(await fs.readFile(lock, "utf8")).toBe("live-holder");
+  });
+});
+
+describe("review fixes: restore and uninstall", () => {
+  const self = () => path.join(extensions, "nexus-hub.nexus-hub-settings-0.0.0");
+
+  it("settles a receipt after the vendor replaced the build inside the same folder", async () => {
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ version: "26.9999.1" }));
+    await patch();
+    // Same build, changed file: still listed, because something of Nexus-Hub's may be in it.
+    await fs.writeFile(file, "/* edited */");
+    expect((await restoreReceipts(storage, { extensionsRoots: [extensions] })).skipped).toHaveLength(1);
+    // The vendor updated in place (Cursor does): the file is the new build's own and the receipt has nothing to restore.
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ version: "26.9999.2" }));
+    const report = await restoreReceipts(storage, { extensionsRoots: [extensions] });
+    expect(report).toMatchObject({ restored: [], skipped: [] }); expect(report.settled).toHaveLength(1);
+    expect(await read()).toBe("/* edited */");
+    expect(await receiptFiles()).toBe(0);
+  });
+
+  it("matches receipts stored under the real path when the extensions folder is reached through a link", async () => {
+    await patch();
+    const link = path.join(scratch, "linked-extensions");
+    await fs.symlink(extensions, link, process.platform === "win32" ? "junction" : "dir");
+    const result = await uninstallRestore(path.join(link, "nexus-hub.nexus-hub-settings-0.0.0"), storage);
+    expect(result.report.restored).toHaveLength(1);
+    expect(await read()).toBe(ORIGINAL);
+  });
+
+  it("restores nothing when another copy of the extension is still installed, as when an update removes an outdated version", async () => {
+    await patch();
+    await fs.mkdir(path.join(extensions, "nexus-hub.nexus-hub-settings-0.0.1"));
+    const kept = await uninstallRestore(self(), storage);
+    expect(kept).toMatchObject({ skipped: true, lines: ["Nexus-Hub Settings is still installed (nexus-hub.nexus-hub-settings-0.0.1); nothing was restored."] });
+    expect(await read()).toBe(PATCHED);
+    expect((await readEditorState(storage, extensions)).removed).toBeUndefined();
+    // The other copy is itself marked for removal: this is a real uninstall.
+    await fs.writeFile(path.join(extensions, ".obsolete"), JSON.stringify({ "nexus-hub.nexus-hub-settings-0.0.1": true }));
+    expect((await uninstallRestore(self(), storage)).report.restored).toHaveLength(1);
+    expect(await read()).toBe(ORIGINAL);
+  });
+
+  it("recognizes earlier changes inside the same lock as the restore", async () => {
+    await patch();
+    let held = false;
+    await uninstallRestore(self(), storage, async (roots) => { held = (await fs.readdir(passLock(storage))).includes("adapter.lock"); expect(roots).toEqual([extensions]); return []; });
+    expect(held).toBe(true);
+  });
+});

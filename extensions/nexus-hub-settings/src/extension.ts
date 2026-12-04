@@ -15,7 +15,7 @@ import { COMPACT_COMMAND, EFFORT_LABELS, SET_EFFORT_COMMAND, SettingsStatusBar }
 import { ViewModel } from "./viewModel";
 import { openCodexHistory } from "./codexHistory";
 import { requestEffortApply } from "./liveEffortProxy";
-import { allowVendorChanges, installNativeUi, undoVendorChanges, vendorChangesOff, type NativeUiHandle } from "./vendorUi";
+import { allowVendorChanges, installNativeUi, remainingVendorChanges, retryUndoVendorChanges, undoVendorChanges, vendorChangesOff, type NativeUiHandle } from "./vendorUi";
 import { recoveryConnected, restartNativeProvider } from "./nativeRecovery";
 import { installAgentSplit, vscodeSplitHost } from "./agentSplit";
 import { readSessionDefaults, SESSION_DEFAULTS_FILE, writeSessionDefault } from "./sessionDefaults";
@@ -182,8 +182,24 @@ export async function undoVendorChangesCommand(context: UndoContext, report: (li
   };
   try {
     if (await vendorChangesOff(context)) {
-      const label = "Turn Vendor Changes Back On";
-      const choice = await vscode.window.showWarningMessage("Vendor changes are off in this editor.", {modal: true, detail: "Nexus-Hub restored the Codex, Claude Code and Cursor files it had changed and reset its launch settings. Turn vendor changes back on to let Nexus-Hub apply its qualified adapters and launch settings again at the next window reload."}, label);
+      const label = "Turn Vendor Changes Back On", retry = "Retry Undo";
+      // An undo that could not restore every file left receipts behind: the same command finishes it.
+      const left = await remainingVendorChanges(context);
+      const detail = left
+        ? `Vendor changes are off, but ${left} vendor file${left === 1 ? " was" : "s were"} not restored by the last undo. Retry the undo to restore ${left === 1 ? "it" : "them"}, or turn vendor changes back on to let Nexus-Hub apply its qualified adapters and launch settings again at the next window reload.`
+        : "Nexus-Hub restored the Codex, Claude Code and Cursor files it had changed and reset its launch settings. Turn vendor changes back on to let Nexus-Hub apply its qualified adapters and launch settings again at the next window reload.";
+      const choice = await vscode.window.showWarningMessage("Vendor changes are off in this editor.", {modal: true, detail}, ...(left ? [retry, label] : [label]));
+      if (choice === retry) {
+        const result = await retryUndoVendorChanges(context);
+        const settings = await resetWrapperSettings(context);
+        const lines = [...result.lines, ...settings];
+        report(lines.length ? lines : ["No vendor file or launch setting needed a change."]);
+        nativeUi?.()?.record(result.lines, true);
+        const still = result.report.skipped.length;
+        if (still) { await vscode.window.showWarningMessage(`Nexus Hub restored ${result.report.restored.length} vendor file${result.report.restored.length === 1 ? "" : "s"}; ${still} could not be restored: Not restored ${result.report.skipped[0]!.relative}: ${result.report.skipped[0]!.reason}`); }
+        else { await reload(`Nexus Hub restored ${result.report.restored.length} vendor file${result.report.restored.length === 1 ? "" : "s"}. Vendor changes stay off in this editor. Reload this window to load the original files.`); }
+        return;
+      }
       if (choice !== label) { return; }
       await allowVendorChanges(context);
       report(["Vendor changes are on again. They apply at the next window reload."]);

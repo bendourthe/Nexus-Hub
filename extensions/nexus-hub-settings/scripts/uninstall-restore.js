@@ -26,7 +26,7 @@ async function main(extensionFolder = path.resolve(__dirname, ".."), storage = s
   let adopt;
   try {
     const install = require(path.join(out, "vendorUiInstall.js"));
-    adopt = async (extensionsRoot) => (await install.adoptFieldPatches(storage, { extensionsRoots: [extensionsRoot] })).unrecognized.map((item) => `Not restored ${item.relative} in ${path.basename(item.root)}: ${item.reason}`);
+    adopt = async (extensionsRoots) => (await install.adoptFieldPatches(storage, { extensionsRoots })).unrecognized.map((item) => `Not restored ${item.relative} in ${path.basename(item.root)}: ${item.reason}`);
   } catch { adopt = undefined; }
   return receipts.uninstallRestore(extensionFolder, storage, adopt);
 }

@@ -50,29 +50,56 @@ const inside = (parent: string, child: string): boolean => { const relative = pa
 const receiptsDirectory = (storage: string): string => path.join(storage, "receipts");
 const receiptFile = (storage: string, root: string, relative: string): string => path.join(receiptsDirectory(storage), sha256(comparable(root) + "\n" + relative).slice(0, 40) + ".json");
 
+const STALE_LOCK_MS = 60_000;
 /**
- * One operation at a time per directory, across every window of every editor. A lock older than a minute is a
- * crashed operation and is removed; otherwise a waiting operation gives up without changing anything.
+ * One operation at a time per directory, across every window of every editor. The lock file holds a random token:
+ * only its holder removes it, and the holder refreshes its write time while it works, so a lock older than a minute
+ * belongs to a crashed operation. A waiter breaks such a lock by renaming it and checking the token it judged; a
+ * waiting operation otherwise gives up without changing anything.
  */
 export async function withStorageLock<T>(directory: string, work: () => Promise<T>, waitMs = 10_000): Promise<T> {
   await fs.mkdir(directory, { recursive: true });
   const lock = path.join(directory, "adapter.lock");
+  const token = randomUUID();
   const deadline = Date.now() + waitMs;
   for (;;) {
-    try { await (await fs.open(lock, "wx")).close(); break; }
+    try { await fs.writeFile(lock, token, { flag: "wx" }); break; }
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       // On Windows a lock file that its holder is deleting at this instant refuses creation with a permission error
       // instead of EEXIST. That is contention too: wait for it, and report the real error only if it lasts.
       const releasing = code === "EPERM" || code === "EACCES" || code === "EBUSY";
       if (code !== "EEXIST" && !(releasing && Date.now() < deadline)) { throw error; }
-      const stat = await fs.stat(lock).catch(() => undefined);
-      if (stat && Date.now() - stat.mtimeMs > 60_000) { await fs.unlink(lock).catch(() => undefined); continue; }
+      if (await breakStaleLock(lock)) { continue; }
       if (Date.now() >= deadline) { throw new Error("Another native UI operation is in progress. Nothing was changed."); }
       await new Promise(resolve => setTimeout(resolve, 25));
     }
   }
-  try { return await work(); } finally { await fs.unlink(lock).catch(() => undefined); }
+  const refresh = setInterval(() => { const now = new Date(); void fs.utimes(lock, now, now).catch(() => undefined); }, STALE_LOCK_MS / 4);
+  refresh.unref?.();
+  try { return await work(); }
+  finally {
+    clearInterval(refresh);
+    // Remove the lock only while it is still this operation's: after a stale break it belongs to someone else.
+    if (await fs.readFile(lock, "utf8").catch(() => undefined) === token) { await fs.unlink(lock).catch(() => undefined); }
+  }
+}
+/** True when a lock older than a minute was removed. The lock is renamed first, so two waiters cannot both break it, and a lock that changed hands in between is put back. */
+async function breakStaleLock(lock: string): Promise<boolean> {
+  const stale = async (): Promise<string | undefined> => {
+    const stat = await fs.stat(lock).catch(() => undefined);
+    if (!stat || Date.now() - stat.mtimeMs <= STALE_LOCK_MS) { return undefined; }
+    return fs.readFile(lock, "utf8").catch(() => undefined);
+  };
+  const judged = await stale();
+  if (judged === undefined || await stale() !== judged) { return false; }
+  const moved = lock + ".stale-" + randomUUID();
+  try { await fs.rename(lock, moved); } catch { return false; }
+  if (await fs.readFile(moved, "utf8").catch(() => undefined) === judged) { await fs.unlink(moved).catch(() => undefined); return true; }
+  // Another waiter broke the stale lock and took a new one between the check and the rename: give it back.
+  try { await fs.link(moved, lock); } catch { /* A newer lock exists; the moved one is dropped. */ }
+  await fs.unlink(moved).catch(() => undefined);
+  return false;
 }
 /** The lock every install pass and every restore takes, so they never interleave. */
 export const passLock = (storage: string): string => path.join(storage, "pass");
@@ -164,6 +191,12 @@ export interface RestoreHooks { beforeWrite?(file: string): Promise<void> | void
 export const inScope = (receipt: VendorReceipt, scope: RestoreScope): boolean =>
   ((scope.extensionsRoots ?? []).some(root => samePath(root, receipt.extensionsRoot)) || (scope.roots ?? []).some(root => samePath(root, receipt.root))) && (scope.only?.(receipt) ?? true);
 
+/** The version the folder's own manifest states now, or undefined when it cannot be read. */
+async function installedBuild(root: string): Promise<string | undefined> {
+  try { const version: unknown = (JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8")) as { version?: unknown }).version; return typeof version === "string" ? version : undefined; }
+  catch { return undefined; }
+}
+
 async function restoreOne(receipt: VendorReceipt, hooks: RestoreHooks): Promise<"restored" | "settled" | string> {
   const label = VENDOR_LABELS[receipt.vendor];
   const file = path.join(receipt.root, receipt.relative);
@@ -180,6 +213,10 @@ async function restoreOne(receipt: VendorReceipt, hooks: RestoreHooks): Promise<
   const hash = sha256(current);
   if (hash === receipt.original) { return "settled"; }
   if (hash !== receipt.written && !(receipt.earlier ?? []).includes(hash)) {
+    // The vendor replaced the build inside the same folder (Cursor updates its application in place): the file is
+    // the new build's own, nothing of Nexus-Hub's is left in it, and there is nothing to restore.
+    const build = await installedBuild(receipt.root);
+    if (build !== undefined && receipt.build !== "unknown" && build !== receipt.build) { return "settled"; }
     return `the file changed after Nexus-Hub changed it, so it was left alone. Reinstall ${label} to get a clean copy.`;
   }
   let backup: Buffer;
@@ -283,20 +320,36 @@ export async function updateEditorState(storage: string, extensionsRoot: string,
 /*  Uninstall                                                           */
 /* ------------------------------------------------------------------ */
 
-export interface UninstallResult { extensionsRoot: string; storage: string; report: RestoreReport; lines: string[] }
+export interface UninstallResult { extensionsRoot: string; storage: string; report: RestoreReport; lines: string[]; skipped?: boolean }
 /**
  * What `scripts/uninstall-restore.js` runs after this extension is fully uninstalled. It has no editor API, so it
  * restores vendor files from receipts and marks the editor as removed; the launch settings stay as they are and
- * the wrapper they point to passes everything through unchanged from then on.
+ * the wrapper they point to passes everything through unchanged from then on. When another copy of the extension
+ * is still installed in the same folder (an update removed an outdated version), nothing is restored.
  */
-export async function uninstallRestore(extensionDirectory: string, storage: string, adopt?: (extensionsRoot: string) => Promise<string[]>): Promise<UninstallResult> {
-  const extensionsRoot = path.dirname(path.resolve(extensionDirectory));
+export async function uninstallRestore(extensionDirectory: string, storage: string, adopt?: (extensionsRoots: string[]) => Promise<string[]>): Promise<UninstallResult> {
+  const own = path.resolve(extensionDirectory);
+  const extensionsRoot = path.dirname(own);
+  // Receipts store the real path of the vendor folder, so a linked extensions folder is matched under both names.
+  const real = await fs.realpath(extensionsRoot).catch(() => extensionsRoot);
+  const extensionsRoots = samePath(real, extensionsRoot) ? [extensionsRoot] : [extensionsRoot, real];
+  const none: RestoreReport = { restored: [], settled: [], skipped: [] };
+  let obsolete: Record<string, unknown> = {};
+  try { const parsed: unknown = JSON.parse(await fs.readFile(path.join(extensionsRoot, ".obsolete"), "utf8")); if (parsed && typeof parsed === "object") { obsolete = parsed as Record<string, unknown>; } } catch { /* Nothing is marked for removal. */ }
+  const others = (await fs.readdir(extensionsRoot).catch(() => [] as string[])).filter(name => name.toLowerCase().startsWith(SETTINGS_EXTENSION_PREFIX) && !samePath(path.join(extensionsRoot, name), own) && !obsolete[name]);
+  if (others.length) { return { extensionsRoot, storage, report: none, lines: [`Nexus-Hub Settings is still installed (${others[0]}); nothing was restored.`], skipped: true }; }
   const lines: string[] = [];
   try { await updateEditorState(storage, extensionsRoot, state => ({ ...state, removed: true })); }
   catch (error) { lines.push(`The removal could not be recorded: ${error instanceof Error ? error.message : "unknown error"}`); }
-  if (adopt) { try { lines.push(...await adopt(extensionsRoot)); } catch (error) { lines.push(`Earlier changes could not be listed: ${error instanceof Error ? error.message : "unknown error"}`); } }
-  let report: RestoreReport = { restored: [], settled: [], skipped: [] };
-  try { report = await restoreReceipts(storage, { extensionsRoots: [extensionsRoot] }); lines.push(...describeRestore(report)); }
+  let report = none;
+  try {
+    // Recognizing earlier changes writes receipts, so it runs inside the same lock as the restore.
+    report = await withStorageLock(passLock(storage), async () => {
+      if (adopt) { try { lines.push(...await adopt(extensionsRoots)); } catch (error) { lines.push(`Earlier changes could not be listed: ${error instanceof Error ? error.message : "unknown error"}`); } }
+      return restoreReceiptsUnlocked(storage, { extensionsRoots });
+    }, 60_000);
+    lines.push(...describeRestore(report));
+  }
   catch (error) { lines.push(`Vendor files were not restored: ${error instanceof Error ? error.message : "unknown error"} Install Nexus-Hub again and run Nexus-Hub: Undo vendor changes to finish.`); }
   if (!lines.length) { lines.push("No vendor file needed restoring."); }
   const stamp = new Date().toISOString();

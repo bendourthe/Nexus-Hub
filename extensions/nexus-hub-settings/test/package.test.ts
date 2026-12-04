@@ -47,6 +47,12 @@ describe("manifest", () => {
       for (const [, local] of source.matchAll(/from "\.\/([\w.-]+)"/g)) { queue.push(local!); }
     }
     expect([...reached]).toEqual(expect.arrayContaining(["vendorReceipts", "vendorUiInstall", "vendorUiPatch", "nativeRecovery", "nativeEffort", "cursorEffort"]));
+    // Exactly one script ships, because the uninstall hook runs it from the installed copy; every other script stays forbidden.
+    expect(verify.STATIC_REQUIRED).toEqual(expect.arrayContaining(["scripts/uninstall-restore.js", "qualified-builds.json"]));
+    expect(verify.collectErrors([...verify.STATIC_REQUIRED], verify.STATIC_REQUIRED)).toEqual([]);
+    expect(verify.collectErrors([...verify.STATIC_REQUIRED, "scripts/live-check.js", "scripts/uninstall-restore.js.map"], verify.STATIC_REQUIRED)).toHaveLength(2);
+    expect(verify.collectErrors(verify.STATIC_REQUIRED.filter((file) => file !== "scripts/uninstall-restore.js"), verify.STATIC_REQUIRED)).toEqual(["missing required packaged file: scripts/uninstall-restore.js"]);
+    expect(fs.readFileSync(path.join(ext, ".vscodeignore"), "utf8").split(/\r?\n/)).toEqual(expect.arrayContaining(["scripts/**", "!scripts/uninstall-restore.js"]));
     // The bundled qualified list is plain data that ships at the extension root.
     expect(JSON.parse(fs.readFileSync(path.join(ext, "qualified-builds.json"), "utf8")).schema).toBe(1);
   });

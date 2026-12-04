@@ -322,6 +322,56 @@ describe("Nexus-Hub: Undo vendor changes", () => {
     third.subscriptions.forEach((item) => item.dispose());
   });
 
+  it("does not let a window that starts during an undo write anything", async () => {
+    vendorsRunning();
+    const originals = { ...read(claude), ...read(codex) };
+    const { withNativeUiPass } = await import("../src/vendorUiInstall");
+    const { updateEditorState } = await import("../src/vendorReceipts");
+    // The undo has set vendor changes off and holds the pass for its restore; a second window starts meanwhile.
+    let release!: () => void, acquired!: () => void;
+    const holding = new Promise<void>((resolve) => { acquired = resolve; });
+    const undo = withNativeUiPass(path.join(hub, "native-ui"), () => new Promise<void>((resolve) => { release = resolve; acquired(); }));
+    await holding;
+    const starting = context();
+    const api = await activate(starting as never);
+    await pause(150);
+    await updateEditorState(path.join(hub, "native-ui"), extensions, (state) => ({ ...state, vendorChangesOff: new Date().toISOString() }));
+    release(); await undo; await api.nativeUiReady; await pause(50);
+    expect({ ...read(claude), ...read(codex) }).toEqual(originals);
+    expect(fs.existsSync(path.join(hub, "native-ui", "receipts"))).toBe(false);
+    expect(stub.warnings).toEqual([]);
+    starting.subscriptions.forEach((item) => item.dispose());
+  });
+
+  it("offers to retry an undo that could not restore every file, while vendor changes stay off", async () => {
+    vendorsRunning();
+    const originals = { ...read(claude), ...read(codex) };
+    const first = context();
+    await ((await activate(first as never)).nativeUiReady); await pause(50);
+    // One patched file is changed by someone else, so the undo leaves it alone.
+    const file = path.join(codex, "out", "extension.js"), patched = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, patched + "/* in use */");
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.map((warning) => warning.message).filter((message) => message.includes("could not be undone"))).toEqual([expect.stringContaining("1 item could not be undone: Not restored Codex 26.9999.1: out/extension.js")]);
+    expect(fs.readFileSync(file, "utf8")).toBe(patched + "/* in use */");
+    // The file is back to what Nexus-Hub wrote; running the command again offers the retry first.
+    fs.writeFileSync(file, patched);
+    stub.warningAnswer = () => undefined;
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.at(-1)).toMatchObject({ message: "Vendor changes are off in this editor.", buttons: ["Retry Undo", "Turn Vendor Changes Back On"] });
+    expect((stub.warnings.at(-1)!.options as { detail: string }).detail).toContain("1 vendor file was not restored by the last undo");
+    expect(fs.readFileSync(file, "utf8")).toBe(patched);
+    stub.warningAnswer = (buttons) => buttons[0];
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect({ ...read(claude), ...read(codex) }).toEqual(originals);
+    expect(stub.infos.at(-1)).toBe("Nexus Hub restored 1 vendor file. Vendor changes stay off in this editor. Reload this window to load the original files.");
+    // Nothing is left: the command is back to its plain off state.
+    stub.warningAnswer = () => undefined;
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    expect(stub.warnings.at(-1)?.buttons).toEqual(["Turn Vendor Changes Back On"]);
+    first.subscriptions.forEach((item) => item.dispose());
+  });
+
   it("changes nothing in an untrusted workspace and reports a restore that could not run", async () => {
     vendorsRunning();
     const first = context();

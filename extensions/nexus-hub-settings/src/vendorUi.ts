@@ -7,7 +7,7 @@ import { readEffortPreference } from "./liveEffortProxy";
 import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, restoreVendorChanges, restoreVendorChangesUnlocked, vendorBuildStatus, withNativeUiPass, type EditorScope, type VendorBuildStatus, type VendorRestoreResult } from "./vendorUiInstall";
 import { applyNativeEffort } from "./nativeEffort";
 import type { UiVendor } from "./vendorUiPatch";
-import { readEditorState, samePath, updateEditorState } from "./vendorReceipts";
+import { inScope, listReceipts, readEditorState, samePath, updateEditorState } from "./vendorReceipts";
 import { CURSOR_EFFORT_COMMAND, CURSOR_FAST_COMMAND } from "./cursorEffort";
 import { readSessionDefaults, SESSION_DEFAULTS_FILE } from "./sessionDefaults";
 
@@ -106,6 +106,17 @@ export async function undoVendorChanges(context: { extensionUri?: { fsPath: stri
     await updateEditorState(storage, key, (state) => ({ ...state, vendorChangesOff: undefined })).catch(() => undefined);
     throw error;
   }
+}
+/** Receipts of this editor that an undo left behind, for example a file that was locked or had changed. */
+export async function remainingVendorChanges(context: { extensionUri?: { fsPath: string } }): Promise<number> {
+  const { scope } = await resolveEditorScope(context);
+  const restore = { extensionsRoots: scope.extensionsRoots, roots: scope.cursorRoot ? [scope.cursorRoot] : [] };
+  return (await listReceipts(nativeStorage())).filter((entry) => entry.receipt && inScope(entry.receipt, restore)).length;
+}
+/** Run the restore again while vendor changes stay off. */
+export async function retryUndoVendorChanges(context: { extensionUri?: { fsPath: string } }): Promise<VendorRestoreResult> {
+  const { scope } = await resolveEditorScope(context);
+  return restoreVendorChanges(nativeStorage(), scope, "all");
 }
 export async function allowVendorChanges(context: { extensionUri?: { fsPath: string } }): Promise<void> {
   const { key } = await resolveEditorScope(context);
@@ -229,16 +240,20 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   const initial = async (): Promise<void> => {
     const targets = discover();
     const { scope, key } = await ownScope();
-    const state = await readEditorState(storage, key).catch(() => ({} as Awaited<ReturnType<typeof readEditorState>>));
-    off = !!state.vendorChangesOff;
     try {
       await withNativeUiPass(storage, async () => {
+        // The editor state is read inside the pass: Nexus-Hub: Undo vendor changes sets it and then waits for this
+        // same lock, so a window that starts during an undo sees vendor changes off before it could write anything.
+        const state = await readEditorState(storage, key).catch(() => ({} as Awaited<ReturnType<typeof readEditorState>>));
+        off = !!state.vendorChangesOff;
         // Restores come first. The first start of this release also gives earlier changes a receipt (the field restore);
         // every start restores changes whose recipe the qualified list does not allow on that build.
         try {
           const adopt = state.fieldRestore !== FIELD_RESTORE_ID;
-          absorb((await restoreVendorChangesUnlocked(storage, scope, "unqualified", { adopt })).lines);
-          if (adopt) { await updateEditorState(storage, key, (saved) => ({ ...saved, fieldRestore: FIELD_RESTORE_ID })); }
+          const result = await restoreVendorChangesUnlocked(storage, scope, "unqualified", { adopt });
+          absorb(result.lines);
+          // The field restore is done only when every marked file was recognized; otherwise the next start lists the rest again.
+          if (adopt && !result.field.unrecognized.length) { await updateEditorState(storage, key, (saved) => ({ ...saved, fieldRestore: FIELD_RESTORE_ID })); }
         } catch (error) { addError(`Vendor files were not checked for earlier changes: ${error instanceof Error ? error.message : "unknown error"}`); }
         if (!off) { await installPass(targets, key); }
       });

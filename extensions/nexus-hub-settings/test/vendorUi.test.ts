@@ -265,6 +265,20 @@ describe("restores at start", () => {
     expect(announce).toHaveBeenCalledWith("restored", expect.arrayContaining(["Restored Codex 26.9999.1: package.json."]));
   });
 
+  it("keeps the field restore open while a marked file is unrecognized, and lists it again at the next start", async () => {
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
+    const line = "Not restored Codex: out/extension.js in openai.chatgpt-1.0.0: it matches neither the vendor original nor what Nexus-Hub wrote, so it was left alone. Reinstall Codex to get a clean copy.";
+    const unrecognized = { ...NOTHING, field: { adopted: [], unrecognized: [{ vendor: "codex" as const, root: "codex", relative: "out/extension.js", reason: "left alone" }] }, lines: [line] };
+    vi.mocked(restoreVendorChangesUnlocked).mockResolvedValue(unrecognized);
+    expect((await setup())!.summary().errors).toEqual([line]);
+    expect((await setup())!.summary().errors).toEqual([line]);
+    expect(vi.mocked(restoreVendorChangesUnlocked).mock.calls.map((call) => call[3])).toEqual([{ adopt: true }, { adopt: true }]);
+    // Once the user reinstalled the vendor extension nothing is unrecognized, and the field restore is done.
+    vi.mocked(restoreVendorChangesUnlocked).mockResolvedValue(NOTHING);
+    await setup(); await setup();
+    expect(vi.mocked(restoreVendorChangesUnlocked).mock.calls.map((call) => call[3]).slice(2)).toEqual([{ adopt: true }, { adopt: false }]);
+  });
+
   it("reports a restore that could not run and still installs qualified adapters", async () => {
     stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
     vi.mocked(restoreVendorChangesUnlocked).mockRejectedValueOnce(new Error("disk error"));

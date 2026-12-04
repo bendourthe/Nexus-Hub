@@ -1,0 +1,130 @@
+# Vendor Capability Matrix
+
+Summary: which mechanism Nexus-Hub uses for each feature it offers inside Codex, Claude Code and Cursor, per operating system, with the official source behind each verdict and the test that holds it. Read it before changing `extensions/nexus-hub-settings` (the wrapper, the adapters, the Refresh and Restart buttons) and before claiming a feature works on a platform. Key topics: three layers (official control, wrapper process, qualified code patch), effort, Fast mode, Refresh, Restart, vendor binary locations, the Cursor uninstall hook, and what is not verified.
+
+Verified on 2026-12-03 for plan v4.15.20. Re-verify the sources when a vendor changes its settings or protocol documentation.
+
+## Layers
+
+- **Layer 1, official control:** a setting, flag or command the vendor documents. Nexus-Hub writes or runs it and says when it applies.
+- **Layer 2, wrapper process:** the vendor's native process is started through the launch setting the vendor's extension documents (`claudeCode.claudeProcessWrapper`, `chatgpt.cliExecutable`). The wrapper edits no vendor file, finds the vendor binary at every start, and changes only what `WRAPPER_CONTRACT` in `liveEffortProxy.ts` lists.
+- **Layer 3, qualified code patch:** a change to a vendor file, only on a build named in `qualified-builds.json`, always with a receipt and always undoable. On any other build the feature is `pending for <build>`.
+
+A layer 1 or layer 2 verdict below rests on a fetched official document or the vendor's own published source. Where none was found the row is layer 3 or "not offered", and the reason is stated.
+
+## Sources
+
+| Id | Source | What it states |
+|---|---|---|
+| S1 | https://code.claude.com/docs/en/settings | `effortLevel` and `modelSettings` are read once at session start; `--settings` applies for one session above user, project and local files; `~/.claude/settings.json` is the user file (`%USERPROFILE%\.claude` on Windows, `CLAUDE_CONFIG_DIR` moves it) |
+| S2 | https://code.claude.com/docs/en/settings-reference | `effortLevel` is `low`, `medium`, `high` or `xhigh`; `--effort` and `CLAUDE_CODE_EFFORT_LEVEL` override it for one session; `fastMode` is a Boolean key |
+| S3 | https://code.claude.com/docs/en/vs-code | `claudeProcessWrapper`: "Executable used to launch the Claude process. The bundled binary path is passed as an argument when present."; reloads are done with `Developer: Reload Window` |
+| S4 | https://code.claude.com/docs/en/agent-sdk/typescript | `applyFlagSettings(settings)`: "Merges settings into the session's flag settings layer at runtime (only available in streaming input mode)"; `effortLevel` is applied by the next turn and `fastMode` on the next turn; `reinitialize()` re-sends the `initialize` control request |
+| S5 | https://code.claude.com/docs/en/fast-mode | `/fast`, the `fastMode` user setting, and `--settings '{"fastMode": true}'`; a change takes effect from the next turn |
+| S6 | https://learn.chatgpt.com/docs/developer-settings?surface=ide (redirect from https://developers.openai.com/codex/ide/settings) | `chatgpt.cliExecutable`: "Development only: Set the path to the Codex CLI executable", with the warning that overriding the bundled executable "can prevent parts of the extension from working"; `--config model_reasoning_effort` |
+| S7 | https://learn.chatgpt.com/docs/app-server (redirect from https://developers.openai.com/codex/app-server) | `codex app-server` speaks newline-delimited JSON on stdio; `initialize` takes `clientInfo` and returns a user agent string; `turn/start` accepts `effort`; `model/list` returns `supportedReasoningEfforts` and `defaultReasoningEffort`. No protocol version field |
+| S8 | https://raw.githubusercontent.com/openai/codex/main/codex-rs/app-server/README.md | `thread/settings/update` "changes the selection for future turns without affecting the running turn"; `thread/settings/updated` "reports effective changes" |
+| S9 | https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/workbench/contrib/webviewPanel/browser/webviewCommands.ts and `nativeExtensionService.ts` under `src/vs/workbench/services/extensions/` (`electron-browser` on `main`, `electron-sandbox` on `release/1.85`) | `workbench.action.webview.reloadWebviewAction` reloads every webview; `workbench.action.restartExtensionHost` stops and starts the extension hosts. Both exist on `release/1.85` |
+| S10 | https://code.visualstudio.com/api/references/extension-manifest | `vscode:uninstall` runs "when the extension is completely uninstalled from VS Code which is when VS Code is restarted (shutdown and start) after the extension is uninstalled"; Node scripts only |
+
+All fetched on 2026-12-03.
+
+## Limits of the Verdicts
+
+- **Codex effort on an open thread:** S8 documents `thread/settings/update` and its `thread/settings/updated` notification; the `effort` parameter is documented for `turn/start` (S7) and was not found for `thread/settings/update` in the fetched text. The wrapper therefore treats the change as applied only when the vendor reports that value back, and otherwise shows that the session has not acknowledged it.
+- **Claude Code wire names:** S4 documents the SDK method `applyFlagSettings`; the control request names the wrapper sends (`apply_flag_settings`, and `get_settings` for the read-back) are not on a documentation page. The wrapper claims a live change only after the read-back matches.
+- **`chatgpt.cliExecutable`:** the vendor documents it as a development-only setting (S6). Nexus-Hub uses it as the documented way to start the Codex process through a wrapper and resets it with `Nexus-Hub: Undo vendor changes`.
+- **Protocol versions:** neither vendor documents a protocol version. The wrapper checks the `initialize` response instead: Codex must return a `userAgent` whose app-server major version is in `KNOWN_CODEX_MAJORS` (0 today), and Claude Code must answer with a `control_response`. Anything else passes through unchanged and the panel says live switching is unavailable.
+- **Cursor:** no official Cursor document for effort, Fast mode, Refresh, Restart or uninstall hooks was reachable on 2026-12-03. `https://cursor.com/docs/configuration/extensions` and `https://cursor.com/docs/models` redirected to pages on another host that do not cover these controls. Cursor rows are layer 3 or "not offered".
+
+## Vendor Binary Locations
+
+The wrapper finds the binary in the newest installed vendor folder for the running platform and architecture at every start (`resolveVendorBinary`). No vendor path is stored.
+
+| Vendor | Platform | Path inside the extension folder | Status |
+|---|---|---|---|
+| Codex | Windows x64 | `bin/windows-x86_64/codex.exe` | Observed in `openai.chatgpt-26.1123.101703-win32-x64` |
+| Codex | Windows arm64 | `bin/windows-aarch64/codex.exe` | Not observed |
+| Codex | macOS arm64 | `bin/macos-aarch64/codex` | Not observed |
+| Codex | macOS x64 | `bin/macos-x86_64/codex` | Not observed |
+| Codex | Linux x64 | `bin/linux-x86_64/codex` | Not observed |
+| Codex | Linux arm64 | `bin/linux-aarch64/codex` | Not observed |
+| Claude Code | Windows x64 | `resources/native-binary/claude.exe` | Observed in `anthropic.claude-code-2.1.335-win32-x64` |
+| Claude Code | macOS and Linux, x64 and arm64 | `resources/native-binary/claude` | Not observed |
+| Cursor | every platform | none: the Agent runs inside the application | No wrapper is possible |
+
+For a path that was not observed, the wrapper also accepts the only `bin/<folder>/codex` in the newest Codex folder, and otherwise fails with the expected path. Claude Code passes its bundled binary path to the wrapper as the first argument (S3), so the lookup is only a fallback there. Folder names follow the editor's platform targets, for example `-win32-x64`, `-darwin-arm64`, `-linux-x64`.
+
+## Matrix
+
+"Next session" means the text the panel shows: "Applies at the next session." A live change is stated only for sessions that confirmed it by read-back.
+
+### Effort
+
+| Vendor | OS | Layer | Mechanism | Source | Test |
+|---|---|---|---|---|---|
+| Claude Code | Windows | 1 and 2 | New sessions: `effortLevel` in the user settings file, written by the settings engine. Connected sessions: wrapper, `applyFlagSettings` with read-back; `--settings` at launch | S1, S2, S3, S4 | `liveEffort.test.ts`, `liveEffortProxy.test.ts`, `wrapperContract.test.ts` |
+| Claude Code | macOS | 1 and 2 | Same; the launcher is a shell script | S1, S2, S3, S4 | `liveEffort.test.ts` "the wrapper on macOS and Linux" |
+| Claude Code | Linux | 1 and 2 | Same; the launcher is a shell script | S1, S2, S3, S4 | `liveEffort.test.ts` "the wrapper on macOS and Linux" |
+| Codex | Windows | 1 and 2 | New sessions: `model_reasoning_effort` in `config.toml`, written by the settings engine. Connected sessions: wrapper on the app-server protocol (`thread/start` config, `thread/settings/update`), read-back from `thread/settings/updated` | S6, S7, S8 | `wrapperUpdate.test.ts`, `wrapperContract.test.ts` |
+| Codex | macOS | 1 and 2 | Same; the launcher is a shell script | S6, S7, S8 | `wrapperUpdate.test.ts`, `liveEffort.test.ts` |
+| Codex | Linux | 1 and 2 | Same; the launcher is a shell script | S6, S7, S8 | `wrapperUpdate.test.ts`, `liveEffort.test.ts` |
+| Cursor | Windows | 3 | Workbench adapter on Cursor 3.29.9 only | None found: no documented effort setter | `cursorEffort.test.ts`, `vendorUiInstall.test.ts` |
+| Cursor | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` "does not install adapters on darwin" |
+| Cursor | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` "does not install adapters on linux" |
+
+### Fast Mode
+
+| Vendor | OS | Layer | Mechanism | Source | Test |
+|---|---|---|---|---|---|
+| Claude Code | Windows | 2 and 3 | New Claude processes: `fastMode` in the wrapper's launch `--settings` (next session). Open conversations: adapter on a qualified build | S2, S5 for the launch setting. S4 documents `applyFlagSettings({fastMode})`, but a wrapper has no documented read-back that does not re-send `initialize`, so the live change stays on the adapter | `liveEffortProxy.test.ts`, `vendorFastMode.test.ts` |
+| Claude Code | macOS | 2 | Launch `--settings` only (next session) | S2, S5 | `liveEffortProxy.test.ts` "adds configured Claude startup speed" |
+| Claude Code | Linux | 2 | Launch `--settings` only (next session) | S2, S5 | `liveEffortProxy.test.ts` "adds configured Claude startup speed" |
+| Codex | Windows | 3 | Adapter on a qualified build | None found: no service tier control in S6 or S7 | `vendorFastMode.test.ts` |
+| Codex | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` |
+| Codex | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` |
+| Cursor | Windows | 3 | Workbench adapter on Cursor 3.29.9 only | None found | `cursorEffort.test.ts` |
+| Cursor | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` |
+| Cursor | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` |
+
+### Refresh
+
+| Vendor | OS | Layer | Mechanism | Source | Test |
+|---|---|---|---|---|---|
+| Codex | Windows | 3, else 1 | Single-tab refresh through the adapter on a qualified build; otherwise `workbench.action.webview.reloadWebviewAction` behind a confirmation that says every webview reloads | S9 for the command. No vendor control for one tab | `extension.test.ts` "refreshes only the focused Codex tab" |
+| Codex | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
+| Codex | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
+| Claude Code | Windows | Not offered | Nexus-Hub has no Refresh for Claude Code | None needed | None |
+| Claude Code | macOS | Not offered | Same | None needed | None |
+| Claude Code | Linux | Not offered | Same | None needed | None |
+| Cursor | Windows | Not offered | Nexus-Hub has no Refresh for Cursor's Agent | None needed | None |
+| Cursor | macOS | Not offered | Same | None needed | None |
+| Cursor | Linux | Not offered | Same | None needed | None |
+
+### Restart
+
+| Vendor | OS | Layer | Mechanism | Source | Test |
+|---|---|---|---|---|---|
+| Codex | Windows | 3, else 1 | Codex-only restart through the adapter or a qualified recovery recipe; otherwise `workbench.action.restartExtensionHost` behind a confirmation that says every extension restarts | S9 for the command. No vendor control for a provider-only restart | `extension.test.ts` "offers the whole-window restart" |
+| Codex | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
+| Codex | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
+| Claude Code | Windows | 3, else 1 | Claude-only restart through the adapter or a qualified recovery recipe; otherwise the editor command behind the confirmation | S9; S3 documents only `Developer: Reload Window` | `extension.test.ts` |
+| Claude Code | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
+| Claude Code | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
+| Cursor | Windows | Not offered | The panel has no Extensions section in Cursor | None needed | `editorCapabilities.test.ts` |
+| Cursor | macOS | Not offered | Same | None needed | `editorCapabilities.test.ts` |
+| Cursor | Linux | Not offered | Same | None needed | `editorCapabilities.test.ts` |
+
+## Uninstall Hook
+
+| Editor | Verdict | Source |
+|---|---|---|
+| VS Code | Runs `scripts/uninstall-restore.js` when the editor restarts after the extension is fully uninstalled; plain Node, no editor API | S10 |
+| Cursor | No official statement found. Treat the hook as best effort; `Nexus-Hub: Undo vendor changes` is the supported path before uninstalling in Cursor | None found on 2026-12-03 |
+
+In both editors the launch settings cannot be reset by the hook. Their previous values are mirrored in `~/.nexus-hub/native-ui/wrapper-settings.json`, and the wrapper passes everything through unchanged once the extension is gone.
+
+## Known Limits
+
+- The connection check that names a vendor process started without the wrapper exists on Windows only; on macOS and Linux the panel counts only sessions that report through the wrapper.
+- The layer 3 adapter code that also applies effort inside the vendor process was not removed in v4.15.20 Phase 2. It cannot be re-qualified without the real vendor builds; Phase 3's qualification pipeline regenerates those profiles.

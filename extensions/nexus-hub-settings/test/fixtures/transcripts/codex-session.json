@@ -1,0 +1,74 @@
+{
+  "note": "Constructed from the documented message shapes (Codex app-server: initialize, model/list, config/read, thread/start, turn/start; Claude Code stream-json control requests) and the shapes this extension already tests. Not captured from a live vendor process. Each entry is one line with its own line ending.",
+  "provider": "codex",
+  "lines": [
+    {
+      "from": "client",
+      "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"codex_vscode\",\"title\":\"Codex VS Code Extension\",\"version\":\"26.1123.101703\"}}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"id\":1,\"result\":{\"userAgent\":\"codex_vscode/0.173.0 (Windows 11; x86_64)\",\"platformFamily\":\"windows\",\"platformOs\":\"windows\"}}\n"
+    },
+    {
+      "from": "client",
+      "line": "{\"method\":\"initialized\"}\r\n"
+    },
+    {
+      "from": "client",
+      "line": "{\"id\":2,\"method\":\"model/list\",\"params\":{}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"id\":2,\"result\":{\"data\":[{\"model\":\"gpt-test\",\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\"}]}}\n"
+    },
+    {
+      "from": "client",
+      "line": "{\"id\":3,\"method\":\"config/read\",\"params\":{}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"id\":3,\"result\":{\"config\":{\"model\":\"gpt-test\",\"model_reasoning_effort\":\"medium\",\"sandbox_mode\":\"workspace-write\"}}}\n"
+    },
+    {
+      "from": "client",
+      "line": "{ \"id\" : 4 , \"method\" : \"thread/start\" , \"params\" : { \"model\" : \"gpt-test\" , \"cwd\" : \"/work\" } }\r\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"id\":4,\"result\":{\"thread\":{\"id\":\"thread-1\"},\"model\":\"gpt-test\",\"reasoningEffort\":\"medium\"}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"thread-1\"}}}\n"
+    },
+    {
+      "from": "client",
+      "line": "{\"id\":5,\"method\":\"turn/start\",\"params\":{\"threadId\":\"thread-1\",\"input\":[{\"type\":\"text\",\"text\":\"café 日本語\"}]}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"id\":5,\"result\":{\"turn\":{\"id\":\"turn-1\"}}}\n"
+    },
+    {
+      "from": "native",
+      "line": "not json at all\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"method\":\"item/agentMessage/delta\",\"params\":{\"threadId\":\"thread-1\",\"delta\":\"hello\"}}\r\n"
+    },
+    {
+      "from": "client",
+      "line": "{\"id\":6,\"method\":\"thread/start\",\"params\":{\"ephemeral\":true,\"config\":{\"model_reasoning_effort\":\"low\"}}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"id\":6,\"result\":{\"thread\":{\"id\":\"utility-1\"},\"model\":\"gpt-test\"}}\n"
+    },
+    {
+      "from": "native",
+      "line": "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"thread-1\"}}"
+    }
+  ]
+}

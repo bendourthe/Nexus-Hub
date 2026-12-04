@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installProviderRecovery, installVendorUi, restoreVendorUi } from "../src/vendorUiInstall";
+import { listReceipts } from "../src/vendorReceipts";
 import { claudeUiAdopt, claudeUiApi, codexUiApi, patchClaude, patchCodex, patchedUiSource, recipeForVersion, UI_RECIPES, uiHash, type UiRecipe } from "../src/vendorUiPatch";
 import { codexRecoveryApi, codexSessionTracker } from "../src/vendorRecovery";
 
@@ -179,6 +180,25 @@ describe("upgrading a build the provider-only integrations already handled", () 
     expect((await restoreVendorUi(storage, root)).restored.map((entry) => entry.relative).sort()).toEqual(["out/extension.js", "package.json"]);
     expect(await read("out/extension.js")).toBe(CODEX_HOST);
     expect(await read("package.json")).toBe(manifest());
+  });
+
+  it("rolls back and keeps no receipt when a later step of the same install fails", async () => {
+    await expect(installVendorUi("codex", root, storage, { ...exact, afterWrite: (file) => { if (file.endsWith("extension.js")) { throw new Error("the second file could not be written"); } } })).rejects.toThrow("the second file could not be written");
+    expect(await read("out/extension.js")).toBe(CODEX_HOST);
+    expect(await read("package.json")).toBe(manifest());
+    expect(await listReceipts(storage)).toEqual([]);
+    expect((await installVendorUi("codex", root, storage, exact)).changed).toBe(true);
+  });
+
+  it("throws the first error even when the rollback itself fails, and keeps the receipt of the file it could not roll back", async () => {
+    const file = path.join(root, "out", "extension.js");
+    await expect(installVendorUi("codex", root, storage, { ...exact, afterWrite: async (written) => {
+      if (!written.endsWith("extension.js")) { return; }
+      // The written file becomes unreadable for the rollback.
+      await fs.rm(file); await fs.mkdir(file);
+      throw new Error("the first failure");
+    } })).rejects.toThrow("the first failure");
+    expect((await listReceipts(storage)).map((entry) => entry.receipt?.relative)).toEqual(["out/extension.js"]);
   });
 
   it("still refuses a file somebody else edited after the provider-only step", async () => {

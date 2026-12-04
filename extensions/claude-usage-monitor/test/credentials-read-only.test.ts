@@ -66,6 +66,9 @@ describe("Claude Code credentials are read-only", () => {
     const result = await instance.fetchUsage();
     expect(result).toEqual({ success: false, error: { code: "token-expired", statusText: "waiting for Claude Code" } });
     expect(waiting).toBe("waiting for Claude Code");
+    // This is the text the status notification and the dashboard show.
+    const { describeProviderError } = await import("../src/providers/errors");
+    expect(result.success === false && describeProviderError(result.error)).toBe("waiting for Claude Code");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(state()).toBe(before);
     expect(fs.readdirSync(path.dirname(file))).toEqual([".credentials.json"]);
