@@ -310,7 +310,7 @@ Present every round in three steps:
 2. **Choice box.** Open the host question box with the one-line `question` (it ends with the round id), the options Approve and Decline, and `other_option` only on a host whose box adds no free-text choice of its own. Never put the summary or the page inside the box. Other grants nothing and keeps the round open.
 3. **Answer.** Read `capture.reply`:
     - `click`: the click in the box records the decision. A platform reports this only when the reviewed list in [`docs/policy/approval-click-capture.md`](../../../../../docs/policy/approval-click-capture.md) names it; today none does.
-    - `word`: end the turn with a message that starts with the same `chat_summary`, then ask for one approving word as the user's next message. The turn-end hook reads only the turn's last message, so the summary must open it.
+    - `word`: end the turn with a message that is exactly the same `chat_summary`, optionally followed by one blank line and the `capture.fallback` sentence, which asks for one approving word as the user's next message. Add nothing else: the turn-end hook reads only the turn's last message, and any other text there does not count as showing the round.
     - `none`: no one-word reply counts for this round. Report `capture.reason` in plain words and keep the decision pending.
 
 **Accepted words.** These exact words approve: Approve, approve, Approved, approved, Continue, continue, Yes, Go ahead, go ahead, Go, go, Agreed, agreed. These exact words refuse the round: Decline, decline, No, no. Any other message is an ordinary prompt.
@@ -318,11 +318,11 @@ Present every round in three steps:
 **Shown-round rule.** A word counts only as the user's first message after the agent showed that exact round. All of these must hold, or the write refuses with `short-reply-undisplayed`:
 
 - the round was rendered for an explicit bound session with the default render;
-- the turn-end hook observed a delivered message that starts with that round's summary, exactly once, after the round's latest render;
-- nothing was rendered or activated in the session after that message;
+- the turn-end hook observed a delivered message that is that round's summary (at most followed by the fixed request sentence), after the round's latest render;
+- no later turn in the session ended on any other message, and nothing was rendered in the session after it, for any record and in any output mode;
 - the word is the first captured user prompt after that message.
 
-Any other prompt closes the window, so show the round again before asking for the word. A round whose summary could not state every authority item within the word rule refuses a word with `short-reply-summary-incomplete`. A host whose turn-end hook does not deliver the final message cannot show a round; report that limitation and keep the decision pending.
+Any other prompt, turn end or render closes the window, so show the round again before asking for the word. The summary and the word are compared exactly, after removing only leading and trailing ASCII whitespace: a look-alike character, a no-break space or a doubled space inside a word is a different text. A round whose summary could not state every authority item within the word rule refuses a word with `short-reply-summary-incomplete`. A host whose turn-end hook does not deliver the final message cannot show a round; report that limitation and keep the decision pending.
 
 **Decline and Other.** A decline word closes that round: it is consumed once, nothing is written to the run record, the blocker stays open and the work is preserved; the write reports `declined`. Render a new round only when the user asks for the decision again. Other, or any free text in the box, grants nothing.
 

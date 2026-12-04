@@ -71,7 +71,7 @@ Each claim above was read from these pages on 2026-12-03.
 
 ## Turn-End Display Evidence
 
-The typed word counts only after the turn-end hook observed the round's summary at the start of the delivered message. That needs the final assistant text in the turn-end hook input. The same pages state:
+The typed word counts only after the turn-end hook observed a delivered message that is the round's summary. That needs the final assistant text in the turn-end hook input. The same pages state:
 
 | Platform | Turn-end hook input | Final message text delivered |
 |---|---|---|
@@ -82,7 +82,7 @@ The typed word counts only after the turn-end hook observed the round's summary 
 | `copilot/vscode` | `stop_hook_active` on `Stop` | Not documented |
 | `antigravity2` | Not read for this field | Not established |
 
-On a host that does not deliver the final message text, the display cannot be observed, so a typed word is refused with `short-reply-undisplayed` and the round stays pending. This is the strict reading of the shown-round rule. Whether to add a display observer for those hosts is an open question recorded in the v4.15.22 session history.
+On a host that does not deliver the final message text, the display cannot be observed, so a typed word is refused with `short-reply-undisplayed` and the round stays pending. The maintainer decided on 2026-12-03 to keep this strict refusal on those hosts. The legacy code-bearing line stays accepted there, and a display observer per host is a recorded known gap.
 
 ## Changing a Verdict
 

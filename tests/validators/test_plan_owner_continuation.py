@@ -91,8 +91,14 @@ def test_schema1_native_create_result_requires_real_persisted_effect(tmp_path, m
 
 def test_default_stop_before_create_exposes_manual_decision(tmp_path, monkeypatch, capsys):
     fx, _spec, rendered = prepare(tmp_path, monkeypatch)
+    delivered = {'text': rendered.stdout}
     monkeypatch.setattr(completion_gate, '_read_payload', lambda: {
-        'session_id': SESSION, 'hook_event_name': 'Stop', 'last_assistant_message': rendered.stdout})
+        'session_id': SESSION, 'hook_event_name': 'Stop', 'last_assistant_message': delivered['text']})
+    # A turn that ends on the round's summary is the whole waiting report: nothing more is asked.
+    assert completion_gate.cmd_stop(reconcile_only=True) == 0
+    assert capsys.readouterr().out == ''
+    # Any other turn end is corrected into the full waiting report (and ends the display).
+    delivered['text'] = 'I rendered the decision.'
     assert completion_gate.cmd_stop(reconcile_only=True) in (0, 2)
     output = capsys.readouterr().out
     assert 'Waiting for you' in output and 'Required actions' in output

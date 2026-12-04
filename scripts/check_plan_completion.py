@@ -3900,8 +3900,6 @@ def emit_approval(data: dict, mode: str, pending: dict) -> int:
         # The transcript source changes where the typed word is read, never how the round is answered.
         value['capture'].update({'source': 'codex-host-transcript', 'requires_genuine_prompt_submit': False,
                                 'requires_genuine_transcript_user_event': True})
-        if value['capture']['reply'] == 'word':
-            value['capture']['fallback'] = 'Type one word such as Approve as a new whole user message in this session.'
         print(json.dumps(value, sort_keys=True))
         return 0
     return approval_page.emit(data, mode)

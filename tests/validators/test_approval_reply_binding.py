@@ -44,7 +44,7 @@ def show_round(runs: Path, session: str, summary: str, *, secret: bytes | None =
     Shared by the approval tests: a one-word reply counts only after this observation.
     """
     key = (runs / ".secret").read_bytes() if secret is None else secret
-    return binding.observe_shown_round(runs, key, session, summary + "\n\nAnswer in the choice box, then type one word.")
+    return binding.observe_shown_round(runs, key, session, summary + "\n\n" + approval_page.WORD_REQUEST)
 
 
 def show_rendered_round(runs: Path, rendered: str, *, at: float | None = None) -> None:
@@ -233,7 +233,8 @@ def test_the_summary_of_a_replaced_round_is_no_display_of_the_new_round(flow) ->
     flow.refused(second, data, "short-reply-undisplayed")
 
 
-@pytest.mark.parametrize("wrap", ["text-first", "code-fence", "comment", "collapsed", "twice", "altered", "empty"])
+@pytest.mark.parametrize("wrap", ["text-first", "code-fence", "comment", "collapsed", "twice", "altered", "empty",
+                                  "second-question", "other-request", "inner-space", "zero-width"])
 def test_a_summary_that_is_not_first_in_the_delivered_message_is_no_display(flow, wrap: str) -> None:
     pending, data = flow.render()
     summary = pending["chat_summary"]
@@ -245,6 +246,10 @@ def test_a_summary_that_is_not_first_in_the_delivered_message_is_no_display(flow
         "twice": summary + "\n\n" + summary,
         "altered": summary.replace("No approval is added or removed.", "Every approval is added."),
         "empty": "",
+        "second-question": summary + "\n\nAlso delete the temp cache? Reply Yes.",
+        "other-request": summary + "\n\n" + approval_page.WORD_REQUEST + " Yes also pushes to main.",
+        "inner-space": summary.replace("No approval", "No  approval"),
+        "zero-width": summary + "\u200b",
     }[wrap]
     assert binding.observe_shown_round(flow.runs, SECRET, SESSION, message) is False
     assert "shown" not in binding._question_marker(flow.runs, SECRET, SESSION)
@@ -483,7 +488,8 @@ def test_real_cli_round_trip_through_the_turn_end_hook(tmp_path: Path, flag: str
     def records() -> list[Path]:
         return [p for p in fx.runs.glob("*.json") if not p.name.endswith((".continuation.json", ".gate.json"))]
 
-    stop(question["chat_summary"] + "\n\nChoose in the box, then type one word such as Approve.")
+    assert question["capture"]["fallback"] == approval_page.WORD_REQUEST
+    stop(question["chat_summary"] + "\n\n" + question["capture"]["fallback"])
     marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
     assert marker["shown"]["nonce"] == question["challenge"]
     if flag is not None:
@@ -526,3 +532,147 @@ def test_real_cli_decline_leaves_the_record_bytes_unchanged_and_the_blocker_open
     _hook(fx, OWNER, "Approve")
     assert fx.run(*answer).stdout.splitlines()[1] == "reason: not-rendered"
     assert fx.record_path().read_bytes() == before
+
+
+# --------------------------------------------------------------------------- review fixes (2026-12-03)
+
+
+@pytest.mark.parametrize("message", [
+    "", "  \n", None, "Should I also delete the temp cache? Reply Yes.", "Waiting for you: answer the decision.",
+], ids=["empty", "blank", "no-message", "another-question", "a-report"])
+def test_a_later_turn_end_on_anything_else_forgets_the_display(flow, message) -> None:
+    """P1-a: a blocked stop followed by another message must not leave the earlier display valid."""
+    pending, data = flow.render()
+    assert flow.show(pending) is True
+    assert binding.observe_shown_round(flow.runs, SECRET, SESSION, message) is False
+    assert "shown" not in binding._question_marker(flow.runs, SECRET, SESSION)
+    flow.say("Yes")  # the user answers the other question
+    flow.refused(pending, data, "short-reply-undisplayed")
+    assert binding.pending_path(flow.runs, "round").is_file() and not binding.used_path(flow.runs, "round").exists()
+    assert flow.show(pending) is True  # only showing the round again reopens the window
+    flow.say("Yes")
+    assert flow.consume(pending, data)[0]["pasted"] == "Yes"
+
+
+@pytest.mark.parametrize("key", ["round", "other"])
+@pytest.mark.parametrize("action", ["pause", "resume"])
+def test_a_render_without_short_replies_also_forgets_the_display(flow, key: str, action: str) -> None:
+    """P1-b: a paste-only round, for this record or another, shown after round A must not let a word approve A."""
+    pending, data = flow.render()
+    flow.show(pending)
+    if key == "round" and action == "pause":
+        other = ROUNDS["pause"][0]()
+        other["page"]["record_nonce"] = "another-record"
+        flow.render(data=other, key="other-record", short=False)
+    else:
+        flow.render(action, key=key, short=False)
+    assert "shown" not in binding._question_marker(flow.runs, SECRET, SESSION)
+    flow.say("Approve")
+    with pytest.raises(binding.Refusal) as caught:
+        flow.consume(pending, data)
+    assert caught.value.reason in ("short-reply-undisplayed", "approval-not-captured", "not-rendered")
+    assert not binding.used_path(flow.runs, "round").exists()
+
+
+def test_the_reviewers_two_reproductions_are_refused(flow) -> None:
+    pending, data = flow.render("pause")
+    flow.show(pending)
+    binding.observe_shown_round(flow.runs, SECRET, SESSION, "Should I also delete the temp cache? Reply Yes.")
+    flow.say("Yes")
+    flow.refused(pending, data, "short-reply-undisplayed")
+    flow.show(pending)
+    flow.render("pause", key="other", short=False)
+    flow.say("Approve")
+    flow.refused(pending, data, "short-reply-undisplayed")
+
+
+def test_the_delivered_message_is_the_summary_and_at_most_the_fixed_request(flow) -> None:
+    """P2-b, P2-c: exact after trimming leading and trailing ASCII whitespace; one fixed trailer."""
+    pending, _data = flow.render()
+    summary = pending["chat_summary"]
+    for message in (summary, "\n  " + summary + "  \n", summary.replace("\n", "\r\n"),
+                    summary + "\n\n" + approval_page.WORD_REQUEST, summary + "\n\n" + approval_page.WORD_REQUEST + "\n"):
+        assert binding.summary_first(message, summary) is True, message[-60:]
+    for message in (summary + "\n" + approval_page.WORD_REQUEST, summary + " " + approval_page.WORD_REQUEST,
+                    summary + "\n\n" + approval_page.WORD_REQUEST.lower(), summary + "\u00a0",
+                    summary.replace("Approve", "\u0410pprove"), summary + "\n\n" + approval_page.WORD_REQUEST + "\n\n" + summary,
+                    "> " + summary, summary[:-1], None, 7):
+        assert binding.summary_first(message, summary) is False, str(message)[-60:]
+
+
+@pytest.mark.parametrize(("typed", "word"), [("Approve", "Approve"), ("  Approve \n", "Approve"), ("\tgo ahead\r\n", "go ahead")])
+def test_a_word_padded_with_ascii_whitespace_is_the_word(flow, typed: str, word: str) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say(typed)
+    assert flow.consume(pending, data)[0]["pasted"] == word
+
+
+@pytest.mark.parametrize("typed", [
+    "Approve\u200b", "\u200bApprove", "App\u200brove", "Approve\ufeff", "Go\u00a0ahead", "\u00a0Approve", "Approve\u00a0",
+    "\u0410pprove", "Appr\u043eve", "Y\u0435s", "Go  ahead", "Go\tahead", "Go\nahead", "\uff21pprove", "Approve\u2028",
+], ids=["zwsp-end", "zwsp-start", "zwsp-inside", "bom-end", "nbsp-inside", "nbsp-start", "nbsp-end", "cyrillic-a",
+        "cyrillic-o", "cyrillic-e", "double-space", "tab-inside", "newline-inside", "fullwidth-a", "line-separator"])
+def test_a_lookalike_of_a_word_never_approves(flow, typed: str) -> None:
+    """P2-d: the stored whole-prompt digest collapses whitespace, so the exact text decides."""
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say(typed)
+    with pytest.raises(binding.Refusal) as caught:
+        flow.consume(pending, data)
+    assert caught.value.reason in ("short-reply-undisplayed", "approval-not-captured")
+    assert binding.pending_path(flow.runs, "round").is_file() and not binding.used_path(flow.runs, "round").exists()
+
+
+def test_a_capture_without_the_exact_text_digest_is_no_word(flow) -> None:
+    """A row written by an older capture hook carries no exact digest and cannot answer a summary round."""
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say("Approve")
+    path = flow.runs / "prompts" / (binding.hashlib.sha256(SESSION.encode()).hexdigest() + ".jsonl")
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert rows[-1]["trimmed"] == binding.exact_digest("Approve")
+    del rows[-1]["trimmed"]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    flow.refused(pending, data, "short-reply-undisplayed")
+
+
+def test_the_waiting_report_never_asks_for_the_legacy_line() -> None:
+    import run_plan
+
+    for name in ("run_plan.py", "completion_gate.py", "approval_page.py"):
+        source = (SCRIPTS / name).read_text(encoding="utf-8").lower()
+        assert "exact line as your complete message" not in source and "send this exact line" not in source, name
+    report = (REPO / "catalog/skills/workflow/implement-phase/scripts/status_report.py").read_text(encoding="utf-8")
+    assert "Answer in the choice box." in report
+    assert callable(run_plan.project_owner_rounds)
+
+
+def test_a_turn_that_ends_on_the_shown_round_needs_no_further_report(tmp_path: Path) -> None:
+    """The summary is the whole waiting report: a forced second message would end the display."""
+    from .test_approval_binding import _fixture, _hook
+    from .test_check_plan_completion import PLAN_REL
+
+    fx = _fixture(tmp_path)
+    session = "cli-session"
+    _hook(fx, session, f"/implement {PLAN_REL}")
+    asked = fx.run("record", "render", PLAN_REL, "--session", session, "--approvals", str(fx.approvals()))
+    assert asked.returncode == 0, asked.stdout + asked.stderr
+    question = json.loads(asked.stdout)
+    env = {k: v for k, v in fx.env.items() if k != "NEXUS_RUNNER_LAUNCH"}
+
+    def stop(message: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-B", str(CORE), "reconcile-stop"],
+                              input=json.dumps({"hook_event_name": "Stop", "session_id": session, "last_assistant_message": message}),
+                              text=True, capture_output=True, env=env, cwd=fx.work, check=False, timeout=120, **HIDDEN)
+
+    shown = stop(question["chat_summary"] + "\n\n" + question["capture"]["fallback"])
+    assert shown.returncode == 0 and shown.stdout.strip() == "", shown.stdout + shown.stderr
+    marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
+    assert marker["shown"]["nonce"] == question["challenge"]
+    stop("Here is something else entirely.")
+    marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
+    assert "shown" not in marker
+    _hook(fx, session, "Approve")
+    created = fx.run("record", "create", PLAN_REL, "--session", session, "--approvals", str(fx.approvals()))
+    assert created.stdout.splitlines()[:2] == ["BLOCKED: approval-not-covered", "reason: short-reply-undisplayed"]

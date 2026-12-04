@@ -461,7 +461,7 @@ def _reconcile_stop(payload: dict, record_path: Path, record: dict, repo_root: P
                 next_state.update(met=int(score[0]), head=score[1])
             _save_gate_state(path, next_state)
             if (disposition['directive'] == 'wait' and disposition['state'] in run_plan.continuation_module().STATES
-                    and isinstance(payload.get('last_assistant_message'), str)):
+                    and isinstance(payload.get('last_assistant_message'), str) and not _ROUND_SHOWN):
                 reporter = run_plan.reporting_module('status_report')
                 required = [reporter.state_heading(disposition), *reporter.required_parts(disposition)]
                 for number, decision in enumerate(reporter.pending_decisions(disposition), 1):
@@ -578,6 +578,8 @@ def _precreate_stop(payload: dict, session: str) -> int:
             return emit_continue(resolve_format(payload), owner_pending[0]['reason'] +
                 ' Reconcile the native record-create owner now. No phase work is authorized before its persisted record verifies.', 'implementation-state')
         run_plan.save_continuation(path, frame)
+        if _ROUND_SHOWN:
+            return 0  # the turn ended on the round's summary, which is the whole waiting report
         reporter = run_plan.reporting_module('status_report')
         required = [reporter.state_heading(disposition), *reporter.required_parts(disposition)]
         for number, decision in enumerate(reporter.pending_decisions(disposition), 1):
@@ -636,28 +638,33 @@ def _unverified_stop(payload: dict, record_path: Path, reason: str) -> int:
     )
 
 
-def _observe_shown_round(payload: dict, session: str) -> None:
-    """Record that this turn ended on the active approval round's summary (v4.15.22).
+def _observe_shown_round(payload: dict, session: str) -> bool:
+    """Record whether this turn ended on the active approval round's summary (v4.15.22).
 
     Display evidence only: it grants nothing and consumes nothing. The binder accepts a
-    one-word reply only as the first prompt after this observation. The message comes
-    from the host's turn-end hook input; a host that does not deliver it records nothing.
+    one-word reply only as the first prompt after a turn that ended on exactly that summary.
+    Any other turn end, including one whose hook input carries no message, forgets an
+    earlier display. Returns True when this turn end is the display.
     """
-    message = payload.get('last_assistant_message')
-    if not isinstance(message, str) or not message.strip() or os.environ.get('NEXUS_RUNNER_LAUNCH') == '1':
-        return
+    if os.environ.get('NEXUS_RUNNER_LAUNCH') == '1':
+        return False
     runs = _runs_dir()
     # No session marker means no round was opened for a one-word reply in this session.
     if not (runs / 'questions' / (hashlib.sha256(session.encode()).hexdigest() + '.json')).exists():
-        return
+        return False
     try:
         import approval_binding
         secret = approval_binding.run_secret(runs, create=False)
-        if secret:
-            approval_binding.observe_shown_round(runs, secret, session, message)
+        return bool(secret and approval_binding.observe_shown_round(runs, secret, session, payload.get('last_assistant_message')))
     except Exception as exc:  # observation only: a failure records no display and never blocks the stop
         print(f'[Nexus-Hub: implementation-state] The shown approval round could not be recorded ({type(exc).__name__}). '
               'A one-word reply will be refused until the round is shown again.', file=sys.stderr)
+        return False
+
+
+# True while this turn end is the display of an approval round: the summary is then the whole
+# waiting report, because any further message would end the display.
+_ROUND_SHOWN = False
 
 
 def _cmd_stop(reconcile_only: bool = False) -> int:
@@ -668,7 +675,8 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
     if reconcile_only and payload.get('hook_event_name') in {'PreToolUse', 'preToolUse', 'PostToolUse', 'postToolUse'}:
         return _observe_question_event(payload)
     _observe_permission(payload)
-    _observe_shown_round(payload, session)
+    global _ROUND_SHOWN
+    _ROUND_SHOWN = _observe_shown_round(payload, session)
     session = _session(payload)
     found = find_record(session)
     if found is None:
@@ -852,8 +860,13 @@ def cmd_capture() -> int:
         with path.open("a", encoding="utf-8") as handle:
             # `at` lets record create require a prompt from before the round was
             # rendered, so a fresh agent-launched session cannot carry the paste.
+            # `trimmed` is the exact text with only leading and trailing ASCII whitespace removed
+            # (and CRLF read as LF): a one-word reply must match it, so a no-break space or a
+            # doubled space inside a word never passes for the word (v4.15.22).
+            exact = prompt.replace("\r\n", "\n").strip(" \t\r\n\x0b\x0c")
             entry = {"session": session, "prompt": whole, "digests": [whole], "at": time.time(),
-                     "event_id": secrets.token_hex(16)}
+                     "event_id": secrets.token_hex(16),
+                     "trimmed": hashlib.sha256(exact.encode("utf-8")).hexdigest()}
             mode = payload.get('permission_mode')
             if isinstance(mode, str):
                 entry['permission_mode'] = mode

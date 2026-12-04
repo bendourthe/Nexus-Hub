@@ -61,7 +61,9 @@ def test_delivered_native_page_is_recovered_without_model_observations(owner):
                                              remaining_tasks=7)
     assert frame['remaining_tasks'] == 7
     assert frame['requests'][0]['kind'] == 'decision' and frame['requests'][0]['manual_capture'] is True
-    assert frame['requests'][0]['steps'][-1].endswith(owner.pending['paste_lines'][0])
+    steps = ' '.join(frame['requests'][0]['steps'])
+    assert 'displayed choices' in steps and 'type Approve as your next message' in steps
+    assert owner.pending['paste_lines'][0] not in json.dumps(frame), 'no report asks for the legacy line'
     assert frame['jobs'] == []
 
 
@@ -357,7 +359,8 @@ def test_genuine_bound_async_owner_answer_becomes_manual_capture_not_another_dec
     report = run_plan.reporting_module('status_report')
     required = '\n'.join(report.required_parts(frame['disposition']))
     assert 'Prerequisites:' in required and '1. ' in required and 'Expected result:' in required and 'Acknowledgment:' in required
-    assert owner.pending['paste_lines'][0] in required
+    assert owner.pending['paste_lines'][0] not in required and '(approval ' not in required
+    assert 'Answer in the choice box.' in required and 'type Approve as your next message' in required
     assert owner.path.read_bytes() == before
     assert not binding.used_path(owner.runs, 'fixture').exists()
     assert owner.record['approvals']['classes'] == []
@@ -615,7 +618,9 @@ def test_identical_replacement_round_preserves_verified_prior_ui_choice_without_
     report=run_plan.reporting_module('status_report')
     assert len(report.pending_decisions(state))==(0 if same_effect else 1)
     required='\n'.join(report.required_parts(state))
-    assert pending['paste_lines'][0] in required and owner.pending['paste_lines'][0] not in required
+    listed = [r for r in state['requests'] if (r['kind'] == 'action' or r.get('manual_capture') is True) and not r.get('native_reconciliation')]
+    assert {r['native_round']['nonce'] for r in listed} == {pending['nonce']}, 'only the current round is a required action'
+    assert pending['paste_lines'][0] not in required and owner.pending['paste_lines'][0] not in required
     assert not binding.used_path(owner.runs,'fixture').exists()
     assert current['approvals']['classes']==[]
 

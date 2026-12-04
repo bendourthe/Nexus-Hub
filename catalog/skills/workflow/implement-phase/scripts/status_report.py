@@ -275,7 +275,7 @@ def required_parts(state: dict) -> list[str]:
                 review = ''.join(char for char in review if char == '\n' or 32 <= ord(char) != 127)
                 longest = max((len(match.group()) for match in re.finditer(r'`+', review)), default=0)
                 fence = '`' * max(3, longest + 1)
-                parts.extend(['Native scope review:', fence + 'text\n' + review + '\n' + fence])
+                parts.extend(['Native scope review:', fence + 'text\n' + review + '\n' + fence, 'Answer in the choice box.'])
             parts.extend([f"#### {index}. {text(action['title'])}",
                           "Prerequisites: " + "; ".join(text(s) for s in action["prerequisites"]),
                           "\n".join(f"{n}. {text(step)}" for n, step in enumerate(action["steps"], 1)),

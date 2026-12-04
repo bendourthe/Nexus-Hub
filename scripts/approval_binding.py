@@ -839,6 +839,9 @@ def _shown_round(runs: Path, key: str, secret: bytes, pending: dict, session: st
     shown = _display_marker(runs, key, secret, pending, session)
     if shown is None or candidate.get('question') != {'key': key, 'nonce': pending['nonce']}:
         return False
+    word = SHORT_REPLIES.get(candidate.get('prompt')) or DECLINE_DIGESTS.get(candidate.get('prompt'))
+    if word is None or candidate.get('trimmed') != exact_digest(word):
+        return False  # the stored whole-prompt digest collapses whitespace; the word itself must be exact
     later = [row for row in events if type(row.get('at')) in (int, float) and row['at'] >= shown['at']]
     return len(later) == 1 and later[0] == candidate
 
@@ -1008,7 +1011,7 @@ def _read_transcript(path: Path, session: str, allowed_cwds: set[str], *,
                     raise ValueError('future transcript user event')
                 if _human_user_event(row, payload):
                     message = payload['message']
-                    text_bytes = message.encode('utf-8')
+                    text_bytes = trimmed(message).encode('utf-8')  # the same trim as the hook path
                     ordinary = (message not in APPROVE_REPLIES and message not in DECLINE_REPLIES
                                 and not re.fullmatch(r'.*\(approval [A-Z2-7]{8}\)', message))
                     event = {'at': at, 'offset': offset, 'sha256': hashlib.sha256(line).hexdigest(),
@@ -1362,8 +1365,19 @@ def _unresolved_issued(runs: Path, secret: bytes, rows: list[dict]) -> list[dict
 
 
 def activate_question(runs: Path, key: str, secret: bytes, pending: dict) -> None:
-    """Only one displayed short-answer challenge is active in a session."""
-    if (not pending.get('allow_short_reply') and pending.get('action') != 'resume') or not pending.get('session'):
+    """Only one displayed short-answer challenge is active in a session.
+
+    Every render for a session, whatever its output mode or record, forgets the display the
+    session recorded: the user may now be looking at this round instead.
+    """
+    if not pending.get('session'):
+        return
+    if not pending.get('allow_short_reply') and pending.get('action') != 'resume':
+        with _question_mutation(runs, str(pending['session'])):
+            marker = _question_marker(runs, secret, str(pending['session']))
+            if 'shown' in marker:
+                del marker['shown']
+                _write_question_marker(runs, secret, str(pending['session']), marker)
         return
     with _question_mutation(runs, str(pending['session'])):
         active = {'key': key, 'nonce': pending['nonce'], 'session': pending['session'],
@@ -1416,46 +1430,75 @@ def _round_data(pending: dict, fallback: object = None) -> dict | None:
                                      display=(pending.get('render_context') or {}).get('display'))
 
 
-def summary_first(message: object, summary: object) -> bool:
-    """True when a delivered message opens with the round's summary block, exactly once.
+ASCII_SPACE = ' \t\r\n\x0b\x0c'
 
-    Leading whitespace is ignored. Because the block must be the first thing in the
-    message, no comment, code fence or collapsed block can wrap it, and a second copy
-    (a quoted or altered restatement) refuses.
+
+def trimmed(text: str) -> str:
+    """The one whitespace rule for a shown summary and a typed word, on every capture source.
+
+    Only leading and trailing ASCII whitespace is removed, and a CRLF line ending reads as LF.
+    Nothing inside the text is collapsed, so a no-break space, a zero-width character or a
+    doubled space is a different text.
     """
-    if not isinstance(message, str) or not isinstance(summary, str) or not summary.strip():
+    return text.replace('\r\n', '\n').strip(ASCII_SPACE)
+
+
+def exact_digest(text: str) -> str:
+    return hashlib.sha256(trimmed(text).encode('utf-8')).hexdigest()
+
+
+def summary_first(message: object, summary: object) -> bool:
+    """True when a delivered message is the round's summary block and nothing else.
+
+    The message must equal the summary exactly (`trimmed`), optionally followed by one blank
+    line and the fixed request line the renderer builds (approval_page.WORD_REQUEST). No other
+    text may precede or follow it, so nothing can wrap the summary or ask a second question
+    beside it.
+    """
+    if not isinstance(message, str) or not isinstance(summary, str) or not trimmed(summary):
         return False
-    text, block = normalize(message), normalize(summary)
-    return text.startswith(block) and text.count(block) == 1
+    text, block = trimmed(message), trimmed(summary)
+    return text in (block, block + '\n\n' + approval_page.WORD_REQUEST)
 
 
 def observe_shown_round(runs: Path, secret: bytes, session: str, message: object) -> bool:
-    """Record that a delivered turn-end message opened with the active round's summary block.
+    """Record that a delivered turn-end message was the active round's summary block.
 
     This is display evidence only: it grants nothing and consumes nothing. It is the one
     thing that opens the window in which the user's next prompt may answer the round with
-    a single word. The message must come from the host's turn-end hook input, never from
-    a file or an agent-supplied argument.
+    a single word. Every other turn-end message in the session (a different question, a
+    report, a summary with text added, no text at all) forgets the display, so the round
+    must be shown again before a word counts.
+
+    The caller is the turn-end hook core, which passes the host's hook input. That input is
+    not proof of origin: a process running as the same operating-system account can call
+    the hook core with its own input, exactly as it can write the capture store (known gap
+    DF-19, the same boundary as the legacy code-bearing lines).
     """
-    if runner_launched() or not isinstance(session, str) or not session or not isinstance(message, str):
+    if runner_launched() or not isinstance(session, str) or not session:
         return False
     with _question_mutation(runs, session):
         marker = _question_marker(runs, secret, session)
+        if not marker:
+            return False
         key, nonce = marker.get('key'), marker.get('nonce')
-        if not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', key) or not isinstance(nonce, str):
+        shown = False
+        if isinstance(key, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', key) and isinstance(nonce, str):
+            path = pending_path(runs, key)
+            if path.is_file() and not path.is_symlink():
+                pending = _read_pending(path, secret)
+                shown = (pending.get('session') == session and pending['nonce'] == nonce
+                         and bool(pending.get('allow_short_reply')) and pending.get('summary_complete') is True
+                         and summary_first(message, pending.get('chat_summary')))
+        if shown:
+            marker['shown'] = {'key': key, 'nonce': nonce, 'at': _clock(),
+                               'summary_sha256': digest(pending['chat_summary']), 'message_sha256': digest(message)}
+        elif 'shown' not in marker:
             return False
-        path = pending_path(runs, key)
-        if not path.is_file() or path.is_symlink():
-            return False
-        pending = _read_pending(path, secret)
-        if (pending.get('session') != session or pending['nonce'] != nonce or not pending.get('allow_short_reply')
-                or pending.get('summary_complete') is not True
-                or not summary_first(message, pending.get('chat_summary'))):
-            return False
-        marker['shown'] = {'key': key, 'nonce': nonce, 'at': _clock(),
-                           'summary_sha256': digest(pending['chat_summary']), 'message_sha256': digest(message)}
+        else:
+            del marker['shown']  # fail safe: this turn ended on something else
         _write_question_marker(runs, secret, session, marker)
-        return True
+        return shown
 
 
 def observe_issued_request(runs: Path, key: str, secret: bytes, record: dict, message: object,

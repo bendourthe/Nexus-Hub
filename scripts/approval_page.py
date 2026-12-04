@@ -101,6 +101,8 @@ SENTENCE_WORDS = 25
 CHOICE_BOX = "Choose Approve or Decline in the box."
 CHOICE_WORD = "Then type one word such as Approve."
 CHOICE_NONE = "This round is too large for a one-word reply, so only the box choice is described here."
+# The only text that may follow the summary in the message that ends the turn.
+WORD_REQUEST = "Type one word such as Approve as your next message in this session."
 # Why a round accepts no one-word reply; the binder refuses with the same ids.
 REPLY_INCOMPLETE = "short-reply-summary-incomplete"
 REPLY_NOT_ENABLED = "short-reply-not-enabled"
@@ -2206,7 +2208,7 @@ def question_data(data: dict) -> dict:
     capture = {'reply': reply, 'direct_question_callback_supported': reply == 'click',
                'requires_genuine_prompt_submit': reply != 'click',
                'fallback': ('The click in the box records the decision.' if reply == 'click'
-                            else 'Type one word such as Approve as your next message in this session.' if reply == 'word'
+                            else WORD_REQUEST if reply == 'word'
                             else 'No one-word reply counts for this round.')}
     if why is not None:
         capture['reason'] = why

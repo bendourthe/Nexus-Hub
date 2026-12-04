@@ -298,7 +298,7 @@ def _show(rendered: str) -> None:
     _run(
         [sys.executable, str(Path(CHECKER).with_name("completion_gate.py")), "reconcile-stop"],
         input=json.dumps({"hook_event_name": "Stop", "session_id": STUB_SESSION,
-                          "last_assistant_message": json.loads(rendered)["chat_summary"] + "\n\nType one word such as Approve."}),
+                          "last_assistant_message": json.loads(rendered)["chat_summary"] + "\n\n" + json.loads(rendered)["capture"]["fallback"]}),
         capture_output=True, text=True,  # the hook may ask the turn to continue; the record step below proves the display
     )
 

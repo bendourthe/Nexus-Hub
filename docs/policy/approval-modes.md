@@ -12,7 +12,7 @@ One setting, `approvals`, decides how often an `/implement` run asks for a decis
 - `auto`: the run asks once at the start and afterwards only for a fixed list of cases. Example: rebinding a live, unpaused run to a new session proceeds, and an added-plan amendment still asks.
 - `full-auto`: the run never asks. It stops with a plain message where a fixed limit or an unplanned high-risk action is reached. Example: a minor `record create` stops with `STOPPED: action (create)`, the reason, and the command that continues. The re-push bound is not counted by the checker yet (known gap DF-102).
 
-The short reply (`Approve`, `Yes`, `Continue`) is the normal way to answer an ask. A code line is printed only with `record render --code-line`.
+An ask is shown as a short summary in chat and a choice box, and is answered with one approving word (such as `Approve`, `Yes` or `Go ahead`) typed as the next message right after the round is shown; the completion contract's "Manual decisions" lists the exact words and the shown-round rule. A code line is printed only with `record render --code-line`.
 
 ## Table
 
