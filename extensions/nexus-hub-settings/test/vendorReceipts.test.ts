@@ -128,6 +128,20 @@ describe("receipt-only restore", () => {
     expect((await fs.readdir(path.dirname(file))).filter((name) => name.includes(".nexus-"))).toEqual([]);
   });
 
+  it("preserves a replacement even when it starts with the same bytes", async () => {
+    await patch();
+    const report = await restoreReceipts(storage, { extensionsRoots: [extensions] }, {
+      beforeWrite: async (target) => {
+        const replacement = target + ".update";
+        await fs.writeFile(replacement, PATCHED);
+        await fs.rename(replacement, target);
+      },
+    });
+    expect(report.skipped).toHaveLength(1);
+    expect(report.skipped[0]!.reason).toContain("changed during the restore");
+    expect(await read()).toBe(PATCHED);
+  });
+
   it("settles a receipt whose file is already original or whose vendor folder is gone", async () => {
     await patch({}, false);
     expect((await restoreReceipts(storage, { extensionsRoots: [extensions] })).settled).toHaveLength(1);

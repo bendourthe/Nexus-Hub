@@ -7,6 +7,7 @@
  *
  * This module imports no editor API and no recipe code. `scripts/uninstall-restore.js` loads its compiled form.
  */
+import { constants as fsConstants } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -94,9 +95,14 @@ export async function withStorageLock<T>(directory: string, work: () => Promise<
 /** True when a lock older than a minute was removed. The lock is renamed first, so two waiters cannot both break it, and a lock that changed hands in between is put back. */
 async function breakStaleLock(lock: string): Promise<boolean> {
   const stale = async (): Promise<string | undefined> => {
-    const stat = await fs.stat(lock).catch(() => undefined);
-    if (!stat || Date.now() - stat.mtimeMs <= STALE_LOCK_MS) { return undefined; }
-    return fs.readFile(lock, "utf8").catch(() => undefined);
+    try {
+      const handle = await fs.open(lock, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0) | (fsConstants.O_NONBLOCK || 0));
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || Date.now() - stat.mtimeMs <= STALE_LOCK_MS) { return undefined; }
+        return await handle.readFile("utf8");
+      } finally { await handle.close(); }
+    } catch { return undefined; }
   };
   const judged = await stale();
   if (judged === undefined || await stale() !== judged) { return false; }
@@ -205,20 +211,32 @@ async function installedBuild(root: string): Promise<string | undefined> {
   catch { return undefined; }
 }
 
+/** Read regular bytes and identify the file through one handle. The path check also rejects links on Windows. */
+async function readRestoreTarget(file: string): Promise<{ bytes: Buffer; dev: bigint; ino: bigint } | undefined> {
+  const handle = await fs.open(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0) | (fsConstants.O_NONBLOCK || 0));
+  try {
+    const stat = await handle.stat({ bigint: true });
+    const entry = await fs.lstat(file, { bigint: true });
+    if (!stat.isFile() || !entry.isFile() || stat.dev !== entry.dev || stat.ino !== entry.ino) { return undefined; }
+    return { bytes: await handle.readFile(), dev: stat.dev, ino: stat.ino };
+  } finally { await handle.close(); }
+}
+
 async function restoreOne(receipt: VendorReceipt, hooks: RestoreHooks): Promise<"restored" | "settled" | string> {
   const label = VENDOR_LABELS[receipt.vendor];
   const file = path.join(receipt.root, receipt.relative);
-  let current: Buffer;
+  let current: Awaited<ReturnType<typeof readRestoreTarget>>;
   try {
-    if ((await fs.lstat(file)).isSymbolicLink()) { return "the file is a link and was left alone."; }
-    current = await fs.readFile(file);
+    current = await readRestoreTarget(file);
+    if (!current) { return "the file is a link, was replaced, or is not regular, and was left alone."; }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ELOOP") { return "the file is a link and was left alone."; }
     // The vendor removed the folder or the file (an update): the change left with it.
     if (code === "ENOENT" || code === "ENOTDIR") { return "settled"; }
     return `the file could not be read (${code ?? "unknown error"}) and was left alone.`;
   }
-  const hash = sha256(current);
+  const hash = sha256(current.bytes);
   if (hash === receipt.original) { return "settled"; }
   if (hash !== receipt.written && !(receipt.earlier ?? []).includes(hash)) {
     // The vendor replaced the build inside the same folder (Cursor updates its application in place): the file is
@@ -235,7 +253,10 @@ async function restoreOne(receipt: VendorReceipt, hooks: RestoreHooks): Promise<
   try {
     await fs.writeFile(temporary, backup, { flag: "wx" });
     await hooks.beforeWrite?.(file);
-    if (!(await fs.readFile(file)).equals(current)) { return "the file changed during the restore and was left alone."; }
+    const latest = await readRestoreTarget(file);
+    if (!latest || latest.dev !== current.dev || latest.ino !== current.ino || !latest.bytes.equals(current.bytes)) {
+      return "the file changed during the restore and was left alone.";
+    }
     await fs.rename(temporary, file);
   } catch (error) {
     return `the original could not be written back (${(error as NodeJS.ErrnoException).code ?? "unknown error"}). Close the editor's other windows and run Nexus-Hub: Undo vendor changes again.`;

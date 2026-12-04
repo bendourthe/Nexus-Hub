@@ -35,7 +35,11 @@ async function tree(base: string, files: Record<string, string>): Promise<void> 
 }
 async function snapshot(base: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  for (const name of await fs.readdir(base, { recursive: true })) { const file = path.join(base, name); if ((await fs.stat(file)).isFile()) { out[name] = uiHash(await fs.readFile(file, "utf8")); } }
+  for (const entry of await fs.readdir(base, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) { continue; }
+    const file = path.join(entry.parentPath, entry.name);
+    out[path.relative(base, file)] = uiHash(await fs.readFile(file, "utf8"));
+  }
   return out;
 }
 const scope = () => ({ extensionsRoots: [extensions] });
