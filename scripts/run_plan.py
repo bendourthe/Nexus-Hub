@@ -622,6 +622,14 @@ def save_continuation(record_path: Path, frame: dict) -> None:
             os.unlink(temporary)
 
 
+def _fresh_owner_record(record_path: Path, record: dict) -> dict:
+    """Read the current record after a check or resumed turn without switching owners."""
+    fresh = _bounded_json(record_path)
+    if (fresh.get('nonce'), fresh.get('session_id')) != (record.get('nonce'), record.get('session_id')):
+        raise RunnerError('native owner changed during continuation observation')
+    return fresh
+
+
 def cmd_reconcile(target: str, observations: str, *, observer_session: str | None = None) -> int:
     scope = Scope(target)
     scope.observer_session = observer_session
@@ -634,6 +642,7 @@ def cmd_reconcile(target: str, observations: str, *, observer_session: str | Non
         ctx, record = _verified_runner_minor(record_path, record)
         scope.repo_root = ctx.root
     checker_rc, checker_out = _checker_run(scope.check())
+    record = _fresh_owner_record(record_path, record)
     previous = read_continuation(scope, record_path, record)
     frame = reconcile_observation(scope, record_path, record, _bounded_json(Path(observations)),
                                   checker_rc, checker_out, previous)
@@ -954,11 +963,8 @@ def _owner_refresh_claim(scope, record_path: Path, record: dict, fingerprint: st
 def continuation_for_run(scope, record_path: Path, record: dict, rc: int, out: str,
                          *, claim_refresh: bool = False) -> dict | None:
     may_save = getattr(scope, 'observer_session', None) in (None, record.get('session_id'))
+    record = _fresh_owner_record(record_path, record)
     previous = read_continuation(scope, record_path, record)
-    fresh = _bounded_json(record_path)
-    if (fresh.get('nonce'), fresh.get('session_id')) != (record.get('nonce'), record.get('session_id')):
-        raise RunnerError('native owner changed during continuation observation')
-    record = fresh
     native = native_owner_observation(scope, record_path, record, previous)
     if native is not None:
         try:

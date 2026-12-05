@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 209
+**Open items**: 213
 
 ## v4.15.0
 
@@ -4855,3 +4855,62 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: Chromium geometry checks at 420, 900 and 1440 px returned 76 findings on both the integration baseline and this candidate, with identical finding lines. The markers introduce no new visual finding. The baseline geometry and full accessibility and design reviews still need verification. **Owner**: guide maintainer.
 
 **Suggested next step**: inspect the flagged anchors and SVG bounds visually, fix confirmed defects, and repeat the visual, accessibility and design reviews on the rendered guide.
+
+## v4.15.22
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 3 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 1 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+
+#### DF-125: Click approval is unavailable on the verified platforms
+
+**Source phase**: v4.15.22, T001 and T003
+
+**Plan reference**: [v4.15.22 plan](plans/v4.15.22-approval-summary-and-choice-box.md)
+
+**Reason**: The current vendor evidence cannot identify a click as the user's answer through a separate verified channel. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Review the primary vendor hook and question-tool documentation during platform-contract verification. Record all three required facts for any new candidate before asking the maintainer to enable it.
+
+
+#### DF-126: Cursor and Copilot CLI lack a verified chat display observer
+
+**Source phase**: v4.15.22, T009 and T017
+
+**Plan reference**: [v4.15.22 plan](plans/v4.15.22-approval-summary-and-choice-box.md)
+
+**Reason**: The registered turn-end hook does not deliver the final chat message. A short reply returns `short-reply-undisplayed` without a recording of the exact chat summary. The legacy full line stays available. VS Code's corresponding path is undocumented. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Verify a per-host display event against primary vendor documentation and a clean live test, including the unshown-round refusal, before teaching the host to accept a typed word.
+
+
+#### DF-127: Approval-mode guard coverage omits two evidence stores
+
+**Source phase**: v4.15.22, T011 and T012
+
+**Plan reference**: [v4.15.22 plan](plans/v4.15.22-approval-summary-and-choice-box.md)
+
+**Reason**: The write guard protects the mode files and run secret. Its registered tool checks do not cover both the prompt capture store and question markers under the runs folder. DF-19 tracks related guard coverage. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: In a plan that owns both approval-mode guard entry points, extend their defensive write policy and verify equivalent behavior on Windows and POSIX.
+
+
+#### MT-14: Signed-in approval presentation needs a maintainer observation
+
+**Source phase**: v4.15.22, Phase 5, task 5.8
+
+**Plan reference**: [v4.15.22 plan](plans/v4.15.22-approval-summary-and-choice-box.md)
+
+**Reason**: Disposable local tests verify the summary, choices, reply binding and refusal. The real signed-in Claude Code and Codex client presentation and input behavior remain unobserved. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Run the exact three cases in the [maintainer checklist](development/v4.15.22-last-phase-evidence.md#humanmanual-testing-suggestions) in separate disposable profiles and record the host build and result for each.

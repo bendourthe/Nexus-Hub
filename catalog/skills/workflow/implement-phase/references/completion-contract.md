@@ -315,6 +315,8 @@ Present every round in three steps:
 
 **Accepted words.** These exact words approve: Approve, approve, Approved, approved, Continue, continue, Yes, Go ahead, go ahead, Go, go, Agreed, agreed. These exact words refuse the round: Decline, decline, No, no. Any other message is an ordinary prompt.
 
+An approving response must match an allowed affirmative reply and be consumed once. Never translate a tool click into a forged prompt event. Use the documented reply path unless the host can capture the click as a genuine decision.
+
 **Shown-round rule.** A word counts only as the user's first message after the agent showed that exact round. All of these must hold, or the write refuses with `short-reply-undisplayed`:
 
 - the round was rendered for an explicit bound session with the default render;

@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Approval rounds show a short chat summary followed by Approve, Decline and Other. The release records the evidence each host would need before a click can approve.
+
+### Changed
+
+- A typed approval word counts only as the first reply after the exact active round was shown. Decline grants nothing. Hosts without a verified display event continue to accept the legacy full line. Previously opened rounds keep their rules until shown again.
+
+### Fixed
+
+- Saved status reports retain running jobs even when historical released plans have unchecked tasks. When the release order is set, the report shows the selected pending release with its measured remaining work.
+- The plan runner refreshes its signed record after resumed work and treats a missing release tag as outstanding work.
+
 ## [4.15.21] - 2026-12-04
 
 ### Added

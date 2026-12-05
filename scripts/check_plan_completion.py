@@ -1337,11 +1337,13 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
     results.append(("integration.merged", _pr_merged(ctx, repo, branch)))
     results.append(("integration.checks", _pr_checks(ctx, repo, branch, target, start)))
     tag = approvals.get("tag") or ctx.version
-    results.append(("release.tag", "n/a" if outcome else _tag_status(ctx, tag)))
+    release_tag = "n/a" if outcome else _tag_status(ctx, tag)
+    results.append(("release.tag", release_tag))
     results.append(("release.changelog", "n/a" if outcome else _changelog_status(ctx)))
     results.append(("release.version-sync", _version_sync(ctx, start)))
     results.append(("release.github", "n/a" if outcome else _release_status(ctx, repo, tag)))
-    results.append(("release.main", "n/a" if outcome else _main_contains(ctx, tag)))
+    # Main ancestry can only be checked once the release tag exists.
+    results.append(("release.main", _main_contains(ctx, tag) if release_tag == "met" else release_tag))
     cleanup = approvals.get("cleanup") or {}
     results.append(
         ("cleanup.branches", _branches_gone(ctx, cleanup.get("branches") or [branch]))

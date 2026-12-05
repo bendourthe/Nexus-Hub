@@ -251,6 +251,21 @@ def phase_3() -> None:
     git("branch", "-d", BRANCH)
     git("push", "-q", "origin", "--delete", BRANCH)
 
+    # The fixture only requests this plan. Reconcile that fact after release and cleanup
+    # so the runner can distinguish it from a session with a wider, unknown objective.
+    observations = "../objective-observation.json"
+    write(observations, json.dumps({
+        "objective": f"Complete the approved plan {PLAN}",
+        "objective_complete": True,
+        "objective_source": "The fixture request names only this plan.",
+    }))
+    frame = _run(
+        [sys.executable, str(Path(CHECKER).with_name("run_plan.py")), "reconcile", PLAN, "--observations", observations],
+        capture_output=True, text=True,
+    )
+    assert frame.returncode == 0, frame.stderr
+    assert json.loads(frame.stdout)["disposition"]["state"] == "verified_complete", frame.stdout
+
 
 # --------------------------------------------------------------------------- minor scenario
 
