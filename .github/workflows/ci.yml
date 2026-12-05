@@ -177,7 +177,7 @@ jobs:
         # release being cut.
         run: |
           python scripts/ci/run.py --profile full \
-            --only catalog-parse,pre-commit,hygiene,legacy-fingerprints,interpreters,catalog,security,workflows,claude-plugin,platform-contracts,docs,version \
+            --only catalog-parse,pre-commit,hygiene,legacy-fingerprints,interpreters,catalog,security,workflows,promises,claude-plugin,platform-contracts,docs,version \
             --reports-dir reports
 
       - name: Publish the run summary
@@ -1075,6 +1075,53 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  upgrade-path:
+    # v4.15.21: one real upgrade per OS from the previous published release to
+    # this pull request's tree, with the native installer, in a sandboxed home
+    # (scripts/ci/upgrade_paths.py refuses to run if HOME, USERPROFILE,
+    # XDG_CONFIG_HOME or GIT_CONFIG_GLOBAL resolves to the runner's real home).
+    # Matrix legs report through `ci-required` only; no per-leg required context.
+    # The full set (three previous releases plus v4.7.0) runs nightly and on
+    # release preparation in upgrade-paths.yml.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.relevant != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Enable Git long paths before checkout
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+
+      - name: Repository-native upgrade-path profile
+        run: python scripts/ci/run.py --profile platform --only upgrade-path-pr --reports-dir reports
+
+      - name: Publish native profile summary
+        if: always()
+        shell: bash
+        run: cat reports/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Retain native profile reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-upgrade-path-reports-${{ matrix.os }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+
   claude-plugin-load:
     # This catches the achieved-property defect that manifest schema checks,
     # declared path contracts, and AST parsing cannot: a real host can reject
@@ -1132,6 +1179,7 @@ jobs:
       - bootstrap-windows
       - install-smoke
       - installer-smoke
+      - upgrade-path
       - claude-plugin-load
     if: always()
     runs-on: ubuntu-latest
@@ -1171,6 +1219,7 @@ jobs:
           RESULT_BOOTSTRAP_WINDOWS: ${{ needs['bootstrap-windows'].result }}
           RESULT_INSTALL_SMOKE: ${{ needs['install-smoke'].result }}
           RESULT_INSTALLER_SMOKE: ${{ needs['installer-smoke'].result }}
+          RESULT_UPGRADE_PATH: ${{ needs['upgrade-path'].result }}
           RESULT_CLAUDE_PLUGIN_LOAD: ${{ needs['claude-plugin-load'].result }}
         run: |
           python scripts/ci/run.py --profile report --reports-dir reports \
@@ -1202,7 +1251,18 @@ jobs:
             --expect-artifact ci-workspace-smoke-reports-ubuntu-latest=$RESULT_INSTALLER_SMOKE \
             --expect-artifact ci-workspace-smoke-reports-macos-latest=$RESULT_INSTALLER_SMOKE \
             --expect-artifact ci-workspace-smoke-reports-windows-latest=$RESULT_INSTALLER_SMOKE \
+            --expect-artifact ci-upgrade-path-reports-ubuntu-latest=$RESULT_UPGRADE_PATH \
+            --expect-artifact ci-upgrade-path-reports-macos-latest=$RESULT_UPGRADE_PATH \
+            --expect-artifact ci-upgrade-path-reports-windows-latest=$RESULT_UPGRADE_PATH \
             --expect-artifact ci-host-plugin-reports=$RESULT_CLAUDE_PLUGIN_LOAD
+
+      - name: Record each promise's last outcome
+        # v4.15.21: maps every docs/policy/promise-registry.json check to the
+        # profile results downloaded above and writes promise-results.json into
+        # the aggregate artifact. Informational: the registry's structure is
+        # gated in `validate`; outcomes are never committed.
+        if: always()
+        run: python scripts/ci/run.py --profile full --only promise-results
 
       - name: Publish aggregate summary
         if: always()
@@ -1268,6 +1328,7 @@ jobs:
       - bootstrap-windows
       - install-smoke
       - installer-smoke
+      - upgrade-path
       - claude-plugin-load
       - report
     if: always()
@@ -1295,6 +1356,7 @@ jobs:
           R_bootstrap_windows: ${{ needs['bootstrap-windows'].result }}
           R_install_smoke: ${{ needs['install-smoke'].result }}
           R_installer_smoke: ${{ needs['installer-smoke'].result }}
+          R_upgrade_path: ${{ needs['upgrade-path'].result }}
           R_claude_plugin_load: ${{ needs['claude-plugin-load'].result }}
           R_report: ${{ needs.report.result }}
         run: |

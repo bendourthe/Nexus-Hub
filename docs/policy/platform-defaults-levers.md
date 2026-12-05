@@ -393,3 +393,7 @@ Every lever row was re-fetched alongside the [release platform verification](../
 ### 2026-11-02 - v4.14.7 advisory release review
 
 Reviewed the documented behavioral-default families in the [release platform verification](../archives/v4/v4.14/development/v4.14.7-platform-verification.md). Existing unverified platforms and the Windows Hermes path caveat remain explicit. No lever key, seeded default, source record or gating policy changed; this advisory review does not establish fresh installed-host enforcement.
+
+### 2026-12-04 - v4.15.21 advisory release review
+
+This release leaves seeded behavioral defaults unchanged. The [release platform review](../releases/v4/v4.15/development/v4.15.21-platform-verification.md) covers discovery and the separate scope of installer verification.

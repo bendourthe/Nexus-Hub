@@ -68,6 +68,13 @@ def run(argv: list[str], *, env: dict[str, str], cwd: Path, allow_failure: bool 
     return result
 
 
+#: Commands an isolated environment replaces with inert launchers that exit 1.
+SANDBOX_STUBS = (
+    "code", "code-insiders", "codium", "cursor", "antigravity-ide", "antigravity", "schtasks",
+    "brew", "winget", "sudo", "apt-get", "apt",
+)
+
+
 def isolated_environment(work: Path) -> dict[str, str]:
     env = dict(os.environ)
     home = work / "home"
@@ -88,9 +95,12 @@ def isolated_environment(work: Path) -> dict[str, str]:
         env[key] = str(destination)
     # Smoke scenarios do not qualify VSIX delivery or host task migration. Inert
     # launchers stop discovery from reaching host editors or Task Scheduler.
+    # v4.15.21: the installers fall back to brew, apt-get (through sudo) or
+    # winget when Node or Python is missing; those would change the REAL machine,
+    # so they are inert here too and every call takes its manual-install fallback.
     editors = work / "editor-boundary"
     editors.mkdir()
-    for name in ("code", "code-insiders", "codium", "cursor", "antigravity-ide", "antigravity", "schtasks"):
+    for name in SANDBOX_STUBS:
         launcher = editors / (name + ".cmd" if os.name == "nt" else name)
         launcher.write_text("@exit /b 1\n" if os.name == "nt" else "#!/bin/sh\nexit 1\n", encoding="ascii")
         launcher.chmod(0o755)

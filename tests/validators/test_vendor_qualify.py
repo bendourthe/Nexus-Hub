@@ -1129,7 +1129,7 @@ def test_the_workflow_runs_daily_and_on_demand_and_grants_nothing_by_default() -
     assert set(triggers) == {"schedule", "workflow_dispatch"}
     assert len(triggers["schedule"]) == 1 and re.fullmatch(r"\d+ \d+ \* \* \*", triggers["schedule"][0]["cron"])
     assert data["permissions"] == {"contents": "read"}
-    assert list(data["jobs"]) == ["qualify", "propose"]
+    assert set(data["jobs"]) == {"qualify", "propose", "promises", "report-promises"}
 
 
 def test_only_the_reading_job_is_cancelled_by_a_newer_run() -> None:
@@ -1213,8 +1213,14 @@ def test_the_job_that_writes_never_installs_or_runs_vendor_code() -> None:
 def test_every_action_is_pinned_to_a_commit_and_every_job_is_bounded() -> None:
     data = workflow()
 
-    for job in data["jobs"].values():
-        assert job["runs-on"] == "ubuntu-latest"
+    for name, job in data["jobs"].items():
+        if name == "promises":
+            assert job["runs-on"] == "${{ matrix.runner }}"
+            assert {leg["runner"] for leg in job["strategy"]["matrix"]["include"]} == {
+                "ubuntu-latest", "macos-latest", "windows-latest",
+            }
+        else:
+            assert job["runs-on"] == "ubuntu-latest"
         assert 0 < job["timeout-minutes"] <= 60
         for step in job["steps"]:
             if "uses" in step:

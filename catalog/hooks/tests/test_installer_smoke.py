@@ -687,6 +687,8 @@ def test_installer_ps1_fallback_literal_matches_template():
 DEV_ONLY_SCRIPTS = {
     # Vendor qualification requires a checkout and compiled Settings patch code.
     "vendor_qualify.py",
+    # The credential-free promise canary reads the repository registry and CI reports.
+    "vendor_canary.py",
     # Repo-internal legacy-instruction tooling (v4.13.3): the fingerprint
     # builder walks git history of the shipped templates, and the measurement
     # script reports rendered instruction-file size and candidate legacy spans.
@@ -870,6 +872,11 @@ DEV_ONLY_SCRIPTS = {
     # American English. Installed users get the rule through the instruction
     # templates' Writing Discipline block, not through this script.
     "check_american_spelling.py",
+    # Repo-internal promise-registry guard (v4.15.21): pairs README and guide
+    # promise markers with docs/policy/promise-registry.json and resolves each
+    # check against the CI workflows. An end-user install has no README, guide
+    # or workflows to check, so it is deliberately not installer-copied.
+    "check_promise_registry.py",
 }
 
 

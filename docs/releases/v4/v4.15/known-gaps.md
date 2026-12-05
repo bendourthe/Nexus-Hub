@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 188
+**Open items**: 209
 
 ## v4.15.0
 
@@ -4780,3 +4780,78 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: for a plan run whose record was created in full-auto without a captured question, `run-plan` stops with "run-plan: reconciliation required: native run authority could not be verified". The record is valid under decision D9 (a baseline full-auto plan run starts without a question), so the reconcile step rejects authority the create step granted. This plan changed no approval or run-record code. **Owner**: catalog maintainer.
 
 **Suggested next step**: reproduce with a fresh full-auto baseline record, then teach the reconcile check the same provenance `record create` writes for that case, with a failing test first.
+
+## v4.15.21
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 1 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 2 | 0 |
+| Missing tests / coverage gaps (MT) | 1 | 0 |
+| Quality-gate gaps (QG) | 2 | 0 |
+
+### Open Items
+
+#### DF-124: Vendor tools outside the daily canary need a maintainer check
+
+**Source phase**: v4.15.21 Phases 2 and 5
+
+**Plan reference**: [v4.15.21 plan](plans/v4.15.21-promises-and-upgrade-paths.md), T004 and T014
+
+**Reason**: the canary installs Claude Code and Codex as CLIs and VSIX packages. Other installed hosts, including Cursor, Copilot and Antigravity, have fixture or placement checks and still need live discovery evidence. **Owner**: catalog maintainer.
+
+**Suggested next step**: on a machine that already has each supported host, open a temporary repository, list its Nexus-Hub skills and commands, and verify one skill activates from the installed catalog. Record the host build and result. Add unattended automation only when that host offers a supported credential-free path.
+
+#### WN-65: The published hook counts diverge
+
+**Source phase**: v4.15.21 Phases 1 and 5
+
+**Plan reference**: [v4.15.21 plan](plans/v4.15.21-promises-and-upgrade-paths.md), T001 and T014
+
+**Reason**: the English README declares 42 hooks, the Chinese README declares 41, and the GitHub repository description declares 40. The current release validator checks the declared skill count. **Owner**: catalog maintainer.
+
+**Suggested next step**: derive the hook count from the supported registered set, use it in both READMEs and the repository description, then make the counts validator reject an inconsistent value.
+
+#### WN-66: Repository permissions prevent vendor canary pull requests
+
+**Source phase**: v4.15.21 Phase 5 hosted verification
+
+**Plan reference**: [v4.15.21 plan](plans/v4.15.21-promises-and-upgrade-paths.md), T022
+
+**Reason**: the [canary write job](https://github.com/bendourthe/Nexus-Hub/actions/runs/47472549160/job/145524645795) pushed `qualify/claude-2.1.337`, then GitHub returned `GitHub Actions is not permitted to create or approve pull requests`. The job separately opened [issue #806](https://github.com/bendourthe/Nexus-Hub/issues/806) for the unqualified Codex build. **Owner**: repository maintainer.
+
+**Suggested next step**: review the prepared Claude candidate branch and decide whether to open its qualification pull request. The existing release adapters remain unchanged until the separate qualification is reviewed, merged, and released.
+
+#### MT-13: Signed-in promises and post-release maintainer checks need observation
+
+**Source phase**: v4.15.21 Phase 5
+
+**Plan reference**: [last-phase evidence](development/v4.15.21-last-phase-evidence.md#human-testing-suggestions)
+
+**Reason**: three registry checks require an account or real installed host. The maintainer's regular computers, signed-in usage, and live choice surfaces are outside the disposable CI profile. **Owner**: maintainer.
+
+**Suggested next step**: after v4.15.21 ships, run the three maintainer checks in the evidence and record the upgrade result, expected canary issues, and one live skill or other signed-in promise on each requested host.
+
+#### QG-18: No usable vendor-shipped transcript samples were present
+
+**Source phase**: v4.15.21 Phases 2 and 5
+
+**Plan reference**: [v4.15.21 plan](plans/v4.15.21-promises-and-upgrade-paths.md), T004 and T018
+
+**Reason**: Windows CLI and protocol probes passed. The installed Claude Code and Codex VSIX packages exposed no bounded shipped sample matching the canary's transcript check paths. Capturing a real user conversation would require separate consent and data handling. **Owner**: catalog maintainer.
+
+**Suggested next step**: use upstream published fixtures or a dedicated scrubbed test session for each claimed transcript field. Record actual sample provenance and continue to mark absence as unavailable.
+
+#### QG-19: The guide geometry checker reports inherited findings
+
+**Source phase**: v4.15.21 Phase 5
+
+**Plan reference**: [last-phase evidence](development/v4.15.21-last-phase-evidence.md#tier-3-deep-pass)
+
+**Reason**: Chromium geometry checks at 420, 900 and 1440 px returned 76 findings on both the integration baseline and this candidate, with identical finding lines. The markers introduce no new visual finding. The baseline geometry and full accessibility and design reviews still need verification. **Owner**: guide maintainer.
+
+**Suggested next step**: inspect the flagged anchors and SVG bounds visually, fix confirmed defects, and repeat the visual, accessibility and design reviews on the rendered guide.

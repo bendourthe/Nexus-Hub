@@ -4,17 +4,18 @@
 
 Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规则、钩子、防护机制和最佳实践。安装程序会在你的电脑上配置受支持的平台。代理通过你现有的 IDE、终端或已配置的应用使用这套框架。
 
+<!-- promise:catalog-counts -->
 **目录：** 340 个技能（23 个类别）、22 个命令（另有 3 个永久别名）、41 个已注册钩子、24 个代理。
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.20 更新内容
+## v4.15.21 更新内容
 
-- Nexus-Hub 设置仅在通过验证的版本上修改厂商文件。凭据记录和 **Undo vendor changes** 命令可以还原受影响的文件和启动设置。
-- 工作流报告优先显示 **Action needed**，每个审批选项单独成行。新的 `nexus-hub progress` 命令可以独立于聊天模型监视运行并持续更新 Markdown 报告。
-- Claude 用量监视器只读取登录令牌，无需刷新或写入令牌。
+- 每日检查在 Windows、macOS 和 Linux 上验证已登记的功能，并记录失败项和无法完成的检查。
+- 升级测试在独立目录中运行，验证发行包校验和本地修改的保留情况。
+- 安装时只验证选定的平台；单独运行验证时仍会检查所有检测到的平台。
 
-[版本详情与早期版本](CHANGELOG.md#41520---2026-12-04)
+[版本详情与早期版本](CHANGELOG.md#41521---2026-12-04)
 
 ## 安装
 
@@ -30,6 +31,7 @@ irm https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.ps1 | ie
 curl -fsSL https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.sh | bash
 ```
 
+<!-- promise:install-one-line --> <!-- promise:install-detects-and-verifies -->
 安装程序会检测受支持的工具、复制框架文件并验证安装结果。完成后请重新打开 IDE 或开始新的代理会话。
 
 <img src="assets/readme/nexus-hub-installation.gif" alt="紧凑终端：在 Windows、macOS 和 Linux 上粘贴安装命令、运行安装程序并查看验证结果" width="900" />
@@ -53,6 +55,8 @@ curl -fsSL https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.s
 
 ## 集中式 IDE 设置
 
+<!-- promise:centralized-ide-settings -->
+
 | 控制项 | 行为 |
 | --- | --- |
 | 全局推理强度 | 更新受支持的已打开会话，并设为新会话的默认值 |
@@ -70,6 +74,8 @@ curl -fsSL https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.s
 
 ## 使用量监控
 
+<!-- promise:usage-monitors -->
+
 - **悬停：** 显示使用量条、配额和重置倒计时。
 - **点击：** 在编辑器标签页中打开提供方的完整仪表板。
 - **提醒：** 一个总开关，另可在 VS Code 中单独控制各个监控器。状态颜色始终有效。
@@ -86,11 +92,14 @@ curl -fsSL https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.s
 
 ![深色桌面演示：在 Claude 中选择交接，复制完整的 Nexus 提示，在 ChatGPT 中粘贴并发送，然后继续未完成的测试](assets/readme/nexus-hub-continuity.gif)
 
+<!-- promise:handoff-in-chat -->
 请向接收方应用提供相关项目文件。在已安装的代理集成中，`/handoff` 默认在聊天中输出，只有你明确要求时才会写入文件。
 
 [静态预览](assets/readme/nexus-hub-continuity.png) | [交接命令（英文）](catalog/commands/handoff.md)
 
 ## 平台
+
+<!-- promise:platform-claude-code --> <!-- promise:platform-codex --> <!-- promise:platform-copilot --> <!-- promise:platform-cursor --> <!-- promise:platform-antigravity --> <!-- promise:platform-desktop-apps -->
 
 | 平台 | Nexus Hub 集成 |
 | --- | --- |

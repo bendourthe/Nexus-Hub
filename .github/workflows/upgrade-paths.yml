@@ -1,0 +1,126 @@
+name: Upgrade paths
+
+# v4.15.21. Real upgrades to this tree from the three releases before it and
+# from v4.7.0 (the first release with a published, checksummed artifact set),
+# with each OS's native installer, on Linux, macOS and Windows. Each leg runs in
+# a sandboxed home through scripts/ci/upgrade_paths.py, which refuses to start
+# when HOME, USERPROFILE, XDG_CONFIG_HOME or GIT_CONFIG_GLOBAL resolves to the
+# runner's real home and restores the Windows user PATH.
+#
+# Pull requests run only the previous release per OS (ci.yml `upgrade-path`).
+# This workflow runs the full set nightly, on demand, and on release
+# preparation (a pull request into main). It MUST NOT produce a required status
+# check: a schedule never fires on a pull request, and a required check from an
+# untriggered workflow sits Pending forever.
+#
+# One starting release per job (matrix slot), so a Windows job carries two
+# installer runs and stays inside the 60-minute job cap. The slot is resolved
+# by the harness from CHANGELOG.md and the published tags, so this file never
+# names a version. A nightly failure opens or updates one issue per failing
+# starting release from a separate job that runs no installer.
+on:
+  schedule:
+    - cron: '30 3 * * *'  # Daily at 03:30 UTC
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    # Release preparation always touches CHANGELOG.md and the installer version,
+    # so this filter never misses a release pull request.
+    paths:
+      - 'CHANGELOG.md'
+      - 'install.sh'
+      - 'install.ps1'
+      - 'scripts/**'
+      - 'catalog/**'
+      - 'templates/**'
+      - 'configs/**'
+      - '.github/workflows/upgrade-paths.yml'
+
+permissions:
+  contents: read
+
+env:
+  PIP_CONSTRAINT: ${{ github.workspace }}/scripts/ci/requirements-py311.txt
+
+# The event is part of the group, so a manual dispatch never cancels a nightly
+# run (or the reverse); only a superseded run of the same event and ref is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        slot: [0, 1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      NEXUS_UPGRADE_SLOT: ${{ matrix.slot }}
+    steps:
+      - name: Enable Git long paths before checkout
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+
+      - name: Repository-native upgrade-paths-full profile
+        run: python scripts/ci/run.py --profile platform --only upgrade-paths-full --reports-dir reports
+
+      - name: Publish native profile summary
+        if: always()
+        shell: bash
+        run: cat reports/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Retain leg reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: upgrade-paths-${{ matrix.os }}-${{ matrix.slot }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  file-issues:
+    # Reads the leg reports only; it never installs or runs an installer, and it
+    # is the only job holding a write token.
+    needs: upgrade
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+
+      - name: Download leg reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          pattern: upgrade-paths-*
+          path: reports
+
+      - name: Open or update one issue per failing starting release
+        # A job killed at its time limit writes no leg report, so the job result
+        # is passed too: a failed run with no failing leg still files an issue.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPGRADE_RESULT: ${{ needs.upgrade.result }}
+        run: python scripts/ci/upgrade_paths.py --file-issues reports --upgrade-result "$UPGRADE_RESULT"

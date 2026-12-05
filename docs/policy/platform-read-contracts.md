@@ -4,7 +4,7 @@ This is the durable, sourced source of truth for where every supported platform 
 
 **Detection is a separate contract (v4.14.7).** This file states where a platform reads and where Nexus-Hub writes. Whether a platform is installed at all, and therefore whether anything is written, is decided by [`platform-detection.md`](platform-detection.md). The `install_verify` rows below that carry an `integration` key are detected by that rule rather than by their `detect` folder list, so `nexus-hub verify` and the installer always agree.
 
-**Last verified**: 2026-12-04 for v4.15.20. The [release verification](../releases/v4/v4.15/development/v4.15.20-platform-verification.md) records a targeted refresh of the communication surfaces and retained baselines for other discovery paths.
+**Last verified**: 2026-12-04 for v4.15.21. The [release verification](../releases/v4/v4.15/development/v4.15.21-platform-verification.md) records which discovery paths were refreshed and which baseline evidence is carried.
 
 **Prior entry, retained for the record** -- Last verified 2026-12-03 for v4.15.19. The [release verification](../releases/v4/v4.15/development/v4.15.19-platform-verification.md) re-stamps the contract from the [v4.15.2 verification](../releases/v4/v4.15/development/v4.15.2-platform-verification.md) of 2026-11-16 (65 first-party URLs, 17 integration groups, no drift). No new vendor verification was performed for 4.15.19; no discovery path or install_verify path changed.
 
@@ -242,7 +242,7 @@ The machine-readable source of truth is the sibling `docs/policy/platform-read-c
 `/update release` runs a Nexus-Hub-specific "Platform read-contract re-verification" step before every version bump (see the `platform-contract-verification` skill). For each platform below it runs targeted web searches for that platform's CURRENT skill/command/rule/hook discovery format, diffs the findings against the JSON, and on any drift updates the JSON entry (mirrored here, plus its source URL and the Last-verified date), the corresponding integration adapter under `scripts/lib/integrations/`, and both installers. Three automated guards keep the release honest:
 
 - `scripts/verify_platform_contracts.py` (run by `make validate`) asserts each integration's config and the installer copy targets match the `contract_checks` paths declared in the JSON (code-vs-contract).
-- `nexus-hub verify` (`runner.py cmd_verify`) asserts, after an install, that each detected platform's read-paths (from the JSON's `install_verify`) are actually populated (install-vs-reality).
+- `nexus-hub verify` (`runner.py cmd_verify`) checks the declared read paths for detected platforms. A standalone check covers every detected platform by default. After a focused install, the installer checks its selected platforms. The JSON `selection` field associates legacy verification rows with a platform key while preserving their existing detection rules.
 - `scripts/check_platform_contract_freshness.py` (run by `make validate` and CI) fails the build when the JSON's `meta.verified_for_version` does not match the version being released, so a release cannot ship on a contract that was not re-verified for it (freshness-vs-release).
 
 The catalog itself is never reorganized per platform. Each integration is an adapter that materializes the canonical catalog into the shape below via the shared helpers in `scripts/lib/integrations/_catalog_adapters.py` (`flatten_skills`, `commands_to_skills`, `commands_to_slash`).
