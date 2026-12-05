@@ -167,12 +167,12 @@ def test_archive_reports_unrepaired_data_and_code(tmp_path):
 def test_approval_summary_counts_scope_without_promising_repairs():
     display = {'gap_counts': {'v1.0': 217}, 'phases': [
         {'version': 'v2.15.0', 'tier': 'standard', 'effort': 'high', 'phase': 1, 'tasks': 0}]}
-    rows = '\n'.join(approval_page._summary({'scope': {'minor': 'v2.15', 'kind': 'minor'},
-                                          'cleanup': {'rule': 'run-owned'}},
-                                         display, [], True, 'v2.16.0'))
-    assert '| Open gaps in scope | 217' in rows
-    assert '| Fixed |' not in rows
-    assert '| Time |' not in rows
+    _outcomes, rows, _limits = approval_page._summary(
+        {'scope': {'minor': 'v2.15', 'kind': 'minor'}, 'cleanup': {'rule': 'run-owned'}},
+        display, [], True, 'v2.16.0',
+    )
+    assert ('Open gaps in scope', '217 known problems') in rows
+    assert {'Fixed', 'Time'}.isdisjoint(label for label, _value in rows)
 
 
 @pytest.mark.parametrize('verified', [True, False])

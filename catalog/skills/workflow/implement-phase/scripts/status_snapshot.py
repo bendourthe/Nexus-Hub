@@ -51,7 +51,7 @@ TASK_RE = re.compile(r"^\s*- \[([ xX])\]\s+T\d+\b", re.MULTILINE)
 VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)")
 TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
 HISTORY = 10  # most recent releases used for the rate
-ROW_KEYS = ("done", "total", "elapsed", "remaining")
+ROW_KEYS = ("done", "total", "released", "elapsed", "remaining")
 _FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 _STATE_SPEC = importlib.util.spec_from_file_location("nexus_continuation_state", Path(__file__).with_name("continuation_state.py"))
@@ -235,12 +235,14 @@ def measure_row(
     else:
         state = "implementing" if commits else "not started"
         remaining = estimate(total - done, rate or pace)
+    display_state = overlay.get("states", {}).get(version, state)
     return {
         "name": version,
         "goals": plan_title(path),
         "done": done,
         "total": total,
-        "state": overlay.get("states", {}).get(version, state),
+        "released": released,
+        "state": state if not released and display_state == "released" else display_state,
         "elapsed": (
             duration((end - started).total_seconds() / 86400) if started else "N/A"
         ),
@@ -402,9 +404,7 @@ def build(
     ]
     starts = [r["_started"] for r in rows if r["_started"]]
     open_tasks = sum(r["_open"] for r in rows)
-    pending = [
-        r for r in rows if r["state"] != "released" and r["name"] not in repo.tag_names
-    ]
+    pending = [r for r in rows if not r["released"]]
     released = sorted((n for n in repo.tag_names), key=vkey)
     # Historical branch starts do not prove independent work can overlap.
     whole_rate = rate
@@ -444,8 +444,14 @@ def build(
     }
     if idle is not None:
         snapshot["idle_lanes"] = idle
-    if pending:
-        nxt = pending[0]
+    selected = overlay.get("next_release_version")
+    if selected is None:
+        nxt = pending[0] if pending else None
+    else:
+        nxt = next((row for row in pending if row["name"] == selected), None)
+        if nxt is None:
+            raise ValueError("next_release_version must name an unreleased plan in scope")
+    if nxt:
         snapshot["next_release"] = {
             "version": nxt["name"],
             "remaining": nxt["remaining"] + " implementation only; validation/release time additional",

@@ -1150,7 +1150,7 @@ def _amendment_accepted_valid(ck: ModuleType, page: dict, accepted: object, *, c
             return False
         allowed = {approval_page.plain_line("amend-minor", page["scope"]["minor"], accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         return accepted["text"] in allowed and (not capture or approval_binding.consumed_capture_valid(
             ck._runs_dir(), context, accepted["rendered_at"]))
     except (KeyError, TypeError, ValueError, OSError, approval_page.PageError):
@@ -2009,6 +2009,9 @@ def cmd_record_render(ck: ModuleType, args: argparse.Namespace) -> int:
             allowed_cwds=ck._host_cwds(rctx),
             recovery_condition=approval_binding.resume_condition(record) if args.action == 'resume' else None,
             check=lambda pending: approval_page.render_page(
+                approval_page.render_data(pending, scope=token, blocker=blocker, display=display)
+            ),
+            describe=lambda pending: approval_page.summary_block(
                 approval_page.render_data(pending, scope=token, blocker=blocker, display=display)
             ),
             deadline=rctx.budget.deadline,
@@ -4350,7 +4353,7 @@ def t027_entry_valid(ck: ModuleType, ctx: RepoContext, record: dict) -> bool:
             return False
         allowed = {approval_page.plain_line(T027_ACTION, "v4.15", accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         context = accepted["authorization_context"]
         if (accepted["text"] not in allowed or not isinstance(context, dict)
                 or context.get("session_id") != page["owner_session"]
@@ -4854,7 +4857,7 @@ def _checkpoint_entry_valid(ck: ModuleType, ctx: RepoContext, record: dict, entr
                 return False
         allowed = {approval_page.plain_line(CHECKPOINT_ACTION, "v4.15", accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         return accepted["text"] in allowed and approval_binding.consumed_capture_valid(ck._runs_dir(), capture, accepted["rendered_at"])
     except (KeyError, TypeError, ValueError, OSError, MinorMalformed, approval_page.PageError):
         return False
@@ -5568,7 +5571,7 @@ def _historical_scope_entry_valid(ck: ModuleType, rctx: RepoContext, record: dic
             return False
         allowed = {approval_page.plain_line("supplement-scope", str(record["minor"]), accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         if (not approval_binding.capture_context_valid(context)
                                 or type(context["at"]) not in (int, float) or type(accepted["rendered_at"]) not in (int, float)
                 or not float("-inf") < accepted["rendered_at"] <= context["at"] < float("inf")):
@@ -5836,7 +5839,7 @@ def _manifest_permission_valid(ck: ModuleType, rctx: RepoContext, record: dict, 
             return False
         allowed = {approval_page.plain_line("permit-manifest", str(record["minor"]), accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         if (not approval_binding.capture_context_valid(context)
                                 or type(context["at"]) not in (int, float) or type(accepted["rendered_at"]) not in (int, float)
                 or not float("-inf") < accepted["rendered_at"] <= context["at"] < float("inf")):
@@ -6110,7 +6113,7 @@ def _v415_capture_valid(ck: ModuleType, record: dict, page: dict, accepted: obje
             return False
         allowed = {approval_page.plain_line(action, "v4.15", accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         return accepted["text"] in allowed and (not verify_capture or approval_binding.consumed_capture_valid(
             ck._runs_dir(), context, accepted["rendered_at"]))
     except (KeyError, TypeError, ValueError, OSError, MinorMalformed, ObservationUnavailable, ck.MinorConflict, approval_page.PageError):
@@ -11497,7 +11500,7 @@ def _read_correction_entry_valid(ck: ModuleType, record: dict, member: dict, ent
             return False
         allowed = {approval_page.plain_line(_READ_CORRECTION_ACTION, str(record["minor"]), accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         return accepted["text"] in allowed and (not verify_capture or approval_binding.consumed_capture_valid(
             ck._runs_dir(), context, accepted["rendered_at"]))
     except (KeyError, TypeError, ValueError, OSError, MinorMalformed, approval_page.PageError):
@@ -11780,7 +11783,7 @@ def _member_paths_entry_valid(ck: ModuleType, record: dict, member: dict, entry:
             return False
         allowed = {approval_page.plain_line(_MEMBER_PATHS_ACTION, str(record["minor"]), accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         return accepted["text"] in allowed and (not verify_capture or approval_binding.consumed_capture_valid(
             ck._runs_dir(), context, accepted["rendered_at"]))
     except (KeyError, TypeError, ValueError, OSError, MinorMalformed, approval_page.PageError):
@@ -11977,7 +11980,7 @@ def _withdraw_entry_valid(ck: ModuleType, record: dict, member: dict, entry: obj
             return False
         allowed = {approval_page.plain_line(_WITHDRAW_ACTION, str(record["minor"]), accepted["code"])}
         if accepted["allow_short_reply"]:
-            allowed.update(("Approve", "Yes", "Continue"))
+            allowed.update(approval_binding.signed_reply_texts())
         return accepted["text"] in allowed and (not verify_capture or approval_binding.consumed_capture_valid(
             ck._runs_dir(), context, accepted["rendered_at"]))
     except (KeyError, TypeError, ValueError, OSError, MinorMalformed, approval_page.PageError):

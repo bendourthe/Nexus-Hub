@@ -1337,11 +1337,13 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
     results.append(("integration.merged", _pr_merged(ctx, repo, branch)))
     results.append(("integration.checks", _pr_checks(ctx, repo, branch, target, start)))
     tag = approvals.get("tag") or ctx.version
-    results.append(("release.tag", "n/a" if outcome else _tag_status(ctx, tag)))
+    release_tag = "n/a" if outcome else _tag_status(ctx, tag)
+    results.append(("release.tag", release_tag))
     results.append(("release.changelog", "n/a" if outcome else _changelog_status(ctx)))
     results.append(("release.version-sync", _version_sync(ctx, start)))
     results.append(("release.github", "n/a" if outcome else _release_status(ctx, repo, tag)))
-    results.append(("release.main", "n/a" if outcome else _main_contains(ctx, tag)))
+    # Main ancestry can only be checked once the release tag exists.
+    results.append(("release.main", _main_contains(ctx, tag) if release_tag == "met" else release_tag))
     cleanup = approvals.get("cleanup") or {}
     results.append(
         ("cleanup.branches", _branches_gone(ctx, cleanup.get("branches") or [branch]))
@@ -3881,6 +3883,7 @@ def cmd_record_render(args: argparse.Namespace) -> int:
             host_transcript=Path(args.host_transcript) if getattr(args, 'host_transcript', None) else None,
             allowed_cwds=_host_cwds(ctx),
             check=lambda pending: approval_page.render_page(data_of(pending)),
+            describe=lambda pending: approval_page.summary_block(data_of(pending)),
             render_context={'descriptor': plan_owner_descriptor(ctx),
                             'display': None if args.action in PLAN_REPAIR_ACTIONS else display},
             recovery_condition=approval_binding.resume_condition(loaded[1]) if args.action == 'resume' else None,
@@ -3898,9 +3901,9 @@ def emit_approval(data: dict, mode: str, pending: dict) -> int:
     """Describe the actual selected evidence source without claiming a host callback."""
     if mode in ('question', 'question-unbound') and pending.get('transcript_source') is not None:
         value = approval_page.question_data(data)
+        # The transcript source changes where the typed word is read, never how the round is answered.
         value['capture'].update({'source': 'codex-host-transcript', 'requires_genuine_prompt_submit': False,
-                                'requires_genuine_transcript_user_event': True,
-                                'fallback': 'Reply Approve, Yes or Continue as a new whole user message in this session.'})
+                                'requires_genuine_transcript_user_event': True})
         print(json.dumps(value, sort_keys=True))
         return 0
     return approval_page.emit(data, mode)

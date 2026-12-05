@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from .test_approval_reply_binding import show_rendered_round
 from .test_completion_minor_record import SESSION, minor, ck, cm, _isolated_git_config  # noqa: F401
 from .test_minor_execution_permission import ExecutionMinor, TOKEN, _declared_execution_members, _private_native_home, _no_transport_overrides  # noqa: F401
 import approval_binding as binding
@@ -117,6 +118,7 @@ def test_real_add_class_retry_preserves_old_capture_across_verified_codex_resume
     rendered = minor.render(CODEX_SESSION, '--action', 'resume', '--question', '--host-transcript', str(log.path))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     log.now = time.time() - 1
+    show_rendered_round(minor.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user('Approve')
     resumed = minor.run('record', 'resume', '--minor', 'v0.5', '--session', CODEX_SESSION)
     assert resumed.returncode == 0, resumed.stdout + resumed.stderr
@@ -333,6 +335,7 @@ def test_real_execution_permission_retry_is_exact_and_does_not_duplicate_history
         rendered = fixture.render(CODEX_SESSION, '--action', 'resume', '--question', '--host-transcript', str(log.path))
         assert rendered.returncode == 0, rendered.stdout + rendered.stderr
         log.now = time.time() - 1
+        show_rendered_round(fixture.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
         log.user('Approve')
         resumed = fixture.run('record', 'resume', '--minor', TOKEN, '--session', CODEX_SESSION)
         assert resumed.returncode == 0, resumed.stdout + resumed.stderr

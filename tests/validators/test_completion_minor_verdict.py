@@ -338,7 +338,7 @@ def test_slow_lookups_make_a_released_predecessor_unverified_and_retryable(
     assert _first(walk.member_start("v0.5.2")).startswith("STARTED v0.5.2")
     walk.release_member("v0.5.2", "alpha")
 
-    _slow_lookups(monkeypatch, latency=8.0)  # three slow calls spend the 20-second share
+    _slow_lookups(monkeypatch, latency=21.0)  # a hosting lookup exceeds the predecessor's 20-second share
     code, _base = _member_start_in_process(walk, monkeypatch, "v0.5.10")
     captured = capsys.readouterr()
     assert code == ck.EXIT_BLOCKED  # still refused: an unverified predecessor never opens the gate

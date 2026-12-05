@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 import subprocess
+import time
 
 from .test_v415_authority_bridge import CODEX_SESSION, ROOT, _isolated_git_config, _no_transport_overrides, _private_native_home, bridge_case, capture_supplement, ck, cm, resume, run_plan
 from .bridge_operations_support import FLAGS, PrivateHost, command, execute, execute_admitted_dependency, native_job_frame, native_snapshot_reports, operation_rows, receipt_id
@@ -107,6 +108,8 @@ def test_async_acceptance_retains_identity_until_independent_merge_observed(brid
     first_data, _ = native_snapshot_reports(fx)
     reporter = run_plan.reporting_module("status_report")
     receipt = reporter.select_report(first_data, None, "start")["receipt"]
+    # Each snapshot polls in a separate process and records whole seconds.
+    time.sleep(1)
     pending = native_job_frame(fx, checked, pending)
     second_data, _ = native_snapshot_reports(fx)
     first_job = next(job for job in first_data["continuation"]["jobs"] if job.get("native_bridge"))
