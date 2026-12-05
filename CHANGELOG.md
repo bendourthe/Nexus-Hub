@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A daily canary checks registered behavior on Windows, macOS and Linux.** Read-only jobs test vendor discovery and installer behavior. A separate job opens one issue per broken promise and keeps install or account failures visible in the run report. The registry links 55 promises to their evidence and coverage limits.
+
+- **Upgrade checks use separate installation folders.** Jobs exercise recent releases and v4.7.0, verify release checksums, and check that user edits and the regular installation are preserved.
+
+### Changed
+
+- Two guide game tests wait for observed game progress. The on-demand guide-stability workflow repeats them ten times.
+
+### Fixed
+
+- **An installation verifies only the platforms it installed.** Installing Claude Code integration no longer reports unrelated tools on PATH as installation problems. Standalone verification still checks all detected platforms; running it outside a project explains which project checks were skipped.
+
+- The vendor qualification loop records an unqualified or unavailable build and continues to its next target.
+
 ## [4.15.20] - 2026-12-04
 
 ### Changed

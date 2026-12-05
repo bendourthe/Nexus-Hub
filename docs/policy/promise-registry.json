@@ -1,0 +1,898 @@
+{
+  "schema_version": 1,
+  "summary": "Every user-facing promise Nexus-Hub makes, the documents that mark it with <!-- promise:<id> -->, the operating systems it names, and the CI check that proves it. Guarded by scripts/check_promise_registry.py; last outcomes are a CI artifact (promise-results.json), never committed.",
+  "documents": [
+    "README.md",
+    "README_zh.md",
+    "guides/website/nexus-hub-guide.html",
+    "docs/policy/vendor-capability-matrix.md"
+  ],
+  "mirrored_documents": {
+    "README_zh.md": "README.md"
+  },
+  "checks": {
+    "bootstrap-smoke": {"kind": "command", "target": "bootstrap-smoke"},
+    "registry-smoke": {"kind": "command", "target": "registry-smoke"},
+    "installer-keeps-customized-files": {"kind": "pytest", "target": "tests/installer/test_no_prompt_install.py::test_helper_interactive_conflict_collected_and_kept"},
+    "upgrade-cli-dry-run": {"kind": "pytest", "target": "tests/installer/test_upgrade_cli.py::test_upgrade_behind_confirmed_dry_run"},
+    "readme-counts-vs-catalog": {"kind": "command", "target": "check_release_preconditions"},
+    "handoff-chat-default": {"kind": "pytest", "target": "catalog/hooks/tests/test_session_handoff_contract.py::test_the_default_delivery_is_the_chat_and_writes_no_file"},
+    "handoff-platform-neutral": {"kind": "pytest", "target": "catalog/hooks/tests/test_session_handoff_contract.py::test_the_handoff_is_platform_neutral"},
+    "cursor-workspace-skills": {"kind": "pytest", "target": "tests/integrations/test_cursor.py::test_cursor_workspace_flattens_skills"},
+    "copilot-global-prompts": {"kind": "pytest", "target": "tests/integrations/test_global_command_surface.py::test_copilot_install_global_populates_vscode_prompts"},
+    "settings-extension-tests": {"kind": "command", "target": "settings extension coverage"},
+    "claude-monitor-tests": {"kind": "command", "target": "claude coverage"},
+    "corrupted-download-aborts": {"kind": "pytest", "target": "tests/installer/test_bootstrap_verification.py::test_corrupted_release_artifact_aborts"},
+    "console-window-guard": {"kind": "pytest", "target": "catalog/hooks/tests/test_console_window_guard.py::test_unguarded_python_test_launch_blocks_with_conftest_fix"},
+    "platform-read-contracts": {"kind": "command", "target": "verify_platform_contracts"},
+    "platform-defaults-sync": {"kind": "command", "target": "sync_platform_defaults"}
+  },
+  "promises": [
+    {
+      "id": "install-one-line",
+      "statement": "One pasted command installs Nexus-Hub on Windows PowerShell, macOS and Linux.",
+      "kind": "behavior",
+      "platforms": ["all"],
+      "operating_systems": ["linux", "macos", "windows"],
+      "check": "bootstrap-smoke",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["README.md", "README_zh.md", "guides/website/nexus-hub-guide.html"]
+    },
+    {
+      "id": "install-detects-and-verifies",
+      "statement": "The installer detects supported tools, copies the harness files into each one's read paths, and verifies the installation.",
+      "kind": "placement",
+      "platforms": ["claude", "codex", "gemini", "antigravity2", "opencode"],
+      "operating_systems": ["linux", "macos", "windows"],
+      "check": "registry-smoke",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["README.md", "README_zh.md", "guides/website/nexus-hub-guide.html"]
+    },
+    {
+      "id": "install-preserves-customizations",
+      "statement": "An interactive install keeps managed files the user customized unless the user agrees to overwrite them.",
+      "kind": "behavior",
+      "platforms": ["all"],
+      "operating_systems": [],
+      "check": "installer-keeps-customized-files",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["guides/website/nexus-hub-guide.html"]
+    },
+    {
+      "id": "upgrade-in-place",
+      "statement": "nexus-hub upgrade refreshes the installed catalog in place.",
+      "kind": "behavior",
+      "platforms": ["all"],
+      "operating_systems": [],
+      "check": "upgrade-cli-dry-run",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["guides/website/nexus-hub-guide.html"]
+    },
+    {
+      "id": "catalog-counts",
+      "statement": "The README states the catalog's skill, command, hook and agent counts.",
+      "kind": "placement",
+      "platforms": ["all"],
+      "operating_systems": [],
+      "check": "readme-counts-vs-catalog",
+      "canary": true,
+      "needs_account": false,
+      "known_gap": "check_release_preconditions compares only the declared skill count and runs advisory in release.yml; the hook count already differs between README.md (42) and README_zh.md (41).",
+      "documents": ["README.md", "README_zh.md"]
+    },
+    {
+      "id": "handoff-in-chat",
+      "statement": "/handoff prints a paste-ready resume prompt in chat and writes a file only when asked.",
+      "kind": "behavior",
+      "platforms": ["all"],
+      "operating_systems": [],
+      "check": "handoff-chat-default",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["README.md", "README_zh.md", "guides/website/nexus-hub-guide.html"]
+    },
+    {
+      "id": "platform-claude-code",
+      "statement": "Claude Code receives skills, commands and hooks.",
+      "kind": "placement",
+      "platforms": ["claude"],
+      "operating_systems": [],
+      "check": "registry-smoke",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["README.md", "README_zh.md"]
+    },
+    {
+      "id": "platform-codex",
+      "statement": "Codex receives skills, commands and hooks.",
+      "kind": "placement",
+      "platforms": ["codex"],
+      "operating_systems": [],
+      "check": "registry-smoke",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["README.md", "README_zh.md"]
+    },
+    {
+      "id": "platform-copilot",
+      "statement": "GitHub Copilot in VS Code receives the supported instructions and commands.",
+      "kind": "placement",
+      "platforms": ["copilot"],
+      "operating_systems": [],
+      "check": "copilot-global-prompts",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["README.md", "README_zh.md"]
+    },
+    {
+      "id": "platform-cursor",
+      "statement": "Cursor receives the project harness.",
+      "kind": "placement",
+      "platforms": ["cursor"],
+      "operating_systems": [],
+      "check": "cursor-workspace-skills",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["README.md", "README_zh.md"]
+    },
+    {
+      "id": "platform-antigravity",
+      "statement": "Antigravity receives the project harness.",
+      "kind": "placement",
+      "platforms": ["antigravity2"],
+      "operating_systems": [],
+      "check": "registry-smoke",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["README.md", "README_zh.md"]
+    },
+    {
+      "id": "platform-desktop-apps",
+      "statement": "Claude desktop and ChatGPT desktop continue work from supplied project guidance, files and chat handoffs.",
+      "kind": "behavior",
+      "platforms": ["claude-desktop", "chatgpt-desktop"],
+      "operating_systems": [],
+      "check": "handoff-platform-neutral",
+      "canary": false,
+      "needs_account": true,
+      "known_gap": "Continuing in a desktop app needs a signed-in vendor account; CI proves only that the handoff prompt is platform-neutral.",
+      "documents": ["README.md", "README_zh.md"]
+    },
+    {
+      "id": "one-install-all-platforms",
+      "statement": "One install writes the same commands, skills, rules and hooks into every supported platform it detects.",
+      "kind": "placement",
+      "platforms": ["all"],
+      "operating_systems": [],
+      "check": "registry-smoke",
+      "canary": true,
+      "needs_account": false,
+      "documents": ["guides/website/nexus-hub-guide.html"]
+    },
+    {
+      "id": "centralized-ide-settings",
+      "statement": "One global effort level, Fast mode, guardrails and usage alerts apply to supported open sessions and new sessions.",
+      "kind": "behavior",
+      "platforms": ["claude", "codex", "copilot", "cursor", "antigravity2"],
+      "operating_systems": [],
+      "check": "settings-extension-tests",
+      "canary": false,
+      "needs_account": true,
+      "known_gap": "Changing a live session needs the vendor extension signed in; CI proves the settings panel's logic and packaged contents only.",
+      "documents": ["README.md", "README_zh.md", "guides/website/nexus-hub-guide.html"]
+    },
+    {
+      "id": "usage-monitors",
+      "statement": "Usage monitors show usage bars, quotas and reset countdowns, and open the provider dashboard on click.",
+      "kind": "behavior",
+      "platforms": ["claude", "codex", "copilot", "cursor", "gemini"],
+      "operating_systems": [],
+      "check": "claude-monitor-tests",
+      "canary": false,
+      "needs_account": true,
+      "known_gap": "Real quotas need a signed-in provider account; CI runs each monitor's unit tests against recorded fixtures (only the Claude monitor is the registered check).",
+      "documents": ["README.md", "README_zh.md", "guides/website/nexus-hub-guide.html"]
+    },
+    {
+      "id": "verified-downloads",
+      "statement": "A release download is verified against its published SHA-256 and a mismatch aborts the install.",
+      "kind": "behavior",
+      "platforms": ["all"],
+      "operating_systems": [],
+      "check": "corrupted-download-aborts",
+      "canary": true,
+      "needs_account": false,
+      "source": "install.sh and install.ps1 headers (release-tag verification, v4.7.0)",
+      "documents": []
+    },
+    {
+      "id": "hidden-child-windows",
+      "statement": "On Windows, console children start without a window, and an unguarded test launch is blocked.",
+      "kind": "behavior",
+      "platforms": ["all"],
+      "operating_systems": ["windows"],
+      "check": "console-window-guard",
+      "canary": true,
+      "needs_account": false,
+      "source": "AGENTS.md windows-processes rule and the console-window-guard hook",
+      "documents": []
+    },
+    {
+      "id": "placement-read-contract",
+      "statement": "Each platform's catalog lands at the read paths its vendor documents.",
+      "kind": "placement",
+      "platforms": ["all"],
+      "operating_systems": [],
+      "check": "platform-read-contracts",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/platform-read-contracts.json",
+      "documents": []
+    },
+    {
+      "id": "platform-default-levers",
+      "statement": "Install-time defaults are seeded only for levers a vendor document verifies, and derived artifacts match the source.",
+      "kind": "placement",
+      "platforms": ["all"],
+      "operating_systems": [],
+      "check": "platform-defaults-sync",
+      "canary": true,
+      "needs_account": false,
+      "source": "configs/platform-defaults.json",
+      "documents": []
+    },
+    {
+      "id": "vendor-claude-windows-effort",
+      "statement": "Claude Code effort on Windows. New sessions: `effortLevel` in the user settings file, written by the settings engine. Connected sessions: wrapper, `applyFlagSettings` with read-back; `--settings` at launch",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-macos-effort",
+      "statement": "Claude Code effort on macOS. Same; the launcher is a shell script",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-linux-effort",
+      "statement": "Claude Code effort on Linux. Same; the launcher is a shell script",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-windows-effort",
+      "statement": "Codex effort on Windows. New sessions: `model_reasoning_effort` in `config.toml`, written by the settings engine. Connected sessions: wrapper on the app-server protocol (`thread/start` config, `thread/settings/update`), read-back from `thread/settings/updated`",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-macos-effort",
+      "statement": "Codex effort on macOS. Same; the launcher is a shell script",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-linux-effort",
+      "statement": "Codex effort on Linux. Same; the launcher is a shell script",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-windows-effort",
+      "statement": "Cursor effort on Windows. Workbench adapter on Cursor 3.29.9 only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-macos-effort",
+      "statement": "Cursor effort on macOS. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-linux-effort",
+      "statement": "Cursor effort on Linux. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-windows-fast-mode",
+      "statement": "Claude Code fast mode on Windows. New Claude processes: `fastMode` in the wrapper's launch `--settings` (next session). Open conversations: adapter on a qualified build",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-macos-fast-mode",
+      "statement": "Claude Code fast mode on macOS. Launch `--settings` only (next session)",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-linux-fast-mode",
+      "statement": "Claude Code fast mode on Linux. Launch `--settings` only (next session)",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-windows-fast-mode",
+      "statement": "Codex fast mode on Windows. Adapter on a qualified build",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-macos-fast-mode",
+      "statement": "Codex fast mode on macOS. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-linux-fast-mode",
+      "statement": "Codex fast mode on Linux. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-windows-fast-mode",
+      "statement": "Cursor fast mode on Windows. Workbench adapter on Cursor 3.29.9 only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-macos-fast-mode",
+      "statement": "Cursor fast mode on macOS. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-linux-fast-mode",
+      "statement": "Cursor fast mode on Linux. Adapters are installed on Windows only",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-windows-refresh",
+      "statement": "Codex refresh on Windows. Single-tab refresh through the adapter on a qualified build; otherwise `workbench.action.webview.reloadWebviewAction` behind a confirmation that says every webview reloads",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-macos-refresh",
+      "statement": "Codex refresh on macOS. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-linux-refresh",
+      "statement": "Codex refresh on Linux. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-windows-refresh",
+      "statement": "Claude Code refresh on Windows. Nexus-Hub has no Refresh for Claude Code",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-macos-refresh",
+      "statement": "Claude Code refresh on macOS. Same",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-linux-refresh",
+      "statement": "Claude Code refresh on Linux. Same",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-windows-refresh",
+      "statement": "Cursor refresh on Windows. Nexus-Hub has no Refresh for Cursor's Agent",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-macos-refresh",
+      "statement": "Cursor refresh on macOS. Same",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-linux-refresh",
+      "statement": "Cursor refresh on Linux. Same",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-windows-restart",
+      "statement": "Codex restart on Windows. Codex-only restart through the adapter or a qualified recovery recipe; otherwise `workbench.action.restartExtensionHost` behind a confirmation that says every extension restarts",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-macos-restart",
+      "statement": "Codex restart on macOS. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-codex-linux-restart",
+      "statement": "Codex restart on Linux. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "codex"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-windows-restart",
+      "statement": "Claude Code restart on Windows. Claude-only restart through the adapter or a qualified recovery recipe; otherwise the editor command behind the confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-macos-restart",
+      "statement": "Claude Code restart on macOS. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-claude-linux-restart",
+      "statement": "Claude Code restart on Linux. The editor command behind the same confirmation",
+      "kind": "behavior",
+      "platforms": [
+        "claude"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-windows-restart",
+      "statement": "Cursor restart on Windows. The panel has no Extensions section in Cursor",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "windows"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-macos-restart",
+      "statement": "Cursor restart on macOS. Same",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "macos"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    },
+    {
+      "id": "vendor-cursor-linux-restart",
+      "statement": "Cursor restart on Linux. Same",
+      "kind": "behavior",
+      "platforms": [
+        "cursor"
+      ],
+      "operating_systems": [
+        "linux"
+      ],
+      "check": "settings-extension-tests",
+      "canary": true,
+      "needs_account": false,
+      "source": "docs/policy/vendor-capability-matrix.md",
+      "documents": [
+        "docs/policy/vendor-capability-matrix.md"
+      ]
+    }
+  ],
+  "pending_groups": []
+}

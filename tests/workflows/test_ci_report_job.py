@@ -26,6 +26,7 @@ SOURCES = {
     "bootstrap-windows": "ci-bootstrap-windows-reports",
     "install-smoke": tuple("ci-registry-smoke-reports-" + host for host in ("ubuntu-latest", "macos-latest", "windows-latest")),
     "installer-smoke": tuple("ci-workspace-smoke-reports-" + host for host in ("ubuntu-latest", "macos-latest", "windows-latest")),
+    "upgrade-path": tuple("ci-upgrade-path-reports-" + host for host in ("ubuntu-latest", "macos-latest", "windows-latest")),
     "claude-plugin-load": "ci-host-plugin-reports",
 }
 

@@ -229,6 +229,33 @@ WORKFLOWS = Group(
     ),
 )
 
+# v4.15.21: every README and guide claim carries a promise marker matched to a
+# registry entry whose check CI collects on each operating system it names.
+# Unscoped on purpose: a README, guide, test or workflow edit can each break the
+# pairing, and the guard reads them all in about a second.
+PROMISES = Group(
+    name="promises",
+    commands=(_py("check_promise_registry", timeout=120),),
+)
+
+# CI's `report` job selects this after downloading every profile's reports: it
+# records each promise's last outcome in reports/promise-results.json, which the
+# aggregate artifact carries. Explicit-only because it reads CI artifacts.
+PROMISE_RESULTS = Group(
+    name="promise-results",
+    explicit_only=True,
+    commands=(
+        _py(
+            "check_promise_registry",
+            "--results",
+            "reports/inputs",
+            "--results-out",
+            "reports/promise-results.json",
+            timeout=120,
+        ),
+    ),
+)
+
 CLAUDE_PLUGIN = Group(
     name="claude-plugin",
     commands=(
@@ -1212,6 +1239,24 @@ GUIDE_BROWSER_REST = _guide_shard(
     "--ignore-glob=tests/guides/test_training_game_revision*.py",
 )
 
+# v4.15.21 (WN-36): the two guide game tests that once timed out on a hosted
+# runner, on their own, for guide-stability.yml to run ten times in a row. The
+# ten results are the gap's acceptance evidence; the tests also stay in their
+# normal guide-browser-game shard.
+GUIDE_STABILITY = Group(
+    name="guide-stability",
+    explicit_only=True,
+    commands=(
+        _pytest(
+            "guide game stability: revisions 10 and 13",
+            "tests/guides/test_training_game_revision10.py",
+            "tests/guides/test_training_game_revision13.py",
+            env={"NEXUS_REQUIRE_RENDER": "1"},
+            timeout=1800,
+        ),
+    ),
+)
+
 PRE_COMMIT = Group(
     name="pre-commit",
     explicit_only=True,
@@ -1367,6 +1412,35 @@ CURSOR_PROFILE = Group(
     ),
 )
 
+# v4.15.21: real upgrades from published releases to this checkout, in a
+# sandboxed home (scripts/ci/upgrade_paths.py). Each pull request runs the
+# previous release on each OS with its native installer (ci.yml `upgrade-path`);
+# the nightly and release-preparation workflow (upgrade-paths.yml) runs the full
+# set, one starting release per job through NEXUS_UPGRADE_SLOT, so a Windows job
+# carries two installer runs and stays inside the 60-minute job cap.
+UPGRADE_PATH_PR = Group(
+    name="upgrade-path-pr",
+    explicit_only=True,
+    commands=(
+        Command(
+            name="upgrade path from the previous release",
+            argv=[PY, "scripts/ci/upgrade_paths.py", "--run", "--set", "pr", "--report", "reports/upgrade-paths-pr.json"],
+            timeout=3300,
+        ),
+    ),
+)
+UPGRADE_PATHS_FULL = Group(
+    name="upgrade-paths-full",
+    explicit_only=True,
+    commands=(
+        Command(
+            name="upgrade path from one starting release of the full set",
+            argv=[PY, "scripts/ci/upgrade_paths.py", "--run", "--set", "full", "--report", "reports/upgrade-paths.json"],
+            timeout=3300,
+        ),
+    ),
+)
+
 MACOS_ATTRIBUTION = Group(
     name="macos-attribution",
     explicit_only=True,
@@ -1413,6 +1487,7 @@ PROFILES: dict[str, tuple[Group, ...]] = {
             commands=(_py("check_registry_entries", "--check", "--strict", timeout=300),),
         ),
         WORKFLOWS,
+        PROMISES,
         VERSION,
     ),
     # Everything provable on this host.
@@ -1426,6 +1501,7 @@ PROFILES: dict[str, tuple[Group, ...]] = {
         CATALOG,
         SECURITY,
         WORKFLOWS,
+        PROMISES,
         CLAUDE_PLUGIN,
         PLATFORM_CONTRACTS,
         DOCS,
@@ -1447,10 +1523,12 @@ PROFILES: dict[str, tuple[Group, ...]] = {
         GUIDE_BROWSER_ENGINE,
         GUIDE_BROWSER_GAME,
         GUIDE_BROWSER_REST,
+        GUIDE_STABILITY,
+        PROMISE_RESULTS,
     ),
     # Only what differs by host. Deliberately small: a leg that runs everywhere
     # belongs in `full`, where it is paid for once.
-    "platform": (SHELL_LINT, POWERSHELL_PARSE, INTERPRETERS, WINDOWS_HOOKS, WINDOWS_HOOKS_REST, WINDOWS_INSTALLER, WINDOWS_VALIDATORS, WINDOWS_VALIDATORS_2, WINDOWS_VALIDATORS_3, WINDOWS_VALIDATORS_4, WINDOWS_VALIDATORS_5, WINDOWS_INSTALLER_CORE, BOOTSTRAP_SMOKE, REGISTRY_SMOKE, WORKSPACE_SMOKE, HOST_PLUGIN_LOAD, CURSOR_PROFILE, MACOS_ATTRIBUTION),
+    "platform": (SHELL_LINT, POWERSHELL_PARSE, INTERPRETERS, WINDOWS_HOOKS, WINDOWS_HOOKS_REST, WINDOWS_INSTALLER, WINDOWS_VALIDATORS, WINDOWS_VALIDATORS_2, WINDOWS_VALIDATORS_3, WINDOWS_VALIDATORS_4, WINDOWS_VALIDATORS_5, WINDOWS_INSTALLER_CORE, BOOTSTRAP_SMOKE, REGISTRY_SMOKE, WORKSPACE_SMOKE, HOST_PLUGIN_LOAD, CURSOR_PROFILE, MACOS_ATTRIBUTION, UPGRADE_PATH_PR, UPGRADE_PATHS_FULL),
     # Aggregation only. Reads what the other profiles wrote; never re-runs a
     # check, which is what makes it safe to call after a failure.
     "report": (),

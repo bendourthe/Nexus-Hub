@@ -6,6 +6,7 @@
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
+<!-- promise:catalog-counts -->
 **Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 42 registered hooks, and 24 agents.
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
@@ -32,6 +33,7 @@ irm https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.ps1 | ie
 curl -fsSL https://raw.githubusercontent.com/bendourthe/Nexus-Hub/main/install.sh | bash
 ```
 
+<!-- promise:install-one-line --> <!-- promise:install-detects-and-verifies -->
 The installer detects supported tools, copies the harness files, and verifies the installation. Reopen your IDE or start a new agent session afterward.
 
 <img src="assets/readme/nexus-hub-installation.gif" alt="Compact terminal: paste the installation command, run the installer, and review verification on Windows, macOS, and Linux" width="900" />
@@ -55,6 +57,8 @@ The installer detects supported tools, copies the harness files, and verifies th
 
 ## Centralized IDE Settings
 
+<!-- promise:centralized-ide-settings -->
+
 | Control | Behavior |
 | --- | --- |
 | Global effort level | Updates supported open sessions and sets the default for new sessions |
@@ -72,6 +76,8 @@ Manual session choices remain until the next global change or **Apply to all**.
 
 ## Usage Monitors
 
+<!-- promise:usage-monitors -->
+
 - **Hover:** usage bars, quotas, and reset countdowns.
 - **Click:** the provider's full dashboard in an editor tab.
 - **Alerts:** one master switch, plus individual monitors in VS Code. Status colors remain active.
@@ -88,11 +94,14 @@ Manual session choices remain until the next global change or **Apply to all**.
 
 ![Dark desktop tour: select Hand off in Claude, copy the full Nexus prompt, paste and send it in ChatGPT, then continue the unfinished test](assets/readme/nexus-hub-continuity.gif)
 
+<!-- promise:handoff-in-chat -->
 Provide the relevant project files to the receiving app. In installed agent integrations, `/handoff` prints in chat unless you explicitly request a file.
 
 [Static preview](assets/readme/nexus-hub-continuity.png) | [Handoff command](catalog/commands/handoff.md)
 
 ## Platforms
+
+<!-- promise:platform-claude-code --> <!-- promise:platform-codex --> <!-- promise:platform-copilot --> <!-- promise:platform-cursor --> <!-- promise:platform-antigravity --> <!-- promise:platform-desktop-apps -->
 
 | Platform | Nexus Hub integration |
 | --- | --- |

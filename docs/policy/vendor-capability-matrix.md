@@ -63,57 +63,57 @@ The Windows arm64 and Linux arm64 packages were not inspected. For a path that w
 
 | Vendor | OS | Layer | Mechanism | Source | Test |
 |---|---|---|---|---|---|
-| Claude Code | Windows | 1 and 2 | New sessions: `effortLevel` in the user settings file, written by the settings engine. Connected sessions: wrapper, `applyFlagSettings` with read-back; `--settings` at launch | S1, S2, S3, S4 | `liveEffort.test.ts`, `liveEffortProxy.test.ts`, `wrapperContract.test.ts` |
-| Claude Code | macOS | 1 and 2 | Same; the launcher is a shell script | S1, S2, S3, S4 | `liveEffort.test.ts` "the wrapper on macOS and Linux" |
-| Claude Code | Linux | 1 and 2 | Same; the launcher is a shell script | S1, S2, S3, S4 | `liveEffort.test.ts` "the wrapper on macOS and Linux" |
-| Codex | Windows | 1 and 2 | New sessions: `model_reasoning_effort` in `config.toml`, written by the settings engine. Connected sessions: wrapper on the app-server protocol (`thread/start` config, `thread/settings/update`), read-back from `thread/settings/updated` | S6, S7, S8 | `wrapperUpdate.test.ts`, `wrapperContract.test.ts` |
-| Codex | macOS | 1 and 2 | Same; the launcher is a shell script | S6, S7, S8 | `wrapperUpdate.test.ts`, `liveEffort.test.ts` |
-| Codex | Linux | 1 and 2 | Same; the launcher is a shell script | S6, S7, S8 | `wrapperUpdate.test.ts`, `liveEffort.test.ts` |
-| Cursor | Windows | 3 | Workbench adapter on Cursor 3.29.9 only | None found: no documented effort setter | `cursorEffort.test.ts`, `vendorUiInstall.test.ts` |
-| Cursor | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` "does not install adapters on darwin" |
-| Cursor | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` "does not install adapters on linux" |
+| Claude Code | Windows | 1 and 2 | New sessions: `effortLevel` in the user settings file, written by the settings engine. Connected sessions: wrapper, `applyFlagSettings` with read-back; `--settings` at launch | S1, S2, S3, S4 | `liveEffort.test.ts`, `liveEffortProxy.test.ts`, `wrapperContract.test.ts` <!-- promise:vendor-claude-windows-effort --> |
+| Claude Code | macOS | 1 and 2 | Same; the launcher is a shell script | S1, S2, S3, S4 | `liveEffort.test.ts` "the wrapper on macOS and Linux" <!-- promise:vendor-claude-macos-effort --> |
+| Claude Code | Linux | 1 and 2 | Same; the launcher is a shell script | S1, S2, S3, S4 | `liveEffort.test.ts` "the wrapper on macOS and Linux" <!-- promise:vendor-claude-linux-effort --> |
+| Codex | Windows | 1 and 2 | New sessions: `model_reasoning_effort` in `config.toml`, written by the settings engine. Connected sessions: wrapper on the app-server protocol (`thread/start` config, `thread/settings/update`), read-back from `thread/settings/updated` | S6, S7, S8 | `wrapperUpdate.test.ts`, `wrapperContract.test.ts` <!-- promise:vendor-codex-windows-effort --> |
+| Codex | macOS | 1 and 2 | Same; the launcher is a shell script | S6, S7, S8 | `wrapperUpdate.test.ts`, `liveEffort.test.ts` <!-- promise:vendor-codex-macos-effort --> |
+| Codex | Linux | 1 and 2 | Same; the launcher is a shell script | S6, S7, S8 | `wrapperUpdate.test.ts`, `liveEffort.test.ts` <!-- promise:vendor-codex-linux-effort --> |
+| Cursor | Windows | 3 | Workbench adapter on Cursor 3.29.9 only | None found: no documented effort setter | `cursorEffort.test.ts`, `vendorUiInstall.test.ts` <!-- promise:vendor-cursor-windows-effort --> |
+| Cursor | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` "does not install adapters on darwin" <!-- promise:vendor-cursor-macos-effort --> |
+| Cursor | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` "does not install adapters on linux" <!-- promise:vendor-cursor-linux-effort --> |
 
 ### Fast Mode
 
 | Vendor | OS | Layer | Mechanism | Source | Test |
 |---|---|---|---|---|---|
-| Claude Code | Windows | 2 and 3 | New Claude processes: `fastMode` in the wrapper's launch `--settings` (next session). Open conversations: adapter on a qualified build | S2, S5 for the launch setting. S4 documents `applyFlagSettings({fastMode})`, but a wrapper has no documented read-back that does not re-send `initialize`, so the live change stays on the adapter | `liveEffortProxy.test.ts`, `vendorFastMode.test.ts` |
-| Claude Code | macOS | 2 | Launch `--settings` only (next session) | S2, S5 | `liveEffortProxy.test.ts` "adds configured Claude startup speed" |
-| Claude Code | Linux | 2 | Launch `--settings` only (next session) | S2, S5 | `liveEffortProxy.test.ts` "adds configured Claude startup speed" |
-| Codex | Windows | 3 | Adapter on a qualified build | None found: no service tier control in S6 or S7 | `vendorFastMode.test.ts` |
-| Codex | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` |
-| Codex | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` |
-| Cursor | Windows | 3 | Workbench adapter on Cursor 3.29.9 only | None found | `cursorEffort.test.ts` |
-| Cursor | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` |
-| Cursor | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` |
+| Claude Code | Windows | 2 and 3 | New Claude processes: `fastMode` in the wrapper's launch `--settings` (next session). Open conversations: adapter on a qualified build | S2, S5 for the launch setting. S4 documents `applyFlagSettings({fastMode})`, but a wrapper has no documented read-back that does not re-send `initialize`, so the live change stays on the adapter | `liveEffortProxy.test.ts`, `vendorFastMode.test.ts` <!-- promise:vendor-claude-windows-fast-mode --> |
+| Claude Code | macOS | 2 | Launch `--settings` only (next session) | S2, S5 | `liveEffortProxy.test.ts` "adds configured Claude startup speed" <!-- promise:vendor-claude-macos-fast-mode --> |
+| Claude Code | Linux | 2 | Launch `--settings` only (next session) | S2, S5 | `liveEffortProxy.test.ts` "adds configured Claude startup speed" <!-- promise:vendor-claude-linux-fast-mode --> |
+| Codex | Windows | 3 | Adapter on a qualified build | None found: no service tier control in S6 or S7 | `vendorFastMode.test.ts` <!-- promise:vendor-codex-windows-fast-mode --> |
+| Codex | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` <!-- promise:vendor-codex-macos-fast-mode --> |
+| Codex | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` <!-- promise:vendor-codex-linux-fast-mode --> |
+| Cursor | Windows | 3 | Workbench adapter on Cursor 3.29.9 only | None found | `cursorEffort.test.ts` <!-- promise:vendor-cursor-windows-fast-mode --> |
+| Cursor | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` <!-- promise:vendor-cursor-macos-fast-mode --> |
+| Cursor | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` <!-- promise:vendor-cursor-linux-fast-mode --> |
 
 ### Refresh
 
 | Vendor | OS | Layer | Mechanism | Source | Test |
 |---|---|---|---|---|---|
-| Codex | Windows | 3, else 1 | Single-tab refresh through the adapter on a qualified build; otherwise `workbench.action.webview.reloadWebviewAction` behind a confirmation that says every webview reloads | S9 for the command. No vendor control for one tab | `extension.test.ts` "refreshes only the focused Codex tab" |
-| Codex | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
-| Codex | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
-| Claude Code | Windows | Not offered | Nexus-Hub has no Refresh for Claude Code | None needed | None |
-| Claude Code | macOS | Not offered | Same | None needed | None |
-| Claude Code | Linux | Not offered | Same | None needed | None |
-| Cursor | Windows | Not offered | Nexus-Hub has no Refresh for Cursor's Agent | None needed | None |
-| Cursor | macOS | Not offered | Same | None needed | None |
-| Cursor | Linux | Not offered | Same | None needed | None |
+| Codex | Windows | 3, else 1 | Single-tab refresh through the adapter on a qualified build; otherwise `workbench.action.webview.reloadWebviewAction` behind a confirmation that says every webview reloads | S9 for the command. No vendor control for one tab | `extension.test.ts` "refreshes only the focused Codex tab" <!-- promise:vendor-codex-windows-refresh --> |
+| Codex | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` <!-- promise:vendor-codex-macos-refresh --> |
+| Codex | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` <!-- promise:vendor-codex-linux-refresh --> |
+| Claude Code | Windows | Not offered | Nexus-Hub has no Refresh for Claude Code | None needed | None <!-- promise:vendor-claude-windows-refresh --> |
+| Claude Code | macOS | Not offered | Same | None needed | None <!-- promise:vendor-claude-macos-refresh --> |
+| Claude Code | Linux | Not offered | Same | None needed | None <!-- promise:vendor-claude-linux-refresh --> |
+| Cursor | Windows | Not offered | Nexus-Hub has no Refresh for Cursor's Agent | None needed | None <!-- promise:vendor-cursor-windows-refresh --> |
+| Cursor | macOS | Not offered | Same | None needed | None <!-- promise:vendor-cursor-macos-refresh --> |
+| Cursor | Linux | Not offered | Same | None needed | None <!-- promise:vendor-cursor-linux-refresh --> |
 
 ### Restart
 
 | Vendor | OS | Layer | Mechanism | Source | Test |
 |---|---|---|---|---|---|
-| Codex | Windows | 3, else 1 | Codex-only restart through the adapter or a qualified recovery recipe; otherwise `workbench.action.restartExtensionHost` behind a confirmation that says every extension restarts | S9 for the command. No vendor control for a provider-only restart | `extension.test.ts` "offers the whole-window restart" |
-| Codex | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
-| Codex | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
-| Claude Code | Windows | 3, else 1 | Claude-only restart through the adapter or a qualified recovery recipe; otherwise the editor command behind the confirmation | S9; S3 documents only `Developer: Reload Window` | `extension.test.ts` |
-| Claude Code | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
-| Claude Code | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` |
-| Cursor | Windows | Not offered | The panel has no Extensions section in Cursor | None needed | `editorCapabilities.test.ts` |
-| Cursor | macOS | Not offered | Same | None needed | `editorCapabilities.test.ts` |
-| Cursor | Linux | Not offered | Same | None needed | `editorCapabilities.test.ts` |
+| Codex | Windows | 3, else 1 | Codex-only restart through the adapter or a qualified recovery recipe; otherwise `workbench.action.restartExtensionHost` behind a confirmation that says every extension restarts | S9 for the command. No vendor control for a provider-only restart | `extension.test.ts` "offers the whole-window restart" <!-- promise:vendor-codex-windows-restart --> |
+| Codex | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` <!-- promise:vendor-codex-macos-restart --> |
+| Codex | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` <!-- promise:vendor-codex-linux-restart --> |
+| Claude Code | Windows | 3, else 1 | Claude-only restart through the adapter or a qualified recovery recipe; otherwise the editor command behind the confirmation | S9; S3 documents only `Developer: Reload Window` | `extension.test.ts` <!-- promise:vendor-claude-windows-restart --> |
+| Claude Code | macOS | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` <!-- promise:vendor-claude-macos-restart --> |
+| Claude Code | Linux | 1 | The editor command behind the same confirmation | S9 | `extension.test.ts` <!-- promise:vendor-claude-linux-restart --> |
+| Cursor | Windows | Not offered | The panel has no Extensions section in Cursor | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-windows-restart --> |
+| Cursor | macOS | Not offered | Same | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-macos-restart --> |
+| Cursor | Linux | Not offered | Same | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-linux-restart --> |
 
 ## Uninstall Hook
 

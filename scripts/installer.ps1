@@ -4780,8 +4780,10 @@ $verifyRunner = Join-Path $repoRoot "scripts\lib\integrations\runner.py"
 $pyVerify = $null
 foreach ($c in @("python", "py", "python3")) { if (Get-Command $c -ErrorAction SilentlyContinue) { $pyVerify = $c; break } }
 if ($pyVerify -and (Test-Path $verifyRunner)) {
-    if ($pyVerify -eq "py") { & $pyVerify -3 $verifyRunner verify --target (Get-Location).Path 2>$null }
-    else { & $pyVerify $verifyRunner verify --target (Get-Location).Path 2>$null }
+    $verifyArgs = @($verifyRunner, "verify", "--target", (Get-Location).Path)
+    if ($script:PlatformsExplicit) { $verifyArgs += @("--integrations", $Platforms) }
+    if ($pyVerify -eq "py") { $verifyArgs = @("-3") + $verifyArgs }
+    & $pyVerify @verifyArgs 2>$null
 }
 
 # Project seeding (v3.11.0 Phase 7.3): seed the current repo on a global install

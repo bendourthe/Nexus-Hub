@@ -257,6 +257,8 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Suggested next step**: capture the timing of both tests on a hosted runner, then raise the wait or fix the cause.
 
+**Progress (v4.15.21)**: The two tests wait for the observable state instead of fixed delays. The dedicated guide-stability workflow runs both tests ten times. WN-36 remains open until its hosted run provides the ten results.
+
 **Acceptance**: both tests pass on 10 consecutive hosted runs.
 
 **Proving command**: `python -B -m pytest tests/guides/test_training_game_revision10.py tests/guides/test_training_game_revision13.py -q`
