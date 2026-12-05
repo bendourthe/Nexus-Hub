@@ -470,7 +470,8 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
-            pass
+            # The installer process group exited before the cleanup signal.
+            return
 
 
 # ---------------------------------------------------------------------------

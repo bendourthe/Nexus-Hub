@@ -239,7 +239,9 @@ def check_codex(binary: str, work: Path, env: dict[str, str]) -> None:
                         if type(row.get("id")) is int:
                             replies.put(row)
             except (ValueError, OSError):
-                pass
+                # A closed reply stream ends the probe. The sentinel makes
+                # send() report a missing result for any outstanding request.
+                return
             finally:
                 replies.put(None)
 
@@ -248,17 +250,17 @@ def check_codex(binary: str, work: Path, env: dict[str, str]) -> None:
             server.stdin.flush()
             if "id" not in request:
                 return None
-            try:
-                while (remaining := deadline - time.monotonic()) > 0:
+            while (remaining := deadline - time.monotonic()) > 0:
+                try:
                     reply = replies.get(timeout=remaining)
-                    if reply is None:
-                        break
-                    if reply.get("id") == request["id"]:
-                        if isinstance(reply.get("result"), dict):
-                            return reply["result"]
-                        break
-            except Empty:
-                pass
+                except Empty:
+                    break
+                if reply is None:
+                    break
+                if reply.get("id") == request["id"]:
+                    if isinstance(reply.get("result"), dict):
+                        return reply["result"]
+                    break
             raise CanaryError(f"Codex did not return the {request['method']} result")
 
         reader = Thread(target=read_replies, daemon=True)
@@ -379,7 +381,9 @@ def plan_or_run(data: dict, host: str, work: Path, dry: bool, settings: str = 'n
         try:
             editor = retry(lambda: provision_editor(work, env))
         except CanaryError:
-            pass
+            # CLI checks can still run. The missing editor marks VSIX checks
+            # as install-failed without filing a broken-promise issue.
+            editor = None
     tools: dict[str, dict] = {}
     probes: dict[str, str] = {}
     samples: dict[str, str] = {}
