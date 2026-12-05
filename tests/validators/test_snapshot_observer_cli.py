@@ -103,7 +103,9 @@ def _installed_cli(fx, path, scope, observer, home, tmp_path):
         capture_output=True, text=True, creationflags=FLAGS, timeout=30)
     assert report.returncode == 0, report.stdout + report.stderr
     pending = json.loads((fx.runs / "pending" / (path.stem + ".json")).read_text())
-    assert pending["paste_lines"][0] in json.loads(report.stdout)["report"]
+    text = json.loads(report.stdout)["report"]
+    assert pending["paste_lines"][0] not in text and "(approval " not in text, "the report never asks for the legacy line"
+    assert "Answer in the choice box." in text
     return snapshot
 
 
@@ -153,7 +155,7 @@ def test_schema1_explicit_observer_cli_preserves_native_owner(tmp_path, monkeypa
         "resume" if resume else "pause", "--question", creationflags=FLAGS)
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     record = json.loads(path.read_text())
-    page = json.loads(rendered.stdout)["review_page"]
+    page = json.loads(rendered.stdout)["chat_summary"]
     assert approval_binding.observe_issued_request(fx.runs, path.stem, ck._secret(False), record,
         page, observer_session=observer)
     sidecar = _save_private_wait(fx, path, ctx.plan, observer)

@@ -177,6 +177,20 @@ def test_released_in_progress_and_not_started_rows_are_measured(snapshot_module,
     assert snap["next_release"]["version"] == "v1.2.3"
 
 
+def test_decided_release_order_uses_the_selected_pending_plan(snapshot_module, repo):
+    overlay = {"work": fixture_work(), "next_release_version": "v1.2.4",
+               "next_release_condition": "release v1.2.4 before the carry plan"}
+    snap = snapshot_module.build(repo.root, "v1.2", overlay, "develop", NOW)
+    assert snap["next_release"]["version"] == "v1.2.4"
+    assert snap["next_release"]["remaining"].startswith(rows(snap)["v1.2.4"]["remaining"])
+    assert snap["next_release"]["condition"] == overlay["next_release_condition"]
+    assert snap["versions_left"] == 2
+
+    for invalid in ("v1.2.2", "v1.2.99"):
+        with pytest.raises(ValueError, match="next_release_version must name an unreleased plan"):
+            snapshot_module.build(repo.root, "v1.2", {**overlay, "next_release_version": invalid}, "develop", NOW)
+
+
 def test_a_deleted_branch_is_measured_through_its_merge(snapshot_module, repo):
     repo.git("branch", "-D", "feat/v1.2.1-work")
     by = rows(snapshot_module.build(repo.root, "v1.2", {"work": fixture_work()}, "develop", NOW))
@@ -264,6 +278,29 @@ def test_running_items_compute_elapsed_from_start(snapshot_module, repo):
         and snap["running"][0]["remaining"] == "not estimated (no task list)"
     )
     assert rows(snap)["v1.2.3"]["state"] == "fix PR in CI"
+
+
+def test_released_plan_with_unchecked_tasks_roundtrips_running_job(snapshot_module, repo):
+    repo.plan("v1.2.2", 18, 20, "2026-11-19T12:00:00Z")
+    overlay = {
+        "states": {"v1.2.2": "published with a follow-up", "v1.2.3": "released"},
+        "running": fixture_jobs([
+            {"name": "CI", "state": "running", "started_at": "2026-11-20T11:30:00Z"}
+        ]),
+    }
+
+    snapshot = snapshot_module.build(repo.root, "v1.2", overlay, "develop", NOW)
+    measured = rows(snapshot)
+    assert measured["v1.2.2"]["done"] == 18
+    assert measured["v1.2.2"]["state"] == "published with a follow-up"
+    assert measured["v1.2.3"]["state"] == "implementing"
+    assert snapshot["continuation"]["remaining_tasks"] == 14
+
+    report = load("status_report")
+    assert "Waiting for CI" in report.render(json.loads(json.dumps(snapshot)), "compact")
+    for row in snapshot["rows"]:
+        del row["released"]
+    assert "Waiting for CI" in report.render(json.loads(json.dumps(snapshot)), "compact")
 
 
 @pytest.mark.parametrize("mode", ["compact", "full"])

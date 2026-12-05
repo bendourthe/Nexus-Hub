@@ -139,6 +139,8 @@ def validate(data: dict) -> None:
                 raise ValueError(f"{key} item requires strings: {', '.join(required)}")
             if key in ("rows", "running"):
                 counts(item, required=key == "rows")
+                if key == "rows" and "released" in item and type(item["released"]) is not bool:
+                    raise ValueError("row released flag must be boolean")
                 measured(item["elapsed"], f"{item['name']} elapsed")
                 measured(item["remaining"], f"{item['name']} remaining")
             if key == "running":
@@ -182,8 +184,14 @@ def continuation(data: dict) -> dict:
     if not isinstance(observation, dict):
         raise ValueError("continuation must contain structured observations")
     observation.setdefault("objective", data.get("objective") or "; ".join(g["goal"] for g in data["goals"]))
-    done, total = aggregate(data)
-    observation["remaining_tasks"] = total - done if total is not None else 0
+    # Older measured snapshots used the remaining display to identify releases.
+    measured = "continuation_observation" in data
+    open_counts = (
+        counts(row, required=True)
+        for row in data["rows"]
+        if not row.get("released", row["state"] == "released" or (measured and row["remaining"] == "N/A"))
+    )
+    observation["remaining_tasks"] = sum(total - done for done, total in open_counts)
     for key in ("work", "native_goal", "external_conditions", "resolutions", "condition_resolutions", "paused", "completion"):
         if key in data:
             observation[key] = copy.deepcopy(data[key])
@@ -299,7 +307,8 @@ def user_action_parts(state: dict, decisions: list[dict]) -> list[str]:
                 review = ''.join(char for char in review if char == '\n' or 32 <= ord(char) != 127)
                 longest = max((len(match.group()) for match in re.finditer(r'`+', review)), default=0)
                 fence = '`' * max(3, longest + 1)
-                parts.extend(['Native scope review:', fence + 'text\n' + review + '\n' + fence])
+                parts.extend(['Native scope review:', fence + 'text\n' + review + '\n' + fence,
+                              'Answer in the choice box.'])
             parts.extend([f"#### {index}. {text(action['title'])}",
                           "Prerequisites: " + "; ".join(text(s) for s in action["prerequisites"]),
                           "\n".join(f"{n}. {text(step)}" for n, step in enumerate(action["steps"], 1)),

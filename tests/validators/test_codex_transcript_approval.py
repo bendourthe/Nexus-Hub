@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import approval_binding as binding
 import check_plan_completion as checker
 
+from .test_approval_reply_binding import show_rendered_round
 from .test_approval_binding import SESSION as PLAN_OWNER
 from .test_approval_binding import _create as _create_hook_plan
 from .test_approval_binding import _fixture as _plan_fixture
@@ -634,6 +635,7 @@ def test_native_minor_resume_and_later_manual_answer_keep_original_authority(pri
     rendered = minor.render(SESSION, "--action", "resume", "--question", "--host-transcript", str(log.path))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     log.now = time.time() - 1
+    show_rendered_round(minor.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user("Approve")
     resumed = minor.run("record", "resume", "--minor", "v0.5", "--session", SESSION)
     assert resumed.returncode == 0, resumed.stdout + resumed.stderr
@@ -652,6 +654,7 @@ def test_native_minor_resume_and_later_manual_answer_keep_original_authority(pri
     rendered = minor.render(SESSION, "--action", "answer", "--blocker", "0", "--question", "--host-transcript", str(log.path))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     log.now = time.time() - 1
+    show_rendered_round(minor.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user("Approve")
     answered = minor.run("record", "answer", "--minor", "v0.5", "--session", SESSION, "--blocker", "0")
     assert answered.returncode == 0, answered.stdout + answered.stderr
@@ -688,6 +691,7 @@ def test_native_minor_resume_and_later_manual_answer_keep_original_authority(pri
     rendered = minor.render(next_session, "--action", "resume", "--question", "--host-transcript", str(next_log.path))
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     next_log.now = time.time() - 1
+    show_rendered_round(minor.runs, rendered.stdout, at=next_log.now + 1)  # the reply below is stamped one second later
     next_log.user("Approve")
     resumed_again = minor.run("record", "resume", "--minor", "v0.5", "--session", next_session)
     assert resumed_again.returncode == 0, resumed_again.stdout + resumed_again.stderr
@@ -727,6 +731,7 @@ def test_native_controller_accepts_only_registered_transcript_working_roots(priv
         return
     assert rendered.returncode == 0, rendered.stdout + rendered.stderr
     log.now = time.time() - 1
+    show_rendered_round(minor.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user("Approve")
     resumed = minor.run("record", "resume", "--minor", "v0.5", "--session", SESSION, "--repo", str(controller))
     assert resumed.returncode == 0, resumed.stdout + resumed.stderr
@@ -774,6 +779,7 @@ def test_same_session_mutations_retain_only_genuine_signed_source_participation(
             "--action", action, *options, "--question", "--host-transcript", str(log.path))
         assert rendered.returncode == 0, rendered.stdout + rendered.stderr
         log.now = time.time() - 1
+        show_rendered_round(case.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
         log.user("Approve")
     else:
         rendered = case.run("record", "render", "--code-line", *scope, "--session", owner, "--action", action, *options)

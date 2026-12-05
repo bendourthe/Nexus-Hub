@@ -397,11 +397,12 @@ def test_first_permission_page_survives_sorted_pending_storage(tmp_path, version
 
 
 @pytest.mark.parametrize("version", ["v4.15.5", "v4.15.6", "v4.15.7", "v4.15.8"])
-def test_renderer_explains_real_capability_before_exact_reply(tmp_path, version):
+def test_renderer_explains_real_capability_before_the_choice(tmp_path, version):
     data = execution_display_data(tmp_path, version)
     rendered = approval_display.render_page(data)
-    reply_at = rendered.index(data["paste"][0])
-    explanation = rendered[:reply_at]
+    explanation, choice = rendered.split("## Your choice", 1)
+    assert approval_display.CHOICE_BOX in choice
+    assert data["paste"][0] not in rendered
     if version == "v4.15.5":
         assert "nonblocking advisory notice" in explanation
         assert "repeats failing commands" in explanation
@@ -760,7 +761,7 @@ def test_native_page_discloses_exact_capability_before_capture(execution, versio
     text = shown.stdout.lower()
     for required in (version, "approve", "doing nothing", "blocked", "permission", "secret", "unchanged"):
         assert required in text
-    assert text.index("doing nothing") < text.index("## approval reply")
+    assert text.index("doing nothing") < text.index("## your choice")
     for path in execution.paths(version):
         assert path in shown.stdout
     if version in RECIPES:
@@ -774,7 +775,8 @@ def test_native_page_discloses_exact_capability_before_capture(execution, versio
                                "--execution", str(request))
         assert raw.returncode == 0, raw.stdout + raw.stderr
         reply = raw.stdout.splitlines()[0]
-        before_reply = shown.stdout[:shown.stdout.index(reply)]
+        assert reply not in shown.stdout, "the page shows no line to copy"
+        before_reply = shown.stdout
         if version == "v4.15.5":
             assert "nonblocking advisory notice" in before_reply
         else:

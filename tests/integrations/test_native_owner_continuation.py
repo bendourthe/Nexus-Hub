@@ -61,7 +61,9 @@ def test_delivered_native_page_is_recovered_without_model_observations(owner):
                                              remaining_tasks=7)
     assert frame['remaining_tasks'] == 7
     assert frame['requests'][0]['kind'] == 'decision' and frame['requests'][0]['manual_capture'] is True
-    assert frame['requests'][0]['steps'][-1].endswith(owner.pending['paste_lines'][0])
+    steps = ' '.join(frame['requests'][0]['steps'])
+    assert 'displayed choices' in steps and 'type Approve as your next message' in steps
+    assert owner.pending['paste_lines'][0] not in json.dumps(frame), 'no report asks for the legacy line'
     assert frame['jobs'] == []
 
 
@@ -301,7 +303,7 @@ def test_native_result_refresh_is_claimed_once_without_any_prior_sidecar(owner, 
 def _native_question(owner):
     data = approval_page.render_data(owner.pending, scope='v4.15', blocker=None, display=None)
     question = approval_page.question_data(data)
-    return {'title': question['review_page'] + '\n\n' + question['question'],
+    return {'title': question['question'],
             'options': ['Approve', 'Decline']}
 
 
@@ -357,7 +359,8 @@ def test_genuine_bound_async_owner_answer_becomes_manual_capture_not_another_dec
     report = run_plan.reporting_module('status_report')
     required = '\n'.join(report.required_parts(frame['disposition']))
     assert 'Prerequisites:' in required and '1. ' in required and 'Expected result:' in required and 'Acknowledgment:' in required
-    assert owner.pending['paste_lines'][0] in required
+    assert owner.pending['paste_lines'][0] not in required and '(approval ' not in required
+    assert 'Answer in the choice box.' in required and 'type Approve as your next message' in required
     assert owner.path.read_bytes() == before
     assert not binding.used_path(owner.runs, 'fixture').exists()
     assert owner.record['approvals']['classes'] == []
@@ -390,7 +393,8 @@ def test_async_reply_missing_call_round_or_review_binding_never_becomes_consent(
     accepted = binding.observe_question_attempt(owner.runs, 'fixture', owner.secret, owner.record, event)
     prompt = _question_envelope(owner, call='wrong-call' if change == 'wrong-call' else 'fixture-question-call')
     if change == 'altered-question':
-        prompt = prompt.replace('Nothing else changes.', 'Different review text.')
+        assert '(round ' in prompt
+        prompt = prompt.replace('(round ', '(round 0')  # another round's id
     _real_prompt_capture(owner, prompt)
     assert binding.issued_requests(owner.runs, 'fixture', owner.secret, owner.record) == []
     assert not binding.used_path(owner.runs, 'fixture').exists()
@@ -614,7 +618,9 @@ def test_identical_replacement_round_preserves_verified_prior_ui_choice_without_
     report=run_plan.reporting_module('status_report')
     assert len(report.pending_decisions(state))==(0 if same_effect else 1)
     required='\n'.join(report.required_parts(state))
-    assert pending['paste_lines'][0] in required and owner.pending['paste_lines'][0] not in required
+    listed = [r for r in state['requests'] if (r['kind'] == 'action' or r.get('manual_capture') is True) and not r.get('native_reconciliation')]
+    assert {r['native_round']['nonce'] for r in listed} == {pending['nonce']}, 'only the current round is a required action'
+    assert pending['paste_lines'][0] not in required and owner.pending['paste_lines'][0] not in required
     assert not binding.used_path(owner.runs,'fixture').exists()
     assert current['approvals']['classes']==[]
 

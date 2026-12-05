@@ -622,6 +622,14 @@ def save_continuation(record_path: Path, frame: dict) -> None:
             os.unlink(temporary)
 
 
+def _fresh_owner_record(record_path: Path, record: dict) -> dict:
+    """Read the current record after a check or resumed turn without switching owners."""
+    fresh = _bounded_json(record_path)
+    if (fresh.get('nonce'), fresh.get('session_id')) != (record.get('nonce'), record.get('session_id')):
+        raise RunnerError('native owner changed during continuation observation')
+    return fresh
+
+
 def cmd_reconcile(target: str, observations: str, *, observer_session: str | None = None) -> int:
     scope = Scope(target)
     scope.observer_session = observer_session
@@ -634,6 +642,7 @@ def cmd_reconcile(target: str, observations: str, *, observer_session: str | Non
         ctx, record = _verified_runner_minor(record_path, record)
         scope.repo_root = ctx.root
     checker_rc, checker_out = _checker_run(scope.check())
+    record = _fresh_owner_record(record_path, record)
     previous = read_continuation(scope, record_path, record)
     frame = reconcile_observation(scope, record_path, record, _bounded_json(Path(observations)),
                                   checker_rc, checker_out, previous)
@@ -691,17 +700,19 @@ def project_owner_rounds(*, record_path: Path, scope_label: str, rounds: list[di
             'requested_at': pending['issuance']['observed_at'],
             'prerequisites': ['Review the exact native scope shown in this required-action section.',
                               'Stay in the conversation where this reviewed page was shown.'],
-            'steps': ['Use the native capture method in this same conversation.',
-                      'Send this exact line as your complete message: ' + pending['paste_lines'][0]],
-            'expected_result': 'The host captures the message, then the controller completes the exact native owner operation.',
-            'acknowledgment': 'The exact message is the acknowledgment. Do not submit it a second time.',
-            'review_page': review, 'native_round': {'key': record_path.stem, 'nonce': pending['nonce'], 'action': pending['action']}}
+            'steps': ['Ask for this decision to be shown again: its summary, then the choice box.',
+                      'Answer in the choice box. When asked for one word, type Approve as your next message.'],
+            'expected_result': 'The host captures your answer, then the controller completes the exact native owner operation.',
+            'acknowledgment': 'Your answer is the acknowledgment. Do not send it a second time.',
+            # A round sealed with a summary shows that summary; an older round shows its whole page.
+            'review_page': pending.get('chat_summary') or review,
+            'native_round': {'key': record_path.stem, 'nonce': pending['nonce'], 'action': pending['action']}}
         decision = dict(action, id=decision_id, kind='decision', title='Choose whether to ' + label,
             manual_capture=True, options=[{'option': 'Approve', 'effect': 'Choose only the exact reviewed scope.'},
                 {'option': 'Decline', 'effect': 'Leave that action unapproved.'}],
             reply='Choose Approve or Decline. A UI choice grants no native permission until its required capture completes.')
         decision['steps'] = ['Choose Approve or Decline using the displayed choices.',
-            'If you choose Approve and native capture is still required, send this exact line as your complete message: ' + pending['paste_lines'][0]]
+            'If you choose Approve and a typed word is still required, type Approve as your next message right after the decision is shown again.']
         answer = pending.get('decision_answer') if approval_binding.question_decision_valid(record_path.parent, pending) else None
         if answer is None and owner_session == pending.get('session'):
             # An authenticated prior UI answer can inform presentation of the
@@ -952,11 +963,8 @@ def _owner_refresh_claim(scope, record_path: Path, record: dict, fingerprint: st
 def continuation_for_run(scope, record_path: Path, record: dict, rc: int, out: str,
                          *, claim_refresh: bool = False) -> dict | None:
     may_save = getattr(scope, 'observer_session', None) in (None, record.get('session_id'))
+    record = _fresh_owner_record(record_path, record)
     previous = read_continuation(scope, record_path, record)
-    fresh = _bounded_json(record_path)
-    if (fresh.get('nonce'), fresh.get('session_id')) != (record.get('nonce'), record.get('session_id')):
-        raise RunnerError('native owner changed during continuation observation')
-    record = fresh
     native = native_owner_observation(scope, record_path, record, previous)
     if native is not None:
         try:

@@ -377,7 +377,7 @@ def native_snapshot_reports(fx):
     driver.write_text("import runpy,sys\n" + f"sys.path.insert(0,{str(ROOT)!r})\n"
         "from tests.validators.member_declarations import install\n"
         "class Patch:\n    def setattr(self,obj,key,value): setattr(obj,key,value)\n"
-        "install(Patch())\n" +
+        "install(Patch())\nfrom tests.validators import git_stub_fastpath\ngit_stub_fastpath.install()\n" +
         f"sys.argv[0]={str(ROOT / 'catalog/skills/workflow/implement-phase/scripts/status_snapshot.py')!r}\n"
         "runpy.run_path(sys.argv[0],run_name='__main__')\n", encoding="utf-8")
     result = subprocess.run([sys.executable, "-B", str(driver), "--repo", str(fx.work),
@@ -422,18 +422,48 @@ def run_cut(fx, entry, operation, phase):
 
 
 def run_short_observer(fx, entry, operation="green-merge"):
-    """Lower only the real dispatch observation budget; never fake its result."""
+    """Shorten the wait for the real fixture process after it has started."""
     driver = fx.tmp / "short-native-observer.py"
-    driver.write_text("import sys\n" + f"sys.path[:0]=[{str(ROOT)!r},{str(ROOT / 'scripts')!r}]\n"
-        "from tests.validators.member_declarations import install\n"
-        "class Patch:\n    def setattr(self,obj,key,value): setattr(obj,key,value)\n"
-        "install(Patch())\nimport check_plan_completion as ck\nimport run_plan\n"
-        "original=run_plan.dispatch_authority_operation\n"
-        "def observe(ctx,*args,**kwargs):\n"
-        "    budget=ctx.budget\n    ctx.budget=ck.Budget(0.2)\n"
-        "    try: return original(ctx,*args,**kwargs)\n"
-        "    finally: ctx.budget=budget\n"
-        "run_plan.dispatch_authority_operation=observe\nraise SystemExit(ck.main())\n", encoding="utf-8")
+    driver.write_text(f"""\
+import sys
+
+sys.path[:0] = [{str(ROOT)!r}, {str(ROOT / 'scripts')!r}]
+
+from tests.validators import git_stub_fastpath
+from tests.validators.member_declarations import install
+import check_plan_completion as ck
+import run_plan
+
+
+class Patch:
+    def setattr(self, obj, key, value):
+        setattr(obj, key, value)
+
+
+install(Patch())
+git_stub_fastpath.install()
+dispatch = run_plan.dispatch_authority_operation
+original_wait = run_plan.subprocess.Popen.wait
+
+
+def observe(ctx, record_path, operation_id, argv, **kwargs):
+    def wait(process, timeout=None):
+        if process.args == argv:
+            timeout = 0.2 if timeout is None else min(timeout, 0.2)
+        return original_wait(process, timeout)
+
+    # Leave preflight and launch on the checker's real budget. Only the
+    # reserved host process is held open by the fixture's response gate.
+    run_plan.subprocess.Popen.wait = wait
+    try:
+        return dispatch(ctx, record_path, operation_id, argv, **kwargs)
+    finally:
+        run_plan.subprocess.Popen.wait = original_wait
+
+
+run_plan.dispatch_authority_operation = observe
+raise SystemExit(ck.main())
+""", encoding="utf-8")
     argv = command(fx, entry, operation)
     argv[2] = str(driver)
     return subprocess.run(argv, cwd=fx.work, env=fx.env, capture_output=True,

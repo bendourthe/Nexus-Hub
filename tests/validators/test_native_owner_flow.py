@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from .test_approval_reply_binding import show_rendered_round
 from .test_completion_minor_record import SESSION, minor, ck, _isolated_git_config  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -178,6 +179,7 @@ def test_native_resume_discovery_report_and_saved_result_preserve_original_objec
     assert observed['objective'] == objective
     assert not any(work['authorized'] for work in observed['work'])
     log.now = time.time()-1
+    show_rendered_round(minor.runs, rendered.stdout, at=log.now + 1)  # the reply below is stamped one second later
     log.user('Approve')
     result = minor.run('record','resume','--minor','v0.5','--session',NEXT_SESSION)
     assert result.returncode == 0, result.stdout+result.stderr

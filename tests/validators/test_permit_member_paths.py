@@ -508,9 +508,11 @@ def test_correct_read_renders_one_question_and_page(parallel: Walk) -> None:
     question = read_render(parallel, "v0.5.10", SHARED, "--question")
     assert question.returncode == 0, question.stderr
     data = json.loads(question.stdout)
-    assert data["question"] == "Temporarily release only the displayed exact read file of the displayed member for v0.5?"
+    assert data["question"] == ("Temporarily release only the displayed exact read file of the displayed member for v0.5? "
+                                f"(round {data['round']})")
     assert data["action_scope"]["path"] == SHARED and data["action_scope"]["member"] == "v0.5.10"
-    assert "Exact file: `" + SHARED + "`" in data["review_page"] or SHARED in data["review_page"]
+    assert "review_page" not in data and "v0.5.10 temporarily stops reserving one shared file as a read." in data["chat_summary"]
+    assert SHARED not in data["chat_summary"], "a path stays under Details"
     line = read_render(parallel, "v0.5.10", SHARED).stdout.splitlines()[0]
     assert line.startswith("Correct the displayed one-file read reservation in /implement v0.5 (approval ")
 
@@ -768,9 +770,9 @@ def test_withdraw_renders_one_question_and_page(parallel: Walk) -> None:
     assert question.returncode == 0, question.stderr
     data = json.loads(question.stdout)
     assert data["question"] == ("Release only the displayed implementation claims of the displayed member without changing "
-                                "its branch or worktree for v0.5?")
+                                f"its branch or worktree for v0.5? (round {data['round']})")
     assert data["action_scope"]["member"] == "v0.5.10" and data["action_scope"]["implementation"]["read_paths"] == [SHARED]
-    assert "branch, worktree and commits are not changed" in data["review_page"]
+    assert "Its branch, working folder and commits are not changed." in data["chat_summary"]
     line = wd_render(parallel, "v0.5.10").stdout.splitlines()[0]
     assert line.startswith("Withdraw the displayed member implementation claims in /implement v0.5 (approval ")
 
