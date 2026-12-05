@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 import subprocess
+import time
 
 from .test_v415_authority_bridge import CODEX_SESSION, ROOT, _isolated_git_config, _no_transport_overrides, _private_native_home, bridge_case, capture_supplement, ck, cm, resume, run_plan
 from .bridge_operations_support import FLAGS, PrivateHost, command, execute, execute_admitted_dependency, native_job_frame, native_snapshot_reports, operation_rows, receipt_id
@@ -99,11 +100,7 @@ def test_async_acceptance_retains_identity_until_independent_merge_observed(brid
     checked = fx.run("check-minor", "v4.15", "--session", CODEX_SESSION)
     assert checked.returncode == 1, checked.stdout + checked.stderr
     signed_before = fx.record_path().read_bytes()
-    # Give the first poll its own second without making the test sleep.
-    first_poll_at = (dt.datetime.fromisoformat(ck._now()) - dt.timedelta(seconds=1)).isoformat()
-    with monkeypatch.context() as first_poll:
-        first_poll.setattr(ck, "_now", lambda: first_poll_at)
-        pending = native_job_frame(fx, checked)
+    pending = native_job_frame(fx, checked)
     job = next(job for job in pending["observation"]["jobs"] if job.get("native_bridge"))
     handle = "github-merge:630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"
     endpoint = "https://api.github.com/repos/bendourthe/Nexus-Hub/pulls/314/merge-async/630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"
@@ -111,6 +108,8 @@ def test_async_acceptance_retains_identity_until_independent_merge_observed(brid
     first_data, _ = native_snapshot_reports(fx)
     reporter = run_plan.reporting_module("status_report")
     receipt = reporter.select_report(first_data, None, "start")["receipt"]
+    # Each snapshot polls in a separate process and records whole seconds.
+    time.sleep(1)
     pending = native_job_frame(fx, checked, pending)
     second_data, _ = native_snapshot_reports(fx)
     first_job = next(job for job in first_data["continuation"]["jobs"] if job.get("native_bridge"))
