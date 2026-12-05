@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.22] - 2026-12-05
+
 ### Added
 
 - Approval rounds show a short chat summary followed by Approve, Decline and Other. The release records the evidence each host would need before a click can approve.

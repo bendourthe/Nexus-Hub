@@ -397,3 +397,7 @@ Reviewed the documented behavioral-default families in the [release platform ver
 ### 2026-12-04 - v4.15.21 advisory release review
 
 This release leaves seeded behavioral defaults unchanged. The [release platform review](../releases/v4/v4.15/development/v4.15.21-platform-verification.md) covers discovery and the separate scope of installer verification.
+
+### 2026-12-05 - v4.15.22 advisory release review
+
+The [release platform review](../releases/v4/v4.15/development/v4.15.22-platform-verification.md) covers available hook inputs for approval summaries and running work.
