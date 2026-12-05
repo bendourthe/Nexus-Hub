@@ -99,7 +99,11 @@ def test_async_acceptance_retains_identity_until_independent_merge_observed(brid
     checked = fx.run("check-minor", "v4.15", "--session", CODEX_SESSION)
     assert checked.returncode == 1, checked.stdout + checked.stderr
     signed_before = fx.record_path().read_bytes()
-    pending = native_job_frame(fx, checked)
+    # Give the first poll its own second without making the test sleep.
+    first_poll_at = (dt.datetime.fromisoformat(ck._now()) - dt.timedelta(seconds=1)).isoformat()
+    with monkeypatch.context() as first_poll:
+        first_poll.setattr(ck, "_now", lambda: first_poll_at)
+        pending = native_job_frame(fx, checked)
     job = next(job for job in pending["observation"]["jobs"] if job.get("native_bridge"))
     handle = "github-merge:630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"
     endpoint = "https://api.github.com/repos/bendourthe/Nexus-Hub/pulls/314/merge-async/630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"
