@@ -28,7 +28,9 @@ def test_description_timeout_projects_real_process_and_reconciles_only_matching_
     host.save()
     try:
         result = run_short_observer(fx, entry, "repo-description")
-        assert result.returncode != 0, result.stdout + result.stderr
+        assert "BLOCKED: bridge-operation-ambiguous-no-redispatch-allowed" in result.stdout, (
+            result.stdout + result.stderr
+        )
         row = operation_rows(fx, entry, "repo-description")[-1]
         process_result = row["evidence"]["process_result"]
         assert row["state"] == "ambiguous" and process_result["exit_code"] is None
@@ -103,7 +105,9 @@ def test_late_host_response_keeps_process_handle_and_never_redispatches(bridge_c
     live_frame = None
     try:
         delayed = run_short_observer(fx, entry)
-        assert delayed.returncode != 0, delayed.stdout + delayed.stderr
+        assert "BLOCKED: bridge-operation-ambiguous-no-redispatch-allowed" in delayed.stdout, (
+            delayed.stdout + delayed.stderr
+        )
         row = operation_rows(fx, entry, "green-merge")[-1]
         assert row["state"] == "ambiguous" and "host_correlation" not in row["evidence"]
         process_result = row["evidence"]["process_result"]
@@ -192,7 +196,9 @@ def test_failed_host_response_without_uuid_reports_verified_external_blocker(bri
     host.save()
     try:
         result = run_short_observer(fx, entry)
-        assert result.returncode != 0, result.stdout + result.stderr
+        assert "BLOCKED: bridge-operation-ambiguous-no-redispatch-allowed" in result.stdout, (
+            result.stdout + result.stderr
+        )
         prior = operation_rows(fx, entry, "green-merge")[-1]
         process_result = prior["evidence"]["process_result"]
         assert process_result["exit_code"] is None
