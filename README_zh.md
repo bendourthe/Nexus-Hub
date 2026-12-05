@@ -9,13 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.20 更新内容
+## v4.15.21 更新内容
 
-- Nexus-Hub 设置仅在通过验证的版本上修改厂商文件。凭据记录和 **Undo vendor changes** 命令可以还原受影响的文件和启动设置。
-- 工作流报告优先显示 **Action needed**，每个审批选项单独成行。新的 `nexus-hub progress` 命令可以独立于聊天模型监视运行并持续更新 Markdown 报告。
-- Claude 用量监视器只读取登录令牌，无需刷新或写入令牌。
+- 每日检查在 Windows、macOS 和 Linux 上验证已登记的功能，并记录失败项和无法完成的检查。
+- 升级测试在独立目录中运行，验证发行包校验和本地修改的保留情况。
+- 安装时只验证选定的平台；单独运行验证时仍会检查所有检测到的平台。
 
-[版本详情与早期版本](CHANGELOG.md#41520---2026-12-04)
+[版本详情与早期版本](CHANGELOG.md#41521---2026-12-04)
 
 ## 安装
 

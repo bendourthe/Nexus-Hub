@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.21] - 2026-12-04
+
 ### Added
 
 - **A daily canary checks registered behavior on Windows, macOS and Linux.** Read-only jobs test vendor discovery and installer behavior. A separate job opens one issue per broken promise and keeps install or account failures visible in the run report. The registry links 55 promises to their evidence and coverage limits.

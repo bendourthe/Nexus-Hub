@@ -104,7 +104,17 @@ def test_workflow_keeps_vendor_processes_and_issue_writes_in_separate_jobs() -> 
     canary_job = jobs["promises"]
     assert canary_job["permissions"] == {"contents": "read"}
     assert {leg["host"] for leg in canary_job["strategy"]["matrix"]["include"]} == {"linux", "macos", "windows"}
-    assert canary_job["steps"][0]["with"]["persist-credentials"] is False
+    steps = canary_job["steps"]
+    assert steps[0]["if"] == "runner.os == 'Windows'"
+    assert steps[0]["run"] == "git config --global core.longpaths true"
+    assert steps[1]["uses"].startswith("actions/checkout@")
+    assert steps[1]["with"]["persist-credentials"] is False
+    test_runner = next(step for step in steps if step.get("id") == "test_runner")
+    assert "pytest" in test_runner["run"]
+    prerequisite = "always() && !cancelled() && steps.test_runner.outcome == 'success'"
+    by_name = {step["name"]: step for step in steps if "name" in step}
+    assert by_name["Run the registered promises with current vendor tools"]["if"] == prerequisite
+    assert by_name["Upload the OS results"]["if"] == prerequisite
     assert not any("secrets." in str(step.get("env", {})) for step in canary_job["steps"])
     reporting = jobs["report-promises"]
     assert reporting["needs"] == "promises"
