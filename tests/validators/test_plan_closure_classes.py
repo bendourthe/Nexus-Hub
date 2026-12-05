@@ -73,9 +73,10 @@ def test_render_page_names_each_class_and_what_it_does_not_allow(run):
         "What approving does not grant",
         "Security and high-severity gaps still move only when you name them",
         "accepted plan amendments",
-        "Approve the displayed closing approvals for /implement v0.2.0 (approval ",
+        "Choose Approve or Decline in the box.",
     ):
         assert text in page.stdout, text
+    assert "(approval " not in page.stdout
     assert _classes(run) == ["push-merge", "release"], "render never writes the record"
 
 
@@ -332,8 +333,9 @@ def test_naming_lets_carry_move_exactly_the_named_sensitive_gaps(tmp_path):
     for text in ("Gaps to name (2)", "Security token is logged at debug level", "its title names security",
                  "Desktop smoke not executed", "legacy priority P0 or P1 in its title",
                  "What approving does not grant",
-                 "Approve naming the displayed gaps for carrying in /implement v0.2.0 (approval "):
+                 "Choose Approve or Decline in the box."):
         assert text in page.stdout, text
+    assert "(approval " not in page.stdout
     before = _record(fx)
     line, named = _paste_and_name(fx)
     assert named.returncode == 0, named.stdout + named.stderr

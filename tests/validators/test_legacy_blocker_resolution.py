@@ -137,10 +137,11 @@ def test_page_shows_the_blocker_as_saved_and_each_evidence_digest(run):
         f"{len(data)} bytes",
         hashlib.sha256(data).hexdigest(),
         "What approving does not grant",
-        "Confirm the displayed evidence closes blocker 0 in /implement v0.2.0 (approval ",
+        "Choose Approve or Decline in the box.",
     ):
         assert text in page.stdout, text
     assert "closes no other blocker" in page.stdout
+    assert "(approval " not in page.stdout
 
 
 def test_confirmed_evidence_closes_only_that_blocker_and_stores_digests(run):

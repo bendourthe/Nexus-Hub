@@ -158,9 +158,10 @@ def test_dry_run_prints_what_changes_and_writes_nothing(run):
     assert sorted(path.name for path in run.runs.rglob("*")) == snapshot  # no pending round, no moved file
 
 
-def test_render_page_shows_the_paste_line_and_the_authority_limits(run):
+def test_render_page_shows_the_choice_and_the_authority_limits(run):
     page = run.run("record", "render", PLAN_REL, "--session", NEW, "--action", "rebind", "--page").stdout
-    assert "Approve the displayed run rebind for /implement v0.2.0 (approval " in page
+    assert approval_page.CHOICE_BOX in page
+    assert "(approval " not in page
     for text in ("What this moves", "What approving does not grant", "A different repository or push remote",
                  "Cleanup of the new branch unless the saved cleanup scope already names it"):
         assert text in page, text

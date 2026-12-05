@@ -1588,11 +1588,16 @@ def _action_page(data: dict, facts: dict) -> list[str]:
             raise PageError("typed execution permission requires every exact bound field") from exc
         hook = page["capability_kind"] == "hook-registration"
         declared = execution_owner.declared_rules(page["plan_path"], page["plan_sha256"])["execution"]
+        effects = [
+            declared["summary"] if hook
+            else "The displayed workflows automate repository execution and use existing access tokens."
+        ]
+        if ".pre-commit-config.yaml" in page["write_paths"]:
+            effects.append("The pre-commit configuration runs programs locally when you commit code.")
+        facts["execution_effect"] = " ".join(effects)
         out = _section("Member execution permission", [
             "This decision covers " + quoted(page["member"]) + " in the displayed repository.",
-            (declared["summary"]
-             if hook else "The displayed workflows automate repository execution and use existing access tokens."),
-            *( ["The pre-commit configuration runs programs locally when you commit code."] if ".pre-commit-config.yaml" in page["write_paths"] else []),
+            *effects,
             ("Role: implementation means this member's own worker changes."
              if page["role"] == "implementation" else "Role: coordinator means ordered publication changes, not worker CI authority."),
             "Approval captures prospective exact permission only. It stays dormant until ordinary admission activates it; it edits no file and starts no publication.",
@@ -1994,7 +1999,7 @@ def _round_summary(data: dict, facts: dict) -> tuple[str, str, str, str, str, in
     if action == "permit-member-execution-paths":
         count = len(page["write_paths"])
         hook = page.get("capability_kind") == "hook-registration"
-        return (f"Member execution files for {run}", f"{member} may change the displayed execution files.",
+        return (f"Member execution files for {run}", f"{member} may change the displayed execution files. " + facts["execution_effect"],
                 "The permission stays dormant until ordinary admission. Nothing is edited or published now.",
                 f"Doing nothing leaves this registration or CI work blocked. After: {_files(count)} may change.",
                 ("Adds the displayed registration only. Grants no secret or token access." if hook
