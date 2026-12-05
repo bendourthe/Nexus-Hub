@@ -192,7 +192,7 @@ LIFECYCLE_EVENT_WORKFLOWS = {"post-merge.yml", "release.yml", "npm-audit.yml", "
 #: second job between those two steps and leave a branch without a pull
 #: request. So the reading job cancels a superseded run, and the writing job
 #: runs one at a time and is never cancelled.
-JOB_SCOPED_CONCURRENCY = {"vendor-canary.yml": {"qualify": True, "propose": False}}
+JOB_SCOPED_CONCURRENCY = {"vendor-canary.yml": {"qualify": True, "propose": False, "promises": True, "report-promises": False}}
 
 
 @pytest.mark.parametrize("path", ALL)

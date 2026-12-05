@@ -7,7 +7,7 @@ set -e
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-NEXUS_HUB_VERSION="4.15.20"
+NEXUS_HUB_VERSION="4.15.21"
 
 # --- Window Title ---
 printf '\033]0;Nexus-Hub Installer\007'
@@ -4963,7 +4963,9 @@ fi
 write_section_banner "INSTALL VERIFICATION"
 if [ -f "$REPO_ROOT/scripts/lib/integrations/runner.py" ]; then
     if py=$(resolve_python_executable 2>/dev/null); then
-        "$py" "$REPO_ROOT/scripts/lib/integrations/runner.py" verify --target "$(pwd -P 2>/dev/null || pwd)" 2>/dev/null || true
+        verify_args=(verify --target "$(pwd -P 2>/dev/null || pwd)")
+        if [ -n "$PLATFORMS_FILTER" ]; then verify_args+=(--integrations "${PLATFORMS_FILTER// /,}"); fi
+        "$py" "$REPO_ROOT/scripts/lib/integrations/runner.py" "${verify_args[@]}" 2>/dev/null || true
     fi
 fi
 

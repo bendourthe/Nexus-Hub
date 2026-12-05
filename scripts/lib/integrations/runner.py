@@ -1364,6 +1364,41 @@ def _resolve_contract_path(spec: str, home: Path, target_root: Path) -> Path:
     return Path(spec)
 
 
+def _project_root(target_root: Path, home: Path) -> Path | None:
+    """The project that ``target_root`` belongs to, or None when it is not in one.
+
+    v4.15.21: verify used to treat whatever folder it ran in as a project, so a
+    run from the home folder reported "this project" NEEDS-ACTION lines for
+    Antigravity 2.0 and OpenCode that no action could clear. The home folder is
+    never a project. Otherwise the nearest folder at or above ``target_root``
+    that holds ``.git`` (a directory or a worktree file) is the project root, so
+    a subfolder of a repository resolves to its repository; a folder holding a
+    ``*.code-workspace`` file is a project on its own. The walk stops at the
+    home folder, so a dotfiles repository in the home never adopts it.
+    """
+    stops = {home}
+    try:
+        stops.add(Path.home())
+        stops = {p.resolve() for p in stops}
+        start = target_root.resolve()
+        if start in stops:
+            return None
+        if any(start.glob("*.code-workspace")):
+            return start
+        for folder in (start, *start.parents):
+            if folder in stops:
+                return None
+            if (folder / ".git").exists():
+                return folder
+    except OSError:
+        return None
+    return None
+
+
+def _is_project_surface(spec: object) -> bool:
+    return str(spec).startswith("{project}/")
+
+
 def _evaluate_surface(surface: dict, home: Path, target_root: Path) -> tuple:
     """Evaluate one JSON surface check into ``(label, ok_bool)``."""
     label = str(surface.get("label", "?"))
@@ -1385,7 +1420,8 @@ def _evaluate_surface(surface: dict, home: Path, target_root: Path) -> tuple:
     return (label, ok)
 
 
-def _verify_checks(home: Path, target_root: Path) -> list:
+def _verify_checks(home: Path, target_root: Path, skipped: list | None = None,
+                   integrations: set[str] | None = None) -> list:
     """Build the per-platform read-path checks from the machine-readable single
     source (docs/policy/platform-read-contracts.json, `install_verify`).
 
@@ -1395,6 +1431,12 @@ def _verify_checks(home: Path, target_root: Path) -> list:
     code-vs-contract guard (scripts/verify_platform_contracts.py) uses keeps the
     two verifiers from drifting apart. Fail-soft: an unreadable/absent JSON yields
     no checks (the advisory verify then reports no detected platforms).
+
+    When ``target_root`` is not inside a project (see `_project_root`), every
+    ``{project}/`` surface is left out; an entry left with no surface is skipped
+    and its label appended to ``skipped``, so the caller can say so in one line
+    instead of reporting a false NEEDS-ACTION. Inside a project, ``{project}/``
+    resolves to the project root.
     """
     try:
         data = json.loads(_CONTRACT_JSON.read_text(encoding="utf-8"))
@@ -1405,9 +1447,21 @@ def _verify_checks(home: Path, target_root: Path) -> list:
         return []
     checks: list = []
     detect_ctx = None
+    project = _project_root(target_root, home)
+    project_dir = project or target_root
     for entry in entries:
         if not isinstance(entry, dict):
             continue
+        if integrations is not None and entry.get("selection", entry.get("integration")) not in integrations:
+            continue
+        entry_surfaces = [s for s in entry.get("surfaces", []) if isinstance(s, dict)]
+        if project is None:
+            kept = [s for s in entry_surfaces if not _is_project_surface(s.get("path", ""))]
+            if len(kept) < len(entry_surfaces) and skipped is not None:
+                skipped.append(str(entry.get("label", "?")))
+            if entry_surfaces and not kept:
+                continue
+            entry_surfaces = kept
         integration_key = entry.get("integration")
         spec_integ = None
         if isinstance(integration_key, str):
@@ -1437,17 +1491,13 @@ def _verify_checks(home: Path, target_root: Path) -> list:
                 detected = True
         else:
             detected = any(
-                _resolve_contract_path(str(d), home, target_root).exists()
+                _resolve_contract_path(str(d), home, project_dir).exists()
                 for d in entry.get("detect", [])
                 if isinstance(d, str)
             )
         if not detected:
             continue
-        surfaces = [
-            _evaluate_surface(s, home, target_root)
-            for s in entry.get("surfaces", [])
-            if isinstance(s, dict)
-        ]
+        surfaces = [_evaluate_surface(s, home, project_dir) for s in entry_surfaces]
         checks.append((str(entry.get("label", "?")), surfaces, entry.get("remediation")))
     return checks
 
@@ -1490,7 +1540,21 @@ def cmd_verify(args: argparse.Namespace) -> int:
             "the full catalog is present."
         )
 
-    checks = _verify_checks(home, target_root)
+    requested = (getattr(args, "integrations", None) or "all").strip().lower()
+    integrations = None if requested == "all" else set(_resolve_integration_keys(requested))
+    skipped: list = []
+    checks = _verify_checks(home, target_root, skipped, integrations)
+    # Printed under --quiet too: it explains why project checks are absent.
+    if skipped:
+        where = (
+            "the home folder"
+            if target_root.resolve() == home.resolve()
+            else f"{target_root} (no .git at or above it below the home folder, no *.code-workspace)"
+        )
+        print(
+            f"[verify] skipped project checks: {where} is not a project "
+            f"({', '.join(skipped)}); run verify inside a project to check them."
+        )
     if not checks:
         if not args.quiet:
             print("[verify] no supported platform config dirs detected under home.")
@@ -1726,6 +1790,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Post-install per-platform read-path check: PASS / NEEDS-ACTION (advisory).",
     )
     p_verify.add_argument("--target", help="Project root for the .agents/ project-surface check (defaults to CWD).")
+    p_verify.add_argument("--integrations", help="Comma-separated integration keys to check. Defaults to all detected.")
     p_verify.add_argument("--quiet", action="store_true", help="Print only NEEDS-ACTION lines.")
     p_verify.set_defaults(func=cmd_verify)
 
