@@ -232,7 +232,7 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 
 - [ ] Implement v4.15.22 after v4.15.21, starting with the click-verifiability evidence (Phase 1).
 
-**Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 21/22 checked locally): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.
+**Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 22/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.
 
 - [x] Implement v4.15.20 Phases 1 to 4 local work (T001 to T025).
 - [ ] Publish and integrate v4.15.20 (T026).
@@ -240,7 +240,7 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 - [ ] Maintainer live checks for v4.15.20, QG-17.
 - [ ] Dispatch vendor-canary.yml after the release reaches main, DF-123.
 - [x] Implement v4.15.21 Phases 1 through 4 locally (T001 to T012), including the daily canary in 923784d89.
-- [ ] Finish v4.15.21 Phase 5, then publish to develop after v4.15.20 is released. Verify required checks, hosted vendor and upgrade runs, the ten-run guide check, and release assets.
+- [x] Finish v4.15.21 Phase 5, integrate on green and publish v4.15.21. Both upgrade runs and ten guide jobs passed. The two release assets were downloaded and verified. The vendor canary report and its open findings are in the [Phase 5 evidence](releases/v4/v4.15/development/v4.15.21-last-phase-evidence.md).
 - [ ] Record the v4.15.21 maintainer checks and vendor surfaces still outside unattended coverage (MT-13 and DF-124).
 
 **v4.15 local implementation, 2026-10-31:** The genuine minor approval is recorded for v4.15.0 through v4.15.4. Three isolated workers are admitted; the coordinator owns shared files and publication. The snapshot below counts locally checked task lines, not merged work or release completion. No v4.15 branch has been published or released.
