@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.20 -->
+<!-- nexus-hub-version: 4.15.21 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.20
+## What's New in v4.15.21
 
-- Nexus-Hub Settings changes vendor files only on qualified builds. Receipts and **Undo vendor changes** let you restore the affected files and launch settings.
-- Workflow reports put **Action needed** first and give each approval choice its own row. The new `nexus-hub progress` command can watch a run independently of the chat model and keep a Markdown report current.
-- The Claude usage monitor reads the sign-in token without refreshing or writing it.
+- A daily canary checks registered behavior on Windows, macOS, and Linux. Its report shows broken promises and checks blocked by a vendor account or installation.
+- Upgrade tests run in separate installation folders and verify release checksums and preservation of local edits.
+- Installation verifies the chosen platforms. Standalone verification still checks all detected platforms.
 
-[Release details and earlier versions](CHANGELOG.md#41520---2026-12-04)
+[Release details and earlier versions](CHANGELOG.md#41521---2026-12-04)
 
 ## Installation
 

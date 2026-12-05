@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 208
+**Open items**: 209
 
 ## v4.15.0
 
@@ -4790,7 +4790,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 1 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
-| Warnings (WN) | 1 | 0 |
+| Warnings (WN) | 2 | 0 |
 | Missing tests / coverage gaps (MT) | 1 | 0 |
 | Quality-gate gaps (QG) | 2 | 0 |
 
@@ -4815,6 +4815,16 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: the English README declares 42 hooks, the Chinese README declares 41, and the GitHub repository description declares 40. The current release validator checks the declared skill count. **Owner**: catalog maintainer.
 
 **Suggested next step**: derive the hook count from the supported registered set, use it in both READMEs and the repository description, then make the counts validator reject an inconsistent value.
+
+#### WN-66: Repository permissions prevent vendor canary pull requests
+
+**Source phase**: v4.15.21 Phase 5 hosted verification
+
+**Plan reference**: [v4.15.21 plan](plans/v4.15.21-promises-and-upgrade-paths.md), T022
+
+**Reason**: the [canary write job](https://github.com/bendourthe/Nexus-Hub/actions/runs/47472549160/job/145524645795) pushed `qualify/claude-2.1.337`, then GitHub returned `GitHub Actions is not permitted to create or approve pull requests`. The job separately opened [issue #806](https://github.com/bendourthe/Nexus-Hub/issues/806) for the unqualified Codex build. **Owner**: repository maintainer.
+
+**Suggested next step**: review the prepared Claude candidate branch and decide whether to open its qualification pull request. The existing release adapters remain unchanged until the separate qualification is reviewed, merged, and released.
 
 #### MT-13: Signed-in promises and post-release maintainer checks need observation
 
