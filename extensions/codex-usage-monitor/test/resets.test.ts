@@ -57,26 +57,36 @@ afterEach(() => {
 
 describe("mapping rate_limit_reset_credits", () => {
   it("reads the served count from the reset-available fixture", () => {
-    expect(mapped("wham-usage-reset-available.json").resets).toEqual({ available: 1 });
+    expect(mapped("wham-usage-reset-available.json").resets).toEqual({ available: 1, applicable: 1 });
   });
 
   it("reads a zero count as no reset available", () => {
-    expect(mapped("wham-usage-no-reset.json").resets).toEqual({ available: 0 });
+    expect(mapped("wham-usage-no-reset.json").resets).toEqual({ available: 0, applicable: 0 });
   });
 
   it("reports nothing when the field is absent", () => {
     expect(mapped("wham-usage-no-reset-field.json").resets).toBeUndefined();
   });
 
-  it("prefers the applicable count, the stricter of the two", () => {
-    expect(readResets({ rate_limit_reset_credits: { available_count: 2, applicable_available_count: 0 } })).toEqual({ available: 0 });
-    expect(readResets({ rate_limit_reset_credits: { available_count: 2 } })).toEqual({ available: 2 });
+  it("counts a held reset that ChatGPT does not mark usable right now", () => {
+    expect(mapped("wham-usage-reset-owned-not-applicable.json").resets).toEqual({ available: 1, applicable: 0 });
+    expect(readResets({ rate_limit_reset_credits: { available_count: 2, applicable_available_count: 0 } }))
+      .toEqual({ available: 2, applicable: 0 });
   });
 
-  it("never falls back to the looser count when the applicable count is present but malformed", () => {
+  it("uses whichever count is served when only one is", () => {
+    expect(readResets({ rate_limit_reset_credits: { available_count: 2 } })).toEqual({ available: 2 });
+    expect(readResets({ rate_limit_reset_credits: { applicable_available_count: 1 } })).toEqual({ available: 1, applicable: 1 });
+  });
+
+  it("never guesses when either served count is malformed", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const applicable of [null, -1, "0", 1.5, Number.NaN, []]) {
       const value = { applicable_available_count: applicable, available_count: 4 };
+      expect(readResets({ rate_limit_reset_credits: value }), JSON.stringify(value)).toBeUndefined();
+    }
+    for (const owned of [null, -1, "1", 1.5]) {
+      const value = { applicable_available_count: 0, available_count: owned };
       expect(readResets({ rate_limit_reset_credits: value }), JSON.stringify(value)).toBeUndefined();
     }
   });
@@ -109,11 +119,10 @@ describe("the Limit Resets row and the Open reset page button", () => {
     expect(html).toContain('data-command="openUsagePage"');
   });
 
-  it("renders a disabled button with the No reset available tooltip with the no-reset fixture", () => {
+  it("shows a verified zero as No reset available and keeps the page link enabled", () => {
     const html = show(mapped("wham-usage-no-reset.json"));
     expect(html).toContain("No reset available");
-    expect(resetButton(html)).toContain("disabled");
-    expect(html).toContain('<span title="No reset available"><button data-command="openResetPage"');
+    expect(resetButton(html)).not.toContain("disabled");
   });
 
   it("reads No reset available after the used-reset fixture replaces the reset fixture on refresh", () => {
@@ -123,27 +132,36 @@ describe("the Limit Resets row and the Open reset page button", () => {
     const html = DashboardPanel.currentHtml()!;
     expect(html).toContain("No reset available");
     expect(html).not.toContain("1 reset available");
-    expect(resetButton(html)).toContain("disabled");
+    expect(resetButton(html)).not.toContain("disabled");
     expect(used.weeklyAllModels.percent).toBe(0);
   });
 
-  it("renders no reset row or button when the response lacks the field", () => {
-    const html = show(mapped("wham-usage-no-reset-field.json"));
-    expect(html).not.toContain("Limit Resets");
-    expect(html).not.toContain('data-command="openResetPage"');
-    expect(html).not.toContain("reset available");
+  it("shows a held reset that is not usable right now, never as No reset available", () => {
+    const html = show(mapped("wham-usage-reset-owned-not-applicable.json"));
+    expect(html).toContain("1 reset available");
+    expect(html).toContain("ChatGPT marks none as usable right now");
+    expect(html).not.toContain("No reset available");
+    expect(resetButton(html)).not.toContain("disabled");
   });
 
-  it("calls only the open-page callback, and only while a reset is available", async () => {
+  it("shows unknown availability, not zero, when the response lacks the field, and keeps the page link", () => {
+    const html = show(mapped("wham-usage-no-reset-field.json"));
+    expect(html).toContain("<h3>Limit Resets</h3>");
+    expect(html).toContain("Reset availability unknown");
+    expect(html).not.toContain("No reset available");
+    expect(resetButton(html)).not.toContain("disabled");
+  });
+
+  it("opens the page in every state and never refreshes or applies a reset itself", async () => {
     const cb = callbacks();
     show(mapped("wham-usage-reset-available.json"), cb);
-    await createdWebviewPanels[0].webview.__dispatchMessage({ command: "openResetPage" });
-    expect(cb.onOpenResetPage).toHaveBeenCalledTimes(1);
+    for (const name of ["wham-usage-reset-available.json", "wham-usage-no-reset.json",
+      "wham-usage-reset-owned-not-applicable.json", "wham-usage-no-reset-field.json"]) {
+      DashboardPanel.updateIfOpen(mapped(name), "now", undefined);
+      await createdWebviewPanels[0].webview.__dispatchMessage({ command: "openResetPage" });
+    }
+    expect(cb.onOpenResetPage).toHaveBeenCalledTimes(4);
     expect(cb.onRefresh).not.toHaveBeenCalled();
-
-    DashboardPanel.updateIfOpen(mapped("wham-usage-no-reset.json"), "now", undefined);
-    await createdWebviewPanels[0].webview.__dispatchMessage({ command: "openResetPage" });
-    expect(cb.onOpenResetPage).toHaveBeenCalledTimes(1);
   });
 
   it("lists openResetPage among the commands the webview script may post", () => {

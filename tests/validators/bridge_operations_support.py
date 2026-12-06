@@ -142,6 +142,8 @@ if args[:1] == ["api"]:
               "details": {"uuid": "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42",
                           "merge_method": "merge", "merge_action": "direct_merge",
                           "expected_head_sha": state["head"], "bypass_rules": False}})
+    if suffix == "/git/ref/heads/develop":
+        emit({"ref": "refs/heads/develop", "object": {"type": "commit", "sha": git("rev-parse", "refs/heads/develop")}})
     if suffix == "/pulls/314": emit(rest_pr())
     if suffix and suffix.startswith("/git/commits/"):
         sha = suffix.rsplit("/", 1)[1]; value = object_info(sha)

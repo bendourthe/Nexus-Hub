@@ -97,9 +97,10 @@ def capture_supplement(fx, log: Transcript, kind: str, payload: dict):
     return entry
 
 
-def test_bridge_has_only_the_four_reviewed_kinds():
+def test_bridge_has_only_the_reviewed_kinds():
     assert cm.AUTHORITY_BRIDGE_KINDS == {
-        ".6-release-notes", ".6-repo-description", ".9-t027-budget", "maintenance-bootstrap-publication"}
+        ".6-release-notes", ".6-repo-description", ".9-t027-budget", ".9-t027-live-comparison",
+        "maintenance-bootstrap-publication"}
 
 
 @pytest.mark.parametrize("raw", ['{"kind":true}', '{"kind":"other"}', '{"kind":".9-t027-budget","kind":"other"}', '{"usd_total":NaN}'])

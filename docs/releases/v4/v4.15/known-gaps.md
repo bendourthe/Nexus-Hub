@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 213
+**Open items**: 218
 
 ## v4.15.0
 
@@ -4914,3 +4914,73 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: Disposable local tests verify the summary, choices, reply binding and refusal. The real signed-in Claude Code and Codex client presentation and input behavior remain unobserved. **Owner**: Nexus-Hub maintainer.
 
 **Suggested next step**: Run the exact three cases in the [maintainer checklist](development/v4.15.22-last-phase-evidence.md#humanmanual-testing-suggestions) in separate disposable profiles and record the host build and result for each.
+
+## v4.15.23
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 4 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 1 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+
+#### DF-128: Nine guide tests still use a fixed 30-second scroll wait
+
+**Source phase**: v4.15.23 release, PR #842
+
+**Plan reference**: none; patch release approved by the owner on 2026-12-05
+
+**Reason**: PR #842 replaced Playwright's fixed stability wait in the one training-game test that failed on CI runners twice. Nine other guide test files still call `scroll_into_view_if_needed`, which can time out on a busy runner in the same way. None has failed yet. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: When one of them fails in CI, apply the same stall-based wait from `tests/guides/test_training_game_revision13.py`, or move the helper into a shared guide-test module first.
+
+
+#### DF-129: The T027 provider and runner modules import each other
+
+**Source phase**: v4.15.23 release, PR #841
+
+**Plan reference**: [v4.15.9 plan](plans/v4.15.9-adoption-agent-cost-and-delegation.md)
+
+**Reason**: CodeQL reports an import cycle because `t027_provider` imports `verify` from `t027_live` inside a method while `t027_live` imports the provider at load time. The cycle never triggers at load time, and the two review threads were resolved with that explanation because the PR had used its three allowed pushes. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Move `verify` and its installed-verifier checks into a small third module that both import, then rerun the T027 tests.
+
+
+#### DF-130: Two documented limits remain in the T027 spending controls
+
+**Source phase**: v4.15.23 release, PR #841
+
+**Plan reference**: [v4.15.9 plan](plans/v4.15.9-adoption-agent-cost-and-delegation.md)
+
+**Reason**: Restoring both the ledger and its signed spend record together still resets the local caps, because the signing key is stored in the same experiment folder; the owner keeps a USD 200 Console workspace limit as a deliberate backstop. The repository-root module check runs after the standard modules have loaded, so it stops a run caused by a stray file but cannot undo code that already ran. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Record the latest signed totals outside the experiment folder, for example in the native receipt history, and start the runner through a bootstrap that runs the root check before any import.
+
+
+#### DF-131: Cursor's documentation now redirects to a third-party host
+
+**Source phase**: v4.15.23 platform verification
+
+**Plan reference**: [v4.15.23 platform verification](development/v4.15.23-platform-verification.md)
+
+**Reason**: Every `cursor.com/docs` page returns a 308 redirect to `docs.grok.com`, which documents the recorded Cursor paths but is not Cursor's own documentation. The contract's Cursor sources therefore rest on third-party evidence. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Decide whether `docs.grok.com` is accepted as evidence for Cursor. Update the contract's Cursor source URLs accordingly, or find a first-party Cursor source.
+
+
+#### MT-15: The reset display and the attention banner have no signed-in editor check
+
+**Source phase**: v4.15.23 release, PRs #839 and #840
+
+**Plan reference**: none; patch release approved by the owner on 2026-12-05
+
+**Reason**: Both changes were verified by unit tests and headless renders of the real panel code. Installing test builds into the owner's editor is outside an agent session's authority, so the live hover, notification, Resolve action and reset row were not exercised in a signed-in editor. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: After installing v4.15.23, open the Codex usage dashboard and confirm the Limit Resets row, then trigger an effort mismatch and confirm the status bar warning, hover, panel banner and Resolve action agree.

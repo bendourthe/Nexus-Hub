@@ -58,10 +58,9 @@ export class DashboardPanel {
             this.callbacks.onOpenUsagePage();
             break;
           case "openResetPage":
-            // The button is disabled without a reset; a forged message is ignored too.
-            if (resetAvailable(this.data?.resets)) {
-              this.callbacks.onOpenResetPage();
-            }
+            // Opens the ChatGPT usage page only; the user applies any reset there.
+            // The page stays reachable whether the count is positive, zero or unknown.
+            this.callbacks.onOpenResetPage();
             break;
           case "save": {
             // Persist the inline settings form. The extension's config watcher
@@ -625,25 +624,29 @@ function activeSuggestion(data: UsageData): string | null {
   return buildUsageSuggestion(data, pickTriggerMetric(data))?.message ?? null;
 }
 
-/** True only for a served, positive reset count. */
-function resetAvailable(resets: UsageResets | undefined): boolean {
-  return resets != null && resets.available > 0;
+/** The row text for a served count, a served zero, or an unknown count. */
+function resetText(resets: UsageResets | undefined): string {
+  if (resets == null) {
+    return "Reset availability unknown. Check the ChatGPT usage page.";
+  }
+  const n = resets.available;
+  if (n === 0) {
+    return "No reset available";
+  }
+  const held = `${n} reset${n === 1 ? "" : "s"} available`;
+  return resets.applicable === 0 ? `${held}. ChatGPT marks none as usable right now.` : held;
 }
 
 /**
- * The "Limit Resets" row and its link button. Nothing renders when the response
- * did not report resets. The button opens the ChatGPT usage page, where the user
- * applies the reset; this extension never applies one.
+ * The "Limit Resets" row and its link button. The row always renders, so a
+ * verified zero ("No reset available") is never confused with a count the
+ * response did not report ("unknown"). The button stays enabled in every state:
+ * it opens the ChatGPT usage page, where the user applies a reset; this
+ * extension never applies one.
  */
 function resetSection(resets: UsageResets | undefined): string {
-  if (resets == null) {
-    return "";
-  }
-  const n = resets.available;
-  const text = n > 0 ? `${n} reset${n === 1 ? "" : "s"} available` : "No reset available";
-  const button = n > 0
-    ? `<button data-command="openResetPage" class="secondary" title="Use the reset on the ChatGPT usage page">Open reset page</button>`
-    : `<span title="No reset available"><button data-command="openResetPage" class="secondary" disabled aria-disabled="true">Open reset page</button></span>`;
+  const text = resetText(resets);
+  const button = `<button data-command="openResetPage" class="secondary" title="Open the ChatGPT usage page, where you apply a reset">Open reset page</button>`;
   return `
       <div class="section">
         <h3>Limit Resets</h3>

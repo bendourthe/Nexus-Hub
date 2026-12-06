@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.23] - 2026-12-06
+
+This release changes no opt-in capability or installer flag.
+
+### Changed
+
+- The v4.15.9 experiment's live spending controls are complete: a signed spend record refuses a restored ledger, reservations follow free token counts with a margin and one dollar held back, any failure after a reserved call records the cost and stops the run, and the runner refuses an installed verifier that differs from the reviewed revision. No paid request was made.
+
+### Fixed
+
+- The usage guard retires an unanswered usage question once a fresh reading shows every questioned window back below the clear line, for example after a provider usage reset. It records no answer and grants no credits, keeps the question and the reading in the decisions history, and tells the agent once that included allowance is available. `nexus-hub usage status` applies the same rule and lists retired questions. Stale, missing, partial or still-high readings keep the question.
+
+- The Codex usage monitor no longer reports "No reset available" while ChatGPT shows a reset you hold. It now shows the held count, notes when ChatGPT marks none as usable right now, and says availability is unknown when the response does not report it. The Open reset page button stays enabled in every state; the monitor still never uses a reset.
+
+- The Nexus Hub status bar warning, its hover, the settings panel and a new notification now read one attention report, so the icon never appears without a written reason. The hover lists every issue, and the panel shows them at the top instead of inside Details. When re-applying the saved effort level is the known repair, Resolve runs it, reads every setting again, and clears the warning only when no issue remains; a failed repair keeps the warning and names the failed action. Other issues show numbered repair steps.
+
+- A guide rendering test now waits for the training stage by observed progress instead of a fixed 30-second limit, so a busy CI runner no longer fails it.
+
 ## [4.15.22] - 2026-12-05
 
 ### Added

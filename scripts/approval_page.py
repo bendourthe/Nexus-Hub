@@ -1513,6 +1513,13 @@ def _action_page(data: dict, facts: dict) -> list[str]:
                 or not isinstance(page.get("kind"), str) or page["kind"] not in declaration_owner.AUTHORITY_BRIDGE_KINDS
                 or not isinstance(page.get("payload"), dict)):
             raise PageError("the supplement must identify one fixed kind and its complete exact payload")
+        if page["kind"] == declaration_owner.T027_LIVE_KIND:
+            out = _section("One live Claude Code comparison", [
+                "Authorize two experiment arms with up to USD 10 combined and six reviewer starts in total.",
+                "Only the local billing process may use the dedicated Nexus pilot key to contact Anthropic. The Claude processes receive temporary local tokens.",
+                "Only the reviewed revision below may execute. Both arms share one ledger. Decline leaves the live experiment unapproved.",
+            ])
+            return out + _section("Bound supplement", [json.dumps(page, ensure_ascii=True, sort_keys=True).replace("`", "\\u0060").replace("~", "\\u007e")])
         out = _section("Exact v4.15 authority supplement", [
             "Approve only the displayed " + quoted(page["kind"]) + " scope. Original members, approval classes and global caps remain unchanged.",
             "Capture records permission only. Execution and observed effect are separate requirements.",

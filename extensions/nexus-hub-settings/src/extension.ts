@@ -11,8 +11,8 @@ import { ConfirmRequest, SettingsController, UiLike } from "./controller";
 import { profileNameFromStorage } from "./editorWrites";
 import { syncEditorEffort } from "./editorEffort";
 import { SettingsViewProvider } from "./settingsView";
-import { COMPACT_COMMAND, EFFORT_LABELS, SET_EFFORT_COMMAND, SettingsStatusBar } from "./statusBar";
-import { ViewModel } from "./viewModel";
+import { COMPACT_COMMAND, EFFORT_LABELS, RESOLVE_COMMAND, SET_EFFORT_COMMAND, SettingsStatusBar } from "./statusBar";
+import { ViewModel, attentionReport } from "./viewModel";
 import { openCodexHistory } from "./codexHistory";
 import { requestEffortApply } from "./liveEffortProxy";
 import { allowVendorChanges, installNativeUi, remainingVendorChanges, retryUndoVendorChanges, undoVendorChanges, vendorChangesOff, type NativeUiHandle } from "./vendorUi";
@@ -32,6 +32,38 @@ export interface ExtensionApi {
 
 const REFRESH_DELAY_MS = 400;
 export const OPEN_COMMAND = "nexusHubSettings.open";
+
+/**
+ * One notification per distinct set of issues, with one action, like the usage monitors' restart notice:
+ * Resolve when the repair is known, otherwise Show steps, which opens the panel that lists them.
+ * The text is the shared attention report the status bar, hover and panel read.
+ */
+export function attentionNotifier(): (model: ViewModel) => void {
+  let shown = "";
+  return (model) => {
+    if (model.busy) { return; }
+    const report = attentionReport(model);
+    const key = report.issues.join("\n");
+    if (key === shown) { return; }
+    shown = key;
+    if (!key) { return; }
+    const more = report.issues.length > 1 ? ` (and ${report.issues.length - 1} more)` : "";
+    const action = report.repair && !model.readOnly ? "Resolve" : "Show steps";
+    void vscode.window.showWarningMessage(`Nexus Hub needs attention: ${report.issues[0]}${more}`, action).then((choice) => {
+      if (choice === "Resolve") { void vscode.commands.executeCommand(RESOLVE_COMMAND); }
+      else if (choice === "Show steps") { void vscode.commands.executeCommand(OPEN_COMMAND); }
+    });
+  };
+}
+
+/** Report what Resolve did; a failure or a remaining issue keeps a way back to the panel. */
+export function reportResolution(model: ViewModel): void {
+  const notice = model.notice;
+  if (!notice) { return; }
+  if (notice.level === "info") { void vscode.window.showInformationMessage(notice.text); return; }
+  const show = notice.level === "error" ? vscode.window.showErrorMessage : vscode.window.showWarningMessage;
+  void show(notice.text, "Open Nexus Hub").then((choice) => { if (choice) { void vscode.commands.executeCommand(OPEN_COMMAND); } });
+}
 export const UNDO_VENDOR_CHANGES_COMMAND = "nexusHubSettings.undoVendorChanges";
 /**
  * The editor's own whole-window commands, used only behind a confirmation that names their effect when no qualified
@@ -367,7 +399,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   // The status bar shows the same model the panel draws. Reading it once at startup fills the
   // status bar before the panel is ever opened; every later refresh reaches it through onChange.
   const statusBar = new SettingsStatusBar(OPEN_COMMAND);
-  const statusUpdates = controller.onChange((model) => { statusBar.update(model); void nativeUi?.synchronize(); });
+  const notifyAttention = attentionNotifier();
+  const statusUpdates = controller.onChange((model) => { statusBar.update(model); void nativeUi?.synchronize(); notifyAttention(model); });
   context.subscriptions.push(statusBar, statusUpdates);
   void controller.synchronizeDefaults().catch((error: unknown) => console.error("Nexus Settings synchronization failed", error));
 
@@ -377,6 +410,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     }),
     vscode.commands.registerCommand("nexusHubSettings.newCodexAgent", () => controller.handle({ type: "newCodex" })),
     vscode.commands.registerCommand("nexusHubSettings.applyAll", () => controller.handle({ type: "applyAll" })),
+    vscode.commands.registerCommand(RESOLVE_COMMAND, async () => {
+      if (!vscode.workspace.isTrusted) { return; }
+      const model = await controller.handle({ type: "resolve" });
+      reportResolution(model);
+      return model;
+    }),
     vscode.commands.registerCommand("nexusHubSettings.upgrade", () => controller.handle({ type: "upgrade" })),
     vscode.commands.registerCommand(SET_EFFORT_COMMAND, async (value: unknown) => {
       if (!vscode.workspace.isTrusted || typeof value !== "string" || !Object.hasOwn(EFFORT_LABELS, value)) { return; }
@@ -384,7 +423,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
       try {
         const model = await controller.handle({ type: "set", control: "effort", value, tool: null });
         await nativeUi?.synchronize();
-        if (model.error || model.applicationIssues?.length || model.notice?.level === "error" || model.preferences?.needsAttention) { await vscode.commands.executeCommand(OPEN_COMMAND); }
+        if (model.error || attentionReport(model).issues.length || model.notice?.level === "error") { await vscode.commands.executeCommand(OPEN_COMMAND); }
         return model;
       } finally { statusBar.previewEffort(); }
     }),

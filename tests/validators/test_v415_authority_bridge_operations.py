@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import pytest
 import subprocess
 import time
@@ -154,6 +155,26 @@ def test_description_precondition_and_unknown_effect_keep_finite_identity(bridge
     assert execute(fx, entry, "repo-description").returncode == 0
     assert operation_rows(fx, entry, "repo-description")[-1]["operation_id"] == identity
     assert len(host.calls("description-patch")) == 1
+
+
+def test_live_t027_probe_requires_distinct_native_receipt(bridge_case, monkeypatch):
+    fx, log = bridge_case
+    PrivateHost(fx, monkeypatch)
+    resume(fx, log)
+    terms = {"usd_total": 10, "spawn_total": 6}
+    old = capture_supplement(fx, log, ".9-t027-budget", terms)
+    def probe(entry):
+        return fx.run("record", "verify-t027-live", "--repo", str(fx.work),
+                      "--session", CODEX_SESSION, "--receipt", receipt_id(entry))
+    assert probe(old).returncode != 0
+    head = subprocess.check_output(["git", "-C", str(fx.work), "rev-parse", "develop"], text=True).strip()
+    live = capture_supplement(fx, log, ".9-t027-live-comparison", {**terms, "reviewed_head": head, "ledger_commitment": "a" * 64})
+    before = fx.record_path().read_bytes()
+    result = probe(live)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout) == {"receipt": receipt_id(live), "reviewed_head": head, "ledger_commitment": "a" * 64}
+    assert fx.record_path().read_bytes() == before
+    assert probe(old).returncode != 0
 
 
 def test_captured_t027_budget_never_dispatches_or_changes_global_caps(bridge_case, monkeypatch):

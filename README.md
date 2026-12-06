@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.22 -->
+<!-- nexus-hub-version: 4.15.23 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.22
+## What's New in v4.15.23
 
-- Approval requests show a short chat summary and three choices: Approve, Decline, and Other.
-- A typed approval counts only as the first reply after the matching round was shown. Decline leaves the approval record unchanged.
-- Status reports keep running jobs visible and follow the release order you choose.
+- After a provider usage reset, an unanswered usage question is retired as soon as a fresh reading shows the allowance is back. No credits are approved.
+- The Codex usage monitor shows the resets you hold, and says when availability is unknown instead of reporting none.
+- The Nexus Hub status bar, its hover and the settings panel show the same warning, with a Resolve button when the repair is known.
 
-[Release details and earlier versions](CHANGELOG.md#41522---2026-12-05)
+[Release details and earlier versions](CHANGELOG.md#41523---2026-12-06)
 
 ## Installation
 

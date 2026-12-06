@@ -123,11 +123,11 @@ The thresholds (50 / 75 / 95) and the per-bucket guidance can be customized in `
 
 ### Limit Resets
 
-ChatGPT can grant a one-time reset of your usage limits. When the usage response reports one, the dashboard shows a **Limit Resets** row, for example "1 reset available", with an **Open reset page** button. The button opens the ChatGPT usage page, where you press ChatGPT's own reset button, and the dashboard refreshes once a minute later so it catches up. With no reset available the row reads "No reset available" and the button is disabled. When the response carries no reset field at all, the dashboard shows nothing about resets.
+ChatGPT can grant a one-time reset of your usage limits. When the usage response reports one, the dashboard shows a **Limit Resets** row, for example "1 reset available", with an **Open reset page** button. The button opens the ChatGPT usage page, where you press ChatGPT's own reset button, and the dashboard refreshes once a minute later so it catches up. The row always appears, and the button stays enabled, so you can check ChatGPT's page in every case. A served zero reads "No reset available". When ChatGPT reports a reset you hold but marks none as usable right now, for example while no limit is reached, the row reads "1 reset available. ChatGPT marks none as usable right now." When the response carries no reset field, or one the monitor cannot read, the row reads "Reset availability unknown" instead of claiming zero.
 
 The monitor never uses a reset. A reset is a one-time, expiring credit, and spending it is your decision on ChatGPT's page; no command, button, or setting here sends a request that uses one.
 
-The usage response reports a reset count only (`rate_limit_reset_credits.available_count` and `applicable_available_count`), not the reset's kind or expiry date, so the dashboard shows the count and no date. ChatGPT's own page shows the expiry.
+The usage response reports a reset count only (`rate_limit_reset_credits.available_count`, the resets you hold, and `applicable_available_count`, how many ChatGPT marks usable right now), not the reset's kind or expiry date, so the dashboard shows the count and no date. ChatGPT's own page shows the expiry.
 
 ### Save Raw Usage Response
 
