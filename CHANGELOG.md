@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The usage guard retires an unanswered usage question once a fresh reading shows every questioned window back below the clear line, for example after a provider usage reset. It records no answer and grants no credits, keeps the question and the reading in the decisions history, and tells the agent once that included allowance is available. `nexus-hub usage status` applies the same rule and lists retired questions. Stale, missing, partial or still-high readings keep the question.
+
 ## [4.15.22] - 2026-12-05
 
 ### Added

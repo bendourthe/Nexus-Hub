@@ -1384,16 +1384,17 @@ def test_subprocess_copilot_without_a_state_file_is_silent(tmp_path, project, en
 # ----- window periods and multiple windows (review findings F2 and F4) -----------
 
 
-def test_reset_does_not_duplicate_an_unanswered_question(guard, dirs, project):
+def test_a_verified_reset_retires_the_question_and_a_later_crossing_asks_again(guard, dirs, project):
     guard.readings["claude"] = reading("claude", 99.5, name="five_hour", resets_at="2026-10-01T12:00:00Z")
     body = payload("claude", "tool", project)
     assert run(guard, dirs, "claude", body)
     ident = guard.pending_decision("claude", body)["id"]
     guard.readings["claude"] = reading("claude", 10, name="five_hour", resets_at="2026-10-01T17:00:00Z")
-    assert run(guard, dirs, "claude", body) is None
+    run(guard, dirs, "claude", body)
+    assert guard.pending_decision("claude", body) is None
     guard.readings["claude"] = reading("claude", 99.7, name="five_hour", resets_at="2026-10-01T17:00:00Z")
-    assert run(guard, dirs, "claude", body) is None
-    assert guard.pending_decision("claude", body)["id"] == ident
+    assert run(guard, dirs, "claude", body)
+    assert guard.pending_decision("claude", body)["id"] != ident
 
 
 def test_a_new_reset_time_alone_starts_a_new_period(guard, dirs, project):
@@ -1421,7 +1422,7 @@ def test_hysteresis_keeps_a_wavering_reading_quiet(guard, dirs, project, dip, wa
     guard.readings["claude"] = reading("claude", dip)
     run(guard, dirs, "claude", payload("claude", "tool", project))
     guard.readings["claude"] = reading("claude", 99.0)
-    assert run(guard, dirs, "claude", payload("claude", "tool", project)) is None
+    assert (run(guard, dirs, "claude", payload("claude", "tool", project)) is not None) is warns
 
 
 def test_low_threshold_still_clears_after_a_reset(guard, dirs, project, monkeypatch):
@@ -1431,10 +1432,167 @@ def test_low_threshold_still_clears_after_a_reset(guard, dirs, project, monkeypa
     assert run(guard, dirs, "claude", body)
     ident = guard.pending_decision("claude", body)["id"]
     guard.readings["claude"] = reading("claude", 0)
-    assert run(guard, dirs, "claude", body) is None
+    run(guard, dirs, "claude", body)
+    assert guard.pending_decision("claude", body) is None
     guard.readings["claude"] = reading("claude", 2)
-    assert run(guard, dirs, "claude", body) is None
-    assert guard.pending_decision("claude", body)["id"] == ident
+    assert run(guard, dirs, "claude", body)
+    assert guard.pending_decision("claude", body)["id"] != ident
+
+
+# ----- retiring a pending question after a verified reset ---------------------------
+
+
+def _ask_at_99(guard, dirs, project, platform="codex", **windows):
+    guard.readings[platform] = reading(platform, 99.0, resets_at="2026-12-12T20:54:35Z", **windows)
+    body = payload(platform, "tool", project)
+    assert run(guard, dirs, platform, body)
+    data = guard.pending_decision(platform, body)
+    assert data["decision"] == "pending"
+    return body, data
+
+
+def _history(guard, platform, project, ident):
+    return guard.decision_path(platform, project).parent / "history" / (ident + ".retired.json")
+
+
+def test_owner_reset_retires_the_hold_without_approving_credits(guard, dirs, project):
+    body, data = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    output = run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body) is None
+    message = message_of(output)
+    assert "reset" in message.lower() and "1%" in message
+    assert "credit" not in message.lower() or "no credit" in message.lower()
+    record = json.loads(_history(guard, "codex", project, data["id"]).read_text(encoding="utf-8"))
+    assert record["decision"] == "pending" and record["id"] == data["id"]
+    assert record["retired_reason"] == "fresh-reading-below-clear-line"
+    assert record["retired_reading"] == [{"name": "weekly", "percent": 1.0, "resets_at": "2026-12-19T20:54:35Z"}]
+    assert not guard.approval_path("codex").exists()
+
+
+def test_reset_done_continue_is_never_a_credit_answer(guard, dirs, project):
+    body, _ = _ask_at_99(guard, dirs, project)
+    prompt = payload("codex", "prompt", project, prompt="Reset done. Continue")
+    assert run(guard, dirs, "codex", prompt) is None
+    assert guard.pending_decision("codex", body)["decision"] == "pending"
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body) is None
+    assert not guard.approval_path("codex").exists()
+
+
+def test_a_reset_that_keeps_the_reset_time_still_retires(guard, dirs, project):
+    body, _ = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-12T20:54:35Z")
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body) is None
+
+
+@pytest.mark.parametrize("fresh", [
+    pytest.param(lambda: reading("codex", 1.0, status="stale", fetched_at=_iso(time.time() - 3600)), id="stale"),
+    pytest.param(lambda: reading("codex", 0, status="unavailable"), id="missing"),
+    pytest.param(lambda: reading("codex", 96.0), id="inside-hysteresis-band"),
+    pytest.param(lambda: reading("codex", 1.0, extra_windows=[
+        {"name": "five_hour", "percent": 99.5, "resets_at": "2026-12-06T01:00:00Z"}]), id="other-window-crossing"),
+])
+def test_unverified_or_conflicting_readings_keep_the_hold(guard, dirs, project, fresh):
+    body, data = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = fresh()
+    run(guard, dirs, "codex", body)
+    kept = guard.pending_decision("codex", body)
+    assert kept is not None and kept["id"] == data["id"] and kept["decision"] == "pending"
+
+
+def test_a_window_absent_from_the_reading_keeps_the_hold(guard, dirs, project):
+    extra = [{"name": "five_hour", "percent": 99.5, "resets_at": "2026-12-06T01:00:00Z"}]
+    body, data = _ask_at_99(guard, dirs, project, extra_windows=extra)
+    assert set(data["windows"]) == {"weekly", "five_hour"}
+    guard.readings["codex"] = reading("codex", 1.0)
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body)["id"] == data["id"]
+
+
+def test_a_stop_event_retires_quietly(guard, dirs, project):
+    body, _ = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    assert run(guard, dirs, "codex", payload("codex", "stop", project)) is None
+    assert guard.pending_decision("codex", body) is None
+
+
+def test_usage_status_retires_an_obsolete_hold_from_a_fresh_reading(guard, dirs, project, capsys):
+    _, data = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    assert guard.usage_cli(["status", "--project", str(project), "--platform", "codex"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["decisions"] == []
+    assert report["retired"] == [{"platform": "codex", "id": data["id"],
+                                  "reading": [{"name": "weekly", "percent": 1.0,
+                                               "resets_at": "2026-12-19T20:54:35Z"}]}]
+
+
+def test_usage_status_keeps_the_hold_without_a_fresh_reading(guard, dirs, project, capsys):
+    _, data = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 0, status="unavailable")
+    assert guard.usage_cli(["status", "--project", str(project), "--platform", "codex"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [d["id"] for d in report["decisions"]] == [data["id"]] and report["retired"] == []
+
+
+def test_a_reading_fetched_before_the_question_never_retires_it(guard, dirs, project):
+    body, data = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 1.0, fetched_at=_iso(time.time() - 600))
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body)["id"] == data["id"]
+
+
+def test_retiring_removes_a_legacy_alias_copy_too(guard, dirs, project):
+    body, _ = _ask_at_99(guard, dirs, project, platform="claude")
+    legacy = guard._identity_path("claude-code", project.resolve())
+    legacy.write_bytes(guard.decision_path("claude", project).read_bytes())
+    guard.readings["claude"] = reading("claude", 1.0, resets_at="2026-12-19T20:54:35Z")
+    assert run(guard, dirs, "claude", body)
+    assert not legacy.exists()
+    assert guard.pending_decision("claude", body) is None
+
+
+def test_an_answer_submitted_while_retiring_restores_the_question(guard, dirs, project, monkeypatch):
+    body, data = _ask_at_99(guard, dirs, project)
+    checks = iter([False, False, True])  # eligible, before removal, after removal
+    monkeypatch.setattr(guard, "_answer_submitted", lambda _data: next(checks))
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    assert run(guard, dirs, "codex", body) is None
+    assert guard.pending_decision("codex", body)["id"] == data["id"]
+
+
+def test_a_failed_history_write_leaves_no_partial_file_and_retries(guard, dirs, project, monkeypatch):
+    body, data = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    real_fsync = guard.os.fsync
+
+    def failing(_fd):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(guard.os, "fsync", failing)
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body)["id"] == data["id"]
+    history = _history(guard, "codex", project, data["id"]).parent
+    assert not any(history.glob("*.retired.json")) and not any(history.glob(".retired-*"))
+    monkeypatch.setattr(guard.os, "fsync", real_fsync)
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body) is None
+
+
+def test_usage_status_still_reports_a_question_it_could_not_retire(guard, dirs, project, capsys, monkeypatch):
+    _, data = _ask_at_99(guard, dirs, project)
+
+    def broken(*_args, **_kwargs):
+        raise OSError("inbox not private")
+
+    monkeypatch.setattr(guard, "retire_pending", broken)
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    assert guard.usage_cli(["status", "--project", str(project), "--platform", "codex"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [d["id"] for d in report["decisions"]] == [data["id"]] and report["retired"] == []
 
 
 def test_additional_crossing_windows_never_duplicate_pending_delivery(guard, dirs, project):
