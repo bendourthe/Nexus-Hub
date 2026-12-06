@@ -33,7 +33,9 @@ STILL_START = 3300                        # the reduced-motion passage is 300 ti
 
 #: WN-36: how long the observed state may stand still before a wait fails. A loaded runner stretches a
 #: page load and a frame-counted animation, so no wait has a wall-clock budget; it fails only on a stall.
-STALL_MS = 30000
+#: Parsing the page's large inline scripts can hold the observed progress still for more than 30 s on a
+#: busy CI runner (seen on the v4.15.22 tag and on PR #841), so the window is 60 s.
+STALL_MS = 60000
 
 
 def _wait_for_state(pg, done: str, progress: str, what: str) -> None:
@@ -57,6 +59,13 @@ def _wait_for_state(pg, done: str, progress: str, what: str) -> None:
 #: execution move the element count and ready state, which is the progress a slow load still shows.
 PAGE_READY = "document.readyState === 'complete' && window.SkySentinel && SkySentinel.get('fixed')"
 PAGE_PROGRESS = "[document.readyState, document.getElementsByTagName('*').length, !!window.SkySentinel]"
+
+#: The fixed game's stage overlaps the viewport. Playwright's scroll_into_view_if_needed first waits a
+#: fixed 30 s for the element to be stable, which a loaded runner can exceed (PR #841), so the scroll is
+#: requested directly and the result is awaited with the same stall rule as every other wait.
+STAGE = f"document.querySelector('{HOST} .ss-stage')"
+STAGE_IN_VIEW = f"(() => {{ const r = {STAGE}.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }})()"
+STAGE_PROGRESS = f"[scrollY, Math.round({STAGE}.getBoundingClientRect().top)]"
 
 
 @pytest.fixture(scope="module")
@@ -88,7 +97,8 @@ def _open(browser, width: int = 1280, height: int = 900, motion: str = "no-prefe
     pg.goto(TRAINING.as_uri() + "#play-fixed", wait_until="commit")
     _wait_for_state(pg, PAGE_READY, PAGE_PROGRESS, "training page load")
     pg.evaluate("SkySentinel.manual(true)")
-    pg.locator(HOST + " .ss-stage").scroll_into_view_if_needed()
+    pg.evaluate(f"{STAGE}.scrollIntoView({{block: 'start'}})")
+    _wait_for_state(pg, STAGE_IN_VIEW, STAGE_PROGRESS, "fixed game stage scroll")
     return ctx, pg, errors
 
 
