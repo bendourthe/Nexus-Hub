@@ -4555,7 +4555,7 @@ def authorization_probe(args: argparse.Namespace) -> tuple[dict, Path, dict] | i
 @minor_operation
 def cmd_verify_t027_live(args: argparse.Namespace) -> int:
     """Disclose only the revision from a current, exact, live comparison grant."""
-    args.member = "v4.15.9"
+    args.member = _minor_module().BRIDGE_BUDGET_VERSION
     args.approval_class = _minor_module().AUTHORITY_BRIDGE_ACTION
     args.request = json.dumps({"receipt_id": args.receipt, "operation": "run-t027-comparison"})
     result = authorization_probe(args)
