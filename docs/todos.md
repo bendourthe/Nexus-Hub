@@ -233,6 +233,12 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 - [x] Implement v4.15.22 Phases 1 through 5 locally, including the approval summary, choice box and one-word binding.
 - [x] Verify v4.15.22 integration, publish in release order and download both release assets. The archive and checksum were downloaded and verified, and the manual upgrade run passed all 12 jobs. The release verification and the open guide-stability finding are in the [Phase 5 evidence](releases/v4/v4.15/development/v4.15.22-last-phase-evidence.md). The signed-in checks are tracked in MT-14.
 
+**Usage and settings patch, 2026-12-06:** The owner approved [v4.15.23](../CHANGELOG.md#41523---2026-12-06) as a separate patch before the v4.15.13 close. It ships the stale usage hold retirement, the Codex held-reset display, the shared settings attention report, the T027 live spending controls and a guide test wait fix.
+
+- [x] Merge the five v4.15.23 pull requests (#838 to #842) with every required check green.
+- [ ] Publish v4.15.23 and download both release assets.
+- [ ] Confirm the Codex reset row and the settings attention banner in a signed-in editor after installing v4.15.23 (MT-15).
+
 **Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 22/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.
 
 - [x] Implement v4.15.20 Phases 1 to 4 local work (T001 to T025).
