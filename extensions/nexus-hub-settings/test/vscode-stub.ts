@@ -113,6 +113,7 @@ export const stub = {
   folders: undefined as { uri: Uri }[] | undefined,
   warnings: [] as { message: string; options: unknown; buttons: string[] }[],
   infos: [] as string[],
+  errors: [] as { message: string; buttons: string[] }[],
   infoAnswer: (_buttons: string[]): string | undefined => undefined,
   channels: [] as { name: string; lines: string[]; shown: number }[],
   warningAnswer: (buttons: string[]): string | undefined => buttons[0],
@@ -143,6 +144,7 @@ export const stub = {
     this.folders = undefined;
     this.warnings = [];
     this.infos = [];
+    this.errors = [];
     this.infoAnswer = () => undefined;
     this.channels = [];
     this.warningAnswer = (buttons) => buttons[0];
@@ -228,6 +230,10 @@ export const window = {
     const channel = { name, lines: [] as string[], shown: 0, appendLine(line: string) { channel.lines.push(line); }, show() { channel.shown += 1; }, dispose() {} };
     stub.channels.push(channel);
     return channel;
+  },
+  async showErrorMessage(message: string, ...buttons: string[]): Promise<string | undefined> {
+    stub.errors.push({ message, buttons });
+    return undefined;
   },
   async showWarningMessage(message: string, options: unknown, ...buttons: string[]): Promise<string | undefined> {
     stub.warnings.push({ message, options, buttons });

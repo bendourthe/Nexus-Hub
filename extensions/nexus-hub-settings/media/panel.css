@@ -81,6 +81,9 @@ button.switch { display: flex; align-items: center; justify-content: center; fle
 .notice[data-level='error'] { border-color: var(--vscode-editorError-foreground); }
 .notice[data-level='warn'] { border-color: var(--vscode-editorWarning-foreground); }
 .notice details, .error-card details { margin-top: 8px; }
+.notice.attention h2 { margin: 0 0 6px; font-size: 12px; }
+.attention-issues, .attention-steps { margin: 0 0 8px; padding-left: 18px; }
+.attention-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; }
 summary { cursor: pointer; }
 .error-card { padding: 14px; border: 1px solid var(--hairline); border-radius: 6px; }
 .error-card p { margin-top: 8px; overflow-wrap: anywhere; }

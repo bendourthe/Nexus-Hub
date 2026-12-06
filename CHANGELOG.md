@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Codex usage monitor no longer reports "No reset available" while ChatGPT shows a reset you hold. It now shows the held count, notes when ChatGPT marks none as usable right now, and says availability is unknown when the response does not report it. The Open reset page button stays enabled in every state; the monitor still never uses a reset.
 
+- The Nexus Hub status bar warning, its hover, the settings panel and a new notification now read one attention report, so the icon never appears without a written reason. The hover lists every issue, and the panel shows them at the top instead of inside Details. When re-applying the saved effort level is the known repair, Resolve runs it, reads every setting again, and clears the warning only when no issue remains; a failed repair keeps the warning and names the failed action. Other issues show numbered repair steps.
+
 ## [4.15.22] - 2026-12-05
 
 ### Added

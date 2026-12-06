@@ -28,6 +28,7 @@ import {
   isAllowedSource,
   summarizePreferences,
   effortApplicationIssues,
+  attentionReport,
   approvalsConfirmText,
   approvalsConfirmView,
   editorStateFor,
@@ -285,6 +286,8 @@ export class SettingsController {
         case "restartExtension":
           if (this.deps.isTrusted()) { await this.deps.restartExtension?.(message.provider); }
           return this.model;
+        case "resolve":
+          return this.resolve();
         case "upgrade":
           if (this.deps.isTrusted()) { await this.deps.upgrade?.(); }
           return this.model;
@@ -377,6 +380,40 @@ export class SettingsController {
 
   private confirmed(request: ConfirmRequest): Promise<boolean> {
     return request.panel && this.deps.panelConfirm?.() ? this.askInPanel(request.panel) : this.deps.ui.confirm(request);
+  }
+
+  /**
+   * Run the known repair for the shared attention report: re-apply the saved effort
+   * level, read every setting again, and clear the warning only when no issue remains.
+   * A failed repair keeps the warning and names the action that failed.
+   */
+  private async resolve(): Promise<ViewModel> {
+    const previous = this.model;
+    const before = attentionReport(previous);
+    if (!this.deps.isTrusted() || !before.repair) { return this.model; }
+    const effort = before.repair.effort;
+    let failed: string | null = null;
+    let partial: string | null = null;
+    try {
+      const saved = await this.doSet("effort", effort, null);
+      if (saved.error) { failed = saved.error.message || saved.error.title; }
+      else if (saved.notice?.level === "error") { failed = saved.notice.text; }
+      else if (saved.notice?.level === "warn") { partial = saved.notice.text; }
+    } catch (error) {
+      failed = error instanceof Error ? error.message : String(error);
+    }
+    if (failed) {
+      // Nothing was repaired: keep the last reading, so the same warning stays, and name the failed action.
+      this.model = { ...previous, notice: { level: "error", text: `Resolve could not re-apply the ${effort} effort level: ${failed.replace(/\.?\s*$/, ".")} The warning stays until this is fixed.` } };
+      return this.model;
+    }
+    const checked = await this.reload(null, true);
+    const after = attentionReport(checked);
+    const notice: Notice = after.issues.length === 0
+      ? { level: "info", text: `Resolved: the ${effort} effort level was re-applied and no issue remains.` }
+      : { level: "warn", text: `Resolve re-applied the ${effort} effort level, but ${after.issues.length === 1 ? "one issue still needs" : `${after.issues.length} issues still need`} attention.`, lines: [...after.issues, ...(partial ? [partial] : [])] };
+    this.model = { ...checked, notice };
+    return this.model;
   }
 
   private async doSet(control: string, value: string, tool: string | null): Promise<ViewModel> {

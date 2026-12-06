@@ -1,10 +1,23 @@
 import * as vscode from "vscode";
 import type { State } from "./types";
-import { effortApplicationIssues, summarizePreferences, type ControlView, type RowView, type ViewModel } from "./viewModel";
+import { attentionReport, summarizePreferences, type AttentionReport, type ControlView, type RowView, type ViewModel } from "./viewModel";
 
 export const NEXUS_ICON = "$(nexus-hub-icon)";
 export const STATUS_PRIORITY = 106;
 export const SET_EFFORT_COMMAND = "nexusHubSettings.setEffort";
+export const RESOLVE_COMMAND = "nexusHubSettings.resolveAttention";
+
+/** The hover's attention block: every issue, then Resolve when the repair is known, then any manual steps. */
+export function attentionMarkdown(report: AttentionReport, interactive: boolean): string {
+  const lines = ["**Attention**", ...report.issues.map(issue => `- ${escapeMarkdown(issue)}`)];
+  if (report.repair) {
+    lines.push("", interactive ? `[Resolve](command:${RESOLVE_COMMAND}): re-apply the ${escapeMarkdown(report.repair.effort)} effort level and check again.` : `Resolve re-applies the ${escapeMarkdown(report.repair.effort)} effort level and checks again.`);
+  }
+  if (report.steps.length) {
+    lines.push("", ...report.steps.map((step, index) => `${index + 1}. ${escapeMarkdown(step)}`));
+  }
+  return lines.join("\n");
+}
 export const COMPACT_COMMAND = "nexusHubSettings.toggleCompactStatusBar";
 export const EFFORT_LABELS: Readonly<Record<string, string>> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra" };
 export function effortIndicator(value: string, light = false, interactive = false): string {
@@ -70,8 +83,8 @@ export function summarize(model: ViewModel | undefined, openCommand: string, com
     return { text: `${NEXUS_ICON} ${prefix}Unavailable $(error)`, accessibilityLabel: "Nexus Hub, unavailable", tooltip: `**Attention**\n\n${escapeMarkdown(model.error.title)}` };
   }
   const summary = summarizePreferences(model);
-  const issues = model.applicationIssues ?? effortApplicationIssues(model);
-  const attention = summary.needsAttention || issues.length > 0;
+  const report = attentionReport(model);
+  const attention = report.issues.length > 0;
   const effort = pendingEffort || summary.effort || "Default";
   const titled = EFFORT_LABELS[effort] || "Default";
   const protection = summary.guardsAvailable ? `Configured guardrails: ${summary.guardsEnabled} of ${summary.guardsAvailable} on` : "Configured guardrails: unavailable";
@@ -83,14 +96,13 @@ export function summarize(model: ViewModel | undefined, openCommand: string, com
     const on = value === "on" || value === "true" || (row?.state === "tool-default" && id !== "git_guardrails");
     return { label: label!, known, on };
   });
-  const issue = issues[0] ? escapeMarkdown(issues[0]) : null;
   const tooltip = [
     `**Effort** ${titled}${pendingEffort ? " (saving...)" : ""}`,
     effortIndicator(effort, light, !model.readOnly && !model.busy),
     "**Guardrails**",
     guardrailIndicator(guards, light),
     ...(model.approvals ? [`**Approvals** ${escapeMarkdown(model.approvals.text)}`] : []),
-    ...(issue ? [`**Attention** ${issue}`] : []),
+    ...(attention ? [attentionMarkdown(report, !model.readOnly && !model.busy)] : []),
   ].join("\n\n");
   const meter = effortMeter(effort);
   const shown = meter ? `${compact ? "" : "Effort: "}${meter} (${titled.toLowerCase()})` : `${prefix}${titled} (effort)`;
@@ -119,7 +131,7 @@ export class SettingsStatusBar implements vscode.Disposable {
     const summary = summarize(model, this.openCommand, vscode.workspace.getConfiguration("nexusHubSettings").get<boolean>("compactStatusBar", true), vscode.window.activeColorTheme?.kind === vscode.ColorThemeKind.Light, this.pendingEffort);
     const tooltip = new vscode.MarkdownString(summary.tooltip, true);
     tooltip.supportHtml = true;
-    tooltip.isTrusted = { enabledCommands: this.model && !this.model.readOnly && !this.model.busy ? [SET_EFFORT_COMMAND] : [] };
+    tooltip.isTrusted = { enabledCommands: this.model && !this.model.readOnly && !this.model.busy ? [SET_EFFORT_COMMAND, RESOLVE_COMMAND] : [] };
     this.item.text = summary.text;
     this.item.tooltip = tooltip;
     this.item.accessibilityInformation = { label: summary.accessibilityLabel, role: "button" };
