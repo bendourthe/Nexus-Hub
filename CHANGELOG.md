@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The v4.15.9 experiment's live spending controls are complete: a signed spend record refuses a restored ledger, reservations follow free token counts with a margin and one dollar held back, any failure after a reserved call records the cost and stops the run, and the runner refuses an installed verifier that differs from the reviewed revision. No paid request was made.
+
 ### Fixed
 
 - The usage guard retires an unanswered usage question once a fresh reading shows every questioned window back below the clear line, for example after a provider usage reset. It records no answer and grants no credits, keeps the question and the reading in the decisions history, and tells the agent once that included allowance is available. `nexus-hub usage status` applies the same rule and lists retired questions. Stale, missing, partial or still-high readings keep the question.
