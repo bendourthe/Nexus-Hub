@@ -42,12 +42,13 @@ def run_arm(arm: str, directory: Path, ledger: Path, send) -> dict:
     agents.mkdir(parents=True)
     creation = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     repo = Path(__file__).resolve().parents[2]
-    for name in sorted(REVIEWERS):
-        contents = subprocess.check_output(["git", "show", f"{revision}:catalog/agents/{name}.md"],
-                                           cwd=repo, creationflags=creation)
-        (agents / (name + ".md")).write_bytes(contents)
     env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "PATH", "PATHEXT", "COMSPEC",
            "TEMP", "TMP", "LANG") if k in os.environ}
+    for name in sorted(REVIEWERS):
+        contents = subprocess.check_output(["git", "--no-replace-objects", "cat-file", "blob",
+                                            f"{revision}:catalog/agents/{name}.md"],
+                                           cwd=repo, creationflags=creation, env=env)
+        (agents / (name + ".md")).write_bytes(contents)
     token = secrets.token_hex(32)
     with server(ledger, arm, token, send) as srv:
         env.update(HOME=str(profile), USERPROFILE=str(profile), APPDATA=str(profile),
@@ -63,7 +64,7 @@ def run_arm(arm: str, directory: Path, ledger: Path, send) -> dict:
                     "--tools", "Agent,Read", "--allowedTools", "Agent", "--strict-mcp-config",
                     "--setting-sources", "user", "--output-format", "json", PROMPT],
                     cwd=work, env=env, capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", timeout=600, creationflags=creation)
+                    errors="replace", timeout=2700, creationflags=creation)
         finally:
             srv.shutdown()
             worker.join()

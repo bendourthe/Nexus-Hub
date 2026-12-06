@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .t027_budget import Refused, admit_spawns, reserve, settle
+from .t027_budget import Refused, admit_spawns, reserve, settle, stop
 
 MODEL = "claude-opus-4-6"
 CONTEXT = 1_048_576
@@ -18,6 +18,13 @@ OUTPUT_LIMIT = 16_384
 # Billionths of USD per token. Treat even a cache hit as a five-minute write.
 INPUT_RATE = 6_250
 OUTPUT_RATE = 25_000
+# The provider counts each request before it is reserved. The count is documented as an
+# estimate, so the reservation adds 10 percent plus 1,024 tokens and never exceeds the
+# full-context worst case. A cost above it is still recorded and stops the experiment.
+# https://platform.claude.com/docs/en/build-with-claude/token-counting
+COUNT_FIELDS = {"model", "messages", "system", "tools", "tool_choice", "thinking", "output_config",
+                "cache_control"}
+COUNT_PAD = 1_024
 CLIENT_TOOLS = {"Agent"}
 FIELDS = {"model", "max_tokens", "messages", "system", "tools", "tool_choice",
           "temperature", "thinking", "output_config", "metadata", "stream",
@@ -82,12 +89,66 @@ def tokens(usage: dict, name: str) -> int:
     return value
 
 
+def reservation(counted: int | None, max_tokens: int) -> int:
+    """Reserve a counted request with a margin; an uncounted request reserves the worst case."""
+    if counted is None:
+        tokens = CONTEXT
+    elif type(counted) is not int or not 0 <= counted <= CONTEXT:
+        raise Refused("Invalid token count")
+    else:
+        tokens = min(CONTEXT, -(-counted * 11 // 10) + COUNT_PAD)
+    return tokens * INPUT_RATE + max_tokens * OUTPUT_RATE
+
+
 def dispatch(path: Path, arm: str, request: dict, send) -> dict:
     """send performs exactly one standard Messages request and never retries."""
     outbound = prepare(request)
-    maximum = CONTEXT * INPUT_RATE + outbound["max_tokens"] * OUTPUT_RATE
+    counted = send.count_input(path, outbound) if hasattr(send, "count_input") else None
+    maximum = reservation(counted, outbound["max_tokens"])
     call = reserve(path, arm, maximum)
-    result = send(outbound)
+    result = None
+    try:
+        if hasattr(send, "send_reserved"):
+            result = send.send_reserved(path, arm, call, outbound, maximum)
+        else:
+            result = send(outbound)
+        reviewers, cost = _verified(result, outbound)
+        settle(path, call, cost)
+        admit_spawns(path, arm, reviewers)
+    except Exception:
+        # Once a call is reserved, a counted reservation is no longer a safe bound for an
+        # unknown outcome: record what can be read and stop the whole experiment.
+        _stop_after_failure(path, call, maximum, result)
+        raise
+    if hasattr(send, "release"):
+        send.release()
+    return result
+
+
+def _usage_cost(result) -> int | None:
+    """The cost a reply's usage states, or None when it cannot be read as plain token counts."""
+    usage = result.get("usage") if isinstance(result, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    counts = [usage.get(key, 0) for key in ("input_tokens", "cache_creation_input_tokens",
+                                             "cache_read_input_tokens", "output_tokens")]
+    if any(type(value) is not int or value < 0 for value in counts):
+        return None
+    return sum(counts[:3]) * INPUT_RATE + counts[3] * OUTPUT_RATE
+
+
+def _stop_after_failure(path: Path, call: int, reserved: int, result) -> None:
+    try:
+        cost = _usage_cost(result)
+        if cost is not None and cost > reserved:
+            settle(path, call, cost)
+    except Exception:
+        pass  # An overrun settle refuses by design; a storage fault must not skip the stop below.
+    finally:
+        stop(path, call)
+
+
+def _verified(result: dict, outbound: dict) -> tuple[list[str], int]:
     if result.get("model") != MODEL or result.get("type") != "message":
         raise Refused("Unverified provider response")
     usage = result["usage"]
@@ -116,6 +177,4 @@ def dispatch(path: Path, arm: str, request: dict, send) -> dict:
                     or any(not isinstance(v, str) or not v.strip() for v in args.values())):
                 raise Refused("Unsupported reviewer invocation")
             reviewers.append(args["subagent_type"])
-    settle(path, call, inputs * INPUT_RATE + outputs * OUTPUT_RATE)
-    admit_spawns(path, arm, reviewers)
-    return result
+    return reviewers, inputs * INPUT_RATE + outputs * OUTPUT_RATE

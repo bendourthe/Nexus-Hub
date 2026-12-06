@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The v4.15.9 experiment's live spending controls are complete: a signed spend record refuses a restored ledger, reservations follow free token counts with a margin and one dollar held back, any failure after a reserved call records the cost and stops the run, and the runner refuses an installed verifier that differs from the reviewed revision. No paid request was made.
+
 ## [4.15.22] - 2026-12-05
 
 ### Added

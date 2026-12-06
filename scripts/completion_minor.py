@@ -2503,12 +2503,15 @@ ADDABLE_CLASSES = ("archive-member",)
 # This reviewed disposition names one unperformed trial, not a general task waiver.
 AUTHORITY_BRIDGE_PROTOCOL = 1
 AUTHORITY_BRIDGE_ACTION = "supplement-v415-authority"
-AUTHORITY_BRIDGE_KINDS = {".6-release-notes", ".6-repo-description", ".9-t027-budget", "maintenance-bootstrap-publication"}
+T027_LIVE_KIND = ".9-t027-live-comparison"
+_T027_LIVE_KEYS = {"usd_total", "spawn_total", "reviewed_head", "ledger_commitment"}
+AUTHORITY_BRIDGE_KINDS = {T027_LIVE_KIND, ".6-release-notes", ".6-repo-description", ".9-t027-budget", "maintenance-bootstrap-publication"}
 AUTHORITY_BRIDGE_FIELDS = ("v415_authority_format", "v415_authority_receipts", "v415_publication_operations")
 AUTHORITY_BRIDGE_BRANCH = "fix/v415-integration-20261126"
 AUTHORITY_BRIDGE_HOST_OPERATIONS = frozenset({"push", "pr-create", "repo-description", "green-merge"})
 AUTHORITY_BRIDGE_OPERATIONS = {
     ".6-release-notes": ("prepare-release-notes", "release-notes"), ".6-repo-description": ("repo-description",),
+    T027_LIVE_KIND: ("run-t027-comparison",),
     ".9-t027-budget": ("t027-budget",), "maintenance-bootstrap-publication": ("push", "pr-create", "green-merge"),
 }
 _BRIDGE_PAGE_FIELDS = {"action", "scope", "kind", "payload", "payload_sha256", "record_nonce", "record_sha256",
@@ -2517,7 +2520,7 @@ _BRIDGE_PAGE_FIELDS = {"action", "scope", "kind", "payload", "payload_sha256", "
 
 
 def authority_bridge_payload(raw: str) -> dict:
-    """Exactly four bounded declarations, with no arbitrary approval class or override."""
+    """Fixed bounded declarations, with no arbitrary approval class or override."""
     if not isinstance(raw, str) or len(raw.encode("utf-8")) > 32768:
         raise MinorMalformed("bridge-payload-too-large")
     value = _execution_json(raw)
@@ -2527,7 +2530,7 @@ def authority_bridge_payload(raw: str) -> dict:
         raise MinorMalformed("bridge-outside-fixed-kinds")
     kind, payload = value["kind"], value["payload"]
     fields = {".6-release-notes": {"notes"}, ".6-repo-description": {"expected", "value"},
-              ".9-t027-budget": {"usd_total", "spawn_total"},
+              T027_LIVE_KIND: _T027_LIVE_KEYS, ".9-t027-budget": {"usd_total", "spawn_total"},
               "maintenance-bootstrap-publication": {"head", "write_paths", "pr_title", "pr_body"}}[kind]
     if set(payload) != fields:
         raise MinorMalformed("bridge-payload-fields")
@@ -2539,9 +2542,13 @@ def authority_bridge_payload(raw: str) -> dict:
                 or len(text.encode("utf-8")) > (16384 if key in {"notes", "pr_body"} else 1024)
                 or any(ord(char) < 32 and not (key in {"notes", "pr_body"} and char in "\n\t") or ord(char) == 127 for char in text)):
             raise MinorMalformed("bridge-invalid-text")
-    if kind == ".9-t027-budget" and (type(payload["usd_total"]) not in (int, float)
+    if kind in (".9-t027-budget", T027_LIVE_KIND) and (type(payload["usd_total"]) not in (int, float)
             or payload["usd_total"] != 10 or type(payload["spawn_total"]) is not int or payload["spawn_total"] != 6):
         raise MinorMalformed("bridge-budget-is-only-ten-usd-six-total-spawns")
+    if kind == T027_LIVE_KIND and (not isinstance(payload["reviewed_head"], str) or not re.fullmatch(r"[0-9a-f]{40}", payload["reviewed_head"])):
+        raise MinorMalformed("bridge-t027-reviewed-head-required")
+    if kind == T027_LIVE_KIND and not re.fullmatch(r"[0-9a-f]{64}", str(payload["ledger_commitment"])):
+        raise MinorMalformed("bridge-t027-ledger-enrollment-required")
     if kind == "maintenance-bootstrap-publication":
         paths = payload["write_paths"]
         if (not isinstance(payload["head"], str) or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", payload["head"]) is None
@@ -2587,7 +2594,7 @@ def _bridge_input(filename: str) -> dict:
 
 
 def _bridge_member(ck: ModuleType, record: dict, kind: str) -> dict:
-    version = BRIDGE_BUDGET_VERSION if kind == ".9-t027-budget" else BRIDGE_NOTES_VERSION
+    version = BRIDGE_BUDGET_VERSION if kind in (".9-t027-budget", T027_LIVE_KIND) else BRIDGE_NOTES_VERSION
     member = next((item for item in effective_members(ck, record) if item.get("version") == version), None)
     rules = declared_for_member(member) if member else None
     if (record.get("scope") != "minor" or record.get("minor") != "v4.15"
@@ -2669,13 +2676,21 @@ def authority_bridge_page(ck: ModuleType, ctx: RepoContext, record: dict, value:
         if not isinstance(observed, dict) or (observed.get("description") or "") != payload["expected"]:
             raise MinorMalformed("bridge-description-precondition-unverified")
         bound.update(field="description", value_sha256=hashlib.sha256(payload["value"].encode("utf-8")).hexdigest())
-    elif kind == ".9-t027-budget":
+    elif kind in (".9-t027-budget", T027_LIVE_KIND):
         plan = _t027_blob(ctx, "HEAD", member["plan_path"])
         task = ck._conditional_blocks(plan).get("T027", "")
         if ck.plan_hash_text(plan) != member["plan_sha256"] or not task:
             raise MinorMalformed("bridge-t027-original-method-unverified")
-        bound.update(task="T027", task_sha256=_t027_hash(task), execution_authorized=False,
-                     claude_sessions="prohibited", billing_enforcement="unavailable", codex_substitute=False)
+        bound.update(task="T027", task_sha256=_t027_hash(task))
+        if kind == T027_LIVE_KIND:
+            integration = _bridge_api(ck, ctx, record, "/git/ref/heads/develop")
+            obj = integration.get("object") if isinstance(integration, dict) else None
+            if (not isinstance(obj, dict) or integration.get("ref") != "refs/heads/develop"
+                    or obj.get("type") != "commit" or obj.get("sha") != payload["reviewed_head"]):
+                raise MinorMalformed("bridge-t027-review-not-integrated")
+        else:
+            bound.update(execution_authorized=False, claude_sessions="prohibited",
+                         billing_enforcement="unavailable", codex_substitute=False)
     else:
         head = payload["head"]
         actor, actor_identity = _bridge_publication_actor(ck, ctx, head)
@@ -2755,11 +2770,12 @@ def authority_bridge_history(ck: ModuleType, ctx: RepoContext, record: dict) -> 
         if identity in seen:
             raise MinorMalformed("bridge-duplicate-fixed-grant")
         keys = {".6-release-notes": {"notes"}, ".6-repo-description": {"expected", "value"},
-                ".9-t027-budget": {"usd_total", "spawn_total"},
+                T027_LIVE_KIND: _T027_LIVE_KEYS, ".9-t027-budget": {"usd_total", "spawn_total"},
                 "maintenance-bootstrap-publication": {"head", "write_paths", "pr_title", "pr_body"}}[kind]
         authority_bridge_payload(approval_binding.canonical({"kind": kind, "payload": {key: payload[key] for key in keys}}).decode("utf-8"))
         expected_fields = {".6-release-notes": keys | {"version", "notes_sha256"},
                            ".6-repo-description": keys | {"field", "value_sha256"},
+                           T027_LIVE_KIND: keys | {"task", "task_sha256"},
                            ".9-t027-budget": keys | {"task", "task_sha256", "execution_authorized", "claude_sessions", "billing_enforcement", "codex_substitute"},
                            "maintenance-bootstrap-publication": keys | {"source_branch", "target_branch", "remote", "base", "tree", "actor", "contribution", "operations", "dispatch_allowance"}}[kind]
         if set(payload) != expected_fields:
@@ -2768,6 +2784,8 @@ def authority_bridge_history(ck: ModuleType, ctx: RepoContext, record: dict) -> 
             raise MinorMalformed("bridge-notes-history-invalid")
         if kind == ".6-repo-description" and (payload["field"] != "description" or payload["value_sha256"] != hashlib.sha256(payload["value"].encode("utf-8")).hexdigest()):
             raise MinorMalformed("bridge-description-history-invalid")
+        if kind == T027_LIVE_KIND and (payload["task"] != "T027" or not re.fullmatch(r"[0-9a-f]{64}", str(payload["task_sha256"]))):
+            raise MinorMalformed("bridge-live-budget-history-invalid")
         if kind == ".9-t027-budget" and (payload["task"] != "T027" or payload["execution_authorized"] is not False
                 or payload["claude_sessions"] != "prohibited" or payload["billing_enforcement"] != "unavailable"
                 or payload["codex_substitute"] is not False or not re.fullmatch(r"[0-9a-f]{64}", str(payload["task_sha256"]))):
@@ -2817,7 +2835,7 @@ def authority_bridge_operation_history(ck: ModuleType, ctx: RepoContext, record:
         operation = row["operation"]
         if (entry is None or not isinstance(operation, str)
                 or operation not in {".6-release-notes": {"prepare-release-notes", "release-notes"}, ".6-repo-description": {"repo-description"},
-                    ".9-t027-budget": set(), "maintenance-bootstrap-publication": {"push", "pr-create", "green-merge"}}[entry["page"]["kind"]]
+                    T027_LIVE_KIND: set(), ".9-t027-budget": set(), "maintenance-bootstrap-publication": {"push", "pr-create", "green-merge"}}[entry["page"]["kind"]]
                 or type(row["sequence"]) is not int or row["sequence"] != sequence
                 or row["previous_history_sha256"] != _amendment_digest(prefix)
                 or row["operation_id"] != _bridge_operation_id(entry, operation)

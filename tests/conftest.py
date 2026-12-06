@@ -265,6 +265,14 @@ def pytest_sessionfinish(session, exitstatus):
 
 
 @pytest.fixture(autouse=True)
+def no_pilot_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real pilot key in the developer's shell never reaches a test process."""
+    for key in tuple(os.environ):
+        if key.startswith("NEXUS_PILOT_"):
+            monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def isolated_git_configuration(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> None:

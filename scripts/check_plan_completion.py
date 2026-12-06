@@ -4553,6 +4553,27 @@ def authorization_probe(args: argparse.Namespace) -> tuple[dict, Path, dict] | i
 
 
 @minor_operation
+def cmd_verify_t027_live(args: argparse.Namespace) -> int:
+    """Disclose only the revision from a current, exact, live comparison grant."""
+    args.member = "v4.15.9"
+    args.approval_class = _minor_module().AUTHORITY_BRIDGE_ACTION
+    args.request = json.dumps({"receipt_id": args.receipt, "operation": "run-t027-comparison"})
+    result = authorization_probe(args)
+    if isinstance(result, int):
+        return result
+    record, _, event = result
+    owner = _minor_module()
+    if (event.get("kind") != owner.T027_LIVE_KIND or event.get("execution_authorized") is not True
+            or event.get("receipt_id") != args.receipt or event.get("capture_verified") is not True):
+        return _blocked("t027-live-grant-required")
+    entry = next(item for item in owner.authority_bridge_history(sys.modules[__name__], record.context, record)
+                 if owner._amendment_digest(item) == args.receipt)
+    print(json.dumps({"receipt": args.receipt, "reviewed_head": entry["page"]["payload"]["reviewed_head"],
+                      "ledger_commitment": entry["page"]["payload"]["ledger_commitment"]}))
+    return 0
+
+
+@minor_operation
 def cmd_record_authorize(args: argparse.Namespace) -> int:
     probed = authorization_probe(args)
     if isinstance(probed, int):
@@ -4884,6 +4905,11 @@ def build_parser() -> argparse.ArgumentParser:
     bridge.add_argument("--authority", required=True)
     bridge.add_argument("--text")
     bridge.set_defaults(func=lambda args: _minor_module().cmd_supplement_v415_authority(sys.modules[__name__], args))
+    live_grant = record.add_parser("verify-t027-live", help="read the revision bound to an authentic live comparison grant")
+    live_grant.add_argument("--repo", required=True)
+    live_grant.add_argument("--session", required=True)
+    live_grant.add_argument("--receipt", required=True)
+    live_grant.set_defaults(func=cmd_verify_t027_live, minor="v4.15")
     execute_bridge = record.add_parser("execute-v415-authority", help="perform or read-only reconcile one fixed captured effect through its durable native operation")
     execute_bridge.add_argument("--minor", required=True, choices=("v4.15",))
     execute_bridge.add_argument("--repo", default=".")
