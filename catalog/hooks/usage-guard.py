@@ -934,6 +934,67 @@ def archive_answer(path: Path, data: dict[str, Any]) -> bool:
     return True
 
 
+RETIRE_REASON = "fresh-reading-below-clear-line"
+
+
+def reset_retirement(data: dict[str, Any], crossing: list[dict[str, Any]],
+                     cleared: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The fresh readings that make an unanswered tracked question obsolete, or None.
+
+    Every window the question asked about must appear in this usable reading
+    below the clear line, and no window may be crossing. A stale, missing,
+    partial or in-band reading keeps the question. An answer already submitted
+    but not yet consumed outranks retirement. Retiring records no answer, so it
+    never grants pay-per-use credits.
+    """
+    if data.get("decision") != "pending" or data.get("origin") == "host-warning" or crossing:
+        return None
+    windows = data.get("windows")
+    if not isinstance(windows, dict) or not windows or _deferred_answer(data) is not None:
+        return None
+    observed = {window["name"]: window for window in cleared}
+    if any(name not in observed for name in windows):
+        return None
+    return [dict(observed[name]) for name in sorted(windows)]
+
+
+def retire_pending(path: Path, data: dict[str, Any], facts: list[dict[str, Any]], now: float) -> bool:
+    """Caller holds ActivityLock. Archive the obsolete question, then remove the ledger.
+
+    The history record is written before the ledger is removed, so a failed
+    write leaves the question in place rather than losing it.
+    """
+    fields = ("schema", "id", "project", "platform", "origin", "created_at", "recorded_at",
+              "decision", "windows", "confirmed_usage", "credit", "delivery")
+    record = {name: data[name] for name in fields if name in data}
+    record.update(retired_at=_iso_now(now), retired_reason=RETIRE_REASON, retired_reading=facts)
+    history = path.parent / "history" / (data["id"] + ".retired.json")
+    try:
+        history.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with history.open("xb") as handle:
+                handle.write((json.dumps(record, sort_keys=True) + "\n").encode("utf-8"))
+                handle.flush()
+                os.fsync(handle.fileno())
+        except FileExistsError:
+            if load_state(history).get("id") != data["id"]:
+                return False
+        if load_state(path).get("id") == data["id"]:
+            path.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def _retired_notice(data: dict[str, Any], facts: list[dict[str, Any]]) -> str:
+    readings = ", ".join(
+        f"{w['name']} {_format_percent(w['percent'])}%"
+        + (f" (resets {_nexus_esc(w['resets_at'])})" if w.get("resets_at") else "") for w in facts)
+    return (f"Usage reset confirmed for {_nexus_esc(data['platform'])}: {readings}. "
+            f"The earlier usage question {data['id']} no longer applies and was retired. "
+            "No credit decision was recorded. Continue on the included allowance.")
+
+
 def _archive_failure_notice(path: Path, data: dict[str, Any]) -> str | None:
     """A stop notice, never a new question or native lifecycle verdict."""
     if data.get("archive_failure_notified") is True:
@@ -1330,6 +1391,11 @@ def _evaluate_shared(payload: dict[str, Any], started: float,
         data = pending_decision(platform, payload)
         if data is not None:
             _migrate_identity(platform, project, data)
+        facts = reset_retirement(data, crossing, cleared) if data is not None else None
+        if facts is not None:
+            if not retire_pending(path, data, facts, now) or kind == "stop":
+                return None
+            return render(platform, kind, event, _retired_notice(data, facts))
         if data is not None and data.get("decision") != "pending":
             marked = set(data.get("cleared_windows") or [])
             observed = {w["name"] for w in cleared if w["name"] in data["windows"]}
@@ -1472,18 +1538,37 @@ def usage_cli(argv: list[str]) -> int:
         parser.error("decide requires an explicit --answer wait|handoff|credits")
     project = resolve_project(args.project)
     probe = _load_probe()
+
+    def stored() -> list[dict[str, Any]]:
+        platforms = [canonical_platform(args.platform)] if args.platform else sorted({
+            canonical_platform(str(load_state(path).get("platform", "")))
+            for path in (state_dir() / "decisions").glob("*.json")})
+        return [data for platform in platforms
+                if re.fullmatch(r"[a-z][a-z0-9-]{0,47}", platform)
+                if (data := pending_decision(platform, {}, (args.project,), decision_id=args.decision_id)) is not None]
+
+    # Fresh readings are taken before the shared lock, as the hook does.
+    fresh = {} if args.action != "status" else {
+        data["platform"]: classify_windows(run_probe(data["platform"], time.monotonic() + HOOK_BUDGET_SECONDS),
+                                           threshold(), time.time())
+        for data in stored() if data["decision"] == "pending" and data.get("origin") != "host-warning"}
     try:
         with probe.ActivityLock() as activity:
             if not activity.held:
                 raise ValueError("usage activity busy or runtime adoption active; no decision writes")
-            platforms = [canonical_platform(args.platform)] if args.platform else sorted({
-                canonical_platform(str(load_state(path).get("platform", "")))
-                for path in (state_dir() / "decisions").glob("*.json")})
-            records = [data for platform in platforms
-                       if re.fullmatch(r"[a-z][a-z0-9-]{0,47}", platform)
-                       if (data := pending_decision(platform, {}, (args.project,), decision_id=args.decision_id)) is not None]
+            records = stored()
             if args.action == "status":
-                print(json.dumps({"project": str(project), "decisions": records}))
+                retired = []
+                for data in list(records):
+                    classified = fresh.get(data["platform"])
+                    facts = reset_retirement(data, *classified) if classified else None
+                    if facts is None:
+                        continue
+                    _migrate_identity(data["platform"], project, data)
+                    if retire_pending(decision_path(data["platform"], project), data, facts, time.time()):
+                        records.remove(data)
+                        retired.append({"platform": data["platform"], "id": data["id"], "reading": facts})
+                print(json.dumps({"project": str(project), "decisions": records, "retired": retired}))
                 return 0
             matches = [data for data in records if data["decision"] == "pending"
                        and (not args.decision_id or args.decision_id == data["id"])]

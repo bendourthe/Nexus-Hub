@@ -343,17 +343,19 @@ def test_answered_unknown_reset_clear_requires_new_question_and_preserves_histor
         guard.decision_transition("codex", project, old["id"], "answer", answer="credits")
 
 
-def test_unanswered_unknown_reset_clear_reuses_same_question(case):
+def test_unanswered_unknown_reset_clear_retires_then_asks_again(case):
     guard, _, payload, reading, _ = case
     reading["windows"][0]["resets_at"] = None
     old = offer(case)
     claim = guard.decision_transition("codex", case[1], old["id"], "claim", tool="private-fixture")
     assert claim["claimed"]
     reading["windows"][0]["percent"] = 0
-    assert guard.evaluate(payload, time.monotonic()) is None
+    retired = guard.evaluate(payload, time.monotonic())
+    assert retired is not None and old["id"] in json.dumps(retired)
+    assert guard.pending_decision("codex", payload) is None
     reading["windows"][0]["percent"] = 100
-    assert guard.evaluate(payload, time.monotonic()) is None
-    assert guard.pending_decision("codex", payload)["id"] == old["id"]
+    assert guard.evaluate(payload, time.monotonic()) is not None
+    assert guard.pending_decision("codex", payload)["id"] != old["id"]
 
 
 def test_answer_history_is_idempotent_and_never_overwrites_collision(case):
