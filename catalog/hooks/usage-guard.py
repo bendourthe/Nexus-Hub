@@ -809,6 +809,15 @@ def _warning_reference_valid(value: object) -> bool:
             and all(ord(char) >= 32 and ord(char) != 127 for char in value))
 
 
+def _ledger_paths(platform: str, root: Path) -> list[Path]:
+    """Every ledger location a decision for this platform and project may occupy, canonical first."""
+    platform = canonical_platform(platform)
+    raw_project, project = root.resolve(), resolve_project(root)
+    providers = [platform, *(alias for alias, target in PLATFORM_ALIASES.items() if target == platform)]
+    return list(dict.fromkeys(_identity_path(provider, place)
+                              for place in (project, raw_project) for provider in providers))
+
+
 def pending_decision(platform: str, payload: dict[str, Any],
                      extra_roots: tuple[Path, ...] = (), *, decision_id: str = "") -> dict[str, Any] | None:
     """Read the shared decision without changing state or probing usage."""
@@ -816,9 +825,8 @@ def pending_decision(platform: str, payload: dict[str, Any],
     roots = list(extra_roots) if extra_roots else _handoff_roots(platform, payload)
     if not roots:
         return None
-    raw_project, project = roots[0].resolve(), resolve_project(roots[0])
-    providers = [platform, *(alias for alias, target in PLATFORM_ALIASES.items() if target == platform)]
-    paths = dict.fromkeys(_identity_path(provider, root) for root in (project, raw_project) for provider in providers)
+    project = resolve_project(roots[0])
+    paths = _ledger_paths(platform, roots[0])
     data = next((entry for path in paths if (entry := load_state(path))
                  and (not decision_id or entry.get("id") == decision_id)), {})
     if (data.get("schema") != DECISION_SCHEMA or not isinstance(data.get("platform"), str)
@@ -937,20 +945,32 @@ def archive_answer(path: Path, data: dict[str, Any]) -> bool:
 RETIRE_REASON = "fresh-reading-below-clear-line"
 
 
+def _answer_submitted(data: dict[str, Any]) -> bool:
+    """True when an answer receipt exists or cannot be checked; either way, keep the question."""
+    try:
+        return _deferred_answer(data) is not None
+    except OSError:
+        return True
+
+
 def reset_retirement(data: dict[str, Any], crossing: list[dict[str, Any]],
-                     cleared: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+                     cleared: list[dict[str, Any]], fetched_at: float | None) -> list[dict[str, Any]] | None:
     """The fresh readings that make an unanswered tracked question obsolete, or None.
 
     Every window the question asked about must appear in this usable reading
-    below the clear line, and no window may be crossing. A stale, missing,
-    partial or in-band reading keeps the question. An answer already submitted
-    but not yet consumed outranks retirement. Retiring records no answer, so it
-    never grants pay-per-use credits.
+    below the clear line, no window may be crossing, and the reading must have
+    been fetched after the question was created, so an older cached reading can
+    never retire a newer question. A stale, missing, partial or in-band reading
+    keeps the question. An answer already submitted but not yet consumed
+    outranks retirement. Retiring records no answer and never grants credits.
     """
     if data.get("decision") != "pending" or data.get("origin") == "host-warning" or crossing:
         return None
+    created = _parse_iso(data.get("created_at"))
+    if fetched_at is None or created is None or fetched_at < created:
+        return None
     windows = data.get("windows")
-    if not isinstance(windows, dict) or not windows or _deferred_answer(data) is not None:
+    if not isinstance(windows, dict) or not windows or _answer_submitted(data):
         return None
     observed = {window["name"]: window for window in cleared}
     if any(name not in observed for name in windows):
@@ -958,30 +978,56 @@ def reset_retirement(data: dict[str, Any], crossing: list[dict[str, Any]],
     return [dict(observed[name]) for name in sorted(windows)]
 
 
-def retire_pending(path: Path, data: dict[str, Any], facts: list[dict[str, Any]], now: float) -> bool:
-    """Caller holds ActivityLock. Archive the obsolete question, then remove the ledger.
+def _publish_once(target: Path, record: dict[str, Any]) -> bool:
+    """Write a complete file, then publish it exclusively; an existing file must hold the same id."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=".retired-", dir=target.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, sort_keys=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            if os.name == "nt":
+                os.rename(temporary, target)  # Windows rename refuses an existing destination.
+            else:
+                os.link(temporary, target)  # POSIX rename would overwrite; a link publishes exclusively.
+        except FileExistsError:
+            return load_state(target).get("id") == record["id"]
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return True
 
-    The history record is written before the ledger is removed, so a failed
-    write leaves the question in place rather than losing it.
+
+def retire_pending(path: Path, data: dict[str, Any], facts: list[dict[str, Any]], now: float,
+                   root: Path) -> bool:
+    """Caller holds ActivityLock. Archive the obsolete question, then remove every copy of it.
+
+    The history record is published before any ledger is removed, so a failed
+    write leaves the question in place. An answer submitted while retiring
+    restores the question so that answer is consumed on the next event.
     """
     fields = ("schema", "id", "project", "platform", "origin", "created_at", "recorded_at",
               "decision", "windows", "confirmed_usage", "credit", "delivery")
     record = {name: data[name] for name in fields if name in data}
     record.update(retired_at=_iso_now(now), retired_reason=RETIRE_REASON, retired_reading=facts)
-    history = path.parent / "history" / (data["id"] + ".retired.json")
+    candidates = dict.fromkeys([path, *_ledger_paths(data["platform"], root),
+                                *_ledger_paths(data["platform"], Path(data["project"]))])
+    holders = [place for place in candidates if load_state(place).get("id") == data["id"]]
+    if not holders:
+        return False
     try:
-        history.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with history.open("xb") as handle:
-                handle.write((json.dumps(record, sort_keys=True) + "\n").encode("utf-8"))
-                handle.flush()
-                os.fsync(handle.fileno())
-        except FileExistsError:
-            if load_state(history).get("id") != data["id"]:
-                return False
-        if load_state(path).get("id") == data["id"]:
-            path.unlink()
+        if not _publish_once(path.parent / "history" / (data["id"] + ".retired.json"), record):
+            return False
+        if _answer_submitted(data):
+            return False
+        for place in holders:
+            place.unlink(missing_ok=True)
     except OSError:
+        save_state(path, data)
+        return False
+    if _answer_submitted(data):
+        save_state(path, data)
         return False
     return True
 
@@ -1391,9 +1437,10 @@ def _evaluate_shared(payload: dict[str, Any], started: float,
         data = pending_decision(platform, payload)
         if data is not None:
             _migrate_identity(platform, project, data)
-        facts = reset_retirement(data, crossing, cleared) if data is not None else None
+        fetched_at = _parse_iso(result.get("fetched_at")) if result else None
+        facts = reset_retirement(data, crossing, cleared, fetched_at) if data is not None else None
         if facts is not None:
-            if not retire_pending(path, data, facts, now) or kind == "stop":
+            if not retire_pending(path, data, facts, now, project) or kind == "stop":
                 return None
             return render(platform, kind, event, _retired_notice(data, facts))
         if data is not None and data.get("decision") != "pending":
@@ -1547,10 +1594,15 @@ def usage_cli(argv: list[str]) -> int:
                 if re.fullmatch(r"[a-z][a-z0-9-]{0,47}", platform)
                 if (data := pending_decision(platform, {}, (args.project,), decision_id=args.decision_id)) is not None]
 
-    # Fresh readings are taken before the shared lock, as the hook does.
+    def reading_for(platform: str) -> tuple[Any, float | None]:
+        result = run_probe(platform, time.monotonic() + HOOK_BUDGET_SECONDS)
+        return (classify_windows(result, threshold(), time.time()),
+                _parse_iso(result.get("fetched_at")) if result else None)
+
+    # Fresh readings are taken before the shared lock, as the hook does, and are
+    # bound to the exact question they were taken for.
     fresh = {} if args.action != "status" else {
-        data["platform"]: classify_windows(run_probe(data["platform"], time.monotonic() + HOOK_BUDGET_SECONDS),
-                                           threshold(), time.time())
+        data["id"]: reading_for(canonical_platform(data["platform"]))
         for data in stored() if data["decision"] == "pending" and data.get("origin") != "host-warning"}
     try:
         with probe.ActivityLock() as activity:
@@ -1560,12 +1612,18 @@ def usage_cli(argv: list[str]) -> int:
             if args.action == "status":
                 retired = []
                 for data in list(records):
-                    classified = fresh.get(data["platform"])
-                    facts = reset_retirement(data, *classified) if classified else None
+                    classified, fetched_at = fresh.get(data["id"], (None, None))
+                    facts = reset_retirement(data, *classified, fetched_at) if classified else None
                     if facts is None:
                         continue
-                    _migrate_identity(data["platform"], project, data)
-                    if retire_pending(decision_path(data["platform"], project), data, facts, time.time()):
+                    platform = canonical_platform(data["platform"])
+                    try:
+                        _migrate_identity(platform, project, data)
+                        done = retire_pending(decision_path(platform, project), data, facts, time.time(),
+                                              args.project)
+                    except (OSError, ValueError):
+                        done = False  # Status still reports the question it could not retire.
+                    if done:
                         records.remove(data)
                         retired.append({"platform": data["platform"], "id": data["id"], "reading": facts})
                 print(json.dumps({"project": str(project), "decisions": records, "retired": retired}))

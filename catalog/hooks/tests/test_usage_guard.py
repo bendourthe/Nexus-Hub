@@ -1538,6 +1538,63 @@ def test_usage_status_keeps_the_hold_without_a_fresh_reading(guard, dirs, projec
     assert [d["id"] for d in report["decisions"]] == [data["id"]] and report["retired"] == []
 
 
+def test_a_reading_fetched_before_the_question_never_retires_it(guard, dirs, project):
+    body, data = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 1.0, fetched_at=_iso(time.time() - 600))
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body)["id"] == data["id"]
+
+
+def test_retiring_removes_a_legacy_alias_copy_too(guard, dirs, project):
+    body, _ = _ask_at_99(guard, dirs, project, platform="claude")
+    legacy = guard._identity_path("claude-code", project.resolve())
+    legacy.write_bytes(guard.decision_path("claude", project).read_bytes())
+    guard.readings["claude"] = reading("claude", 1.0, resets_at="2026-12-19T20:54:35Z")
+    assert run(guard, dirs, "claude", body)
+    assert not legacy.exists()
+    assert guard.pending_decision("claude", body) is None
+
+
+def test_an_answer_submitted_while_retiring_restores_the_question(guard, dirs, project, monkeypatch):
+    body, data = _ask_at_99(guard, dirs, project)
+    checks = iter([False, False, True])  # eligible, before removal, after removal
+    monkeypatch.setattr(guard, "_answer_submitted", lambda _data: next(checks))
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    assert run(guard, dirs, "codex", body) is None
+    assert guard.pending_decision("codex", body)["id"] == data["id"]
+
+
+def test_a_failed_history_write_leaves_no_partial_file_and_retries(guard, dirs, project, monkeypatch):
+    body, data = _ask_at_99(guard, dirs, project)
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    real_fsync = guard.os.fsync
+
+    def failing(_fd):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(guard.os, "fsync", failing)
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body)["id"] == data["id"]
+    history = _history(guard, "codex", project, data["id"]).parent
+    assert not any(history.glob("*.retired.json")) and not any(history.glob(".retired-*"))
+    monkeypatch.setattr(guard.os, "fsync", real_fsync)
+    run(guard, dirs, "codex", body)
+    assert guard.pending_decision("codex", body) is None
+
+
+def test_usage_status_still_reports_a_question_it_could_not_retire(guard, dirs, project, capsys, monkeypatch):
+    _, data = _ask_at_99(guard, dirs, project)
+
+    def broken(*_args, **_kwargs):
+        raise OSError("inbox not private")
+
+    monkeypatch.setattr(guard, "retire_pending", broken)
+    guard.readings["codex"] = reading("codex", 1.0, resets_at="2026-12-19T20:54:35Z")
+    assert guard.usage_cli(["status", "--project", str(project), "--platform", "codex"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [d["id"] for d in report["decisions"]] == [data["id"]] and report["retired"] == []
+
+
 def test_additional_crossing_windows_never_duplicate_pending_delivery(guard, dirs, project):
     guard.readings["claude"] = reading("claude", 99.5, name="five_hour")
     body = payload("claude", "tool", project)
