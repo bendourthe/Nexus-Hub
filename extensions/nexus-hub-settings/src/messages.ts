@@ -14,6 +14,7 @@ export type Incoming =
   | { type: "newCodex" }
   | { type: "applyAll" }
   | { type: "upgrade" }
+  | { type: "resolve" }
   | { type: "restartExtension"; provider: "claude" | "codex" }
   | { type: "setUsageAlert"; provider: AlertProvider | "all"; enabled: boolean }
   | { type: "setFastMode"; value: boolean }
@@ -32,6 +33,7 @@ const ALLOWED_KEYS: Record<string, readonly string[]> = {
   newCodex: ["type"],
   applyAll: ["type"],
   upgrade: ["type"],
+  resolve: ["type"],
   restartExtension: ["type", "provider"],
   setUsageAlert: ["type", "provider", "enabled"],
   setFastMode: ["type", "value"],
@@ -103,7 +105,7 @@ export function validateMessage(raw: unknown, model: ViewModel): Validated {
   if (raw.type === "newCodex") {
     return !model.readOnly && model.codexAvailable ? { ok: true, message: { type: "newCodex" } } : fail("Codex is unavailable or the panel is read-only");
   }
-  if (raw.type === "applyAll" || raw.type === "upgrade") { return model.readOnly ? fail("the panel is read-only") : { ok: true, message: { type: raw.type } }; }
+  if (raw.type === "applyAll" || raw.type === "upgrade" || raw.type === "resolve") { return model.readOnly ? fail("the panel is read-only") : { ok: true, message: { type: raw.type } }; }
   if (raw.type === "set" && raw.control === "approvals") {
     // The approval mode is not a catalog control: it is allowlisted from the show report's own `approvals` object.
     return model.approvals && raw.tool == null && typeof raw.value === "string" && (APPROVAL_VALUES as readonly string[]).includes(raw.value)

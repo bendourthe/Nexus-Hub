@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionOutcome, ActionSpec, BridgeError } from "../src/cliBridge";
 import { BridgeLike, ControllerDeps, SettingsController } from "../src/controller";
 import type { ActionDoc, ActionResult, ExplainData, ShowReport } from "../src/types";
-import { VSCODE_AUTO_APPROVE_WARNING, ViewModel } from "../src/viewModel";
+import { VSCODE_AUTO_APPROVE_WARNING, ViewModel, attentionReport } from "../src/viewModel";
 import { explains, layers, showReport, withEditorWriteAdmitted } from "./fixtures";
 import { stub } from "./vscode-stub";
 
@@ -747,4 +747,59 @@ it("does not write Fast mode on an unsupported editor through the action API", a
   await controller.handle({type:"setFastMode",value:true});
   expect(write).not.toHaveBeenCalled();
   expect(controller.current().editorCapabilities?.fastMode).toBe(false);
+});
+
+describe("Resolve for the shared attention report", () => {
+  function drift(): ShowReport["records"][number] {
+    const claude = bridge.report.records.find((r) => r.control === "effort" && r.tool === "claude")!;
+    bridge.report.records.push({ ...structuredClone(claude), tool: "internal", value: "high", state: "in-effect", writes: [] });
+    bridge.all.effort!.control.values = ["low", "medium", "high", "xhigh", "max", "ultra"];
+    Object.assign(claude, { matches_default: false, mapped_effort: "high", value: "low", state: "in-effect" });
+    return claude;
+  }
+
+  it("re-applies the saved effort, reads every setting again, and clears the warning only when nothing remains", async () => {
+    const claude = drift();
+    const controller = make();
+    await controller.refresh();
+    expect(attentionReport(controller.current()).repair).toEqual({ effort: "high" });
+    bridge.handler = (spec) => {
+      if (!spec.dryRun) { Object.assign(claude, { matches_default: true, value: "high" }); }
+      return outcome({ results: [result({ write: "claude.effort", status: spec.dryRun ? "would-write" : "written" })] });
+    };
+    const model = await controller.handle({ type: "resolve" });
+    expect(bridge.actions.some((spec) => !spec.dryRun && spec.action === "set" && spec.control === "effort" && spec.value === "high")).toBe(true);
+    expect(attentionReport(model).issues).toEqual([]);
+    expect(model.notice).toMatchObject({ level: "info", text: "Resolved: the high effort level was re-applied and no issue remains." });
+  });
+
+  it("keeps the warning and names the remaining issues when the setting still disagrees after the write", async () => {
+    drift();
+    const controller = make();
+    await controller.refresh();
+    bridge.handler = (spec) => outcome({ results: [result({ write: "claude.effort", status: spec.dryRun ? "would-write" : "refused", detail: "config.toml does not parse" })] }, spec.dryRun ? 0 : 1);
+    const model = await controller.handle({ type: "resolve" });
+    expect(attentionReport(model).issues.length).toBeGreaterThan(0);
+    expect(model.notice?.level).not.toBe("info");
+    expect(model.notice?.text).toMatch(/^Resolve (could not re-apply|re-applied) the high effort level/);
+  });
+
+  it("keeps the warning and names the failed action when the command line fails", async () => {
+    drift();
+    const controller = make();
+    await controller.refresh();
+    bridge.actionError = new BridgeError("spawn", "the command could not start", "nexus-hub settings set");
+    const model = await controller.handle({ type: "resolve" });
+    expect(model.notice).toMatchObject({ level: "error", text: expect.stringContaining("Resolve could not re-apply the high effort level") });
+    expect(attentionReport(model).issues.length).toBeGreaterThan(0);
+  });
+
+  it("does nothing in an untrusted workspace or when no repair is known", async () => {
+    drift();
+    trusted = false;
+    const controller = make();
+    await controller.refresh();
+    await controller.handle({ type: "resolve" });
+    expect(bridge.actions.filter((spec) => !spec.dryRun)).toHaveLength(0);
+  });
 });

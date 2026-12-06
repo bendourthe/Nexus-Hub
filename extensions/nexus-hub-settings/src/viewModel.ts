@@ -6,6 +6,7 @@ import type { SessionDefaults } from "./sessionDefaults";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorLayers } from "./editorWrites";
 import { ExplainData, ExplainWrite, ModeChoice, ShowRecord, ShowReport, State, Surface } from "./types";
+import { INSTALL_COMMAND } from "./cliBridge";
 
 /**
  * Pure mapping from the engine's JSON to what the webview draws. Nothing here talks
@@ -179,6 +180,8 @@ export interface ViewModel {
   usageAlertProviders?: AlertProvider[];
   editorCapabilities?: EditorCapabilities;
   applicationIssues?: string[];
+  /** The shared attention report, attached when the model is sent to the panel. */
+  attention?: AttentionReport;
 }
 
 export const APPROVAL_VALUES = ["manual", "auto", "full-auto"] as const;
@@ -499,27 +502,73 @@ export interface PreferencesSummary {
 
 export const GUARDRAIL_IDS = ["git_safety", "secret_scan", "edit_preservation", "large_file_warning", "git_guardrails"] as const;
 
-/** Explain actual readback failures with provider names, rather than a generic failed-default message. */
-export function effortApplicationIssues(model: ViewModel): string[] {
-  if (model.error) { return [model.error.message || model.error.title]; }
+const UNVERIFIED: readonly State[] = ["cannot-detect", "unverified-for-version", "not-covered"];
+
+/** Each issue, and whether re-applying the saved effort level is the known repair for it. */
+function classifiedIssues(model: ViewModel): { text: string; repairable: boolean }[] {
+  if (model.error) { return [{ text: model.error.message || model.error.title, repairable: false }]; }
   const summary = summarizePreferences(model);
-  const issues: string[] = [];
+  const issues: { text: string; repairable: boolean }[] = [];
   const effort = model.controls.find(control => control.id === "effort");
+  const shared = effort?.rows.find(row => row.tool === "internal");
+  // The shared row raises attention whenever it cannot be verified, settable or not,
+  // so it must also carry a written reason (see summarizePreferences).
+  if (shared && UNVERIFIED.includes(shared.state) && (shared.installed === false || !shared.canSet || shared.state === "tool-not-installed")) {
+    issues.push({ text: `${shared.toolLabel}: ${shared.detail || "the saved effort could not be verified"}.`, repairable: false });
+  }
   for (const row of effort?.rows ?? []) {
     if (row.installed === false || !row.canSet || row.state === "tool-not-installed") { continue; }
-    if (["cannot-detect", "unverified-for-version", "not-covered"].includes(row.state)) {
-      issues.push(`${row.toolLabel}: ${row.detail || "the effort setting could not be verified"}.`);
+    if (UNVERIFIED.includes(row.state)) {
+      issues.push({ text: `${row.toolLabel}: ${row.detail || "the effort setting could not be verified"}.`, repairable: false });
     } else if (summary.effort && (row.matchesDefault === false || row.matchesDefault === undefined && (row.state === "overridden-by" ? row.layerValue : row.value) !== summary.effort)) {
       const actual = row.state === "overridden-by" ? row.layerValue : row.value;
-      issues.push(`${row.toolLabel}: expected ${row.mappedEffort || summary.effort}, read ${actual || "the tool default"}${row.state === "overridden-by" && row.fix ? ". " + row.fix : "."}`);
+      issues.push({ text: `${row.toolLabel}: expected ${row.mappedEffort || summary.effort}, read ${actual || "the tool default"}${row.state === "overridden-by" && row.fix ? ". " + row.fix : "."}`, repairable: true });
     }
   }
   for (const control of model.controls.filter(control => (GUARDRAIL_IDS as readonly string[]).includes(control.id))) {
-    if (!control.canApply || control.rows.every(row => ["cannot-detect", "unverified-for-version"].includes(row.state))) { issues.push(`${control.label}: the guardrail setting is unavailable.`); }
+    if (!control.canApply || control.rows.every(row => ["cannot-detect", "unverified-for-version"].includes(row.state))) { issues.push({ text: `${control.label}: the guardrail setting is unavailable.`, repairable: false }); }
   }
-  if (model.liveEffort?.error) { issues.push(model.liveEffort.error); }
-  issues.push(...(model.uiEffort?.errors ?? []));
-  return [...new Set(issues)];
+  if (model.liveEffort?.error) { issues.push({ text: model.liveEffort.error, repairable: false }); }
+  issues.push(...(model.uiEffort?.errors ?? []).map(text => ({ text, repairable: false })));
+  return issues;
+}
+
+/** Explain actual readback failures with provider names, rather than a generic failed-default message. */
+export function effortApplicationIssues(model: ViewModel): string[] {
+  return [...new Set(classifiedIssues(model).map(issue => issue.text))];
+}
+
+export interface AttentionReport {
+  /** Every issue, in display order; the status bar warns exactly when this is non-empty. */
+  issues: string[];
+  /** The effort level Resolve re-applies, when re-applying it is the known repair for at least one issue. */
+  repair: { effort: string } | null;
+  /** Numbered manual steps for the issues Resolve does not repair; empty when Resolve covers them all. */
+  steps: string[];
+}
+
+/** Numbered steps built from the repair guidance the command-line bridge already gives for a missing or broken install. */
+export function manualSteps(platform: string): string[] {
+  const windows = platform === "windows" || platform === "win32";
+  return [`Install or repair Nexus-Hub. In a ${windows ? "PowerShell " : ""}terminal: ${INSTALL_COMMAND[windows ? "win32" : "posix"]}`,
+    "Reload the window.", "Press Refresh in the Nexus Hub panel."];
+}
+
+/**
+ * The one attention report the status bar, its hover, the panel and the
+ * notification all read, so they can never disagree. An unavailable model keeps
+ * its own error state and raises no attention report.
+ */
+export function attentionReport(input: ViewModel): AttentionReport {
+  if (input.error) { return { issues: [], repair: null, steps: [] }; }
+  const model: ViewModel = { ...input, controls: input.controls ?? [] };
+  const classified = classifiedIssues(model);
+  const issues = [...new Set(model.applicationIssues ?? classified.map(issue => issue.text))];
+  const repairable = new Set(classified.filter(issue => issue.repairable).map(issue => issue.text));
+  const effort = summarizePreferences(model).effort;
+  const repair = effort && issues.some(issue => repairable.has(issue)) ? { effort } : null;
+  const manual = issues.some(issue => !repair || !repairable.has(issue));
+  return { issues, repair, steps: manual ? manualSteps(model.header?.platform ?? "") : [] };
 }
 
 /** A preference is distinct from a platform's effective value. Never hide an override behind a saved choice. */

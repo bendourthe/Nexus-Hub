@@ -168,14 +168,14 @@ describe("SettingsStatusBar", () => {
     expect(stub.statusItems[0]?.text).toContain(`Effort: ${effortMeter("high")} (high)`);
     bar.dispose();
   });
-  it("opens the settings panel, has an accessible name, and trusts only that command", () => {
+  it("opens the settings panel, has an accessible name, and trusts only the effort and Resolve commands", () => {
     const bar = new SettingsStatusBar(OPEN);
     const [item] = stub.statusItems;
     expect(item).toMatchObject({ id: "nexusHubSettings.status", alignment: StatusBarAlignment.Right, priority: STATUS_PRIORITY, command: OPEN, shown: true });
     expect(STATUS_PRIORITY).toBeGreaterThan(105);
     bar.update(realistic());
     expect(item?.text).toBe(`$(nexus-hub-icon) ${effortMeter("high")} (high) $(warning)`);
-    expect((item?.tooltip as MarkdownString).isTrusted).toEqual({enabledCommands: ["nexusHubSettings.setEffort"]});
+    expect((item?.tooltip as MarkdownString).isTrusted).toEqual({enabledCommands: ["nexusHubSettings.setEffort", "nexusHubSettings.resolveAttention"]});
     expect((item?.tooltip as MarkdownString).supportHtml).toBe(true);
     expect(item?.accessibilityInformation?.role).toBe("button");
     bar.dispose();
