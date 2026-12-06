@@ -9,7 +9,7 @@
       "scripts/installer.sh": "0946511ccbe5fdb65585c70122f846b5bfe5b06fc1f8dd0d745ca3c0aaf31f1f",
       "scripts/lib/integrations/runner.py": "96e538f1498545471391cd01b55c318eb792111e5a57b41075a28fc3ba0f90d2",
       "scripts/nexus_hub_cli.py": "c6b43b39eec0a9ddcf94e5465c4eab64f1af047b2935887d8fb4fac12d921ffe",
-      "catalog/hooks/usage-guard.py": "2ba753a44b1e19f1e2e919eeef0cac329f9a080dc79268abc0a965433e2f468c",
+      "catalog/hooks/usage-guard.py": "cc27c1c0c5a82600fa72615a7c39df847cd27c04fe10857418074bccfccb2b3b",
       "scripts/lib/integrations/claude.py": "be317356bf253d11c54d731bea38687380b65ce29567b3890053200b8f1e1eb5",
       "scripts/lib/integrations/_catalog_adapters.py": "d1ddd0148b512c9140e9e0e556ba623739364493be589e29533cf19eea12548b",
       "scripts/lib/integrations/_owned.py": "abfac9b0161e9148e236532b85a854bf512c3100bc5f39fed7e8474e7fd727e4",
@@ -36,8 +36,8 @@
   "checks": {
     "content": {
       "status": "pass",
-      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.22-handbooks/distribution-claim-review-v41522-version.md",
-      "evidence_sha256": "a5da580aa0fc68877877537133227b9d72f3e6fd11bcd2ce00e4afc38ad63dc7"
+      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.23-handbooks/distribution-claim-review-v41523-usage-guard.md",
+      "evidence_sha256": "3f828533315611d18a15c2358d0b727969bbfcf51e418237e2bd461ad4b4ecd9"
     },
     "build": {
       "status": "pass",

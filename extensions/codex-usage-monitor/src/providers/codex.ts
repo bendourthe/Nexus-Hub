@@ -482,31 +482,37 @@ let malformedResetsLogged = false;
 /**
  * Read `rate_limit_reset_credits` (recorded 2026-10-01 from a live response, see
  * v4.13.7-decisions.md "Usage-limit resets"). It carries two counts and nothing
- * else: `available_count` and `applicable_available_count`. The applicable
- * count is used whenever its key is present, because it is the stricter of the
- * two; `available_count` is read only when that key is absent, so a malformed
- * stricter count never falls back to the looser one. Absent means not reported
- * (undefined, no reset row). A present but malformed value is treated the same
- * way and logged once; a count is never guessed.
+ * else: `available_count`, the resets the account holds, and
+ * `applicable_available_count`, how many ChatGPT marks usable right now. A live
+ * reading on 2026-12-05 served 1 held and 0 applicable while no limit was
+ * reached, and the ChatGPT page still showed the held reset, so the held count
+ * is the figure shown and the applicable count only qualifies it. When only one
+ * key is served it stands for both. Absent means not reported (undefined: the
+ * row says availability is unknown). A present but malformed value in either
+ * key is treated the same way and logged once; a count is never guessed.
  */
 export function readResets(payload: Record<string, unknown>): UsageResets | undefined {
   if (!("rate_limit_reset_credits" in payload) || payload.rate_limit_reset_credits == null) {
     return undefined;
   }
   const rec = asRecord(payload.rate_limit_reset_credits);
-  const available = rec
-    ? "applicable_available_count" in rec
-      ? resetCount(rec.applicable_available_count)
-      : resetCount(rec.available_count)
-    : undefined;
-  if (available === undefined) {
+  const hasHeld = rec != null && "available_count" in rec;
+  const hasApplicable = rec != null && "applicable_available_count" in rec;
+  const held = hasHeld ? resetCount(rec!.available_count) : undefined;
+  const applicable = hasApplicable ? resetCount(rec!.applicable_available_count) : undefined;
+  const malformed = (!hasHeld && !hasApplicable) || (hasHeld && held === undefined)
+    || (hasApplicable && applicable === undefined);
+  if (malformed) {
     if (!malformedResetsLogged) {
       malformedResetsLogged = true;
-      console.warn("Codex Usage: rate_limit_reset_credits has an unrecognized shape; reset availability is hidden.");
+      console.warn("Codex Usage: rate_limit_reset_credits has an unrecognized shape; reset availability is unknown.");
     }
     return undefined;
   }
-  return { available };
+  if (held === undefined) {
+    return { available: applicable!, applicable };
+  }
+  return applicable === undefined ? { available: held } : { available: held, applicable };
 }
 
 /**

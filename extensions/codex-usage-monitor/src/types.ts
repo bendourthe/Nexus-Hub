@@ -79,10 +79,16 @@ export interface UsageData {
   resets?: UsageResets;
 }
 
-/** Available one-time limit resets, as reported by `wham/usage`. */
+/** One-time limit resets, as reported by `wham/usage`. */
 export interface UsageResets {
-  /** Resets the account can apply now; 0 when none is available. */
+  /** Resets the account holds (`available_count`); 0 is a served, verified zero. */
   available: number;
+  /**
+   * How many of them ChatGPT marks usable right now (`applicable_available_count`),
+   * when served. A live reading on 2026-12-05 served 0 here with 1 held while no
+   * limit was reached, so this never hides a held reset.
+   */
+  applicable?: number;
 }
 
 export interface Recommendation {
