@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsController } from "../src/controller";
 import { SettingsViewProvider, buildHtml, contentSecurityPolicy, newNonce } from "../src/settingsView";
-import { buildModel, emptyModel } from "../src/viewModel";
+import { attentionReport, buildModel, emptyModel } from "../src/viewModel";
 import { explains, layers, showReport } from "./fixtures";
 import { Uri, stub } from "./vscode-stub";
 
@@ -116,7 +116,7 @@ describe("the view provider", () => {
     expect(webview.html).toContain("panel.js");
     expect(webview.html).toContain("script-src 'nonce-");
     push(model);
-    expect(webview.postMessage).toHaveBeenCalledWith({ type: "render", model });
+    expect(webview.postMessage).toHaveBeenCalledWith({ type: "render", model: { ...model, attention: attentionReport(model) } });
   });
 
   it("validates every message and forwards only valid ones to the controller", async () => {

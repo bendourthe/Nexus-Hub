@@ -342,6 +342,23 @@
       }
       return node;
     }
+    // The same attention report as the status bar and its hover: every issue, Resolve when the repair is known,
+    // and numbered steps for anything Resolve does not repair. It disappears only when the report is empty.
+    function attentionBanner() {
+      var report = model.attention;
+      if (!report || !report.issues || !report.issues.length) { return null; }
+      var children = [el("h2", { id: "attention-title", text: "Needs attention" }), el("ul", { class: "attention-issues" }, report.issues.map(function (issue) { return text("li", issue); }))];
+      if (report.repair) {
+        children.push(el("div", { class: "attention-actions" }, [
+          button("Resolve", "resolve", function () { send({ type: "resolve" }); }, { class: "action-button", "data-setting": "resolve", "aria-disabled": blocked() ? "true" : null }),
+          text("span", "Re-applies the " + report.repair.effort + " effort level and checks again.", "hint"),
+        ]));
+      }
+      if (report.steps && report.steps.length) {
+        children.push(el("ol", { class: "attention-steps" }, report.steps.map(function (step) { return text("li", step); })));
+      }
+      return el("section", { class: "notice attention", "data-level": "warn", "aria-labelledby": "attention-title" }, children);
+    }
     function announce() {
       var missing = model.controls.length && !model.error && GUARDS.some(function (spec) { return !control(spec[0]); });
       var n = model.notice || (missing ? { level: "warn", text: ENGINE_UPDATE } : null);
@@ -367,7 +384,7 @@
       } else {
         if (model.readOnly) { children.push(text("p", "Trust this workspace to change settings.", "read-only")); }
         if (GUARDS.some(function (spec) { return !control(spec[0]); })) { children.push(el("p", { class: "notice engine-update", "data-level": "warn", text: ENGINE_UPDATE })); }
-        children.push(notice(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
+        children.push(notice(), attentionBanner(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
       }
       var dialog = null;
       if (model.confirm) {

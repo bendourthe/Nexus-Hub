@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import { SettingsController } from "./controller";
 import { validateMessage } from "./messages";
-import { ViewModel } from "./viewModel";
+import { ViewModel, attentionReport } from "./viewModel";
 
 /**
  * The webview host. The page is a fixed shell; every value comes from the engine's
@@ -84,7 +84,7 @@ export class SettingsViewProvider implements vscode.WebviewViewProvider {
     webview.html = buildHtml({ cspSource: webview.cspSource, nonce: newNonce(), scriptUri: uri("panel.js"), styleUri: uri("panel.css"), logoUri: uri("logo.png") });
 
     const post = (model: ViewModel): void => {
-      void webview.postMessage({ type: "render", model });
+      void webview.postMessage({ type: "render", model: { ...model, attention: attentionReport(model) } });
     };
     const subscription = this.controller.onChange(post);
     const received = webview.onDidReceiveMessage(async (raw: unknown) => {
