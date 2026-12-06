@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Codex usage monitor no longer reports "No reset available" while ChatGPT shows a reset you hold. It now shows the held count, notes when ChatGPT marks none as usable right now, and says availability is unknown when the response does not report it. The Open reset page button stays enabled in every state; the monitor still never uses a reset.
+
 ## [4.15.22] - 2026-12-05
 
 ### Added
