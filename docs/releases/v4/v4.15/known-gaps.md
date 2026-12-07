@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 218
+**Open items**: 220
 
 ## v4.15.0
 
@@ -4984,3 +4984,40 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: Both changes were verified by unit tests and headless renders of the real panel code. Installing test builds into the owner's editor is outside an agent session's authority, so the live hover, notification, Resolve action and reset row were not exercised in a signed-in editor. **Owner**: Nexus-Hub maintainer.
 
 **Suggested next step**: After installing v4.15.23, open the Codex usage dashboard and confirm the Limit Resets row, then trigger an effort mismatch and confirm the status bar warning, hover, panel banner and Resolve action agree.
+
+## v4.15.24
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 2 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+
+#### DF-132: One minor-close goal needed four separate exact-line approvals
+
+**Source phase**: v4.15.13 minor close session, 2026-12-06
+
+**Plan reference**: [v4.15.24 plan](plans/v4.15.24-later-gap-carry.md)
+
+**Reason**: Resuming the v4.15 run in a new session and repairing three members' historical scope took four approval rounds (`record resume`, then `supplement-scope` for v4.15.8, v4.15.11 and v4.15.12). Each round printed a new code and required an exact copy of its line. On 2026-12-06 the owner called this a critical defect: a run should need one approval, and any genuine approving reply from the user should count, not only an exact line. The safety need, that the agent never approves on its own, is met by requiring a genuine user-submitted prompt. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Plan in v4.16: batch every repair or scope action a run needs into one review page, and accept a natural approving reply from a genuine prompt-submit capture while keeping the user-origin check. This supersedes the 2026-12-05 exact-match reply decision.
+
+
+#### DF-133: The turn-end hook blocks every turn while a minor resume waits for the user
+
+**Source phase**: v4.15.13 minor close session, 2026-12-06
+
+**Plan reference**: [v4.15.24 plan](plans/v4.15.24-later-gap-carry.md)
+
+**Reason**: With a pending `record render --minor v4.15 --action resume` round, the `implementation-state` turn-end hook blocked every turn end with `pre-create native context unavailable; render a replacement review page`. The pre-create context check in `scripts/check_plan_completion.py` reads a pending `resume` round as a one-plan resume and requires `render_context.descriptor`, which a minor resume does not carry, so re-rendering never satisfies it and the hook loops until the user replies. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Treat a pending minor `resume` round as an evidenced wait for the user in the pre-create context resolver, with a test that renders a minor resume and runs the turn-end adapter.
