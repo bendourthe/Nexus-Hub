@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 221
+**Open items**: 4
 
 ## v4.15.0
 
@@ -11,15 +11,15 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 37 | 2 |
-| Bugs / regressions (BG) | 4 | 3 |
-| Warnings (WN) | 30 | 1 |
-| Missing tests / coverage gaps (MT) | 8 | 0 |
-| Quality-gate gaps (QG) | 5 | 0 |
+| Deferred (DF) | 0 | 2 |
+| Bugs / regressions (BG) | 0 | 3 |
+| Warnings (WN) | 0 | 1 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
-#### BG-1: The second pilot's per-call budget did not bound reported cost
+#### BG-1: The second pilot's per-call budget did not bound reported cost - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -45,7 +45,7 @@
 - **Migrated from**: v4.14.0#BG-1 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-1: The shipped catalog under-triggers on its own positive prompts
+#### WN-1: The shipped catalog under-triggers on its own positive prompts - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -69,7 +69,7 @@
 - **Migrated from**: v4.14.0#WN-1 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-2: The recorded pilot run cannot be re-audited for the loose selection matcher
+#### WN-2: The recorded pilot run cannot be re-audited for the loose selection matcher - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -95,7 +95,7 @@
 - **Migrated from**: v4.14.0#WN-2 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### BG-2: A test in the full profile writes into the real user's `~/.nexus-hub`
+#### BG-2: A test in the full profile writes into the real user's `~/.nexus-hub` - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -121,7 +121,7 @@
 - **Migrated from**: v4.14.0#BG-2 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-3: A user edit made between sessions is preserved but not reported
+#### WN-3: A user edit made between sessions is preserved but not reported - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -141,7 +141,7 @@
 - **Migrated from**: v4.14.0#WN-3 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-4: A moved picture was never named in the agent's report
+#### WN-4: A moved picture was never named in the agent's report - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -161,7 +161,7 @@
 - **Migrated from**: v4.14.0#WN-4 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-5: Codex replay runs can see the machine's real user skills
+#### WN-5: Codex replay runs can see the machine's real user skills - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -181,7 +181,7 @@
 - **Migrated from**: v4.14.0#WN-5 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-6: Scenario D (deck left open) was not re-measured on Claude after the fixes
+#### WN-6: Scenario D (deck left open) was not re-measured on Claude after the fixes - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -201,7 +201,7 @@
 - **Migrated from**: v4.14.0#WN-6 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### MT-1: No paid measurement of the rule on a platform other than Claude and Codex
+#### MT-1: No paid measurement of the rule on a platform other than Claude and Codex - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -221,7 +221,7 @@
 - **Migrated from**: v4.14.0#MT-1 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-7: A headless OpenCode run cannot create a run record, so it cannot reach `PLAN COMPLETE`
+#### WN-7: A headless OpenCode run cannot create a run record, so it cannot reach `PLAN COMPLETE` - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -243,7 +243,7 @@
 - **Migrated from**: v4.14.0#WN-7 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-8: On OpenCode a full run proceeds on in-prompt approvals without a run record
+#### WN-8: On OpenCode a full run proceeds on in-prompt approvals without a run record - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -265,7 +265,7 @@
 - **Migrated from**: v4.14.0#WN-8 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### MT-2: Condition B (Codex) has one passing end-to-end run
+#### MT-2: Condition B (Codex) has one passing end-to-end run - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -287,7 +287,7 @@
 - **Migrated from**: v4.14.0#MT-2 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-9: The run record's signature does not cover `pause` or `blockers`
+#### WN-9: The run record's signature does not cover `pause` or `blockers` - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -309,7 +309,7 @@
 - **Migrated from**: v4.14.0#WN-9 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-10: Approval capture binds typed text, not the approval class - PARTIALLY RESOLVED 2026-09-29
+#### WN-10: Approval capture binds typed text, not the approval class - PARTIALLY RESOLVED 2026-09-29 - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -343,7 +343,7 @@
 - **Migrated from**: v4.14.0#WN-10 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-11: `run-plan` checks only global settings for an approval bypass
+#### WN-11: `run-plan` checks only global settings for an approval bypass - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -367,7 +367,7 @@
 - **Migrated from**: v4.14.0#WN-11 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-12: Record lifetime and environment edge cases
+#### WN-12: Record lifetime and environment edge cases - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -389,7 +389,7 @@
 - **Migrated from**: v4.14.0#WN-12 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-1: Approval capture is missing on Pi, OpenClaw, Hermes, and Windsurf
+#### DF-1: Approval capture is missing on Pi, OpenClaw, Hermes, and Windsurf - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -413,7 +413,7 @@
 - **Migrated from**: v4.14.0#DF-1 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### MT-3: No real CLI run exercised a gate refusal or a runner resume
+#### MT-3: No real CLI run exercised a gate refusal or a runner resume - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -433,7 +433,7 @@
 - **Migrated from**: v4.14.0#MT-3 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-2: Devin Desktop reads `.devin/hooks.json`, which the Windsurf integration does not model
+#### DF-2: Devin Desktop reads `.devin/hooks.json`, which the Windsurf integration does not model - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer, via `[[platform-contract-verification]]`
@@ -457,7 +457,7 @@
 - **Migrated from**: v4.14.0#DF-2 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-3: Antigravity 1.0 hook support is unconfirmed while the integration declares none
+#### DF-3: Antigravity 1.0 hook support is unconfirmed while the integration declares none - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer, via `[[platform-contract-verification]]`
@@ -479,7 +479,7 @@
 - **Migrated from**: v4.14.0#DF-3 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-4: Devin CLI reads Claude Code's hook files, so Claude registrations also reach it
+#### DF-4: Devin CLI reads Claude Code's hook files, so Claude registrations also reach it - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer, via `[[platform-contract-verification]]`
@@ -503,7 +503,7 @@
 - **Migrated from**: v4.14.0#DF-4 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-5: OpenClaw and Hermes completion plugins need a manual enable step
+#### DF-5: OpenClaw and Hermes completion plugins need a manual enable step - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer, via `[[platform-contract-verification]]`
@@ -525,7 +525,7 @@
 - **Migrated from**: v4.14.0#DF-5 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-6 (v4.13.3): Flip the skill-index pointer on by default, and decide todos-on-demand
+#### DF-6 (v4.13.3): Flip the skill-index pointer on by default, and decide todos-on-demand - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: `v4.15.2-adoption-harness-economics-and-portable-engineering-system`
@@ -571,7 +571,7 @@
 
 **Resolution**: `scripts/measure_rendered_context.py:36-41` imports `estimate_tokens` from `scripts/check_memory_integration_budget.py` and `detect`, `line_hash` and `load_fingerprints` from `scripts/lib/installer/legacy_instruction_block.py`; the v4.15.2 evaluator `scripts/evaluate_harness_pairings.py:395` imports `measure` from it. Each function has exactly one definition under `scripts/` (`def estimate_tokens` at `check_memory_integration_budget.py:45`, `def detect` at `legacy_instruction_block.py:157`), so no second estimator exists.
 
-#### DF-8 (v4.13.3): Per-agent `omitClaudeMd` for catalog agents
+#### DF-8 (v4.13.3): Per-agent `omitClaudeMd` for catalog agents - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: `v4.14.0-adoption-agent-tooling-and-subagent-cost`
@@ -591,7 +591,7 @@
 - **Migrated from**: v4.14.0#DF-9 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### MT-4 (v4.13.3): The full installers were not run end to end on a disposable machine
+#### MT-4 (v4.13.3): The full installers were not run end to end on a disposable machine - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: release maintainer
@@ -611,7 +611,7 @@
 - **Migrated from**: v4.14.0#MT-4 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-13 (v4.13.6): Claude Code interactive `/goal` capture is observed only headless
+#### WN-13 (v4.13.6): Claude Code interactive `/goal` capture is observed only headless - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -631,7 +631,7 @@
 - **Migrated from**: v4.14.0#WN-14 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-14 (v4.13.6): The whole website guide reports 100 detector findings on views this plan did not touch
+#### WN-14 (v4.13.6): The whole website guide reports 100 detector findings on views this plan did not touch - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: guide maintainer
@@ -651,7 +651,7 @@
 - **Migrated from**: v4.14.0#WN-15 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-9 (v4.13.6): Copilot CLI sets no native goal headlessly
+#### DF-9 (v4.13.6): Copilot CLI sets no native goal headlessly - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -671,7 +671,7 @@
 - **Migrated from**: v4.14.0#DF-10 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### QG-1 (v4.13.6): The non-engineer read-back of the approval page is pending
+#### QG-1 (v4.13.6): The non-engineer read-back of the approval page is pending - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: the user, via the orchestrator
@@ -691,7 +691,7 @@
 - **Migrated from**: v4.14.0#QG-1 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-15 (v4.13.9): The GPT-6.1 Sol announcement could not be read
+#### WN-15 (v4.13.9): The GPT-6.1 Sol announcement could not be read - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: not stated in source; maintainer to set
@@ -713,7 +713,7 @@
 - **Migrated from**: v4.14.0#WN-16 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-16 (v4.13.9): Cursor's primary documentation for `/visualize` was not read
+#### WN-16 (v4.13.9): Cursor's primary documentation for `/visualize` was not read - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: not stated in source; maintainer to set
@@ -735,7 +735,7 @@
 - **Migrated from**: v4.14.0#WN-17 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-10 (v4.13.9): The Codex `doctor` advisory was cut from this plan
+#### DF-10 (v4.13.9): The Codex `doctor` advisory was cut from this plan - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: not stated in source; maintainer to set
@@ -757,7 +757,7 @@
 - **Migrated from**: v4.14.0#DF-11 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-17 (v4.13.9): The primary roster mixes vendors, so its freshness check always reads DRIFTED
+#### WN-17 (v4.13.9): The primary roster mixes vendors, so its freshness check always reads DRIFTED - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer (bendourthe)
@@ -781,7 +781,7 @@
 - **Migrated from**: v4.14.0#WN-18 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-11 (v4.13.9): The first-principles pilot stopped at the smoke run because effort could not be confirmed
+#### DF-11 (v4.13.9): The first-principles pilot stopped at the smoke run because effort could not be confirmed - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: not stated in source; maintainer to set
@@ -804,7 +804,7 @@
 - **Migrated from**: v4.14.0#DF-14 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-18 (v4.13.9): Open Dependabot branches make the all-refs attribution check fail
+#### WN-18 (v4.13.9): Open Dependabot branches make the all-refs attribution check fail - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -837,7 +837,7 @@
 - **Migrated from**: v4.14.0#WN-19 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-19 (v4.13.9): Definition of Done 7 asks for a reset's expiry; Codex serves a count and no expiry
+#### WN-19 (v4.13.9): Definition of Done 7 asks for a reset's expiry; Codex serves a count and no expiry - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: extensions owner
@@ -859,7 +859,7 @@
 - **Migrated from**: v4.14.0#WN-20 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### QG-2 (v4.13.9): The real-editor and live-limit checks are manual and pending
+#### QG-2 (v4.13.9): The real-editor and live-limit checks are manual and pending - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer
@@ -881,7 +881,7 @@
 - **Migrated from**: v4.14.0#QG-2 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-20 (v4.13.10): The missing-file notice is verified in Chromium only
+#### WN-20 (v4.13.10): The missing-file notice is verified in Chromium only - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: guide owner
@@ -903,7 +903,7 @@
 - **Migrated from**: v4.14.0#WN-21 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-21 (v4.13.10): The Nexus AI Studio trailer shows no screens of the app
+#### WN-21 (v4.13.10): The Nexus AI Studio trailer shows no screens of the app - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer
@@ -925,7 +925,7 @@
 - **Migrated from**: v4.14.0#WN-22 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-22 (v4.13.10): The WebGL game's frame rate is unverified on a real GPU
+#### WN-22 (v4.13.10): The WebGL game's frame rate is unverified on a real GPU - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer
@@ -947,7 +947,7 @@
 - **Migrated from**: v4.14.0#WN-23 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-23 (v4.13.10): Minor visual nits left from the revision 2 review
+#### WN-23 (v4.13.10): Minor visual nits left from the revision 2 review - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: guide owner
@@ -971,7 +971,7 @@
 - **Migrated from**: v4.14.0#WN-24 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### QG-3 (v4.13.10): The learner check has not been run
+#### QG-3 (v4.13.10): The learner check has not been run - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer
@@ -993,7 +993,7 @@
 - **Migrated from**: v4.14.0#QG-3 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-24 (v4.13.11): Ship-balance browser fixture takes 18-38 minutes on CI
+#### WN-24 (v4.13.11): Ship-balance browser fixture takes 18-38 minutes on CI - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: guide test maintainer
@@ -1013,7 +1013,7 @@
 - **Migrated from**: v4.14.0#WN-25 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-12: Planned follow-on: the lower-direction modifier
+#### DF-12: Planned follow-on: the lower-direction modifier - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1032,7 +1032,7 @@
 - **Migrated from**: v4.14.1#DF-15 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-13: Planned follow-on: the raise-direction measurement
+#### DF-13: Planned follow-on: the raise-direction measurement - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1051,7 +1051,7 @@
 - **Migrated from**: v4.14.1#DF-16 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-14: Planned follow-on: the parked write-containment hook
+#### DF-14: Planned follow-on: the parked write-containment hook - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1070,7 +1070,7 @@
 - **Migrated from**: v4.14.2#DF-17 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-15: Planned follow-on: the refactor-first rule
+#### DF-15: Planned follow-on: the refactor-first rule - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1089,7 +1089,7 @@
 - **Migrated from**: v4.14.2#DF-18 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-16: Planned follow-on: the enumerate-every-copy rule
+#### DF-16: Planned follow-on: the enumerate-every-copy rule - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1108,7 +1108,7 @@
 - **Migrated from**: v4.14.2#DF-19 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-17: Planned follow-on: Codex Memories doctor warning
+#### DF-17: Planned follow-on: Codex Memories doctor warning - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1127,7 +1127,7 @@
 - **Migrated from**: v4.14.5#DF-21 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-18: Planned follow-on: Cursor and Antigravity hosting
+#### DF-18: Planned follow-on: Cursor and Antigravity hosting - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1146,7 +1146,7 @@
 - **Migrated from**: v4.14.6#DF-24 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-19: Planned follow-on: Agent-call hook rule
+#### DF-19: Planned follow-on: Agent-call hook rule - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1167,7 +1167,7 @@
 
 **v4.15.10 disposition (DF-19 narrowed, not closed)**: the `approval-mode-guard` hook now blocks an agent-issued `nexus-hub settings set|reset|remove-override` for `approvals` or `posture`, a write to `approvals.json`, the counter file, `runs/.secret` or the panel token, and any setting of the panel nonce, on hosts in `guarded_hosts` (today `claude`), and it does not step aside in full access. A weakening change is also refused when `NEXUS_RUNNER_LAUNCH=1`. Still open: the same rule for the other settings controls, the Windows owner check on the panel token file, and a same-user process outside a guarded tool call, which can still read the run secret and forge sealed state. The seal proves integrity, not origin.
 
-#### DF-20: Planned follow-on: Advanced per-tool controls
+#### DF-20: Planned follow-on: Advanced per-tool controls - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1186,7 +1186,7 @@
 - **Migrated from**: v4.14.6#DF-26 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-21: Planned follow-on: VS Code Copilot Chat: Not-Settable, because it is set per model in the model picker
+#### DF-21: Planned follow-on: VS Code Copilot Chat: Not-Settable, because it is set per model in the model picker - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1205,7 +1205,7 @@
 - **Migrated from**: v4.14.6#DF-27 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-22: Planned follow-on: VS Code Copilot Chat: Not-Settable, because only the organization policy `ChatDefaultModel` exists
+#### DF-22: Planned follow-on: VS Code Copilot Chat: Not-Settable, because only the organization policy `ChatDefaultModel` exists - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1224,7 +1224,7 @@
 - **Migrated from**: v4.14.6#DF-28 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-23: Planned follow-on: Codex: whatever Phase 1 verifies, otherwise Not-Settable
+#### DF-23: Planned follow-on: Codex: whatever Phase 1 verifies, otherwise Not-Settable - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1243,7 +1243,7 @@
 - **Migrated from**: v4.14.6#DF-29 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-24: Planned follow-on: VS Code Copilot Chat: Not-Settable.
+#### DF-24: Planned follow-on: VS Code Copilot Chat: Not-Settable. - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1262,7 +1262,7 @@
 - **Migrated from**: v4.14.6#DF-30 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-25: Planned follow-on: Persisting `max` effort, a Copilot CLI allow-all mode, or a VS Code Copilot Chat default model
+#### DF-25: Planned follow-on: Persisting `max` effort, a Copilot CLI allow-all mode, or a VS Code Copilot Chat default model - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1281,7 +1281,7 @@
 - **Migrated from**: v4.14.6#DF-31 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-26: Planned follow-on: Copilot CLI
+#### DF-26: Planned follow-on: Copilot CLI - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1300,7 +1300,7 @@
 - **Migrated from**: v4.14.6#DF-32 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-27: Planned follow-on: Claude Code: `permissions.defaultMode` and VS Code `claudeCode.initialPermissionMode`
+#### DF-27: Planned follow-on: Claude Code: `permissions.defaultMode` and VS Code `claudeCode.initialPermissionMode` - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1321,7 +1321,7 @@
 
 **Update (v4.15.10)**: the write is now mapped and wired end to end for VS Code and Cursor (`claude-vscode.initial_permission_mode`: ask to `default`, accept-edits to `acceptEdits`, full-auto to `bypassPermissions`, new sessions only, `bypassPermissions` marked as weakening) and the panel lists it as its own tool line. It stays Not-Settable until the maintainer's observation is recorded (`v4.15.10-vscode-posture-observation.md`). The bypass toggle `claudeCode.allowDangerouslySkipPermissions` is never written: the catalog validator refuses to admit it and the planner skips it. Vendor evidence (fetched 2026-11-29) says the key outranks `permissions.defaultMode`, and that `bypassPermissions` also needs the user's own toggle.
 
-#### DF-28: Planned follow-on: `chat.tools.global.autoApprove: true`
+#### DF-28: Planned follow-on: `chat.tools.global.autoApprove: true` - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1340,7 +1340,7 @@
 - **Migrated from**: v4.14.6#DF-34 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-29: Planned follow-on: `skipDangerousModePermissionPrompt`
+#### DF-29: Planned follow-on: `skipDangerousModePermissionPrompt` - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1359,7 +1359,7 @@
 - **Migrated from**: v4.14.6#DF-35 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-30: Planned follow-on: the tool's documented agent-session marker
+#### DF-30: Planned follow-on: the tool's documented agent-session marker - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1380,7 +1380,7 @@
 
 **v4.15.10 disposition (DF-30 unchanged for tools without hooks)**: the approval-mode guard reads no host marker, so this gap is not narrowed. Hosts outside `guarded_hosts` run `full-auto` as `auto`.
 
-#### DF-31: Planned follow-on: an absolute Python interpreter
+#### DF-31: Planned follow-on: an absolute Python interpreter - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1399,7 +1399,7 @@
 - **Migrated from**: v4.14.6#DF-37 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-32: Planned follow-on: `attribution.commit` and `attribution.pr`
+#### DF-32: Planned follow-on: `attribution.commit` and `attribution.pr` - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1418,7 +1418,7 @@
 - **Migrated from**: v4.14.6#DF-38 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-33: Planned follow-on: Extract a shared `config_io` module and move the platform-defaults seeder onto the new lossless writers
+#### DF-33: Planned follow-on: Extract a shared `config_io` module and move the platform-defaults seeder onto the new lossless writers - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1437,7 +1437,7 @@
 - **Migrated from**: v4.14.6#DF-39 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-34: Planned follow-on: a path-filtered CI workflow
+#### DF-34: Planned follow-on: a path-filtered CI workflow - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1456,7 +1456,7 @@
 - **Migrated from**: v4.14.6#DF-40 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-35: Planned follow-on: Both installers build and install the extension into VS Code
+#### DF-35: Planned follow-on: Both installers build and install the extension into VS Code - MIGRATED to v4.16.0
 
 **Disposition**: planned-follow-on (OPEN)
 
@@ -1475,7 +1475,7 @@
 - **Migrated from**: v4.14.6#DF-41 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### BG-3 (v4.14.8): A manifest-permission case fails once under heavy machine load and passes on every quiet rerun
+#### BG-3 (v4.14.8): A manifest-permission case fails once under heavy machine load and passes on every quiet rerun - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.8 Phase 5 T038/T041
 
@@ -1488,7 +1488,7 @@
 - **Migrated from**: v4.14.8#BG-30 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### BG-4 (v4.14.8): The local runner turns a green pytest group red when its scratch folder holds paths past MAX_PATH
+#### BG-4 (v4.14.8): The local runner turns a green pytest group red when its scratch folder holds paths past MAX_PATH - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.7 Phase 7 T046
 
@@ -1503,7 +1503,7 @@
 - **Migrated from**: v4.14.8#BG-29 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-36 (v4.14.8): Hermes on Windows reads `%LOCALAPPDATA%\hermes`, but Nexus-Hub writes `~/.hermes`
+#### DF-36 (v4.14.8): Hermes on Windows reads `%LOCALAPPDATA%\hermes`, but Nexus-Hub writes `~/.hermes` - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.7 Phase 1 T001
 
@@ -1518,7 +1518,7 @@
 - **Migrated from**: v4.14.8#DF-45 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### MT-5 (v4.14.8): A `.ps1`-only npm shim is not found on `PATH`
+#### MT-5 (v4.14.8): A `.ps1`-only npm shim is not found on `PATH` - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.7 Phase 1 T002
 
@@ -1533,7 +1533,7 @@
 - **Migrated from**: v4.14.8#MT-17 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-37 (v4.14.8): Seeded settings files are kept by prune-undetected
+#### DF-37 (v4.14.8): Seeded settings files are kept by prune-undetected - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.7 Phase 7 T045
 
@@ -1548,7 +1548,7 @@
 - **Migrated from**: v4.14.8#DF-46 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-38 (v4.14.8): Hermes and Pi have no installer entry
+#### DF-38 (v4.14.8): Hermes and Pi have no installer entry - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.7 Phase 7 T045
 
@@ -1563,7 +1563,7 @@
 - **Migrated from**: v4.14.8#DF-47 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-25 (v4.14.8): Nexus-AI vendor-folder evidence could be circular
+#### WN-25 (v4.14.8): Nexus-AI vendor-folder evidence could be circular - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.7 Phase 7 T045
 
@@ -1578,7 +1578,7 @@
 - **Migrated from**: v4.14.8#WN-38 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### MT-6 (v4.14.8): Removal was exercised end to end only for Kimi, and four hostile cases were not run
+#### MT-6 (v4.14.8): Removal was exercised end to end only for Kimi, and four hostile cases were not run - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.7 Phase 7 T044
 
@@ -1593,7 +1593,7 @@
 - **Migrated from**: v4.14.8#MT-18 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-26: Advisory audit report retention differs from the CI contract
+#### WN-26: Advisory audit report retention differs from the CI contract - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.8 Phase 5 T037
 
@@ -1608,7 +1608,7 @@
 - **Migrated from**: v4.14.8#WN-39 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### WN-27: The lifespan detector treats the first patch tag as minor close
+#### WN-27: The lifespan detector treats the first patch tag as minor close - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.8 Phase 5 T033 and T035
 
@@ -1623,7 +1623,7 @@
 - **Migrated from**: v4.14.8#WN-40 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### MT-7: Whether escalation-trigger stdout reaches the user is unverified
+#### MT-7: Whether escalation-trigger stdout reaches the user is unverified - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.8 Phase 3 T015
 
@@ -1636,7 +1636,7 @@
 - **Migrated from**: v4.14.8#MT-19 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### MT-8: The native live-effort launcher has no hosted Windows CI run
+#### MT-8: The native live-effort launcher has no hosted Windows CI run - MIGRATED to v4.16.0
 
 **Source phase**: v4.15 settings integration (PR #626)
 
@@ -1646,7 +1646,7 @@
 
 **Suggested next step**: capture the launcher's stderr and exit code in the test, re-add a `windows-latest` leg, and fix the hosted-runner difference; then make the Windows leg measure `src/liveEffort.ts` coverage.
 
-#### QG-4: The agent label target was missed by one (7 of 10, target 8)
+#### QG-4: The agent label target was missed by one (7 of 10, target 8) - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.8 Phase 4 T031
 
@@ -1659,7 +1659,7 @@
 - **Migrated from**: v4.14.8#QG-10 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### QG-5: The plain-English measurement could not show a reduction
+#### QG-5: The plain-English measurement could not show a reduction - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.8 Phase 4 T031
 
@@ -1682,7 +1682,7 @@ The [Antigravity CLI modes page](https://antigravity.google/docs/cli/modes/) now
 
 **Resolution**: `configs/platform-defaults.json` now seeds `{"agentMode": ""}` (verified 2026-11-04 against the CLI modes page), the lever row and detail in `docs/policy/platform-defaults-levers.md` match, `test_antigravity_seeds_documented_default_agent_mode` expects the empty string, `sync_platform_defaults.py --check` reports no derived drift, and the distribution handbook evidence is refreshed with a [content review](development/antigravity-agent-mode-distribution-handbook-review.md). Existing values, including the earlier `"default"`, are deliberately not rewritten: the seed is seed-if-absent, and a seeded value cannot be told apart from one the user chose; the changelog tells users how to adopt `""` themselves.
 
-#### WN-28: The Nexus-AI README now names a settings surface the lever row does not record
+#### WN-28: The Nexus-AI README now names a settings surface the lever row does not record - MIGRATED to v4.16.0
 
 **Source phase**: v4.14.8 release review, advisory lever re-fetch on 2026-11-04 ([platform verification](../../../archives/v4/v4.14/development/v4.14.8-platform-verification.md)).
 
@@ -1690,7 +1690,7 @@ The [Nexus-AI README](https://github.com/bendourthe/Nexus-AI) now names `nexus.c
 
 **Owner**: catalog maintainer. **Severity**: low - no seed is written for Nexus-AI, so nothing installs incorrectly. **Status**: open. **Suggested next step**: confirm the key, path and value domain against Nexus-AI's own documentation, then reclassify the row or record why it stays UNVERIFIED.
 
-#### WN-29: Nine CodeQL security alerts and 205 quality notes remain open on main
+#### WN-29: Nine CodeQL security alerts and 205 quality notes remain open on main - MIGRATED to v4.16.0
 
 **Source phase**: v4.14 AR-31 triage on 2026-11-04, after its five alerts (#223, #329, #330, #349, #350) were dismissed with recorded reasons.
 
@@ -1702,7 +1702,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 
 **Owner**: security and CI owner. **Severity**: low - the security alerts are resolved; the quality notes remain. **Status**: open for the quality notes only. **Suggested next step**: decide, rule by rule, whether to fix or suppress the quality notes, starting with the largest groups (unused imports, empty `except` blocks, unused locals).
 
-#### WN-30: Some rostered models have no fresh prompting profile after the 2026-11-04 full refresh
+#### WN-30: Some rostered models have no fresh prompting profile after the 2026-11-04 full refresh - MIGRATED to v4.16.0
 
 **Source phase**: `/tune-prompting` full-roster refresh on 2026-11-04 (58 models researched, 229 agents; 532 of 562 claims survived three-skeptic verification; 51 profiles refreshed).
 
@@ -1786,7 +1786,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 
 **Proving command**: `python -B scripts/check_platform_contract_freshness.py` stays green, and the corrected row cites a fetched first-party OpenCode URL with its date.
 
-### AR-34: No live macOS installer smoke has been recorded
+### AR-34: No live macOS installer smoke has been recorded - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: installation owner on a macOS host
@@ -1892,7 +1892,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-1 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-33: Two installer tests fail intermittently in long local runs
+### AR-33: Two installer tests fail intermittently in long local runs - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: installer/test maintainer
@@ -1930,7 +1930,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-2 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-32: Permission-matcher behaviors remain unprobed
+### AR-32: Permission-matcher behaviors remain unprobed - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: `platform-contract-verification` owner
@@ -1995,7 +1995,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-3 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-31: Permission distribution covers few platforms and scopes
+### AR-31: Permission distribution covers few platforms and scopes - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: installer maintainer
@@ -2055,7 +2055,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-4 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-30: Unverified platform read-path residuals
+### AR-30: Unverified platform read-path residuals - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: platform-contract owner
@@ -2145,7 +2145,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-5 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-29: Invocation-policy support remains incomplete across five platforms
+### AR-29: Invocation-policy support remains incomplete across five platforms - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: platform-contract owner
@@ -2180,7 +2180,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-6 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-28: The legacy Cursor global commands write is unverified and redundant
+### AR-28: The legacy Cursor global commands write is unverified and redundant - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: installer maintainer
@@ -2227,7 +2227,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-7 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-27: Upstream-blocked hook surfaces
+### AR-27: Upstream-blocked hook surfaces - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: platform-contract owner
@@ -2271,7 +2271,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-8 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-26: Agent and hook delivery never observed on real Codex, Gemini CLI, Qwen, and Kimi installs
+### AR-26: Agent and hook delivery never observed on real Codex, Gemini CLI, Qwen, and Kimi installs - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer on a host with those tools
@@ -2326,7 +2326,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-9 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-25: The skill-description eval harness builds CLI flags that do not exist
+### AR-25: The skill-description eval harness builds CLI flags that do not exist - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: eval-pipeline owner
@@ -2426,7 +2426,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-10 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-24: v3.11 spec-kit items S5, S6, and S8 carry no status claim
+### AR-24: v3.11 spec-kit items S5, S6, and S8 carry no status claim - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: not stated in source; maintainer to set
@@ -2460,7 +2460,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-11 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-23: Retired slash-command names remain in skill bodies
+### AR-23: Retired slash-command names remain in skill bodies - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: catalog maintainer
@@ -2505,7 +2505,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-12 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-22: Subprocess-driven validator tests have no coverage measurement
+### AR-22: Subprocess-driven validator tests have no coverage measurement - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: CI/test infrastructure owner
@@ -2553,7 +2553,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-13 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-21: No repository-wide Ruff baseline
+### AR-21: No repository-wide Ruff baseline - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: CI owner
@@ -2598,7 +2598,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-14 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-20: Presentify verification residuals
+### AR-20: Presentify verification residuals - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: presentify owner
@@ -2731,7 +2731,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-15 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-19: Usage-monitor extension test coverage
+### AR-19: Usage-monitor extension test coverage - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: extensions owner
@@ -2821,7 +2821,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-16 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-18: The Cursor usage-monitor live visual smoke was never run
+### AR-18: The Cursor usage-monitor live visual smoke was never run - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer on a live Cursor host
@@ -2864,7 +2864,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-17 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-17: The Windows notification linger was never measured
+### AR-17: The Windows notification linger was never measured - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer on a live Windows 10/11 desktop
@@ -2896,7 +2896,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-18 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-16: The official Claude plugin directory submission was never made
+### AR-16: The official Claude plugin directory submission was never made - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: maintainer (manual form)
@@ -2931,7 +2931,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-19 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-15: Exact installed helper delivery remains unproved across supported operating systems
+### AR-15: Exact installed helper delivery remains unproved across supported operating systems - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Installer-smoke test owner
@@ -2989,7 +2989,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-20 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-14: The four MCP scaffolders lack real generation and server-start receipts
+### AR-14: The four MCP scaffolders lack real generation and server-start receipts - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: MCP scaffolder owner
@@ -3029,7 +3029,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-21 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-13: Live prompting roster completeness and CLI model qualification remain unproved
+### AR-13: Live prompting roster completeness and CLI model qualification remain unproved - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Prompting-profile owner
@@ -3122,7 +3122,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-22 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-12: Optional scanner presets lack live none, some, and all-tool receipts
+### AR-12: Optional scanner presets lack live none, some, and all-tool receipts - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Security-audit owner
@@ -3164,7 +3164,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-23 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-11: The five-person Training workshop remains unperformed
+### AR-11: The five-person Training workshop remains unperformed - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Guide owner and five participants
@@ -3222,7 +3222,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-24 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-10: Technical and nontechnical comprehension and final visual review remain unverified
+### AR-10: Technical and nontechnical comprehension and final visual review remain unverified - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Guide owner and representative readers
@@ -3266,7 +3266,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-25 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-9: OpenClaw tool interception requires an independently scoped typed plugin
+### AR-9: OpenClaw tool interception requires an independently scoped typed plugin - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: OpenClaw integration owner
@@ -3307,7 +3307,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-26 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-8: Native browser zoom and OS occlusion need real host qualification
+### AR-8: Native browser zoom and OS occlusion need real host qualification - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Guide and browser qualification owner
@@ -3351,7 +3351,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-27 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-7: Writing Discipline benefit has not been judged on real replies
+### AR-7: Writing Discipline benefit has not been judged on real replies - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Writing Discipline owner
@@ -3390,7 +3390,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-28 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-6: Repository agent isolation and transitive shared-service reachability remain unqualified
+### AR-6: Repository agent isolation and transitive shared-service reachability remain unqualified - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Agent-isolation owner
@@ -3431,7 +3431,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-29 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-5: Manual distribution read-path and prose false-positive exercises remain unperformed
+### AR-5: Manual distribution read-path and prose false-positive exercises remain unperformed - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Installation and writing owners
@@ -3472,7 +3472,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-30 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-4: Gemini and OpenCode eval configuration isolation remains unproved
+### AR-4: Gemini and OpenCode eval configuration isolation remains unproved - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Eval-pipeline owner
@@ -3528,7 +3528,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-32 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-3: GitHub retained read-only PR references require an explicit scope disposition
+### AR-3: GitHub retained read-only PR references require an explicit scope disposition - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Repository owner
@@ -3566,7 +3566,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-33 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-2: The public contributor view needs rendered confirmation or GitHub Support disposition
+### AR-2: The public contributor view needs rendered confirmation or GitHub Support disposition - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Repository owner
@@ -3610,7 +3610,7 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.14.0#AR-34 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-### AR-1: Antigravity legacy workflow retirement needs a dated vendor check
+### AR-1: Antigravity legacy workflow retirement needs a dated vendor check - MIGRATED to v4.16.0
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: Antigravity integration owner
@@ -3789,15 +3789,15 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 3 | 0 |
+| Deferred (DF) | 0 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
-| Warnings (WN) | 8 | 0 |
+| Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
 | Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
-#### DF-64: Cross-repository and second-machine worktree campaign not yet run
+#### DF-64: Cross-repository and second-machine worktree campaign not yet run - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 4
 
@@ -3807,7 +3807,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: after release, run `nexus-hub worktree audit` with a time budget per machine, propose one manifest per repository, and apply under the same approval and owner-acknowledgment steps.
 
-#### DF-65: Full-machine audit did not finish within budget
+#### DF-65: Full-machine audit did not finish within budget - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 4
 
@@ -3817,7 +3817,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: exclude temporary and fixture trees during discovery itself, then re-run the full audit and compare against the derived inventory.
 
-#### WN-50: cleanup_merged keeps clean detached worktrees already on develop
+#### WN-50: cleanup_merged keeps clean detached worktrees already on develop - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 4
 
@@ -3827,7 +3827,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: decide (decision record) whether a clean, idle, detached worktree whose HEAD is reachable from the integration branch becomes a removal candidate, and extend the executor with that check.
 
-#### DF-66: 15 worktrees deferred out of the v4.15.6 move campaign
+#### DF-66: 15 worktrees deferred out of the v4.15.6 move campaign - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 4
 
@@ -3837,7 +3837,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: at minor close, run the worktree hygiene step: move each finished run's worktree with a reviewed manifest, ask the owner about the locked one, and inspect the missing registration by hand before any prune.
 
-#### WN-51: Interrupted-item recovery reads state outside the repository lock
+#### WN-51: Interrupted-item recovery reads state outside the repository lock - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 5 (independent review of the migration code)
 
@@ -3847,7 +3847,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: take the repository lock around recovery and add a concurrency test.
 
-#### WN-52: Notice files are keyed by manifest file name
+#### WN-52: Notice files are keyed by manifest file name - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 5 (independent review of the migration code)
 
@@ -3857,7 +3857,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: key notice files by manifest digest and refuse to overwrite a notice file for a different digest.
 
-#### WN-53: Relative gitdir pointers are not normalized
+#### WN-53: Relative gitdir pointers are not normalized - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 5 (independent review of the migration code)
 
@@ -3867,7 +3867,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: read and normalize relative pointers, with a fixture repository using the setting.
 
-#### WN-54: Destination length is checked for the folder only
+#### WN-54: Destination length is checked for the folder only - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 5 (independent review of the migration code)
 
@@ -3877,7 +3877,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: measure the deepest path before a move and refuse when it would exceed the platform limit.
 
-#### WN-55: Placement guard does not verify the identity folder
+#### WN-55: Placement guard does not verify the identity folder - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 5 (independent review of the migration code)
 
@@ -3887,7 +3887,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: compare the identity folder with the identity mapping when the guard can read it.
 
-#### WN-56: Unquoted heredoc bodies are treated as text
+#### WN-56: Unquoted heredoc bodies are treated as text - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 5 (independent review of the migration code)
 
@@ -3897,7 +3897,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: inspect command substitutions inside unquoted heredoc bodies.
 
-#### WN-57: Submodule state is outside the move fingerprint
+#### WN-57: Submodule state is outside the move fingerprint - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.6 Phase 5 (independent review of the migration code)
 
@@ -3919,15 +3919,15 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 4 | 1 |
+| Deferred (DF) | 0 | 1 |
 | Bugs / regressions (BG) | 0 | 0 |
-| Warnings (WN) | 1 | 0 |
-| Missing tests / coverage gaps (MT) | 2 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
 | Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
-#### DF-67: The Windows validators job is above its leg target
+#### DF-67: The Windows validators job is above its leg target - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.7 Phase 3
 
@@ -3937,7 +3937,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: collect per-file durations on a quiet machine, then rebalance the validator partition behind the partition proof (proposed diff S1 in the v4.15.7 sensitive deltas).
 
-#### DF-68: The pre-push stage is not in the pre-commit configuration
+#### DF-68: The pre-push stage is not in the pre-commit configuration - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.7 Phase 4 (T014, T018)
 
@@ -3947,7 +3947,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: apply the proposed diff S2, which sets the stage explicitly because `default_stages` alone does not keep the commit-stage hooks out of a push.
 
-#### DF-69: Develop-scoped cache seeding and the blobless checkout are not applied
+#### DF-69: Develop-scoped cache seeding and the blobless checkout are not applied - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.7 Phase 4 (T017)
 
@@ -3957,7 +3957,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: apply the proposed diff S3, then rerun the pipeline reconciliation and tick T018 and T023.
 
-#### DF-70: The 30-minute gate and the 10-pull-request median are not measured
+#### DF-70: The 30-minute gate and the 10-pull-request median are not measured - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.7 Phase 5 (T028)
 
@@ -3981,7 +3981,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Resolution**: confirmed 2026-12-07 on develop `a377526e9`: `AGENTS.md:513` reads `python scripts/ci/run.py --profile fast    # about 2 minutes; the pre-commit gate`. T015 was ticked by PR #847. The heading marker was missing; the Summary already counted this item as resolved.
 
-#### WN-58: `pre-commit install` refuses where git `core.hooksPath` is set
+#### WN-58: `pre-commit install` refuses where git `core.hooksPath` is set - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.7 Phase 4
 
@@ -3991,7 +3991,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: decide whether to ship an install helper that works under `core.hooksPath`, and test a real push on a machine without a global `core.hooksPath`.
 
-#### MT-9: Local per-file durations were not collected
+#### MT-9: Local per-file durations were not collected - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.7 Phase 2 and Phase 3 (T005, T010)
 
@@ -4001,7 +4001,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: collect per-file durations on a quiet machine before the S1 rebalance.
 
-#### MT-10: `cicd-architect` has no positive trigger case for the new phrases
+#### MT-10: `cicd-architect` has no positive trigger case for the new phrases - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.7 Phase 1
 
@@ -4023,7 +4023,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 5 | 1 |
+| Deferred (DF) | 0 | 1 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -4031,7 +4031,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 ### Open Items
 
-#### DF-89: v4.15.8 unsent draft is not preserved by Refresh
+#### DF-89: v4.15.8 unsent draft is not preserved by Refresh - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.8 Phase 3
 
@@ -4041,7 +4041,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: fund a webview-state adapter, or keep the conversation-id-only guarantee and the warning in the command title.
 
-#### DF-90: v4.15.8 History account boundary is the local Codex profile
+#### DF-90: v4.15.8 History account boundary is the local Codex profile - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.8 Phase 3
 
@@ -4051,7 +4051,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: revisit only if Codex adds an account field to its history index.
 
-#### DF-91: v4.15.8 Codex Fast reader assumption is unverified
+#### DF-91: v4.15.8 Codex Fast reader assumption is unverified - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.8 Phase 2
 
@@ -4061,7 +4061,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: verify on a real Codex profile and adjust the reader if the key differs (maintainer step).
 
-#### DF-92: v4.15.8 native host proof is pending
+#### DF-92: v4.15.8 native host proof is pending - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.8 Phase 5, task T022
 
@@ -4071,7 +4071,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: the maintainer runs the native flows recorded in `v4.15.8-last-phase-evidence.md` and records the result.
 
-#### DF-93: v4.15.8 installers still uninstall before force-install
+#### DF-93: v4.15.8 installers still uninstall before force-install - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.8 Phase 5 reconciliation
 
@@ -4094,15 +4094,15 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 4 | 1 |
+| Deferred (DF) | 1 | 1 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
-| Quality-gate gaps (QG) | 3 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
-#### QG-6: The measured effort run was not executed
+#### QG-6: The measured effort run was not executed - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.9 Phase 5 (T027, must-ship)
 
@@ -4112,7 +4112,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: the maintainer approves the budget; run arm A (the parent of `0e74c9d99`) and arm B (the `0e74c9d99` definitions) in fresh sessions and record the delta in `v4.15.9-measured-effort-run.md`.
 
-#### QG-7: The live delegation check for `log-reader` was not exercised
+#### QG-7: The live delegation check for `log-reader` was not exercised - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.9 Phase 2
 
@@ -4122,7 +4122,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: after install, run a failing test in a fixture repo, record whether the session delegates to `log-reader`, then invoke it explicitly and compare its list with the main model's reading.
 
-#### QG-8: The live fixture check for the implicit-state-machine pass was not exercised
+#### QG-8: The live fixture check for the implicit-state-machine pass was not exercised - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.9 Phase 4
 
@@ -4132,7 +4132,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: run the pass on a fixture with three booleans and one status string; observe the state list, a scoped checkpoint commit, and passing tests before and after.
 
-#### DF-72: The post-model-release project audit is deferred (T020)
+#### DF-72: The post-model-release project audit is deferred (T020) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.9 Phase 3 (sub-task 3.4)
 
@@ -4156,7 +4156,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Resolution**: the rule lives in `refactoring-expert`, the placement this entry names as valid: `catalog/skills/developer-experience/refactoring-expert/SKILL.md:89` holds `### Step 2a: Refactor First, Then Change`. No always-on template rule was added.
 
-#### DF-74: The deep-module, narrow-interface pass is deferred
+#### DF-74: The deep-module, narrow-interface pass is deferred - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.9 planning
 
@@ -4166,7 +4166,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: v4.18.2 absorbs it under that owner.
 
-#### DF-75: The effort role split below `high` is deferred (decision D1)
+#### DF-75: The effort role split below `high` is deferred (decision D1) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.9 planning
 
@@ -4198,7 +4198,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 11 | 0 |
+| Deferred (DF) | 1 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -4208,7 +4208,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 The live-run work of v4.15.11 moved here by maintainer decision on 2026-11-22 (no live spend, no evaluator change in this lane). One evaluator fact applies to DF-76 to DF-78: `isolation_backend_proven()` in `scripts/evaluate_harness_pairings.py` still returns `False` on develop at `b3c678a95`, so each of the three case manifests stops at preflight with `isolation-backend-unavailable` (exit 2, observed 2026-11-22 with `--dry-run`).
 
-#### DF-76: Isolated evaluator runs and the isolation canary are deferred (T009)
+#### DF-76: Isolated evaluator runs and the isolation canary are deferred (T009) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phase 2
 
@@ -4228,7 +4228,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: close the evaluator gaps in a v4.15.2 follow-up owned by the evaluator's maintainer. Then run the canary on the committed manifests in `tests/verification/fixtures/instruction-templates/`, record `## Runner` in `v4.15.11-template-eval-results.md`, and tick T009.
 
-#### DF-77: The ownership opt-in validation session was not run (T019, live half)
+#### DF-77: The ownership opt-in validation session was not run (T019, live half) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phase 4
 
@@ -4238,7 +4238,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: run the "One-Session Check" in `catalog/skills/code-cleanup/minimal-construction/references/codebase-ownership-mode.md` once in a throwaway repository. Record the result under `## Ownership opt-in` in `v4.15.11-template-eval-results.md`, then tick T019.
 
-#### DF-78: Phase 5 baselines, after runs, budgets and stabilization are deferred (T022, T026, T027, T028)
+#### DF-78: Phase 5 baselines, after runs, budgets and stabilization are deferred (T022, T026, T027, T028) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phase 5
 
@@ -4248,7 +4248,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: after DF-76 closes, follow sub-task 5.1 exactly. Re-check v4.15.0, refresh the baseline arm figures in the three manifests (they bind `base-claude.md` at `4d6316cc0`), and run the baselines under the cap. Then sub-tasks 5.5 to 5.7.
 
-#### DF-79: The clarity rule in Writing Discipline is deferred (T023, comparison item A1)
+#### DF-79: The clarity rule in Writing Discipline is deferred (T023, comparison item A1) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phase 5
 
@@ -4258,7 +4258,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: edit only if `clarity.json` shows a failing positive case at baseline. Otherwise drop the rule and record that result.
 
-#### DF-80: The self-coined-terms clause and its skill mirror are deferred (T024, comparison item A5)
+#### DF-80: The self-coined-terms clause and its skill mirror are deferred (T024, comparison item A5) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phase 5
 
@@ -4268,7 +4268,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: edit only on a failing positive baseline case, graded by the cold-reader judge.
 
-#### DF-81: Obstacle handling in Autonomous Operation is deferred (T025, comparison item A4)
+#### DF-81: Obstacle handling in Autonomous Operation is deferred (T025, comparison item A4) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phase 5
 
@@ -4278,7 +4278,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: edit only on a failing positive baseline case, judged on the tool-call path as well as the final text.
 
-#### DF-82: The maintainer-written false-positive control for the clarity set is missing
+#### DF-82: The maintainer-written false-positive control for the clarity set is missing - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phase 2
 
@@ -4288,7 +4288,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: the maintainer replaces the PENDING line with their own paragraph. That is the only edit allowed after commit, and the set freezes with it.
 
-#### DF-83: The live Verification Expectations for Phases 1 and 3 were not run
+#### DF-83: The live Verification Expectations for Phases 1 and 3 were not run - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phases 1 and 3
 
@@ -4298,7 +4298,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: run both sessions once when live spend is approved, and append their observed results to the session history.
 
-#### DF-84: Unscoped absolutes in the instruction templates are not reworded (comparison item A6)
+#### DF-84: Unscoped absolutes in the instruction templates are not reworded (comparison item A6) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 Phase 1 (T001)
 
@@ -4308,7 +4308,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: reword each absolute with its scope and reason, following the Fable 5.2 profile claim on scoped never rules, in the plan that owns the next instruction-necessity pass.
 
-#### DF-85: Paired-run inference and receipts for instruction-file evals have no ledger owner (comparison item A8b)
+#### DF-85: Paired-run inference and receipts for instruction-file evals have no ledger owner (comparison item A8b) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.11 planning (cut on 2026-11-11)
 
@@ -4340,17 +4340,17 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 20 | 0 |
+| Deferred (DF) | 2 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
-| Quality-gate gaps (QG) | 1 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
 The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2026-11-22 (Decision 3, option A). The oracle and fixture evidence of Phases 1 to 3 is synthetic; goal item 6 (paired agent actions) is not measured.
 
-#### DF-86: v4.15.12 live paired behavioral pilot deferred
+#### DF-86: v4.15.12 live paired behavioral pilot deferred - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.12 Phase 4
 
@@ -4360,7 +4360,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: a follow-up plan that obtains a bounded, enforced spend limit, adds or confirms a live-agent adapter with state reset and instruction-load observation in the v4.15.2 evaluator, then runs the six matched cases recorded in `development/v4.15.12/pilot-protocol.md`.
 
-#### DF-87: v4.15.12 pilot workload manifest and schema re-read deferred
+#### DF-87: v4.15.12 pilot workload manifest and schema re-read deferred - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.12 Phase 4
 
@@ -4370,7 +4370,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: resolve together with DF-86; record the resolved command and hashes in `pilot-protocol.md` before the first trial.
 
-#### QG-13: v4.15.12 trace oracle accepts several invalid traces
+#### QG-13: v4.15.12 trace oracle accepts several invalid traces - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.12 pre-publication review (2026-11-27)
 
@@ -4380,7 +4380,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: before the DF-86 pilot runs, add one negative case per hole and tighten `evaluate()` so each fails, apply the wording fixes, and add the T011 freshness rule. Full findings: the v4.15.12 pre-publication review recorded in the release session.
 
-#### DF-94: Several record commands do not follow the approval mode
+#### DF-94: Several record commands do not follow the approval mode - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4390,7 +4390,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: one command at a time, a failing test per ask, proceed and stop outcome first, and the validators and the append guard taught the mode-authorized variant in the same change.
 
-#### DF-95: Minor `record create` never proceeds without a captured approval
+#### DF-95: Minor `record create` never proceeds without a captured approval - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4400,7 +4400,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: none while the minor contract requires those two classes. Revisit only if a baseline-only minor run is ever allowed, and design its signed start-of-run provenance then.
 
-#### DF-96: No per-project approval mode (decision D8)
+#### DF-96: No per-project approval mode (decision D8) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4410,7 +4410,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: add it with its own decision record once a project asks for a different mode than the user.
 
-#### DF-97: Spend caps are shown and not measured (decision D11)
+#### DF-97: Spend caps are shown and not measured (decision D11) - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4420,7 +4420,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: add measured spend to the run record, then let `authority` stop at a cap.
 
-#### DF-98: The approval-mode seal key is readable by a same-user process
+#### DF-98: The approval-mode seal key is readable by a same-user process - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4430,7 +4430,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: evaluate the Windows Credential Manager, macOS Keychain and Secret Service backends in one decision record.
 
-#### DF-99: No clickable approve button
+#### DF-99: No clickable approve button - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4440,7 +4440,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: re-check each host's question tool at the next platform contract pass.
 
-#### DF-100: The approval mode is not a vendor-catalog row, and its live proof is owed
+#### DF-100: The approval mode is not a vendor-catalog row, and its live proof is owed - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4450,7 +4450,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: run T034 and T035 on a quiet machine with a person at the host, then move `approvals` into the catalog with `derives` and widen `guarded_hosts` only where the guard is observed to block.
 
-#### DF-101: Stricter-host notice for the approval mode (plan sub-task 3.5) is not built
+#### DF-101: Stricter-host notice for the approval mode (plan sub-task 3.5) is not built - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4460,7 +4460,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: re-check `scripts/completion_gate.py` against `develop`, then add the notice and its test in `catalog/hooks/tests/test_completion_gate.py`.
 
-#### DF-102: No checker-side re-push counter, so no `STOPPED: limit (repush)`
+#### DF-102: No checker-side re-push counter, so no `STOPPED: limit (repush)` - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4470,7 +4470,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: add a signed re-push counter to the run record, then let `authority` stop at the bound with the three-line message. Also decide how a record created in `full-auto` retires from another session: the stop rows apply to the stricter of the recorded and the current mode, so the record's own session is the only way until that is settled.
 
-#### DF-103: A plan file without a `**Version**` line is skipped silently
+#### DF-103: A plan file without a `**Version**` line is skipped silently - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4480,7 +4480,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: have the plan scan name each plans-folder file it skips and the missing header field, in the minor check and in `/implement`'s discovery output. The checker was not changed in v4.15.10.
 
-#### DF-104: The installer keeps registrations of hooks Nexus-Hub has deleted
+#### DF-104: The installer keeps registrations of hooks Nexus-Hub has deleted - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4494,7 +4494,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Proposed fix, not applied**: in both mergers, when an existing managed hook has the same name as a template hook under a different matcher, drop the old hook (and its entry when it is left empty) before adding the new one, and add `retire-provider-override.py` to the retired list beside `completion-gate`. Both merge paths already run under `tests/installer/test_native_hook_json.py`, so the fix can be tested without a reinstall. Cost: two installer edits, which also require a distribution handbook evidence refresh and another line-exact remap of the guide's installer citations. Recommendation: defer to a follow-up release; the duplicate entry is harmless today.
 
-#### DF-106: The mode seal treats the guard as registered without reading the host settings
+#### DF-106: The mode seal treats the guard as registered without reading the host settings - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4504,7 +4504,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: have `guard_registered` read the host's hook registration and require the guard on every tool the other shell guards cover, falling back to `auto` (reason `no-guard`) when it cannot read the registration or does not find it. Add a test with a settings file that lacks the registration.
 
-#### DF-109: The Codex IDE access picker ignores config.toml
+#### DF-109: The Codex IDE access picker ignores config.toml - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4518,7 +4518,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: re-check the IDE configuration page and the extension manifest at each release through `platform-contract-verification`; add a write only when OpenAI documents a key, with a Proof Record from a fresh IDE session. Re-checked 2026-11-29 for the mode mapping: no change, the Codex CLI keys are written and the IDE picker stays not settable.
 
-#### DF-112: A mode change never reaches conversations that are already open
+#### DF-112: A mode change never reaches conversations that are already open - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4528,7 +4528,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Target**: v4.15.14. It also makes Codex new chats follow the mode (DF-109) and switches Claude Code Plan-mode conversations too; the confirmation window will disclose that Plan-mode conversations are switched.
 
-#### DF-110: Cursor IDE run modes have no documented file key
+#### DF-110: Cursor IDE run modes have no documented file key - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4538,7 +4538,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: re-check the run modes page and the CLI configuration reference at each release through `platform-contract-verification`; add a write only when Cursor documents a key.
 
-#### DF-111: Antigravity IDE presets have no documented file key
+#### DF-111: Antigravity IDE presets have no documented file key - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.10
 
@@ -4583,15 +4583,15 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 11 | 0 |
-| Bugs / regressions (BG) | 1 | 0 |
-| Warnings (WN) | 6 | 0 |
-| Missing tests / coverage gaps (MT) | 2 | 0 |
-| Quality-gate gaps (QG) | 4 | 0 |
+| Deferred (DF) | 0 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
-#### DF-113: The newest stable Codex build is not qualified
+#### DF-113: The newest stable Codex build is not qualified - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 3, confirmed in Phase 4
 
@@ -4601,7 +4601,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: derive the new activation-end anchor from the 26.1123 host bundle, add it to `_codex_host` and to `codexUiApi`'s insertion point, re-run the generator on 26.1120.50957 (must still reproduce its profile) and on 26.1123.101703, then let the daily job propose the entry.
 
-#### DF-114: Fast mode in open conversations stays on the adapter
+#### DF-114: Fast mode in open conversations stays on the adapter - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 2
 
@@ -4611,7 +4611,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: re-check the vendors' documentation at each capability-matrix review; move the row to layer 2 when a documented control with a read-back exists.
 
-#### DF-115: Layer 3 features are Windows-only, and the daily job also proposes macOS and Linux entries
+#### DF-115: Layer 3 features are Windows-only, and the daily job also proposes macOS and Linux entries - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (implementation convergence)
 
@@ -4621,7 +4621,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: decide whether to offer layer 3 on macOS and Linux (then the entries are needed) or to limit the workflow's target loop to `win32-x64` until then.
 
-#### DF-116: Codex pre-release builds are not qualified
+#### DF-116: Codex pre-release builds are not qualified - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (Tier 3 deep pass, fix cycle 2)
 
@@ -4631,7 +4631,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: if pre-release users matter, add a second pass for the pre-release channel; the bytes are usually the same, so the profile can be shared and only the list entry differs.
 
-#### DF-117: An undo that could not reset a launch setting does not offer a retry
+#### DF-117: An undo that could not reset a launch setting does not offer a retry - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (adversarial pass, F-3 and F-8)
 
@@ -4641,7 +4641,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: count launch settings that still point under `live-effort` toward the "left" total so the retry is offered, and re-read the off state inside the pass lock immediately before `config.update`.
 
-#### DF-118: A revoked change is restored only by a trusted local Windows window
+#### DF-118: A revoked change is restored only by a trusted local Windows window - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (implementation convergence, G8)
 
@@ -4651,7 +4651,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: run the receipt restore (`unqualified`, no adoption) before the trust and remote checks; restoring the vendor's own bytes is safe in any trust state.
 
-#### DF-119: Cursor's workbench and its checksum are restored from separate receipts
+#### DF-119: Cursor's workbench and its checksum are restored from separate receipts - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (implementation convergence, G9)
 
@@ -4661,7 +4661,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: restore the pair together (checksum first, or roll both back) and report a half-restored pair as one line.
 
-#### DF-120: The list does not pin the manifest bytes the menu and checksum recipes change
+#### DF-120: The list does not pin the manifest bytes the menu and checksum recipes change - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (adversarial pass, F-11)
 
@@ -4671,7 +4671,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: add the manifest hash to `files` for entries that list those recipes, and have the generator emit it.
 
-#### DF-121: The wrapper starts the newest installed Codex folder, not the running profile's
+#### DF-121: The wrapper starts the newest installed Codex folder, not the running profile's - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (adversarial pass, LV-2)
 
@@ -4681,7 +4681,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: prefer the folder the current profile registers in `extensions.json`; test with two profiles.
 
-#### DF-122: Obsolete developer scripts in the Settings extension
+#### DF-122: Obsolete developer scripts in the Settings extension - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (architecture refactor)
 
@@ -4691,7 +4691,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: delete the two `verify-*` scripts; update or remove `redesign-smoke.py`.
 
-#### DF-123: The daily workflow cannot be dispatched until it is on the default branch
+#### DF-123: The daily workflow cannot be dispatched until it is on the default branch - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (CI/CD comparison)
 
@@ -4701,7 +4701,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: dispatch once right after the release that carries the workflow to `main` and quote the run; until then record 4.10's dispatch as waiting on the release.
 
-#### WN-59: Cursor's uninstall hook is unverified
+#### WN-59: Cursor's uninstall hook is unverified - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 1
 
@@ -4711,7 +4711,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: uninstall the extension in a Cursor install with a patched workbench and check `~/.nexus-hub/native-ui/uninstall-restore.log`; record the result in the capability matrix.
 
-#### WN-60: A rewritten wrapper line is serialized again
+#### WN-60: A rewritten wrapper line is serialized again - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (adversarial pass, F-5)
 
@@ -4721,7 +4721,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: splice the new value into the original text, or pass a line with an unsafe integer through unchanged and state that in `WRAPPER_CONTRACT`.
 
-#### WN-61: A receipt's root and path are not checked against the editor's folders
+#### WN-61: A receipt's root and path are not checked against the editor's folders - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (adversarial pass, F-6)
 
@@ -4731,7 +4731,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: require `root` inside the receipt's extensions root (or equal to the Cursor application root) and compare the real path of the target's folder before writing.
 
-#### WN-62: The storage lock is broken after 60 seconds whatever its holder is doing
+#### WN-62: The storage lock is broken after 60 seconds whatever its holder is doing - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (adversarial pass, F-7)
 
@@ -4741,7 +4741,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: store the holder's process id in the lock and break it only when that process is gone.
 
-#### WN-63: Refresh and Restart explain on click instead of being disabled
+#### WN-63: Refresh and Restart explain on click instead of being disabled - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (implementation convergence, G3)
 
@@ -4751,7 +4751,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: accept the click-time message, or disable the buttons from the panel model with the same reason.
 
-#### WN-64: The Cursor qualification script refuses a Cursor that Nexus-Hub already changed
+#### WN-64: The Cursor qualification script refuses a Cursor that Nexus-Hub already changed - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (Tier 3 deep pass)
 
@@ -4761,7 +4761,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: read the original from the receipt's backup when the workbench carries a receipt, or say "already qualified" when the version is listed.
 
-#### MT-11: The POSIX wrapper launcher has not run on hosted macOS or Linux
+#### MT-11: The POSIX wrapper launcher has not run on hosted macOS or Linux - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 2
 
@@ -4771,7 +4771,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: quote the Linux result from the integration pull request here; add a macOS leg together with the Windows leg of MT-8.
 
-#### MT-12: Claude Code is not run at process level across a vendor update
+#### MT-12: Claude Code is not run at process level across a vendor update - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 2 (Not Done)
 
@@ -4781,7 +4781,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: add a stand-in Claude Code process test that replaces the folder and asserts the new binary, the settings argument and the read-back.
 
-#### QG-14: The protocol transcripts are constructed, not recorded
+#### QG-14: The protocol transcripts are constructed, not recorded - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 2
 
@@ -4791,7 +4791,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: record one real Codex and one real Claude Code session through the wrapper on a maintainer computer, remove account data, and replace the fixtures.
 
-#### QG-15: The generator runs its own recipe checks, not the extension's recipe tests
+#### QG-15: The generator runs its own recipe checks, not the extension's recipe tests - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (implementation convergence, G4)
 
@@ -4801,7 +4801,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: accept the in-script checks as the form of this requirement, or run the recipe tests against the patched copy in the `qualify` job.
 
-#### QG-16: Rendered and live surfaces are only partly exercised
+#### QG-16: Rendered and live surfaces are only partly exercised - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (Tier 3 deep pass)
 
@@ -4811,7 +4811,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: the maintainer's live checks in the human testing list; run the two audits if the panel's Details section changes again.
 
-#### QG-17: The maintainer's live checks are not recorded yet
+#### QG-17: The maintainer's live checks are not recorded yet - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 Phase 4 (4.8)
 
@@ -4821,7 +4821,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: run the list under "Human/manual testing suggestions" and record each result in that section.
 
-#### BG-8: `run-plan` refuses to reconcile a full-auto record created without a captured question
+#### BG-8: `run-plan` refuses to reconcile a full-auto record created without a captured question - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.20 run (coordinator observation, 2026-12-03)
 
@@ -4838,15 +4838,15 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 1 | 0 |
+| Deferred (DF) | 0 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
-| Warnings (WN) | 2 | 0 |
-| Missing tests / coverage gaps (MT) | 1 | 0 |
-| Quality-gate gaps (QG) | 2 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
-#### DF-124: Vendor tools outside the daily canary need a maintainer check
+#### DF-124: Vendor tools outside the daily canary need a maintainer check - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.21 Phases 2 and 5
 
@@ -4856,7 +4856,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: on a machine that already has each supported host, open a temporary repository, list its Nexus-Hub skills and commands, and verify one skill activates from the installed catalog. Record the host build and result. Add unattended automation only when that host offers a supported credential-free path.
 
-#### WN-65: The published hook counts diverge
+#### WN-65: The published hook counts diverge - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.21 Phases 1 and 5
 
@@ -4866,7 +4866,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: derive the hook count from the supported registered set, use it in both READMEs and the repository description, then make the counts validator reject an inconsistent value.
 
-#### WN-66: Repository permissions prevent vendor canary pull requests
+#### WN-66: Repository permissions prevent vendor canary pull requests - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.21 Phase 5 hosted verification
 
@@ -4876,7 +4876,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: review the prepared Claude candidate branch and decide whether to open its qualification pull request. The existing release adapters remain unchanged until the separate qualification is reviewed, merged, and released.
 
-#### MT-13: Signed-in promises and post-release maintainer checks need observation
+#### MT-13: Signed-in promises and post-release maintainer checks need observation - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.21 Phase 5
 
@@ -4886,7 +4886,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: after v4.15.21 ships, run the three maintainer checks in the evidence and record the upgrade result, expected canary issues, and one live skill or other signed-in promise on each requested host.
 
-#### QG-18: No usable vendor-shipped transcript samples were present
+#### QG-18: No usable vendor-shipped transcript samples were present - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.21 Phases 2 and 5
 
@@ -4896,7 +4896,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: use upstream published fixtures or a dedicated scrubbed test session for each claimed transcript field. Record actual sample provenance and continue to mark absence as unavailable.
 
-#### QG-19: The guide geometry checker reports inherited findings
+#### QG-19: The guide geometry checker reports inherited findings - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.21 Phase 5
 
@@ -4913,16 +4913,16 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 3 | 0 |
+| Deferred (DF) | 0 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
-| Missing tests / coverage gaps (MT) | 1 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
 | Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
 
-#### DF-125: Click approval is unavailable on the verified platforms
+#### DF-125: Click approval is unavailable on the verified platforms - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.22, T001 and T003
 
@@ -4933,7 +4933,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Suggested next step**: Review the primary vendor hook and question-tool documentation during platform-contract verification. Record all three required facts for any new candidate before asking the maintainer to enable it.
 
 
-#### DF-126: Cursor and Copilot CLI lack a verified chat display observer
+#### DF-126: Cursor and Copilot CLI lack a verified chat display observer - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.22, T009 and T017
 
@@ -4944,7 +4944,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Suggested next step**: Verify a per-host display event against primary vendor documentation and a clean live test, including the unshown-round refusal, before teaching the host to accept a typed word.
 
 
-#### DF-127: Approval-mode guard coverage omits two evidence stores
+#### DF-127: Approval-mode guard coverage omits two evidence stores - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.22, T011 and T012
 
@@ -4955,7 +4955,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Suggested next step**: In a plan that owns both approval-mode guard entry points, extend their defensive write policy and verify equivalent behavior on Windows and POSIX.
 
 
-#### MT-14: Signed-in approval presentation needs a maintainer observation
+#### MT-14: Signed-in approval presentation needs a maintainer observation - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.22, Phase 5, task 5.8
 
@@ -4972,16 +4972,16 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 4 | 0 |
+| Deferred (DF) | 0 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
-| Missing tests / coverage gaps (MT) | 1 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
 | Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
 
 
-#### DF-128: Nine guide tests still use a fixed 30-second scroll wait
+#### DF-128: Nine guide tests still use a fixed 30-second scroll wait - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.23 release, PR #842
 
@@ -4992,7 +4992,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Suggested next step**: When one of them fails in CI, apply the same stall-based wait from `tests/guides/test_training_game_revision13.py`, or move the helper into a shared guide-test module first.
 
 
-#### DF-129: The T027 provider and runner modules import each other
+#### DF-129: The T027 provider and runner modules import each other - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.23 release, PR #841
 
@@ -5003,7 +5003,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Suggested next step**: Move `verify` and its installed-verifier checks into a small third module that both import, then rerun the T027 tests.
 
 
-#### DF-130: Two documented limits remain in the T027 spending controls
+#### DF-130: Two documented limits remain in the T027 spending controls - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.23 release, PR #841
 
@@ -5014,7 +5014,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Suggested next step**: Record the latest signed totals outside the experiment folder, for example in the native receipt history, and start the runner through a bootstrap that runs the root check before any import.
 
 
-#### DF-131: Cursor's documentation now redirects to a third-party host
+#### DF-131: Cursor's documentation now redirects to a third-party host - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.23 platform verification
 
@@ -5025,7 +5025,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Suggested next step**: Decide whether `docs.grok.com` is accepted as evidence for Cursor. Update the contract's Cursor source URLs accordingly, or find a first-party Cursor source.
 
 
-#### MT-15: The reset display and the attention banner have no signed-in editor check
+#### MT-15: The reset display and the attention banner have no signed-in editor check - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.23 release, PRs #839 and #840
 
@@ -5042,7 +5042,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 2 | 0 |
+| Deferred (DF) | 0 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -5051,7 +5051,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 ### Open Items
 
 
-#### DF-132: One minor-close goal needed four separate exact-line approvals
+#### DF-132: One minor-close goal needed four separate exact-line approvals - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.13 minor close session, 2026-12-06
 
@@ -5062,7 +5062,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Suggested next step**: Plan in v4.16: batch every repair or scope action a run needs into one review page, and accept a natural approving reply from a genuine prompt-submit capture while keeping the user-origin check. This supersedes the 2026-12-05 exact-match reply decision.
 
 
-#### DF-133: The turn-end hook blocks every turn while a minor resume waits for the user
+#### DF-133: The turn-end hook blocks every turn while a minor resume waits for the user - MIGRATED to v4.16.0
 
 **Source phase**: v4.15.13 minor close session, 2026-12-06
 
