@@ -11,9 +11,9 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 21 | 0 |
+| Deferred (DF) | 11 | 0 |
 | Bugs / regressions (BG) | 1 | 13 |
-| Warnings (WN) | 16 | 0 |
+| Warnings (WN) | 8 | 0 |
 | Missing tests / coverage gaps (MT) | 3 | 0 |
 | Quality-gate gaps (QG) | 1 | 0 |
 

@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 46 | 2 |
+| Deferred (DF) | 37 | 2 |
 | Bugs / regressions (BG) | 4 | 3 |
 | Warnings (WN) | 30 | 1 |
 | Missing tests / coverage gaps (MT) | 8 | 0 |
@@ -4340,7 +4340,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 4 | 0 |
+| Deferred (DF) | 20 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
