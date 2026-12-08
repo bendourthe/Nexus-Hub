@@ -28,14 +28,18 @@ Role defaults:
 |---|---|
 | Text fits its box | Measured text extends more than 3 pt past its box |
 | No big shape with little text | A filled shape larger than 1.2 in by 1 in whose text fills less than 65 percent of its height and leaves more than 0.5 in free below |
-| No large empty area | An empty band taller than 1.0 in between the lowest content and the footer line (every slide after the first) |
+| No large empty area | An empty band taller than 1.0 in between the lowest content and the footer line, on every slide except covers and section dividers (a title whose center sits below 30 percent of the slide height) |
+
+The footer line is the top of the highest footer, date or slide-number shape, or of a short unfilled text line (at most 0.6 in tall) in the bottom fifth of the slide, such as a source line; without one it is 92 percent of the slide height. Content is measured by its laid-out text where the renderer measures it (PowerPoint), else by its shape box (LibreOffice), and a band found only from shape boxes is still a failure.
 
 Warnings (reported, never blocking, until tuned on decks the owner approved and rejected):
 
 | Rule | Warning threshold |
 |---|---|
-| Aligned | Sibling shapes whose left edges differ by more than 2 pt |
+| Aligned | Sibling shapes whose left edges differ by more than 2 pt (and less than 12 pt) |
 | Consistent spacing | Stacked gaps that differ from each other by more than 4 pt |
+| No large empty area inside the slide | An empty gap taller than 1.5 in between content blocks |
+| No large empty side | Content that leaves more than a third of the slide width empty on one side |
 
 ## Content
 

@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 221
+**Open items**: 222
 
 ## v4.15.0
 
@@ -5069,7 +5069,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 0 | 0 |
+| Deferred (DF) | 1 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -5087,3 +5087,14 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: `run_plan.py reconcile` refuses a single-plan record while `check_plan_completion.py check` prints any `cannot-verify` line (`native run authority could not be verified`), and a fresh standalone run prints four: `release.main`, `gaps.carried`, `archive.minor` and `archive.empty-dirs`. `_external_predicate_unknowns` accepts `cannot-verify` only for minor members. Without a continuation frame, `status_snapshot.py` exits 2 (`unfinished implementation requires feasible authorized work or an evidenced waiting condition`), so the run uses plain progress notes instead of the shared report.
 
 **Suggested next step**: Let `reconcile_observation` treat the post-release predicates (`release.main`, `gaps.carried`, `archive.*`) as expected unknowns for a single-plan run that has not reached publication, with a test that reconciles a freshly created standalone record.
+
+
+#### DF-138: Slide grading does not check centered alignment, and side emptiness only warns
+
+**Source phase**: v4.15.25 Phase 3, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: `grade_deck.py` compares left edges only, so a title centered on a different axis than the content below it (seen in a 16:9 deck built on a 4:3 template) passes. Empty sides and interior gaps are warnings, not failures, because their thresholds are not yet tuned on decks the owner approved and rejected (owner decision D5).
+
+**Suggested next step**: Tune the side, gap and alignment thresholds on owner-supplied decks (decision D8), then add a center-axis check and promote the tuned checks to hard failures.

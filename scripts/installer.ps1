@@ -3172,6 +3172,7 @@ function Install-PythonDependencies {
 function Install-ReportingRuntime {
     param ($RepoRoot)
     Safe-Folder-Copy -Source (Join-Path $RepoRoot "catalog\skills\workflow\implement-phase") -Destination (Join-Path $env:USERPROFILE ".nexus-hub\skills\workflow\implement-phase") -CustomMessage "[OK] Shared implementation reporting runtime installed"
+    Safe-Folder-Copy -Source (Join-Path $RepoRoot "catalog\skills\specialized-domains\pptx-generation") -Destination (Join-Path $env:USERPROFILE ".nexus-hub\skills\specialized-domains\pptx-generation") -CustomMessage "[OK] Shared slide deck verifier installed"
 }
 
 function Install-Templates {

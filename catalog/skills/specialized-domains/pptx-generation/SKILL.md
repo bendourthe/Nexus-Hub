@@ -89,7 +89,20 @@ This skill owns the slide rules (owner, 2026-12-07). Other skills reference them
 3. The rule applies to the size a viewer actually sees, including a size the slide inherits from its layout, master or presentation defaults. A template that sets a 12 pt footer breaks the rule even when the slide XML names no size.
 4. Never turn on "shrink text on overflow" (`normAutofit`, `fit: 'shrink'`, `MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE`). It renders text below the size you set. If text does not fit, shorten it, widen the box or split the slide.
 5. Use one type scale per deck: each role (title, heading, body, caption, footer) uses one size on every slide. Defaults: title 36 to 44, heading 28 to 32, body 20 to 24, caption and footer 16 to 18.
-6. After saving, run `python scripts/check_font_sizes.py <deck.pptx>` (exit 0 clean, 1 violation, 2 usage error). A size the user explicitly asked for is passed with `--allow <pt>`.
+6. `scripts/check_font_sizes.py <deck.pptx>` checks every effective size, chrome and shrink-on-overflow (exit 0 clean, 1 violation, 2 unverified or unreadable). The Render-and-Grade Loop below runs it for you; a size the user explicitly asked for is passed with `--allow <pt>`.
+
+## Render-and-Grade Loop
+
+After every build or edit of a deck, and before you report it as done:
+
+1. Run the installed verifier: `python ~/.nexus-hub/skills/specialized-domains/pptx-generation/scripts/verify_deck.py <deck.pptx>`. It checks every font size, renders each slide to PNG (PowerPoint on Windows, LibreOffice elsewhere), grades layout and content against [slide-rules.md](references/slide-rules.md), and records the grade for this exact file.
+2. Fix every `FAIL` line, then run it again. Repeat until it exits 0.
+3. Open every PNG it lists and describe what each slide shows in your report. Treat `WARN` lines as review items.
+4. Exit 2 means unverified (for example no renderer, or no measured text bounds off Windows): report the deck as unverified and name the checks that did not run. Never call an unverified deck done.
+
+Under the hood `verify_deck.py` runs `scripts/check_font_sizes.py`, then `scripts/render_powerpoint.ps1` or `scripts/render_libreoffice.py` (both write the [audit-schema.json](references/audit-schema.json) shape), then `scripts/grade_deck.py`.
+
+Build and grade the deck inside the workspace; copy it elsewhere only after it passes. On Claude Code, Codex and Cursor a turn-end hook re-checks every deck changed in the session and sends you back once when a deck has no passing grade.
 
 ## Slide Layout
 
@@ -166,8 +179,7 @@ def record_saved(path) -> None:
 - [ ] A content-extraction test asserts the expected text appears on each slide (not visual inspection)
 - [ ] Table dimensions (rows, columns) match the input data
 - [ ] Speaker notes are populated where expected and hyperlinks resolve to valid URLs
-- [ ] Every font size in the generated deck is in the slide list and at least 16 pt (or explicitly requested): `python scripts/check_font_sizes.py <deck.pptx>` exits 0
-- [ ] No text box uses shrink-on-overflow, and each role uses one size across the deck
+- [ ] `verify_deck.py <deck.pptx>` from the installed copy exits 0 (or the deck is reported as unverified with the checks that did not run), and every slide PNG it listed was viewed and described
 - [ ] Output file size stays within budget (images optimized before embedding)
 - [ ] A LibreOffice headless conversion runs in CI for visual regression
 - [ ] When retained motion is required, its process/comparison and chart-series effects exist with automatic triggers, and native timed playback confirms the intended sequence; unavailable playback remains explicitly unverified

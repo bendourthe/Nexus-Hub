@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pptx-generation/audit-schema.json",
+  "title": "Slide deck audit",
+  "description": "What a renderer (render_powerpoint.ps1 or render_libreoffice.py) reports for one deck. Units are points. grade_deck.py reads this; font sizes are NOT part of it, because check_font_sizes.py owns them.",
+  "type": "object",
+  "required": ["schema_version", "renderer", "slide_width", "slide_height", "slides"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "renderer": {"enum": ["powerpoint", "libreoffice"]},
+    "slide_width": {"type": "number", "exclusiveMinimum": 0},
+    "slide_height": {"type": "number", "exclusiveMinimum": 0},
+    "slides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["index", "png", "shapes"],
+        "additionalProperties": false,
+        "properties": {
+          "index": {"type": "integer", "minimum": 1},
+          "png": {"type": ["string", "null"]},
+          "shapes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "role", "left", "top", "width", "height", "filled", "picture", "text", "measured", "text_bounds", "autosize"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {"type": "string"},
+                "role": {"enum": ["title", "body", "footer", "slide-number", "date", "other"]},
+                "left": {"type": "number"},
+                "top": {"type": "number"},
+                "width": {"type": "number", "minimum": 0},
+                "height": {"type": "number", "minimum": 0},
+                "filled": {"type": "boolean"},
+                "picture": {"type": "boolean"},
+                "text": {"type": "string"},
+                "measured": {"type": "boolean", "description": "true when text_bounds come from the renderer's own layout"},
+                "text_bounds": {
+                  "description": "[left, top, width, height] of the laid-out text, or null when not measured",
+                  "oneOf": [
+                    {"type": "null"},
+                    {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}
+                  ]
+                },
+                "autosize": {"enum": ["none", "shape-to-fit", "shrink"]}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

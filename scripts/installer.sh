@@ -3053,6 +3053,7 @@ install_python_dependencies() {
 install_reporting_runtime() {
     local repo_root="$1"
     safe_folder_copy "$repo_root/catalog/skills/workflow/implement-phase" "$HOME/.nexus-hub/skills/workflow/implement-phase" "[OK] Shared implementation reporting runtime installed"
+    safe_folder_copy "$repo_root/catalog/skills/specialized-domains/pptx-generation" "$HOME/.nexus-hub/skills/specialized-domains/pptx-generation" "[OK] Shared slide deck verifier installed"
 }
 
 install_templates() {
