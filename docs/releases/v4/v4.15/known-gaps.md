@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 220
+**Open items**: 221
 
 ## v4.15.0
 
@@ -5061,3 +5061,29 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: With a pending `record render --minor v4.15 --action resume` round, the `implementation-state` turn-end hook blocked every turn end with `pre-create native context unavailable; render a replacement review page`. The pre-create context check in `scripts/check_plan_completion.py` reads a pending `resume` round as a one-plan resume and requires `render_context.descriptor`, which a minor resume does not carry, so re-rendering never satisfies it and the hook loops until the user replies. **Owner**: Nexus-Hub maintainer.
 
 **Suggested next step**: Treat a pending minor `resume` round as an evidenced wait for the user in the pre-create context resolver, with a test that renders a minor resume and runs the turn-end adapter.
+
+## v4.15.25
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 0 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 1 | 0 |
+
+### Open Items
+
+
+#### QG-20: The shared progress report cannot render for a fresh standalone plan run
+
+**Source phase**: v4.15.25 run start, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: `run_plan.py reconcile` refuses a single-plan record while `check_plan_completion.py check` prints any `cannot-verify` line (`native run authority could not be verified`), and a fresh standalone run prints four: `release.main`, `gaps.carried`, `archive.minor` and `archive.empty-dirs`. `_external_predicate_unknowns` accepts `cannot-verify` only for minor members. Without a continuation frame, `status_snapshot.py` exits 2 (`unfinished implementation requires feasible authorized work or an evidenced waiting condition`), so the run uses plain progress notes instead of the shared report.
+
+**Suggested next step**: Let `reconcile_observation` treat the post-release predicates (`release.main`, `gaps.carried`, `archive.*`) as expected unknowns for a single-plan run that has not reached publication, with a test that reconciles a freshly created standalone record.

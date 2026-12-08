@@ -1,6 +1,6 @@
 ---
 name: pptx-generation
-description: PowerPoint presentation generation expertise for creating, editing, and designing professional slide decks programmatically. Use when building presentation generators, automating report decks, or creating slide templates with consistent branding.
+description: PowerPoint presentation generation expertise for creating, editing, and designing professional slide decks programmatically. Use when building presentation generators, automating report decks, or creating slide templates with consistent branding. Also use whenever the user says "slide rules", "check my deck", "grade the slides", or asks why a deck's fonts, footers or empty space look wrong.
 summary_l0: "Generate professional PowerPoint presentations with slide design, charts, and multi-library support"
 overview_l1: "This skill provides comprehensive expertise in programmatic PowerPoint presentation generation across multiple languages and libraries. Use it when building automated slide deck generators, creating report presentations from data, designing reusable slide templates with consistent branding, adding charts and data visualizations to slides, populating existing templates with dynamic content, or batch-generating presentations from datasets. Key capabilities include library selection (python-pptx, PptxGenJS, Apache POI, LibreOffice), slide layout design patterns, chart and data visualization integration (bar, line, pie, scatter, combo charts), master slide and theme management for brand consistency, template-based generation with placeholder population, batch deck generation from structured data, speaker notes and animation configuration, and testing strategies for slide content verification. The expected output is production-ready PowerPoint files with professional layouts, consistent branding, accurate data visualizations, and optimized file sizes. Trigger phrases: pptx generation, PowerPoint automation, slide deck generator, presentation builder, python-pptx, PptxGenJS, slide template, chart slides, batch presentations, master slides."
 ---
@@ -76,15 +76,43 @@ Full walkthrough: [step-7-template-based-generation.md](references/step-7-templa
 
 Full walkthrough: [step-8-testing-and-quality-assurance.md](references/step-8-testing-and-quality-assurance.md) (load this step when you reach it).
 
+## Document Style
+
+Slide tables, lead-ins, and enumerations follow the owning rule `catalog/rules/documents/document-style.md`. The table samples in Steps 2 and 3 already use its neutral header and alternating rows; keep those defaults when a theme supplies its own colors.
+
 ## Font Sizes
 
-This skill owns the slide font-size rule. Other skills reference it and do not restate it.
+This skill owns the slide rules (owner, 2026-12-07). Other skills reference them and do not restate them. The full table, thresholds and worked fixes are in [slide-rules.md](references/slide-rules.md).
 
-1. Pick every font size from PowerPoint's standard list: 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96.
-2. Never go below 12 pt (captions, footers, table cells, chart labels and source lines included) unless the user explicitly asks for a smaller size.
-3. Never use an odd or fractional value such as 13, 15, 10.5 or 21.5. If text does not fit, change the layout (shorter copy, wider box, split the slide) or step to the next standard size.
-4. Start from these defaults: title 36 to 44, headings 24 to 28, body 18 to 24, captions and footers 12 to 14.
-5. After saving, run `python scripts/check_font_sizes.py <deck.pptx>` (exit 0 clean, 1 violation, 2 usage error). It reads explicit sizes on slides and charts only. A size the user explicitly asked for is passed with `--allow <pt>`.
+1. Pick every font size from this list: 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96.
+2. Never go below 16 pt. This includes template chrome: footers, slide numbers, dates, source lines, table cells, chart labels, and text boxes placed on the slide layout or master. Use a smaller size only when the user explicitly asks for it.
+3. The rule applies to the size a viewer actually sees, including a size the slide inherits from its layout, master or presentation defaults. A template that sets a 12 pt footer breaks the rule even when the slide XML names no size.
+4. Never turn on "shrink text on overflow" (`normAutofit`, `fit: 'shrink'`, `MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE`). It renders text below the size you set. If text does not fit, shorten it, widen the box or split the slide.
+5. Use one type scale per deck: each role (title, heading, body, caption, footer) uses one size on every slide. Defaults: title 36 to 44, heading 28 to 32, body 20 to 24, caption and footer 16 to 18.
+6. After saving, run `python scripts/check_font_sizes.py <deck.pptx>` (exit 0 clean, 1 violation, 2 usage error). A size the user explicitly asked for is passed with `--allow <pt>`.
+
+## Slide Layout
+
+- Size every shape to its text. A large shape holding a little text is a defect.
+- Leave no large empty area on a slide, including a band between the content and the footer.
+- Align the edges of sibling shapes and keep the gaps between them consistent.
+
+## Slide Content
+
+- Keep slides simple and short. Detail goes into a one- or two-page handout built with [[docx-generation]] or [[pdf-document-generation]], not onto the slide.
+- Slide prose follows [[anti-slop-editing]], which owns the patterns to avoid.
+- Build and grade decks inside the workspace; copy a deck elsewhere (OneDrive, a shared drive) only after it is graded.
+
+## Rule Ownership
+
+| Concern | Owner |
+|---|---|
+| Slide sizes, layout and content rules; the slide checker and verifier | `pptx-generation` (this skill) |
+| Render-and-look principle; 1500 px capture cap | `catalog/rules/html/visual-self-verification.md` |
+| Table header, row banding, lead-ins, enumerations | `catalog/rules/documents/document-style.md` |
+| Slop patterns | [[anti-slop-editing]] |
+| Editing a deck the agent did not create | [[user-edit-preservation]] |
+| When the slide-deck gate applies and its severity | [[quality-gate-definitions]] |
 
 ## Existing-Deliverable Revision
 
@@ -126,8 +154,9 @@ def record_saved(path) -> None:
 | "The deck looks right when I open it, no need to assert content" | Visual inspection misses the slide whose data field silently rendered empty because the placeholder name changed. Extracting and asserting text content is the only check that scales past a handful of slides. |
 | "Embedding full-resolution images is fine" | Unoptimized images balloon a deck to tens of megabytes that will not email or upload; resizing before embedding keeps the file within budget. |
 | "The chart shows numbers, so the data is correct" | A chart can render with the wrong series mapped to the wrong axis and still look plausible. Re-reading the chart XML and asserting the series values is what catches a swapped column. |
-| "13 pt fits the box better than 12 or 14" | Odd sizes look unintentional, drift slide to slide and break the deck's type scale. Pick 12 or 14 and adjust the layout instead. |
-| "A 10 pt footnote is fine, nobody reads it" | Text below 12 pt is hard to read when projected or shared on a call. Keep it at 12 or cut the text. |
+| "14 pt fits the footer better" | Text below 16 pt is hard to read when projected or shared on a call, and the owner's rule names footers explicitly. Shorten the footer or drop it. |
+| "Shrink-on-overflow keeps the text inside the box" | It keeps the text inside the box by rendering it below the size you set, so the deck breaks the size rule while the XML looks compliant. Shorten the text, widen the box or split the slide. |
+| "The template set that size, not me" | The viewer sees the inherited size either way. Inherited layout and master sizes count; override them on the slide or fix the template. |
 | "The deck has fade transitions, so the required motion is covered" | A transition can reveal a fully drawn static chart and process. Verify the planned native shape/series effects and automatic triggers, then inspect timed native playback. |
 
 ## Verification
@@ -137,7 +166,8 @@ def record_saved(path) -> None:
 - [ ] A content-extraction test asserts the expected text appears on each slide (not visual inspection)
 - [ ] Table dimensions (rows, columns) match the input data
 - [ ] Speaker notes are populated where expected and hyperlinks resolve to valid URLs
-- [ ] Every font size in the generated deck is in the standard slide list and at least 12 pt (or explicitly requested): `python scripts/check_font_sizes.py <deck.pptx>` exits 0
+- [ ] Every font size in the generated deck is in the slide list and at least 16 pt (or explicitly requested): `python scripts/check_font_sizes.py <deck.pptx>` exits 0
+- [ ] No text box uses shrink-on-overflow, and each role uses one size across the deck
 - [ ] Output file size stays within budget (images optimized before embedding)
 - [ ] A LibreOffice headless conversion runs in CI for visual regression
 - [ ] When retained motion is required, its process/comparison and chart-series effects exist with automatic triggers, and native timed playback confirms the intended sequence; unavailable playback remains explicitly unverified

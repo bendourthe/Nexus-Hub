@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DOMAINS = ROOT / "catalog/skills/specialized-domains"
 CHECKER = DOMAINS / "pptx-generation/scripts/check_font_sizes.py"
 
-SLIDE_LIST = "12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96"
+SLIDE_LIST = "16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96"
 DOCUMENT_LIST = "10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72"
 SLIDE_SIZES = {float(v) for v in SLIDE_LIST.split(", ")}
 DOCUMENT_SIZES = {float(v) for v in DOCUMENT_LIST.split(", ")}
@@ -32,6 +32,7 @@ POINT_PATTERNS = [
     re.compile(r"setFont\([^,()]+,\s*([\d.]+)\)"),
     re.compile(r"get\(\"size\",\s*([\d.]+)\)"),
     re.compile(r"\"font_size\":\s*([\d.]+)"),
+    re.compile(r"\((\d+(?:\.\d+)?)pt\)"),  # design-table prose such as "Title (36pt)"
 ]
 CSS_SIZE = re.compile(r"font-size:\s*([\d.]+)\s*([a-z%]+)")
 # docx-js TextRun sizes are half-points; table widths also use `size:`.
@@ -64,7 +65,9 @@ def test_slide_owner_states_list_and_minimum():
     body = _owner("pptx-generation")
     assert "## Font Sizes" in body
     assert SLIDE_LIST in body
-    assert "below 12 pt" in body and "explicitly asks" in body
+    assert "below 16 pt" in body and "explicitly asks" in body
+    assert "shrink text on overflow" in body
+    assert "references/slide-rules.md" in body
     assert "scripts/check_font_sizes.py" in body
 
 

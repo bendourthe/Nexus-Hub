@@ -145,7 +145,7 @@ def add_hyperlink_text(
         if link_info.get("description"):
             desc_p = tf.add_paragraph()
             desc_p.text = f"  {link_info['description']}"
-            desc_p.font.size = Pt(12)
+            desc_p.font.size = Pt(16)
             desc_p.font.color.rgb = DESIGN.text_dark
             desc_p.space_after = Pt(12)
 ```

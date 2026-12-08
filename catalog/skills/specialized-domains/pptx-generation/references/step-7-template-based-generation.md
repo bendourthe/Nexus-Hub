@@ -104,7 +104,7 @@ def populate_with_formatting(
 
             run = paragraph.add_run()
             run.text = run_data["text"]
-            run.font.size = Pt(run_data.get("size", 14))
+            run.font.size = Pt(run_data.get("size", 20))
             run.font.bold = run_data.get("bold", False)
             if "color" in run_data:
                 from pptx.dml.color import RGBColor

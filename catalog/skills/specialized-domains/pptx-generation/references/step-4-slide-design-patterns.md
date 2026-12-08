@@ -7,7 +7,7 @@ Consistent slide design requires a defined system of layout types, spacing rules
 | Slide Type | Purpose | Layout | Key Elements |
 |------------|---------|--------|-------------|
 | Title Slide | Opening, section start | Full background color | Title (36pt), subtitle (18pt), logo |
-| Content Slide | Body information | Header bar + white body | Title (22pt), bullets/text (14pt) |
+| Content Slide | Body information | Header bar + white body | Title (28pt), bullets/text (20pt) |
 | Two-Column | Comparison, dual info | Header bar + two panels | Title, left column, right column |
 | Section Divider | Topic transition | Accent background | Section title (32pt), section number |
 | Data Slide | Charts and tables | Header bar + data area | Title, chart/table, source note |
@@ -40,8 +40,8 @@ class DesignSystem:
     font_family: str = "Segoe UI"
     title_size: Pt = Pt(28)
     heading_size: Pt = Pt(24)
-    body_size: Pt = Pt(14)
-    caption_size: Pt = Pt(12)
+    body_size: Pt = Pt(20)
+    caption_size: Pt = Pt(16)
 
     # Spacing (16:9 slide = 13.333 x 7.5 inches)
     margin_left: Inches = Inches(0.75)
@@ -100,7 +100,7 @@ def add_two_column_slide(
         for point in points:
             p = tf.add_paragraph()
             p.text = point
-            p.font.size = Pt(14)
+            p.font.size = Pt(20)
             p.font.color.rgb = DESIGN.text_dark
             p.level = 0
             p.space_after = Pt(6)
@@ -186,7 +186,7 @@ def add_closing_slide(
             p = info_tf.add_paragraph()
             run = p.add_run()
             run.text = f"{key}: {value}"
-            run.font.size = Pt(14)
+            run.font.size = Pt(18)
             run.font.color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
             p.alignment = PP_ALIGN.CENTER
             p.space_after = Pt(4)
