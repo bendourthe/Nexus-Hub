@@ -4088,7 +4088,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 4 | 0 |
+| Deferred (DF) | 5 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -4166,6 +4166,16 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: a plan after the evaluator lands, using the Phase 5 measurement as its baseline.
 
+#### DF-134: v4.15.9 terminal CI/CD reconciliation was not performed
+
+**Source phase**: v4.15.9 final phase, task T033
+
+**Plan reference**: [v4.15.9 plan](plans/v4.15.9-adoption-agent-cost-and-delegation.md)
+
+**Reason**: the evidence file records the pipeline reconciliation as not performed by the worker (the coordinator owned publication); only a CI-impact note exists. The member released with T033 unticked and no gap recorded it until the 2026-12-07 released-member reconciliation.
+
+**Suggested next step**: run the canonical pipeline reconciliation through `cicd-architect` against the current `.github/workflows/` and record the result in the carried v4.16.0 work.
+
 ### Resolved
 
 | ID | Title | Resolved in | Notes |
@@ -4178,7 +4188,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 10 | 0 |
+| Deferred (DF) | 11 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -4298,6 +4308,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: v4.21.2 owns it; that plan confirms coverage at its own planning re-check.
 
+#### DF-135: v4.15.11 released with the local full gate not green
+
+**Source phase**: v4.15.11 final phase, task T037
+
+**Plan reference**: [v4.15.11 plan](plans/v4.15.11-adoption-clarity-fable-and-eval-first.md)
+
+**Reason**: the final local full profile recorded `FAIL: 66 passed, 9 failed, 4 skipped` on the lane host; the release (PR #741, PR #742) merged on green required checks, and no gap recorded the local failures until the 2026-12-07 released-member reconciliation.
+
+**Suggested next step**: rerun `python scripts/ci/run.py --profile full` on a quiet machine, classify each failing step as product or environment, and fix or file each one.
+
 ### Resolved
 
 | ID | Title | Resolved in | Notes |
@@ -4310,7 +4330,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 2 | 0 |
+| Deferred (DF) | 4 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -4517,6 +4537,26 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: the Antigravity IDE presets (Request Review, Default, Auto, Turbo) are documented as in-app choices with no file key (https://antigravity.google/docs/cli/modes and the IDE settings page, fetched 2026-11-29), so the approval mode cannot change the preset of a new IDE session. Only the CLI `agentMode` and `toolPermission` in `~/.gemini/antigravity-cli/settings.json` are set. The settings page lists `always-proceed` as a `toolPermission` value with its `settings.json` key but does not say outright that it persists, so Fully automated for the CLI rests on that listing.
 
 **Suggested next step**: re-check the settings page at each release; confirm `always-proceed` persists in a fresh CLI session when a maintainer can run one.
+
+#### DF-136: v4.15.10 final phase evidence was left as a scaffold
+
+**Source phase**: v4.15.10 final phase, task T039
+
+**Plan reference**: [v4.15.10 plan](plans/v4.15.10-approval-modes.md)
+
+**Reason**: `v4.15.10-last-phase-evidence.md` still reads Pending / Not run for the Tier 3 deep pass, the full local profile and publication, although the member released (PR #770, PR #773). No gap recorded this until the 2026-12-07 released-member reconciliation.
+
+**Suggested next step**: complete the Tier 3 deep pass and a full local profile run for the approval-mode work, and record the publication facts.
+
+#### DF-137: v4.15.12 released with the local full gate not green
+
+**Source phase**: v4.15.12 final phase, task T027
+
+**Plan reference**: [v4.15.12 plan](plans/v4.15.12-adoption-harness-safety-and-maintenance.md)
+
+**Reason**: the final local full profile recorded `FAIL: 66 passed, 9 failed, 4 skipped` (including `context-compressor` and `test_git_attribution.py`); the release (PR #743, PR #744) merged on green required checks, and no gap recorded the local failures until the 2026-12-07 released-member reconciliation.
+
+**Suggested next step**: rerun the full local profile on a quiet machine and fix or file each failing step; DF-135 covers the same run shape for v4.15.11.
 
 ### Resolved
 
