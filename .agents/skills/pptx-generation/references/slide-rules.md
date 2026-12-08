@@ -51,7 +51,7 @@ Warnings (reported, never blocking, until tuned on decks the owner approved and 
 |---|---|
 | Footer inherited at 12 or 14 pt | Set the footer placeholder to 16 pt on the master (fixes every slide) or on each slide; shorten the footer text if it no longer fits |
 | Body text below 16 pt to make it fit | Cut the copy, widen the box, or split the slide; never shrink |
-| Shrink-on-overflow enabled | Set the text box to "do not autofit" and resize the box to the text |
+| Shrink-on-overflow enabled | Set the text box to "do not autofit" and resize the box to the text. Templates often turn it on in the master, so every title and body placeholder inherits it: python-pptx's default template does. Switch it off per shape with `text_frame.auto_size = MSO_AUTO_SIZE.NONE` (python-pptx) or `fit: 'none'` (PptxGenJS), or remove `normAutofit` from the master |
 | Card mostly empty | Shrink the card to its text, or put more of the slide's content in it and remove another shape |
 | Empty band above the footer | Move the content down or enlarge the main visual; do not stretch shapes without content |
 | Two body sizes in one deck | Pick one body size from the defaults and apply it everywhere |

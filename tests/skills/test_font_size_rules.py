@@ -127,22 +127,24 @@ def test_checker_flags_off_list_and_small_slide_sizes(tmp_path, capsys):
     deck = pptx.Presentation()
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     frame = slide.shapes.add_textbox(0, 0, Inches(4), Inches(2)).text_frame
-    for size in (12, 18, 44):
-        frame.add_paragraph().add_run().font.size = Pt(size)
+    for size in (16, 18, 44):
+        run = frame.add_paragraph().add_run()
+        run.text, run.font.size = f"{size} pt text", Pt(size)
     clean = tmp_path / "clean.pptx"
     deck.save(clean)
     assert checker.main([str(clean)]) == 0
 
-    frame.add_paragraph().add_run().font.size = Pt(13)
-    frame.add_paragraph().add_run().font.size = Pt(10)
+    for size in (17, 10):
+        run = frame.add_paragraph().add_run()
+        run.text, run.font.size = f"{size} pt text", Pt(size)
     dirty = tmp_path / "dirty.pptx"
     deck.save(dirty)
     problems = checker.check(dirty)
     assert len(problems) == 2
-    assert any("13 pt is not a standard size" in p for p in problems)
-    assert any("10 pt is below the 12 pt minimum" in p for p in problems)
+    assert any("17 pt is not a standard size" in p for p in problems)
+    assert any("10 pt is below the 16 pt minimum" in p for p in problems)
     assert checker.main([str(dirty)]) == 1
-    assert len(checker.check(dirty, (10.0, 13.0))) == 0
+    assert len(checker.check(dirty, (10.0, 17.0))) == 0
 
 
 def test_checker_resolves_used_docx_styles_only(tmp_path):
