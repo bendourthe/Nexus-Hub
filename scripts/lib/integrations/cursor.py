@@ -107,6 +107,8 @@ class CursorIntegration(MarkdownIntegration, YamlIntegration, SkillsIntegration)
         # `stop` registration was removed from the defaults (2026-10-28).
         "approval-capture.sh",
         "implementation-state.sh",
+        # v4.15.25: the slide deck gate (beforeSubmitPrompt baseline, stop check).
+        "deck-gate.sh",
         # v4.13.7: the usage-limit hand-off guard and the probe it imports.
         "usage-guard.py",
         "_usage_probe.py",
@@ -158,11 +160,13 @@ class CursorIntegration(MarkdownIntegration, YamlIntegration, SkillsIntegration)
                 "stop": [
                     {"command": command_for("usage-guard.py"), "timeout": 10},
                     {"command": command_for("implementation-state.sh"), "timeout": 10},
+                    {"command": command_for("deck-gate.sh"), "timeout": 60},
                     {"command": command_for("notify-on-complete.sh")},
                 ],
                 "beforeSubmitPrompt": [
                     {"command": command_for("approval-capture.sh")},
                     {"command": command_for("usage-guard.py"), "timeout": 10},
+                    {"command": command_for("deck-gate.sh"), "timeout": 15},
                 ],
             },
         }

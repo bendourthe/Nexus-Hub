@@ -3299,6 +3299,17 @@ function Install-Templates {
         Safe-Copy -Source $completionGateSource -Destination (Join-Path $scriptsDest "completion_gate.py") -Confirm:$true -CustomMessage "✓ Completion gate installed at: $scriptsDest\completion_gate.py"
     }
 
+    # Copy the shared turn-end continuation emitter and the slide deck gate core (v4.15.25).
+    # completion_gate.py and deck_gate.py import the emitter from this installed directory.
+    $hookContinuationSource = Join-Path $RepoRoot "scripts\hook_continuation.py"
+    if (Test-Path $hookContinuationSource) {
+        Safe-Copy -Source $hookContinuationSource -Destination (Join-Path $scriptsDest "hook_continuation.py") -Confirm:$true -CustomMessage "✓ Turn-end continuation emitter installed at: $scriptsDest\hook_continuation.py"
+    }
+    $deckGateSource = Join-Path $RepoRoot "scripts\deck_gate.py"
+    if (Test-Path $deckGateSource) {
+        Safe-Copy -Source $deckGateSource -Destination (Join-Path $scriptsDest "deck_gate.py") -Confirm:$true -CustomMessage "✓ Slide deck gate installed at: $scriptsDest\deck_gate.py"
+    }
+
     # Copy the full-run runner (v4.13.2). `nexus-hub run-plan` forwards to it.
     $runPlanSource = Join-Path $RepoRoot "scripts\run_plan.py"
     if (Test-Path $runPlanSource) {

@@ -69,15 +69,6 @@ BUDGET_SECONDS = 30.0
 BLOCK_RESERVE_SECONDS = 5.0  # kept back from the evaluation for the blocker write
 NO_PROGRESS_REFUSALS = 3
 PROMPT_RETENTION_SECONDS = 72 * 3600
-FORMATS = (
-    "top-level-block",
-    "vscode-hook-specific-output",
-    "cursor-followup-message",
-    "antigravity-continue",
-    "gemini-deny",
-    "exit-2",
-    "plugin",
-)
 USAGE_LIMIT_NOTE = (
     "[Nexus-Hub: completion-gate] the run stopped for a usage-limit handoff or the user's "
     "credits-or-handoff answer; it resumes when the user answers or pastes the "
@@ -138,46 +129,10 @@ def _is_inside(path: Path, root: Path) -> bool:
 # --------------------------------------------------------------------------- stop
 
 
-def resolve_format(payload: dict) -> str:
-    explicit = os.environ.get("NEXUS_GATE_FORMAT", "")
-    if explicit in FORMATS:
-        return explicit
-    if "cursor_version" in payload:
-        return "cursor-followup-message"
-    if str(payload.get("hook_event_name", "")) == "AfterAgent":
-        return "gemini-deny"
-    # Kimi's documented base payload carries session_title and client_type, which
-    # no other supported host sends; its hook schema has no env field to set the
-    # format, and exit 2 is its documented continuation.
-    if "client_type" in payload and "session_title" in payload:
-        return "exit-2"
-    return "top-level-block"
-
-
-def emit_continue(fmt: str, reason: str, source: str = "completion-gate") -> int:
-    """Write the platform's documented refuse-the-stop output; return the exit code."""
-    reason = f"[Nexus-Hub: {source}] {reason}"
-    if fmt == "exit-2":
-        print(reason, file=sys.stderr)
-        return 2
-    shapes = {
-        "top-level-block": {"decision": "block", "reason": reason},
-        "vscode-hook-specific-output": {
-            "hookSpecificOutput": {
-                "hookEventName": "Stop",
-                "decision": "block",
-                "reason": reason,
-            }
-        },
-        "cursor-followup-message": {"followup_message": reason},
-        "antigravity-continue": {"decision": "continue", "reason": reason},
-        "gemini-deny": {"decision": "deny", "reason": reason},
-        # Typed plugins (OpenCode, OpenClaw, Pi, Hermes) translate this into
-        # their own continuation call.
-        "plugin": {"decision": "continue", "reason": reason},
-    }
-    sys.stdout.write(json.dumps(shapes[fmt]) + "\n")
-    return 0
+# The refuse-the-stop formats live in hook_continuation.py, shared with deck_gate.py;
+# they are re-exported here so existing callers and tests keep working unchanged.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hook_continuation import FORMATS, emit_continue, resolve_format  # noqa: F401
 
 
 def _budget() -> float:

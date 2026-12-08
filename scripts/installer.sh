@@ -3175,6 +3175,15 @@ install_templates() {
         safe_copy "$completion_gate_source" "$scripts_dest/completion_gate.py" true "[OK] Completion gate installed at: $scripts_dest/completion_gate.py"
     fi
 
+    # Copy the shared turn-end continuation emitter and the slide deck gate core (v4.15.25).
+    # completion_gate.py and deck_gate.py import the emitter from this installed directory.
+    if [ -f "$repo_root/scripts/hook_continuation.py" ]; then
+        safe_copy "$repo_root/scripts/hook_continuation.py" "$scripts_dest/hook_continuation.py" true "[OK] Turn-end continuation emitter installed at: $scripts_dest/hook_continuation.py"
+    fi
+    if [ -f "$repo_root/scripts/deck_gate.py" ]; then
+        safe_copy "$repo_root/scripts/deck_gate.py" "$scripts_dest/deck_gate.py" true "[OK] Slide deck gate installed at: $scripts_dest/deck_gate.py"
+    fi
+
     # Copy the full-run runner (v4.13.2). `nexus-hub run-plan` forwards to it.
     local run_plan_source="$repo_root/scripts/run_plan.py"
     if [ -f "$run_plan_source" ]; then
