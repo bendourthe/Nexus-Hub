@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 244
+**Open items**: 245
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 114 | 0 |
+| Deferred (DF) | 115 | 0 |
 | Bugs / regressions (BG) | 6 | 13 |
 | Warnings (WN) | 56 | 0 |
 | Missing tests / coverage gaps (MT) | 18 | 0 |
@@ -3602,6 +3602,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: `python scripts/ci/run.py --profile full` on develop `a8dbec08a` stopped without a summary after 66 steps (63 ok, 3 failed). Failed: `hook-tests-heavy` (34 failures in `catalog/hooks/tests/test_git_guardrails.py`, which pass when that file runs alone, on the clean base and in the v4.15.13 worktree), `repo-tests-installer` (2 failures in `tests/installer/test_workspace_install_output.py`, which also fail on the clean base) and `repo-tests-governance-validators-a-c-check-plan` (its test list was not printed before the stop). The groups after `tests-validators` never ran. The console-window guard's pre-command scan then timed out after 90 s in this worktree and blocked test commands for a while. The maintainer chose on 2026-12-08 to publish Phase 3 with this record; pull-request CI ran the full remote matrix.
 
 **Suggested next step**: find why the console-window guard scan exceeds 90 s in a fresh worktree, then rerun the full profile on a quiet machine and classify each failing step as product or environment.
+
+#### DF-167: The installer can hang on the CI macOS runner
+
+**Source phase**: v4.15.24 publication, PR #854, 2026-12-08
+
+**Plan reference**: [v4.15.24 plan](../v4.15/plans/v4.15.24-later-gap-carry.md)
+
+**Reason**: in job `installer-smoke (macos-latest)` (run 48171247592, job 147849669552), `tests/test_git_attribution.py::test_real_workspace_installer_delivers_working_guard[global-bash]` stopped `scripts/installer.sh --platforms claude,codex,cursor,antigravity2,aider --yes` at its 300-second limit (`subprocess.TimeoutExpired`), and the step failed after 489.8 s. The same step passed in 130.3 s on PR #853 about an hour earlier, and PR #854 changes only Markdown, so the installer hung rather than ran slowly. The maintainer allowed one retry on 2026-12-08 as an exception to the fix-not-rerun rule, on condition that the hang is tracked here.
+
+**Suggested next step**: make the installer print a timestamped phase line, capture that output when the test times out, find the step that waits (network fetch, lock or prompt), and fix it; keep the retry exception from becoming a habit by linking any further occurrence here.
 
 #### WN-97: v4.16.0 Summary Resolved cells and the AR category are not counted
 
