@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 220
+**Open items**: 221
 
 ## v4.15.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 47 | 1 |
+| Deferred (DF) | 46 | 2 |
 | Bugs / regressions (BG) | 4 | 3 |
 | Warnings (WN) | 30 | 1 |
 | Missing tests / coverage gaps (MT) | 8 | 0 |
@@ -547,7 +547,7 @@
 - **Migrated from**: v4.14.0#DF-6 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
 
-#### DF-7 (v4.13.3): Static-measurement ownership split for v4.15.2
+#### DF-7 (v4.13.3): Static-measurement ownership split for v4.15.2 - RESOLVED 2026-12-07
 
 **Carry-forward contract (v4.13.11)**:
 - **Owner**: v4.15.2
@@ -566,6 +566,10 @@
 
 - **Migrated from**: v4.14.0#DF-8 on 2026-11-04 (reason: user-deferred)
 - **Migration evidence**: left open by v4.14.8, the last plan of v4.14
+
+**Status**: resolved 2026-12-07 by the v4.15.13 reconciliation, re-checked on develop `a377526e9`.
+
+**Resolution**: `scripts/measure_rendered_context.py:36-41` imports `estimate_tokens` from `scripts/check_memory_integration_budget.py` and `detect`, `line_hash` and `load_fingerprints` from `scripts/lib/installer/legacy_instruction_block.py`; the v4.15.2 evaluator `scripts/evaluate_harness_pairings.py:395` imports `measure` from it. Each function has exactly one definition under `scripts/` (`def estimate_tokens` at `check_memory_integration_budget.py:45`, `def detect` at `legacy_instruction_block.py:157`), so no second estimator exists.
 
 #### DF-8 (v4.13.3): Per-agent `omitClaudeMd` for catalog agents
 
@@ -3963,7 +3967,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: owner is the catalog maintainer. Run `python catalog/skills/infrastructure/cicd-architect/scripts/ci_latency_audit.py --repo bendourthe/Nexus-Hub --workflow ci.yml --runs 10 --gate ci-required` after 10 full-scope code pull requests have merged, or on 2026-12-31 if fewer have.
 
-#### DF-71: The `AGENTS.md` figure correction for T015 is not applied
+#### DF-71: The `AGENTS.md` figure correction for T015 is not applied - RESOLVED 2026-12-07
 
 **Source phase**: v4.15.7 Phase 4 (T015)
 
@@ -3974,6 +3978,8 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 **Suggested next step**: apply the coordinator correction, then tick T015.
 
 **Status**: resolved 2026-11-27 in the v4.15.7 release preparation: `AGENTS.md` now gives the fast profile as about 2 minutes, matching local runs of 82 to 154 seconds on 2026-11-27.
+
+**Resolution**: confirmed 2026-12-07 on develop `a377526e9`: `AGENTS.md:513` reads `python scripts/ci/run.py --profile fast    # about 2 minutes; the pre-commit gate`. T015 was ticked by PR #847. The heading marker was missing; the Summary already counted this item as resolved.
 
 #### WN-58: `pre-commit install` refuses where git `core.hooksPath` is set
 
@@ -4088,7 +4094,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 5 | 0 |
+| Deferred (DF) | 4 | 1 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -4136,7 +4142,7 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 
 **Suggested next step**: run the 3.4 prompt after v4.15.11 merges.
 
-#### DF-73: The refactor-first stop rule against bolted-on features is deferred
+#### DF-73: The refactor-first stop rule against bolted-on features is deferred - RESOLVED 2026-12-07
 
 **Source phase**: v4.15.9 planning
 
@@ -4145,6 +4151,10 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 **Reason**: It edits every substantive template and should follow v4.15.0's necessity audit.
 
 **Suggested next step**: a follow-up plan after v4.15.0 and v4.15.2; "no new always-on rule, place it in `refactoring-expert`" is a valid outcome.
+
+**Status**: resolved 2026-12-07 by the v4.15.13 reconciliation, re-checked on develop `a377526e9`.
+
+**Resolution**: the rule lives in `refactoring-expert`, the placement this entry names as valid: `catalog/skills/developer-experience/refactoring-expert/SKILL.md:89` holds `### Step 2a: Refactor First, Then Change`. No always-on template rule was added.
 
 #### DF-74: The deep-module, narrow-interface pass is deferred
 
