@@ -26,6 +26,9 @@
             "command": "python \".agents/hooks/antigravity-hook-compat.py\" antigravity PreToolUse -- powershell -NoProfile -ExecutionPolicy Bypass -File \".agents/hooks/git-guardrails.ps1\""
           },
           {
+            "command": "python \".agents/hooks/antigravity-hook-compat.py\" antigravity PreToolUse -- powershell -NoProfile -ExecutionPolicy Bypass -File \".agents/hooks/worktree-policy.ps1\""
+          },
+          {
             "command": "python \".agents/hooks/antigravity-hook-compat.py\" antigravity PreToolUse -- powershell -NoProfile -ExecutionPolicy Bypass -File \".agents/hooks/user-edit-guard.ps1\""
           },
           {
@@ -56,6 +59,15 @@
         "hooks": [
           {
             "command": "python \".agents/hooks/antigravity-hook-compat.py\" antigravity PostToolUse -- powershell -NoProfile -ExecutionPolicy Bypass -File \".agents/hooks/user-edit-guard.ps1\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "python \".agents/hooks/antigravity-hook-compat.py\" antigravity Stop -- powershell -NoProfile -ExecutionPolicy Bypass -File \".agents/hooks/implementation-state.ps1\""
           }
         ]
       }

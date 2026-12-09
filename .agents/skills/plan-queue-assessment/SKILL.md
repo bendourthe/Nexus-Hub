@@ -19,6 +19,7 @@ This skill owns two rules and nothing else: **what makes a queued plan stale**, 
 - At the start of a plan, and at the start of every phase, to re-validate the plan against the tree it is about to modify.
 - After a release, to report which still-open plans that release changed.
 - Whenever the maintainer asks what to build next, whether two plans can run in parallel, or whether the queue order still makes sense.
+- Before a minor run is approved, to read every member plan together for overlap, redundancy, merge, split and renumber opportunities (see Minor re-plan analysis).
 
 ### When NOT to Use
 
@@ -38,9 +39,13 @@ This skill's territory overlaps four others. Exactly one owner states each rule.
 |---|---|
 | What makes a plan stale; how a queue is ranked; which version a new plan takes (the placement rule); the renumber procedure | **this skill** |
 | Deterministic queue inventory (versions, counts, touched paths, status) | `scripts/enumerate_plan_queue.py` |
+| Minor re-plan analysis (overlap, redundancy, dependency graph, merge/split/renumber proposals, parallel schedule) | **this skill**, through its bundled `scripts/replan_minor.py` |
+| Draft implementation-claims pre-check against admitted members | `implement-phase/scripts/claims_precheck.py` (read-only mirror of the native overlap rule); the native admission keeps the verdict |
 | Resolving and confirming a comparison's `Adoption target:` field (it applies the placement rule) | `[[cross-project-comparison]]` Step 6.5 |
 | The plan template and its required sections | `[[implementation-plan]]` |
-| Phase lifecycle, gates, and the `## Plan delta` disposition vocabulary | `[[implement-phase]]` |
+| Phase lifecycle, automatic worker dispatch, ordered publication, and the `## Plan delta` disposition vocabulary | `[[implement-phase]]` |
+| Signed implementation claims, parent-bound projections and publication admission | `implement-phase/references/completion-contract.md` and its native checker |
+| Worker scope prompts and concurrent-writer coordination | `[[multi-agent-coordinator]]` |
 | Moving a documentation tree and repairing references | `[[docs-layout-refactor]]` and `[[project-refactor]]` |
 
 When this skill needs one of those, it names the owner and describes only the handoff. If an owner is unavailable, say so and mark that portion not covered; do not reconstruct its rules from memory.
@@ -93,6 +98,14 @@ Two cautions:
 - The touched list comes from paths named in task lines. A plan that modifies a file without naming it is under-reported. Treat the list as a lower bound on the real surface, not a complete one.
 - A shared file is not automatically a conflict when the two plans touch different regions of it, but resolving that requires reading both, so the default verdict stays ordering impact until someone does.
 
+### Implementation compatibility inventory
+
+Before recommending concurrent implementation, expand task-derived paths into complete literal `read_paths` and exclusive `write_paths`, including source, tests, plan checkboxes and plan-specific history/evidence. Name actual `depends_on` members and the merged commit each requires on the proposed worker base. Distinguish a semantic-version release predecessor from an implementation prerequisite: an unrelated earlier release does not block implementation. Report write/write and write/read conflicts, directory-prefix overlap, case collisions, unstated contracts and all unknowns. Shared known-gaps ledgers, CHANGELOG, version/release metadata and docs/todos belong to the coordinator; workers propose these deltas separately. When a plan explicitly changes an input another worker reads, keep that change as an explicit coordinator proposal for its publication turn, with the original implementation task unchecked until the coordinator applies and tests it. Removing those shared files from worker claims does not remove a substantive source dependency.
+
+Read claims name semantic implementation inputs. Generic broad validators may inspect a pinned isolated worker snapshot without turning every scanned file into an implementation dependency; defer broad validation to the coordinator's refreshed complete candidate and never use that snapshot result as current integration proof. A model-routing preflight reads the pinned verified orchestration baseline, never unpublished sibling changes. Actual semantic read/write dependencies remain blocking.
+
+Record candidate concurrent groups, named compatibility evidence, prerequisites still missing and a conservative serial fallback for every unknown. A shared production file stays ordered even when regions look disjoint unless the complete ownership contract permits concurrent work; native whole-file claims may still require sequencing. For already frozen plans, put this refreshed inventory in a release-scoped assessment sidecar rather than editing approved prose. This assessment recommends eligibility; the completion contract's native admission validates claims and [[implement-phase]] dispatches actual workers.
+
 ### Step 5 - Rank the queue
 
 Rank on two axes, in this order:
@@ -121,15 +134,70 @@ Produce, as a written artifact:
 
 Ranking produces a recommendation. Acting on it moves files and rewrites references, so it is **propose-then-apply, behind explicit confirmation, and never automatic**. See the renumber procedure below.
 
+## Minor re-plan analysis
+
+A queue assessment ranks plans one at a time. A minor re-plan analysis reads every member plan of one minor together and asks whether the set itself should change: merged, split, renumbered, or stripped of duplicated work, so that as many plans as possible can run at once. This skill owns that analysis. `/implement vX.Y` runs it before approval today, and again at every minor-run start and resume as the minor-entry re-plan in `implement-phase-runbook.md` Phase 0c; `/compare` and `/plan` call the same entry point later, so keep the interface stable.
+
+Run the bundled helper against the minor's plans folder. It is read-only, standard-library Python, and writes nothing except the optional JSON file:
+
+```bash
+python scripts/replan_minor.py docs/releases/v<MAJOR>/v<MAJOR>.<MINOR>/plans --json <scratch>/replan.json
+```
+
+The path above is relative to this skill's folder (from a runbook in `implement-phase/references/`, use `../../plan-queue-assessment/scripts/replan_minor.py`). Options: `--lanes N` (default `min(cores / 2, 6)`, floor 1, or `NEXUS_IMPLEMENT_LANES`), `--similarity 0.8`, `--include-all`, `--claims-deps-only`. Exit 1 means a plan was unreadable and is reported as an explicit unknown, as in Step 1. Markdown goes to the terminal; `--json -` prints JSON only.
+
+What it reports, and the evidence behind each line:
+
+- **Overlap.** Pairwise write/write and write/read conflicts using the minor checker's own overlap rule (casefold, directory prefix). Coordinator-owned paths (CHANGELOG, docs/todos.md, known-gaps ledgers, `data/` registries) never count, because workers only propose deltas to them. A pair marked narrowable conflicts only because one plan reads a whole directory another plan writes into.
+- **Redundancy.** Open tasks in different plans with near-identical normalized text, or similar text aimed at the same file. Per-phase template tasks (commit, evidence, hygiene, terminal CI) are suppressed and counted, because they repeat by design.
+- **Dependencies.** Edges from each plan's claims `depends_on`, plus prose hints (a version named after "depends on", "requires", "blocked by"). Hints print their source line: read it before treating the edge as real. The critical path is the longest dependency chain by open-task count.
+- **Merge and split candidates.** Merge: heavy shared writes or repeated tasks and a small combined size. Split: a large plan whose phases share no files.
+- **Claims that block parallel lanes.** Each directory claim, or exact file shared by several writers, ranked by how many plans it serializes, with the narrowing that frees them. This is the first proposal set: narrow these before considering a merge or renumber. `dispatch_now` in the JSON (the "Dispatch now" line) lists the members that can start immediately.
+- **Schedule.** Plans grouped into waves under the lane cap, honoring dependencies and hard conflicts, with the best of five ordering strategies compared against the current version order; and a renumbering that makes version order match the best wave order. Pinned plans (any task checked, or in progress) never move.
+
+Wave counts are structural: how many plans can be in flight at once, not measured delivery time. This skill still never claims that re-sequencing makes delivery faster; say "fewer waves" and name the cost.
+
+### Turning the report into proposals
+
+Convert findings into a numbered list. Each proposal states the change, the report evidence, the structural effect, and the cost. Never propose from a bare number.
+
+| Finding | Proposal | Cost to name |
+|---|---|---|
+| Narrowable overlap | Replace the directory read claim with the exact files the plan reads | Plan text edit only |
+| Hard overlap on one file | Assign the file to one plan and let the other read it after that plan lands, or order the pair | One plan waits |
+| Redundant tasks | Keep the task in the plan that owns the file; drop or reference it from the other | Two plan edits |
+| Merge candidate | Merge into the lower version; free the other slot; keep both task lists | Lost parallelism between the pair, one fewer renumber |
+| Split candidate | Split along the independent phase groups into two plans | New version slot, new approval scope |
+| Prose dependency | Confirm from the cited line; if real, move it into claims `depends_on` | Plan text edit |
+| Renumber moves | Offer only when the report shows at least one wave saved, with the move count beside it | Seven reference classes per move, per the Renumber procedure |
+
+Rules for proposals:
+
+1. Show every proposal to the user for approval. Silence is not approval, and a plan the user already confirmed is not edited or renumbered without an explicit decision for that plan.
+2. Apply only approved proposals, through the Renumber procedure and `[[docs-layout-refactor]]` and `[[project-refactor]]` for moves, and plain plan edits for the rest. The helper never edits a plan.
+3. Prefer the cheapest proposal that removes a conflict: narrowing a claim beats reordering, reordering beats merging, and renumbering is last.
+4. Once a minor's plan text is frozen by approval, the analysis is advisory: only new members can join through the completion contract's amend-minor, and findings about frozen members feed the next minor's plans.
+5. Write the summary into the run's evidence even when it finds nothing to change, as Step 6 requires.
+
+### Plan-time use by `/compare` and `/plan`
+
+`/compare` and `/plan` run this same analysis right after they resolve the target version, so a new plan or adoption target is checked against the other plans of that minor before the user confirms it.
+
+1. Resolve the target version first (placement rule below). Take its minor's plans folder, `docs/releases/v<MAJOR>/v<MAJOR>.<MINOR>/plans`.
+2. If the folder does not exist or holds no other open plan, record "No other plans in v<MAJOR>.<MINOR>; nothing to compare." and continue. Do not run the helper on a missing folder (exit 2).
+3. Otherwise run `scripts/replan_minor.py` on that folder. `/plan` runs it after the draft plan file is written into the folder, so the new plan is part of the set. `/compare` has no plan file yet, so it runs against the existing plans and reads the report against the comparison's adoption items: shared files, repeated work, and dependencies. Use `--claims-deps-only` when prose hints are noisy.
+4. Turn the findings into proposals as described above and show them next to the version confirmation (`/compare`) or the phases table (`/plan`). Record the outcome, including "no change proposed", in the report's `## Queued-plan impact` section (`/compare`) or the plan's `## Queued predecessors` section (`/plan`).
+5. Never apply a proposal without approval, and never edit the prose of an existing member plan. An approved change that touches existing plans goes through the Renumber procedure or a plan edit the user confirmed for that plan; a plan the user already confirmed or that is in progress is pinned. Declined proposals leave every file as written.
+
 ## Placement rule for a new plan
 
-This skill owns which version a NEW plan or comparison takes. `[[cross-project-comparison]]` Step 6.5 and `[[implementation-plan]]` Step 4.6 call this rule; neither restates it. The goal is that version order equals execution order, so a reader can trust that a lower version is built first.
+This skill owns which version a NEW plan or comparison takes. `[[cross-project-comparison]]` Step 6.5 and `[[implementation-plan]]` Step 4.6 call this rule; neither restates it. The goal is that version order equals release order. Independent plans may implement concurrently; actual prerequisites and ownership decide implementation admission.
 
 1. **Rank the new plan against the queue.** Use the inventory from Step 1 and the membership from Step 2. For each queued plan, decide whether the new plan must precede it (it unblocks it, changes the same surfaces first, or the user ranks it higher) or may follow it. Existing plans count as ordered as long as the latest queue assessment's placement still holds; re-rank them only when the new plan changes their order.
 2. **Find the target range.** The new version must sort after every plan it follows and before every plan it must precede, comparing parsed integers, never strings. A slot is free when no plan (queued, in flight, or shipped) and no release tag holds that exact version.
 3. **Prefer a free lower slot.** Take the lowest free version in the range, typically the next patch after the last release or an unused patch between two queued plans. No renumber is needed. Report the version with a one-line reason.
 4. **When the range holds no free slot, propose a renumber.** List every move (old version to new version, with its reason) and, per moved plan, the seven reference classes of the Renumber procedure below to repair. Confirm with the user before anything moves, then hand the move to `[[docs-layout-refactor]]` and the reference repair to `[[project-refactor]]`. A plan already mid-implementation is not moved without the maintainer's explicit decision (see the mid-implementation case).
-5. **Never take a free slot that sorts after a plan the new one must precede.** A free slot in the wrong place is exactly how version order stops meaning execution order.
+5. **Never take a free slot that sorts after a plan the new one must precede.** A free slot in the wrong place is exactly how version order stops meaning release order.
 
 ## Renumber procedure
 
@@ -195,9 +263,12 @@ Prefer not to renumber a mid-implementation plan at all. When it is done anyway,
 - [ ] Every queued plan carries exactly one verdict, and every verdict names its evidence.
 - [ ] Every unreadable or undeclared-status plan appears as an explicit unknown.
 - [ ] Overlapping surfaces are listed as paths, not asserted.
+- [ ] Concurrent candidates have complete dependency/read/write inventories, coordinator-owned metadata deltas, named unknowns and serial fallback; release predecessors are distinguished from actual implementation prerequisites.
 - [ ] The written artifact exists and states the recommended order with a reason per position.
 - [ ] Impact-on-harness is recorded as a judgment with reasoning, not presented as a computed score.
 - [ ] No claim was made that re-sequencing improves delivery speed.
+- [ ] For a minor, `scripts/replan_minor.py` ran against its plans folder, its exit code is recorded, and every proposal derived from it was shown to the user and is marked approved, declined, or advisory (frozen).
+- [ ] No plan file changed without an approved proposal for it.
 - [ ] If a renumber was performed, the residual-reference check ran and passed, and every historical claim was repaired with a dated note rather than a restatement.
 
 ## Related Skills
