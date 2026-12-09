@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 256
+**Open items**: 255
 
 ## v4.16.0
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 122 | 1 |
-| Bugs / regressions (BG) | 8 | 13 |
+| Bugs / regressions (BG) | 7 | 14 |
 | Warnings (WN) | 56 | 0 |
 | Missing tests / coverage gaps (MT) | 19 | 0 |
 | Quality-gate gaps (QG) | 17 | 0 |
@@ -3737,18 +3737,6 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: v4.15.27: add the `chatgpt.resetNuxState` end-of-activation anchor (prototype resolves on 26.1204.51411), redesign `patchCodexRecovery` for the one-argument `initializeWebview`, re-find the model-settings hook, qualify 26.1204.51411 and check it live.
 
-#### BG-29: The vendor canary cannot open its qualification pull requests
-
-**Source phase**: v4.15.26 Phase 4 investigation, 2026-12-09.
-
-**Plan reference**: [v4.15.26 plan](../v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md), task T019.
-
-**Reason**: The scheduled `vendor-canary.yml` run fails daily. Its propose job pushed `qualify/claude-2.1.339` and then stopped on "GitHub Actions is not permitted to create or approve pull requests (createPullRequest)", so qualified Claude Code builds never reach a pull request. **Owner**: repository owner (a repository setting this project never changes on its own).
-
-**Owner action taken**: on 2026-12-09 the owner enabled "Allow GitHub Actions to create and approve pull requests"; the repository now reports `can_approve_pull_request_reviews: true`.
-
-**Suggested next step**: close this item when the next scheduled `vendor-canary.yml` run opens its qualification pull request.
-
 #### MT-27: The Claude Code click approval has no live check yet
 
 **Source phase**: v4.15.26 Phase 2, 2026-12-09.
@@ -5732,6 +5720,18 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+#### BG-29: The vendor canary cannot open its qualification pull requests
+
+**Source phase**: v4.15.26 Phase 4 investigation, 2026-12-09.
+
+**Plan reference**: [v4.15.26 plan](../v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md), task T019.
+
+**Reason**: The scheduled `vendor-canary.yml` run fails daily. Its propose job pushed `qualify/claude-2.1.339` and then stopped on "GitHub Actions is not permitted to create or approve pull requests (createPullRequest)", so qualified Claude Code builds never reach a pull request. **Owner**: repository owner (a repository setting this project never changes on its own).
+
+**Owner action taken**: on 2026-12-09 the owner enabled "Allow GitHub Actions to create and approve pull requests"; the repository now reports `can_approve_pull_request_reviews: true`.
+
+- **Resolved in**: v4.15.26 (2026-12-09). After the setting change the vendor canary opened [PR #859](https://github.com/bendourthe/Nexus-Hub/pull/859) ("feat(settings): qualify claude 2.1.340", by `app/github-actions`).
 
 #### DF-164: The turn-end hook blocks every turn while a minor resume waits for the user
 

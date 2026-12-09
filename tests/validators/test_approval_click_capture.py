@@ -123,4 +123,3 @@ def test_an_accepted_risk_row_links_an_existing_decision_record() -> None:
         found = link.search(row["Evidence (c) negative test"])
         assert found, f"{key}: an accepted-risk row must link its decision record"
         assert (POLICY.parent / found.group(1)).resolve().is_file(), f"{key}: {found.group(1)} does not exist"
-
