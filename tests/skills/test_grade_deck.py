@@ -151,6 +151,20 @@ def test_a_source_line_near_the_bottom_does_not_hide_an_empty_band():
     assert any("empty band of" in f for f in outcome["findings"])
 
 
+def test_overlapping_text_is_a_hard_failure():
+    """Regression: a live-check deck printed title, body and footer on top of each other and only
+    failed on other rules; PowerPoint measured all three text blocks starting at the same point."""
+    title = _shape(name="Title", role="title", top=20, height=60, text="Results", text_bounds=[79, 76, 159, 53])
+    body = _shape(name="Body", role="body", top=20, height=60, text="Revenue grew", text_bounds=[79, 76, 162, 29])
+    outcome = grade_deck.grade(_deck([title, body]), CLEAN_FONT)
+    assert any("overlaps text in 'Body'" in f for f in outcome["findings"])
+
+
+def test_overlap_is_unverified_without_measured_bounds():
+    outcome = grade_deck.grade(_audit("libreoffice"), CLEAN_FONT)
+    assert "overlapping text" in outcome["unverified_checks"]
+
+
 def test_a_textless_filled_frame_is_not_unverified():
     """Regression: a chart frame (filled, no text, nothing to measure) made a clean deck unverified."""
     chart = _shape(name="Chart", filled=True, top=100, height=380, measured=False, text="")

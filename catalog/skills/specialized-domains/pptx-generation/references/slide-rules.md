@@ -27,6 +27,7 @@ Role defaults:
 | Rule | Hard failure threshold |
 |---|---|
 | Text fits its box | Measured text extends more than 3 pt past its box |
+| No overlapping text | The laid-out text of two shapes shares more than a quarter of the smaller block's area |
 | No big shape with little text | A filled shape larger than 1.2 in by 1 in whose text fills less than 65 percent of its height and leaves more than 0.5 in free below |
 | No large empty area | An empty band taller than 1.0 in between the lowest content and the footer line, on every slide except covers and section dividers (a title whose center sits below 30 percent of the slide height) |
 

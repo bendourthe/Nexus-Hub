@@ -102,7 +102,7 @@ After every build or edit of a deck, and before you report it as done:
 
 Under the hood `verify_deck.py` runs `scripts/check_font_sizes.py`, then `scripts/render_powerpoint.ps1` or `scripts/render_libreoffice.py` (both write the [audit-schema.json](references/audit-schema.json) shape), then `scripts/grade_deck.py`.
 
-Build and grade the deck inside the workspace; copy it elsewhere only after it passes. On Claude Code, Codex and Cursor a turn-end hook re-checks every deck changed in the session and sends you back once when a deck has no passing grade.
+Build and grade the deck inside the workspace; copy it elsewhere only after it passes. On Claude Code, Codex and Cursor a turn-end hook re-checks every deck changed in the session and sends you back once when a deck has no passing grade. Codex runs it only after the user trusts the `deck-gate` hook through `/hooks`.
 
 ## Slide Layout
 

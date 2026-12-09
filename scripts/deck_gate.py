@@ -17,9 +17,11 @@ current bytes, finds no size or shrink violation; a hand-written record cannot
 pass that second test. An "unverified" grade is accepted only when the final
 reply says "unverified", where the platform supplies that reply.
 
-The gate is silent when the session has no baseline (so a turn without a deck
-is never touched), when no deck changed, and after it has blocked a deck version
-once in the session (the block message carries the exact report to give).
+The gate is silent when no deck changed and after it has blocked a deck version
+once in the session (the block message carries the exact report to give). When
+the prompt-time baseline is missing (a host killed the slow hook, or has not
+trusted it yet), the turn-end run records one itself and treats decks modified
+in the last 30 minutes as this session's work.
 Every failure of the gate itself allows the turn end. State lives under
 <nexus home>/state/deck-gate/, outside the workspace.
 
@@ -34,6 +36,7 @@ import os
 import subprocess
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,10 +45,12 @@ from hook_continuation import emit_continue, resolve_format
 DECK_SUFFIXES = {".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"}
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache"}
 MAX_DEPTH = 8
-MAX_ENTRIES = 5000
+MAX_ENTRIES = 20000
 SCAN_SECONDS = 3.0
+GIT_SECONDS = 5
 MAX_HASH_BYTES = 300 * 1024 * 1024
 CHECK_SECONDS = 20
+LATE_WINDOW_SECONDS = 30 * 60
 CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000  # offline, recall on open, recall on data access
 SKILL = Path("skills/specialized-domains/pptx-generation")
 SOURCE = "deck-gate"
@@ -92,14 +97,42 @@ def _key(path: Path) -> str:
     return os.path.normcase(str(path.resolve()))
 
 
-def scan(roots: list[Path]) -> tuple[dict[str, Path], list[str]]:
-    """Deck files under the roots, and notes about anything the bounded walk skipped."""
-    decks: dict[str, Path] = {}
-    notes: list[str] = []
+def _is_deck(name: str) -> bool:
+    return Path(name).suffix.lower() in DECK_SUFFIXES and not name.startswith("~$")
+
+
+def _git_decks(root: Path) -> dict[str, Path] | None:
+    """Every tracked or untracked (not ignored) deck git knows under root; None outside git.
+
+    Complete however large the tree is, and fast: git answers from its index.
+    """
+    specs = [f":(glob,icase)**/*{suffix}" for suffix in sorted(DECK_SUFFIXES)]
+    try:
+        done = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                               "--", *specs], capture_output=True, timeout=GIT_SECONDS,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                              stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode != 0:
+        return None
+    found = {}
+    for rel in done.stdout.decode("utf-8", "replace").split("\0"):
+        path = root / rel
+        if rel and _is_deck(path.name) and path.is_file():
+            found[_key(path)] = path
+    return found
+
+
+def _walk(roots: list[Path], decks: dict[str, Path]) -> bool:
+    """Breadth-first bounded walk, so decks near the top (and in ignored output folders) are seen first.
+
+    Returns False when the walk stopped at its entry or time limit.
+    """
     deadline, entries = time.monotonic() + SCAN_SECONDS, 0
-    stack = [(root, 0) for root in roots]
-    while stack:
-        folder, depth = stack.pop()
+    queue = deque((root, 0) for root in roots)
+    while queue:
+        folder, depth = queue.popleft()
         try:
             children = list(os.scandir(folder))
         except OSError:
@@ -107,13 +140,32 @@ def scan(roots: list[Path]) -> tuple[dict[str, Path], list[str]]:
         for entry in children:
             entries += 1
             if entries > MAX_ENTRIES or time.monotonic() > deadline:
-                notes.append("the workspace scan stopped at its limit; decks further down were not checked")
-                return decks, notes
+                return False
             if entry.is_dir(follow_symlinks=False):
                 if entry.name not in SKIP_DIRS and depth < MAX_DEPTH:
-                    stack.append((Path(entry.path), depth + 1))
-            elif Path(entry.name).suffix.lower() in DECK_SUFFIXES and not entry.name.startswith("~$"):
+                    queue.append((Path(entry.path), depth + 1))
+            elif _is_deck(entry.name):
                 decks[_key(Path(entry.path))] = Path(entry.path)
+    return True
+
+
+def scan(roots: list[Path]) -> tuple[dict[str, Path], list[str]]:
+    """Deck files under the roots, and notes about anything left unchecked.
+
+    git lists every tracked and untracked deck completely; the bounded walk adds decks in
+    folders git ignores (build output) and covers folders outside git.
+    """
+    decks: dict[str, Path] = {}
+    in_git = False
+    for root in roots:
+        listed = _git_decks(root)
+        if listed is not None:
+            in_git = True
+            decks.update(listed)
+    notes = []
+    if not _walk(roots, decks):
+        notes.append("the folder walk stopped at its limit; decks deep inside folders git ignores were not checked"
+                     if in_git else "the workspace scan stopped at its limit; decks further down were not checked")
     return decks, notes
 
 
@@ -154,11 +206,35 @@ def baseline(payload: dict) -> int:
     state_path = _state_path(session)
     if state_path.exists():
         return 0
+    _record(state_path, payload, late=False)
+    return 0
+
+
+def _record(state_path: Path, payload: dict, late: bool) -> dict:
+    """Write the session baseline; a late one (no prompt-time baseline) leaves out recent decks.
+
+    A prompt-time run can be lost: a host kills a slow hook on a loaded machine, or skips a hook
+    the user has not trusted yet. The turn-end run then records the baseline itself and treats
+    decks modified in the last LATE_WINDOW_SECONDS as this session's work, instead of staying
+    silent for the whole session.
+    """
     roots = _roots(payload)
     decks, notes = scan(roots)
-    _save(state_path, {"roots": [str(r) for r in roots], "baseline": {k: digest(p) for k, p in decks.items()},
-                       "blocked": [], "notes": notes, "created": time.time()})
-    return 0
+    cutoff = time.time() - LATE_WINDOW_SECONDS
+    known = {}
+    for key, path in decks.items():
+        try:
+            recent = late and path.stat().st_mtime >= cutoff
+        except OSError:
+            continue
+        if not recent:
+            known[key] = digest(path)
+    if late:
+        notes.append("no prompt-time baseline was recorded, so decks modified in the last 30 minutes were checked")
+    state = {"roots": [str(r) for r in roots], "baseline": known, "blocked": [], "notes": notes,
+             "created": time.time(), "late": late}
+    _save(state_path, state)
+    return state
 
 
 def rules_hash(skill: Path) -> str | None:
@@ -176,10 +252,10 @@ def rules_hash(skill: Path) -> str | None:
 
 def size_violations(skill: Path, deck: Path) -> list[str] | None:
     """Size and shrink violations from the installed checker; None when it cannot tell."""
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         done = subprocess.run([sys.executable, str(skill / "scripts" / "check_font_sizes.py"), str(deck), "--json"],
-                              capture_output=True, text=True, timeout=CHECK_SECONDS, creationflags=flags,
+                              capture_output=True, text=True, timeout=CHECK_SECONDS,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                               stdin=subprocess.DEVNULL, check=False)
         report = json.loads(done.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -223,12 +299,12 @@ def _message(problems: list[tuple[Path, str]], skill: Path, notes: list[str]) ->
 def stop(payload: dict) -> int:
     session = _session(payload)
     state_path = _state_path(session) if session else None
-    state = _load(state_path) if state_path else None
-    if state is None:
+    if state_path is None:
         return 0
     skill = nexus_home() / SKILL
     if not (skill / "scripts" / "verify_deck.py").is_file():
         return 0  # the verifier is not installed, so the agent could not comply
+    state = _load(state_path) or _record(state_path, payload, late=True)
     roots = sorted({*(Path(r) for r in state.get("roots", [])), *_roots(payload)}, key=str)
     decks, notes = scan([r for r in roots if r.is_dir()])
     blocked, failing = set(state.get("blocked", [])), []

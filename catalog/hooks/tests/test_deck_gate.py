@@ -111,8 +111,17 @@ def _silent(result: subprocess.CompletedProcess) -> None:
     assert result.stdout.strip() == ""
 
 
-def test_no_baseline_means_no_gate(run, home) -> None:
+def test_a_lost_prompt_baseline_still_gates_a_recent_deck(run, home) -> None:
+    """Regression: on a loaded machine Cursor killed the prompt-time hook after 22 s, no baseline
+    was written, and the gate stayed silent for the session while a 12 pt deck was handed over."""
     home.add_deck("inherited-footer.pptx")
+    assert "talk.pptx" in _blocked(run("stop", claude(home, "Stop")))
+
+
+def test_a_lost_prompt_baseline_leaves_older_decks_alone(run, home) -> None:
+    deck = home.add_deck("inherited-footer.pptx")
+    old = deck.stat().st_mtime - 2 * 3600
+    os.utime(deck, (old, old))
     _silent(run("stop", claude(home, "Stop")))
 
 
@@ -267,6 +276,34 @@ def test_the_scan_reports_when_it_stops_early(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(core, "MAX_ENTRIES", 2)
     decks, notes = core.scan([tmp_path])
     assert len(decks) <= 2 and notes and "limit" in notes[0]
+
+
+def _git_repo(path: Path) -> None:
+    for args in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "t"]):
+        subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True)
+
+
+def test_git_lists_decks_beyond_the_walk_limits(tmp_path, monkeypatch) -> None:
+    """In a large repository the walk stops early; git still lists every tracked or untracked deck."""
+    core = _core()
+    _git_repo(tmp_path)
+    deep = tmp_path.joinpath(*[f"d{n}" for n in range(12)]) / "deep.pptx"
+    deep.parent.mkdir(parents=True)
+    deep.write_bytes(b"")
+    monkeypatch.setattr(core, "MAX_ENTRIES", 3)
+    decks, notes = core.scan([tmp_path])
+    assert any(p.name == "deep.pptx" for p in decks.values())
+    assert notes and "git ignores" in notes[0]
+
+
+def test_the_walk_finds_decks_in_ignored_output_folders(tmp_path) -> None:
+    core = _core()
+    _git_repo(tmp_path)
+    (tmp_path / ".gitignore").write_text("out/\n", encoding="utf-8")
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "built.pptx").write_bytes(b"")
+    decks, _ = core.scan([tmp_path])
+    assert any(p.name == "built.pptx" for p in decks.values())
 
 
 def test_hook_continuation_has_no_import_side_effects() -> None:

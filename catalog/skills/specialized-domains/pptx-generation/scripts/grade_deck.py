@@ -31,6 +31,7 @@ from pathlib import Path
 
 INCH = 72.0
 OVERFLOW_TOLERANCE = 3.0
+TEXT_OVERLAP = 0.25  # share of the smaller text block that may collide before it fails
 EMPTY_SHAPE_MIN_AREA = 1.2 * INCH * INCH
 EMPTY_SHAPE_FILL = 0.65
 EMPTY_SHAPE_GAP = 0.5 * INCH
@@ -164,6 +165,21 @@ def _content_bottom(shapes: list[dict], width: float, height: float) -> tuple[fl
     return bottom, measured
 
 
+def _overlap_findings(shapes: list[dict], number: int) -> list[str]:
+    """Laid-out text of one shape colliding with another's: never intended, so a hard failure."""
+    measured = [s for s in shapes if s["text"].strip() and s["text_bounds"] is not None and s["measured"]]
+    found = []
+    for i, a in enumerate(measured):
+        for b in measured[i + 1:]:
+            (ax, ay, aw, ah), (bx, by, bw, bh) = a["text_bounds"], b["text_bounds"]
+            width = min(ax + aw, bx + bw) - max(ax, bx)
+            height = min(ay + ah, by + bh) - max(ay, by)
+            smaller = min(aw * ah, bw * bh)
+            if width > 0 and height > 0 and smaller > 0 and width * height > TEXT_OVERLAP * smaller:
+                found.append(f"slide {number}: text in '{a['name']}' overlaps text in '{b['name']}'")
+    return found
+
+
 def _is_cover(shapes: list[dict], height: float, number: int) -> bool:
     """A cover or section divider: its title sits well below the top band (or slide 1 has no title)."""
     titles = [s for s in shapes if s["role"] == "title" and s["text"].strip()]
@@ -188,6 +204,9 @@ def _layout_findings(audit: dict, result: dict) -> None:
             message = _empty_shape(shape, shapes)
             if message:
                 result["findings"].append(f"slide {number}: {message}")
+        result["findings"].extend(_overlap_findings(shapes, number))
+        if any(s["text"].strip() and not s["measured"] for s in shapes):
+            unmeasured.add("overlapping text")
         if not shapes or _is_cover(shapes, height, number):
             continue  # covers and section dividers center their content by design
         bottom, measured = _content_bottom(shapes, width, height)

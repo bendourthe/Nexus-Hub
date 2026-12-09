@@ -1,6 +1,6 @@
 # Decision: A turn-end gate for changed slide decks, on by default for Claude Code, Codex and Cursor
 
-Status: implemented in v4.15.25 - `catalog/hooks/settings.json` registers `deck-gate.sh` on `UserPromptSubmit` and `Stop` (Codex renders its hooks from that file), Cursor's native hooks register it on `beforeSubmitPrompt` and `stop`, the core reads which mode to run from the payload's event name (Codex's renderer passes no arguments), and the core (`scripts/deck_gate.py`) acts only on Claude Code, Codex and Cursor payloads. This partially supersedes [2026-10-28-remove-completion-gate-stop-default.md](2026-10-28-remove-completion-gate-stop-default.md): that record still governs the completion gate; this one adds a second, narrower turn-end gate to the defaults.
+Status: implemented - in v4.15.25, `catalog/hooks/settings.json` registers `deck-gate.sh` on `UserPromptSubmit` and `Stop` (Codex renders its hooks from that file), Cursor's native hooks register it on `beforeSubmitPrompt` and `stop`, the core reads which mode to run from the payload's event name (Codex's renderer passes no arguments), and the core (`scripts/deck_gate.py`) acts only on Claude Code, Codex and Cursor payloads. This partially supersedes [2026-10-28-remove-completion-gate-stop-default.md](2026-10-28-remove-completion-gate-stop-default.md): that record still governs the completion gate; this one adds a second, narrower turn-end gate to the defaults.
 
 ## Problem
 
@@ -12,6 +12,7 @@ The owner's slide rules (2026-12-07) require every agent to render each slide, g
 - **Trust the verifier, not a file.** A deck passes when the installed `verify_deck.py` recorded a pass or an unverified grade for its exact bytes (schema 1, current rules hash, not a `--dev` run) and the installed size checker, re-run by the gate on the current bytes, finds no size or shrink violation. A hand-written record cannot pass the second test.
 - **Honest exits.** An unverified grade passes only when the final reply says "unverified", where the platform supplies that reply (Claude Code, Codex; not Cursor).
 - **Block once per deck version.** The gate blocks a given deck version at most once per session and puts the exact report to give in the block message, so it cannot loop.
+- **Recover a lost baseline.** When the prompt-time run never recorded a baseline (Cursor killed it after 22 seconds on a loaded machine in the 2026-12-08 live check), the turn-end run records one itself and treats decks modified in the last 30 minutes as this session's work.
 - **Fail open.** A malformed payload, a missing core or verifier, or any internal error allows the turn end.
 - **Owner platforms only.** `settings.json` also reaches Qwen, Gemini CLI, Kimi and Copilot; the core stays silent for their payloads until they are wired deliberately (owner decision D3). Cursor's imported copy of the Claude hooks is also silent, so Cursor's native registration speaks once.
 
@@ -40,4 +41,5 @@ The owner's slide rules (2026-12-07) require every agent to render each slide, g
 
 - Every default install of Claude Code, Codex and Cursor gains two hook registrations and two installed scripts (`deck_gate.py`, `hook_continuation.py`), plus the `pptx-generation` skill as a shared runtime under `~/.nexus-hub/skills/`.
 - `hook_continuation.py` now holds the refuse-the-stop formats for both gates; `completion_gate.py` re-exports them unchanged.
+- Codex runs a non-managed hook only after the user trusts its exact definition through `/hooks`, so the gate is inert in Codex until then; the 2026-12-08 live check confirmed Codex ran no Nexus-Hub hook for the new entries.
 - Decks saved outside the workspace are not gated; the skill tells agents to build and grade inside it. Disable with `NEXUS_DISABLED_HOOKS=deck-gate` or `NEXUS_HOOK_PROFILE=minimal`.
