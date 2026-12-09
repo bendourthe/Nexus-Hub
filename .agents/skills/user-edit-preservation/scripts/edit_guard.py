@@ -18,15 +18,12 @@ Subcommands and exit codes:
     accept <path>                               0 re-baselined; 3 refused (no diff of this exact content)
     log    [--since ISO]                        prints accepts, for the end-of-task summary
     purge  [--path PATH]                        deletes records and copies
-    prune                                       removes records untouched for 30 days and aged orphan copies
     hook                                        PreToolUse/PostToolUse payload on stdin; 0 allow, 2 block
 
 `accept` is the only way to release a block. It works only after `diff` ran on that path
 for the same session (`--session` or NEXUS_EDIT_GUARD_SESSION; without one, within 30
 minutes), and only while the file still has the exact content that `diff` showed.
-Records whose file was not modified for 30 days are pruned at most once a day: inline by a
-CLI command, and in a background process by `hook`, so a large store never spends the
-hook's time budget.
+Records older than 30 days are pruned on every run.
 """
 
 from __future__ import annotations
@@ -39,21 +36,15 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import shutil
 import stat
 import sys
-import time
 import zipfile
 from pathlib import Path
 
 EXIT_OK, EXIT_ERROR, EXIT_CHANGED, EXIT_NO_RECORD, EXIT_CANNOT_VERIFY = 0, 2, 3, 4, 5
 RETENTION_DAYS = 30
-PRUNE_INTERVAL_SECONDS = 24 * 60 * 60
-LOG_ROTATE_BYTES = 1024 * 1024  # past this, log.jsonl becomes log.jsonl.1, replacing the older one
 COPY_CAP_BYTES = 10 * 1024 * 1024
-_CACHE_COPY_NAME = re.compile(r"\.?([0-9a-f]{64})(?:\.[0-9a-f]{32})?\.bin(?:\.[0-9]+\.tmp)?")
-_RECORD_NAME = re.compile(r"([0-9a-f]{64})\.json")
 DIFF_WINDOW_SECONDS = 30 * 60
 CLEAN_WINDOW_SECONDS = 120  # a CLI check-write-record sequence; a user edit inside it is a residual risk
 OFFICE_EXTS = {".pptx", ".pptm", ".docx", ".docm", ".xlsx", ".xlsm", ".potx", ".dotx", ".xltx"}
@@ -105,32 +96,13 @@ def is_secret_looking(path: Path) -> bool:
     return any(fnmatch.fnmatch(name, pattern) for pattern in SECRET_PATTERNS)
 
 
-
-def _store_access_path(path: str | Path) -> Path:
-    """Use long-capable Windows addressing only for the private cache, not source keys."""
-    value = os.path.abspath(str(path))
-    if os.name == "nt":
-        if value.startswith(("\\\\?\\", "\\\\.\\")):
-            suffix = value[4:]
-            if not (re.match(r"^[A-Za-z]:\\", suffix) or suffix[:4].casefold() == "unc\\"):
-                raise GuardError("unsupported Windows namespace for the edit-guard store")
-            value = "\\\\?\\" + suffix
-        else:
-            value = "\\\\?\\UNC\\" + value[2:] if value.startswith("\\\\") else "\\\\?\\" + value
-    return Path(value)
-
-
-def _store_real_path(path: str | Path) -> Path:
-    return Path(os.path.realpath(str(_store_access_path(path))))
-
-
 def _synced_roots() -> list[str]:
     roots = [os.environ.get(v, "") for v in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")]
-    return [canonical(_store_real_path(r)) for r in roots if r]
+    return [canonical(r) for r in roots if r]
 
 
 def in_synced_root(path: Path) -> bool:
-    canon = canonical(_store_real_path(path))
+    canon = canonical(path)
     if any(canon == r or canon.startswith(r + "/") for r in _synced_roots()):
         return True
     return any(SYNC_ROOT_NAMES.match(part) for part in Path(os.path.realpath(str(path))).parts)
@@ -185,30 +157,19 @@ def store_dir() -> Path:
     """The store root, refusing any location that would leak copies of user files."""
     explicit = os.environ.get("NEXUS_EDIT_GUARD_DIR")
     raw = explicit or str(Path.home() / ".nexus-hub" / "cache" / "edit-guard")
-    root = _store_real_path(raw)
-    cwd = _store_real_path(os.getcwd())
-    real = root
+    root = Path(os.path.abspath(raw))
+    cwd = Path(os.path.realpath(os.getcwd()))
+    real = Path(os.path.realpath(str(root)))
     # The default store sits under the home folder, so an agent working from its home (or any
     # folder above it) is normal; only an explicitly chosen store may not sit in the workspace.
     if explicit and (real == cwd or cwd in real.parents):
         raise GuardError(f"refusing a store inside the current workspace: {root}")
-    for parent in (real, *real.parents):
-        try:
-            (parent / ".git").stat()
-        except FileNotFoundError:
-            continue
-        except OSError as exc:
-            raise GuardError(f"cannot verify store repository exclusion: {root}") from exc
+    if in_git_repo(real):
         raise GuardError(f"refusing a store inside a git repository: {root}")
     if in_synced_root(real):
         raise GuardError(f"refusing a store inside a synced drive (OneDrive, SharePoint, Dropbox): {root}")
     for sub in (root, root / "records", root / "copies"):
-        try:
-            sub.mkdir(parents=True)
-        except FileExistsError:
-            # Restrict a folder once, when it is created: setting an inheritable ACL on an existing
-            # folder makes Windows re-walk every file in it, seconds per call on a large store.
-            continue
+        sub.mkdir(parents=True, exist_ok=True)
         _owner_only(sub, directory=True)
     return root
 
@@ -259,37 +220,6 @@ def _owner_only(path: Path, *, directory: bool) -> None:
         kernel.LocalFree(descriptor)
 
 
-def _replace_private(staging: Path, path: Path) -> None:
-    """Retry only Windows replacement contention, retaining the same private staged bytes."""
-    for attempt in range(5):
-        try:
-            os.replace(staging, path)
-            return
-        except OSError as exc:
-            if os.name != "nt" or getattr(exc, "winerror", None) != 5 or attempt == 4:
-                raise
-            time.sleep(0.01 * 2 ** attempt)
-
-
-def _copy_path(root: Path, key: str, record: dict | None = None) -> Path:
-    """Read old stores unchanged; a new snapshot name is confined to this record's key."""
-    record = record or {}
-    if "copy_name" not in record:
-        return root / "copies" / f"{key}.bin"
-    name = record["copy_name"]
-    if not isinstance(name, str) or not re.fullmatch(re.escape(key) + r"\.[0-9a-f]{32}\.bin", name):
-        raise GuardError("invalid edit-guard snapshot reference")
-    return root / "copies" / name
-
-
-def _has_copy(root: Path, key: str, record: dict) -> bool:
-    """New readers follow validated pointers; legacy readers see only fixed-file availability."""
-    if "copy_name" in record:
-        _copy_path(root, key, record)
-        return True
-    return bool(record.get("copy"))
-
-
 def _write_private(path: Path, data: bytes) -> None:
     staging = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -297,12 +227,9 @@ def _write_private(path: Path, data: bytes) -> None:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
         _owner_only(staging, directory=False)
-        _replace_private(staging, path)
+        os.replace(staging, path)
     finally:
-        try:
-            staging.unlink(missing_ok=True)
-        except OSError:
-            pass  # Cleanup must not turn an already committed record into a failed one.
+        staging.unlink(missing_ok=True)
 
 
 def load_record(root: Path, key: str) -> dict | None:
@@ -320,119 +247,30 @@ def save_record(root: Path, key: str, record: dict) -> None:
 
 
 def append_log(root: Path, entry: dict) -> None:
-    """Append one line without reading the log; past LOG_ROTATE_BYTES it moves to log.jsonl.1."""
     entry = {"at": now().isoformat(timespec="seconds"), **entry}
     path = root / "log.jsonl"
-    try:
-        if path.stat().st_size >= LOG_ROTATE_BYTES:
-            os.replace(path, path.with_name("log.jsonl.1"))
-    except OSError:
-        pass  # Missing, or busy in another process: rotation is retried on a later entry.
-    flags = os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0)
-    try:
-        fd = os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
-        created = True
-    except FileExistsError:
-        fd = os.open(path, flags)
-        created = False
-    with os.fdopen(fd, "ab") as stream:
-        if created:
-            _owner_only(path, directory=False)
-        stream.write((json.dumps(entry) + "\n").encode("utf-8"))
+    existing = path.read_bytes() if path.is_file() else b""
+    _write_private(path, existing + (json.dumps(entry) + "\n").encode("utf-8"))
 
 
 def prune(root: Path) -> int:
-    """Remove records untouched for RETENTION_DAYS, with their copies, and aged orphan copies.
-
-    A record's age is its file's modification time, which every save refreshes, so one listing
-    per folder decides it and no live record is opened. A copy is checked against its record
-    only when the copy itself is past the cutoff.
-    """
-    cutoff = now().timestamp() - RETENTION_DAYS * 86400
-    copies: dict[str, list[tuple[Path, float]]] = {}
-    with os.scandir(root / "copies") as entries:
-        for entry in entries:
-            match = _CACHE_COPY_NAME.fullmatch(entry.name)
-            if match is None:
-                continue
-            try:
-                copies.setdefault(match[1], []).append((Path(entry.path), entry.stat().st_mtime))
-            except OSError:
-                continue
-    expired: list[Path] = []
-    with os.scandir(root / "records") as entries:
-        for entry in entries:
-            try:
-                if _RECORD_NAME.fullmatch(entry.name) and entry.stat().st_mtime < cutoff:
-                    expired.append(Path(entry.path))
-            except OSError:
-                continue
+    cutoff = now() - dt.timedelta(days=RETENTION_DAYS)
     removed = 0
-    for record_path in expired:
+    for record_path in (root / "records").glob("*.json"):
         try:
-            record_path.unlink(missing_ok=True)
-            for copy, _mtime in copies.pop(record_path.stem, []):
-                copy.unlink(missing_ok=True)
-        except OSError:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+            stamp = dt.datetime.fromisoformat(record["at"])
+        except (OSError, ValueError, KeyError):
             continue
-        removed += 1
-    # Failed publications can leave private generations without a live record.
-    for key, found in copies.items():
-        for copy, mtime in found:
-            if mtime >= cutoff:
-                continue
-            try:
-                record = load_record(root, key)
-                if record and _has_copy(root, key, record) and copy == _copy_path(root, key, record):
-                    continue
-                if copy.stat().st_mtime >= cutoff:  # retired after the listing: keep its grace
-                    continue
-                copy.unlink(missing_ok=True)
-            except (OSError, GuardError):
-                continue
+        if stamp < cutoff:
+            _delete(root, record_path.stem)
+            removed += 1
     return removed
 
 
-def _claim_prune(root: Path) -> bool:
-    """True at most once per PRUNE_INTERVAL_SECONDS per store; the caller then prunes."""
-    marker = root / ".last-prune"
-    try:
-        if now().timestamp() - marker.stat().st_mtime < PRUNE_INTERVAL_SECONDS:
-            return False
-    except FileNotFoundError:
-        pass  # no marker yet: this store has never been pruned, so the claim proceeds
-    except OSError:
-        return False
-    try:
-        _write_private(marker, now().isoformat(timespec="seconds").encode("utf-8"))
-    except OSError:
-        return False
-    return True
-
-
-def _spawn_prune() -> None:
-    """Prune in a separate, windowless process: a cold listing of a large store takes seconds."""
-    import subprocess
-
-    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "prune"], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), start_new_session=os.name != "nt")
-
-
-def _delete_copies(root: Path, key: str | None = None) -> None:
-    if key is not None and not re.fullmatch(r"[0-9a-f]{64}", key):
-        raise GuardError("invalid edit-guard record key")
-    for copy in (root / "copies").iterdir():
-        match = _CACHE_COPY_NAME.fullmatch(copy.name)
-        if match and (key is None or match[1] == key):
-            copy.unlink(missing_ok=True)
-
-
 def _delete(root: Path, key: str) -> None:
-    if not re.fullmatch(r"[0-9a-f]{64}", key):
-        raise GuardError("invalid edit-guard record key")
     (root / "records" / f"{key}.json").unlink(missing_ok=True)
-    _delete_copies(root, key)
+    (root / "copies" / f"{key}.bin").unlink(missing_ok=True)
 
 
 # --- fingerprints ---------------------------------------------------------------
@@ -475,10 +313,10 @@ def is_placeholder(info: os.stat_result) -> bool:
     return bool(getattr(info, "st_file_attributes", 0) & PLACEHOLDER_ATTRS)
 
 
-def fingerprint(path: Path, *, suffix: str | None = None) -> dict:
+def fingerprint(path: Path) -> dict:
     """Streamed content fingerprint; Office files by content part, excluding docProps/*."""
     info = _regular_file(path)
-    if (suffix if suffix is not None else path.suffix).lower() in OFFICE_EXTS:
+    if path.suffix.lower() in OFFICE_EXTS:
         try:
             with zipfile.ZipFile(path) as archive:
                 parts = {}
@@ -502,7 +340,7 @@ def open_or_conflicting(path: Path) -> list[str]:
     for candidate in {lock, path.with_name("~$" + path.name)}:
         if candidate.exists():
             found.append(f"lock file {candidate.name}")
-    machine = re.compile(r"^(?![0-9]+$)[A-Z0-9][A-Z0-9-]{2,30}$")
+    machine = re.compile(r"^[A-Z0-9][A-Z0-9-]{2,30}$")
     local = (os.environ.get("COMPUTERNAME") or "").upper()
     for sibling in path.parent.glob(f"{path.stem}-*{path.suffix}"):
         token = sibling.stem[len(path.stem) + 1:]
@@ -685,71 +523,35 @@ def _may_rebaseline(args, existing: dict) -> bool:
     return (now() - dt.datetime.fromisoformat(clean["at"])).total_seconds() <= CLEAN_WINDOW_SECONDS
 
 
-def cmd_record(args, root: Path, *, expected_sha256: str | None = None) -> int:
+def cmd_record(args, root: Path) -> int:
     path = Path(args.path)
     key = key_for(path)
     existing = load_record(root, key)
     current = fingerprint(path)
-    if expected_sha256 is not None and current["sha256"] != expected_sha256:
-        print("refused: the file changed after the diff was shown; run diff again")
-        return EXIT_CHANGED
     if existing and existing["sha256"] != current["sha256"] and not _may_rebaseline(args, existing):
         print(f"refused: {path} changed since the agent last recorded it; run diff and review, then accept "
               "if the user agrees")
         append_log(root, {"event": "record-refused", "path": canonical(path)})
         return EXIT_CHANGED
     copy_note = None
-    previous_copy = _copy_path(root, key, existing)
-    copy_path = None
-    committed = False
-    created_copy = False
-    try:
-        if is_secret_looking(path):
-            copy_note = "secret-looking path: no copy kept"
-        elif current["size"] > COPY_CAP_BYTES:
-            copy_note = f"over the {COPY_CAP_BYTES // (1024 * 1024)} MB copy cap: no copy kept"
-        elif (existing and _has_copy(root, key, existing) and existing["sha256"] == current["sha256"]
-              and previous_copy.is_file()
-              and fingerprint(previous_copy, suffix=path.suffix)["sha256"] == current["sha256"]):
-            copy_path = previous_copy
-        else:
-            copy_path = root / "copies" / f"{key}.{secrets.token_hex(16)}.bin"
-            created_copy = True
-            staging = copy_path.with_name(f".{copy_path.name}.{os.getpid()}.tmp")
-            try:
-                shutil.copyfile(path, staging)
-                _owner_only(staging, directory=False)
-                _replace_private(staging, copy_path)
-            finally:
-                try:
-                    staging.unlink(missing_ok=True)
-                except OSError:
-                    pass  # Keep a busy, unpublished staging file private until pruning.
-            if fingerprint(copy_path, suffix=path.suffix)["sha256"] != current["sha256"]:
-                print("refused: the file changed while its snapshot was prepared; run diff again")
-                return EXIT_CHANGED
-        if fingerprint(path)["sha256"] != current["sha256"]:
-            print("refused: the file changed while its snapshot was prepared; run diff again")
-            return EXIT_CHANGED
-        # Preserve the legacy boolean: generation-only bytes are unavailable to old readers.
-        record = {
-            "path": canonical(path), "display": str(path), "seq": (existing or {}).get("seq", 0) + 1,
-            "from": args.source, "at": now().isoformat(timespec="seconds"), "copy": copy_path is not None and copy_path.name == f"{key}.bin",
-            "copy_note": copy_note, "mtime_ns": os.stat(path).st_mtime_ns, **current,
-        }
-        if created_copy or (copy_path is not None and existing and existing.get("copy_name")):
-            record["copy_name"] = copy_path.name
-        if existing and _has_copy(root, key, existing) and previous_copy.is_file():
-            os.utime(previous_copy, None)  # Start the old snapshot's retention grace before retiring it.
-        save_record(root, key, record)
-        committed = True
-    finally:
-        if not committed and created_copy:
-            try:
-                copy_path.unlink(missing_ok=True)
-            except OSError:
-                pass  # An unreferenced private snapshot is removed by purge/pruning.
-    # Keep old immutable generations for in-flight metadata readers; pruning removes aged orphans.
+    copy_path = root / "copies" / f"{key}.bin"
+    if is_secret_looking(path):
+        copy_note = "secret-looking path: no copy kept"
+        copy_path.unlink(missing_ok=True)
+    elif current["size"] > COPY_CAP_BYTES:
+        copy_note = f"over the {COPY_CAP_BYTES // (1024 * 1024)} MB copy cap: no copy kept"
+        copy_path.unlink(missing_ok=True)
+    else:
+        staging = copy_path.with_name(f".{copy_path.name}.{os.getpid()}.tmp")
+        shutil.copyfile(path, staging)
+        _owner_only(staging, directory=False)
+        os.replace(staging, copy_path)
+    record = {
+        "path": canonical(path), "display": str(path), "seq": (existing or {}).get("seq", 0) + 1,
+        "from": args.source, "at": now().isoformat(timespec="seconds"), "copy": copy_note is None,
+        "copy_note": copy_note, "mtime_ns": os.stat(path).st_mtime_ns, **current,
+    }
+    save_record(root, key, record)
     print(f"recorded {path} (seq {record['seq']}, from {args.source})" + (f"; {copy_note}" if copy_note else ""))
     return EXIT_OK
 
@@ -786,10 +588,7 @@ def cmd_check(args, root: Path) -> int:
 
 
 def _text_equal(root: Path, key: str, path: Path) -> bool:
-    record = load_record(root, key)
-    if record is None or not _has_copy(root, key, record):
-        return False
-    copy = _copy_path(root, key, record)
+    copy = root / "copies" / f"{key}.bin"
     if not copy.is_file():
         return False
     before, after = _office_text(copy, path.suffix), _office_text(path, path.suffix)
@@ -811,8 +610,8 @@ def cmd_diff(args, root: Path) -> int:
         print(f"no record: the agent never recorded {path}")
         return EXIT_NO_RECORD
     current = fingerprint(path)
-    copy = _copy_path(root, key, record)
-    print(render_diff(path, record, current, copy if _has_copy(root, key, record) else None))
+    copy = root / "copies" / f"{key}.bin"
+    print(render_diff(path, record, current, copy if record.get("copy") else None))
     record["diffed"] = {"session": session_id(args), "sha256": current["sha256"],
                         "at": now().isoformat(timespec="seconds")}
     save_record(root, key, record)
@@ -843,21 +642,20 @@ def cmd_accept(args, root: Path) -> int:
         return EXIT_CHANGED
     args.source = "write"
     args.force = True
-    status = cmd_record(args, root, expected_sha256=diffed["sha256"])
-    if status != EXIT_OK:
-        return status
+    record.pop("diffed", None)
+    save_record(root, key, record)
+    status = cmd_record(args, root)
     append_log(root, {"event": "accept", "path": canonical(path), "display": str(path), "session": session})
     print(f"accepted: {path} re-baselined after review")
     return status
 
 
 def cmd_log(args, root: Path) -> int:
+    path = root / "log.jsonl"
     since = dt.datetime.fromisoformat(args.since) if args.since else None
-    lines: list[str] = []
-    for path in (root / "log.jsonl.1", root / "log.jsonl"):  # oldest first
-        if path.is_file():
-            lines += path.read_text(encoding="utf-8").splitlines()
-    for line in lines:
+    if not path.is_file():
+        return EXIT_OK
+    for line in path.read_text(encoding="utf-8").splitlines():
         entry = json.loads(line)
         if entry.get("event") != "accept":
             continue
@@ -873,17 +671,9 @@ def cmd_purge(args, root: Path) -> int:
         print(f"purged {args.path}")
     else:
         for record_path in (root / "records").glob("*.json"):
-            record_path.unlink(missing_ok=True)
-        _delete_copies(root)
+            _delete(root, record_path.stem)
         (root / "log.jsonl").unlink(missing_ok=True)
-        (root / "log.jsonl.1").unlink(missing_ok=True)
         print("purged every edit-guard record")
-    return EXIT_OK
-
-
-def cmd_prune(args, root: Path) -> int:
-    _write_private(root / ".last-prune", now().isoformat(timespec="seconds").encode("utf-8"))
-    print(f"pruned {prune(root)} record(s) untouched for {RETENTION_DAYS} days")
     return EXIT_OK
 
 
@@ -898,15 +688,11 @@ def cmd_prune(args, root: Path) -> int:
 # user's. Only a truncated, control-stripped path is ever printed, never file content.
 
 HOOK_NAME = "user-edit-guard"
-_HOOK_VALUE_ESCAPES = {
-    code: {9: "\\t", 10: "\\n", 13: "\\r"}.get(code, f"\\x{code:02x}")
-    for code in (*range(32), 127)
-}
 HOOK_MESSAGE = ("This file changed since your last read or write, or was never recorded. Run the "
                 "user-edit-preservation procedure: diff, review, carry forward, and ask before overwriting.")
 HOOK_CANNOT_VERIFY = ("Cannot verify this file against your last read or write. Stop and ask the user "
                       "before overwriting it (user-edit-preservation).")
-HOOK_ESCAPE = f"[Nexus-Hub: {HOOK_NAME}] Only the user may turn this check off, with NEXUS_DISABLED_HOOKS={HOOK_NAME}."
+HOOK_ESCAPE = f"Only the user may turn this check off, with NEXUS_DISABLED_HOOKS={HOOK_NAME}."
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SHELL_TOOLS = {"Bash", "PowerShell", "Shell"}
 POSIX_COPY = {"cp", "mv", "install", "rsync"}
@@ -915,12 +701,11 @@ REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
 SEPARATORS = {";", "&&", "||", "|", "&", ";;"}
 SHUTIL_COPY = re.compile(r"shutil\.(?:copy|copy2|copyfile|move)\(\s*(['\"])(.+?)\1\s*,\s*(['\"])(.+?)\3")
 TRACKED_SCAN_LIMIT = 2000
-TRACKED_SCAN_SECONDS = 0.5  # the scan is advisory; the hook's budget belongs to recording the command's writes
 SETTLE_SECONDS = 5
 
 
 def _display(path: str | Path) -> str:
-    clean = "".join(ch if ch.isprintable() else "?" for ch in str(path).translate(_HOOK_VALUE_ESCAPES))
+    clean = "".join(ch if ch.isprintable() else "?" for ch in str(path))
     return clean if len(clean) <= 120 else "..." + clean[-117:]
 
 
@@ -1296,8 +1081,8 @@ def _emit(event: str, lines: list[str]) -> None:
 
 def _next_step(target: Path, status: int) -> str:
     """The exact helper command to run next, so the agent compares with the tool, not by eye."""
-    helper = "".join(ch if ch.isprintable() else "?" for ch in str(Path(__file__).resolve()).translate(_HOOK_VALUE_ESCAPES))
-    shown = "".join(ch if ch.isprintable() else "?" for ch in str(target).translate(_HOOK_VALUE_ESCAPES))
+    helper = "".join(ch if ch.isprintable() else "?" for ch in str(Path(__file__).resolve()))
+    shown = "".join(ch if ch.isprintable() else "?" for ch in str(target))
     if status == EXIT_NO_RECORD:
         return (f'Next: python "{helper}" diff "{shown}" --against <your own generated copy, for example '
                 "out/deck.pptx>, then tell the user every difference it shows. Do not compare by hand.")
@@ -1368,7 +1153,7 @@ def hook_pre(payload: dict, root: Path | None, cwd: Path) -> int:
             # that changed since is evidence of a user edit the script is about to overwrite.
             continue
         reason = HOOK_MESSAGE if status in (EXIT_CHANGED, EXIT_NO_RECORD) else HOOK_CANNOT_VERIFY
-        entry = f"{_display(target)}\n[Nexus-Hub: {HOOK_NAME}] {reason}\n[Nexus-Hub: {HOOK_NAME}] {_next_step(target, status)}"
+        entry = f"{_display(target)}\n{reason}\n{_next_step(target, status)}"
         real = Path(os.path.abspath(target))
         if in_worktree(real):
             # History protects a tracked file; an unrecorded file (a build log, an ignored output) is
@@ -1386,28 +1171,18 @@ def hook_pre(payload: dict, root: Path | None, cwd: Path) -> int:
             # normal refusal, which is the safe direction: a user edit is never re-baselined.
             pass
     if blocked:
-        print("\n".join(f"[Nexus-Hub: {HOOK_NAME}] BLOCKED: {entry}" for entry in blocked + warned), file=sys.stderr)
+        print("\n".join(f"[{HOOK_NAME}] BLOCKED: {entry}" for entry in blocked + warned), file=sys.stderr)
         print(HOOK_ESCAPE, file=sys.stderr)
         return EXIT_ERROR
     if warned:
-        _emit("PreToolUse", [f"[Nexus-Hub: {HOOK_NAME}] WARNING (git worktree, not blocked): {entry}" for entry in warned])
+        _emit("PreToolUse", [f"[{HOOK_NAME}] WARNING (git worktree, not blocked): {entry}" for entry in warned])
     return EXIT_OK
 
 
 def _changed_since(root: Path, since: float, cwd: Path) -> list[Path]:
     prefix = canonical(cwd).rstrip("/") + "/"
     touched: list[Path] = []
-    deadline = time.monotonic() + TRACKED_SCAN_SECONDS
-    with os.scandir(root / "records") as entries:
-        names = []
-        for entry in entries:
-            if len(names) >= TRACKED_SCAN_LIMIT or time.monotonic() > deadline:
-                break
-            if _RECORD_NAME.fullmatch(entry.name):
-                names.append(Path(entry.path))
-    for record_path in names:
-        if time.monotonic() > deadline:
-            break
+    for record_path in sorted((root / "records").glob("*.json"))[:TRACKED_SCAN_LIMIT]:
         try:
             record = json.loads(record_path.read_text(encoding="utf-8"))
             path = Path(record.get("display") or record["path"])
@@ -1440,7 +1215,7 @@ def hook_post(payload: dict, root: Path, cwd: Path) -> int:
             # advisory scan; visible targets below still go through the normal record rules.
             pass
     refused: list[str] = [
-        f"[Nexus-Hub: {HOOK_NAME}] WARNING: {_display(p)} changed while this command ran, but the command did not "
+        f"[{HOOK_NAME}] WARNING: {_display(p)} changed while this command ran, but the command did not "
         "visibly write it, so it was not re-recorded. If it was your own change, run diff and accept with "
         "the user's agreement; otherwise the user changed it."
         for p in elsewhere
@@ -1459,7 +1234,7 @@ def hook_post(payload: dict, root: Path, cwd: Path) -> int:
         except (GuardError, OSError, ValueError, KeyError):
             continue
         if status == EXIT_CHANGED:
-            refused.append(f"[Nexus-Hub: {HOOK_NAME}] WARNING: {_display(target)} changed since your last read or write. "
+            refused.append(f"[{HOOK_NAME}] WARNING: {_display(target)} changed since your last read or write. "
                            "Run the user-edit-preservation procedure before changing it.")
     if refused:
         _emit("PostToolUse", refused)
@@ -1479,13 +1254,9 @@ def cmd_hook() -> int:
     cwd = Path(payload.get("cwd") or os.getcwd())
     try:
         root: Path | None = store_dir()
+        prune(root)
     except (GuardError, OSError):
         root = None
-    try:
-        if root is not None and _claim_prune(root):
-            _spawn_prune()
-    except OSError:
-        pass  # Pruning is housekeeping; the next day's claim retries it, and the check goes on.
     if payload.get("hook_event_name") == "PostToolUse":
         if root is None:
             return EXIT_OK
@@ -1520,16 +1291,14 @@ def main(argv: list[str] | None = None) -> int:
     log.add_argument("--since")
     purge = sub.add_parser("purge")
     purge.add_argument("--path")
-    sub.add_parser("prune")
     args = parser.parse_args(argv)
     handlers = {"record": cmd_record, "check": cmd_check, "diff": cmd_diff, "accept": cmd_accept,
-                "log": cmd_log, "purge": cmd_purge, "prune": cmd_prune}
+                "log": cmd_log, "purge": cmd_purge}
     try:
         root = store_dir()
-        if args.command != "prune" and _claim_prune(root):
-            prune(root)
+        prune(root)
         return handlers[args.command](args, root)
-    except (GuardError, OSError) as exc:
+    except GuardError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
 

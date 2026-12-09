@@ -132,4 +132,3 @@ Binary checklist - each item must describe an observable artifact or state.
 - [[internal-comms]] -- turn a pulse window into a leadership update or weekly status; the pulse is the data, internal-comms is the audience-shaped message.
 - [[analysis-logic]] -- structured analytical presentation (decision matrices, data framing) for the deeper analysis a single pulse window may surface.
 - [[known-gaps-tracker]] -- record recurring followups that span multiple windows as tracked gaps rather than re-deriving them each pulse.
-- [references/maintenance-outcomes.md](references/maintenance-outcomes.md) -- how to report automated maintenance results from local records with separate job and pull request populations.

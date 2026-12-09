@@ -81,29 +81,6 @@ bash ~/.nexus-hub/skills/ai-development/model-routing/scripts/model-map.sh score
 
 The wrappers call the standard-library `model-map.py` implementation and print JSON. Add `--uncertain` when the evidence is incomplete.
 
-Edge-case density, the unattended run mode, and the failure class modify effort decisions without changing this mapping. Their definitions, and the table of which skill owns each effort rule, live in [`references/effort-modifiers.md`](references/effort-modifiers.md).
-
-`score` also returns a raise-only `verification_effort`. Pass `--edge-cases <density>`, and `--unattended` only from the `/implement` pre-flight:
-
-```bash
-bash ~/.nexus-hub/skills/ai-development/model-routing/scripts/model-map.sh score low medium low low medium --edge-cases high --unattended
-# {"tier": "standard", "effort": "medium", "verification_effort": "high"}
-```
-
-Without either flag, `verification_effort` equals `effort`.
-
-### Harness cost concern
-
-Consider harness cost separately from the five complexity signals. A harness determines initial instructions and tool schemas, context handling, caching, retries, and later calls, so the same model can incur different costs even when observed success rates are close. One historical coding-task study found a larger harness effect on cost than on measured success. The effect was strongly model-conditional; a ratio does not transfer across model generations or establish a cheaper default for another workload.
-
-1. Assess materiality once per plan, not once per phase. Consider a comparison when expected task volume or observed context/retry overhead could change the configuration decision. If the concern is immaterial, emit no extra routing block; revisit only when materially new evidence changes that decision.
-2. Verify the exact model, harness versions, workload, pricing date, and measured outcomes before recommending a pairing. If relevant measurement or web access is unavailable, return `unmeasured for this model; verify before assuming`, name what is unknown, and invent no ratio. Never extrapolate from a neighboring model or generation. This skill ships no numeric cost-ratio table.
-3. Read benchmark evidence with its sample size and multiple-comparison correction. The historical sample used 30 tasks per pairing and Holm correction across 14 comparisons. A non-significant success-rate result means "no difference detected at this power", not equivalence. Uncorrected per-pair results can overstate differences; without a stated sample and correction they do not justify a routing default.
-4. Report cost with task success or quality on the same cases, including uncertainty and unavailable measurements. Cost alone does not establish value, and an undetected quality difference is not permission to select the cheaper harness automatically.
-5. Keep the recommendation advisory for the user's next session. `/route` switches only models exposed by the detected host; it cannot switch harnesses. When a proposed pairing conflicts with the current host or its capabilities, retain the host and report the limitation rather than silently applying a change.
-
-This concern compares harnesses. [Subagent model costs](#subagent-model-costs) covers dispatch cost within the selected harness; it is a separate decision.
-
 ### Step 4: Build or refresh the Current model map
 
 Planning mode MUST attempt public web search on every full `/plan` invocation:
@@ -153,15 +130,9 @@ bash ~/.nexus-hub/skills/ai-development/model-routing/scripts/enumerate-models.s
 ~/.nexus-hub/skills/ai-development/model-routing/scripts/enumerate-models.ps1 <platform-id>
 ```
 
-For `/implement`, start with the plan's selected-provider map cell and verify it against the live platform surface. If unavailable, select the nearest model at the same or stronger generic tier and surface the delta. When the selected provider's frontier cell cannot be reached on the user's plan or host, resolve to that provider's strong cell and explicitly disclose the fallback in the recommendation. This availability fallback preserves the required effort and does not establish equal capability; any quality gate still has to pass. For `/route`, resolve the scored tier directly against the enumerated host set. A picker sentinel is valid evidence that switching is manual; it is not permission to guess a concrete id.
+For `/implement`, start with the plan's selected-provider map cell and verify it against the live platform surface. If unavailable, select the nearest model at the same or stronger generic tier and surface the delta. For `/route`, resolve the scored tier directly against the enumerated host set. A picker sentinel is valid evidence that switching is manual; it is not permission to guess a concrete id.
 
 Present the generic tier, effort, concrete model when verified, all five signal readings, map freshness, and best-effort official citations. A plan's phase fields remain generic even when the current implementation recommendation names a concrete model.
-
-### Subagent model costs
-
-Subagent model order is invocation, definition `model`, `CLAUDE_CODE_SUBAGENT_MODEL`, then session. Environment `inherit` means unset; definition `inherit` selects the session. Explore/Plan need `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, which overrides pins. Savings require a tier reduction; frontier-to-frontier routing alone proves none. [Vendor reference](https://code.claude.com/docs/en/sub-agents#choose-a-model).
-
-This is dispatch cost within one harness; [harness cost concern](#harness-cost-concern) governs advisory comparisons across harnesses.
 
 ### Step 6: Apply the switch per the platform profile
 
@@ -176,34 +147,16 @@ bash ~/.nexus-hub/skills/ai-development/model-routing/scripts/switch-model.sh <p
 ```powershell
 ~/.nexus-hub/skills/ai-development/model-routing/scripts/switch-model.ps1 <platform-id> <model-id> [effort]
 ```
-- **One user action** (Claude Code): the main loop cannot switch its own model mid-session. Emit the exact one-key `/model` and `/effort` instruction, AND auto-route any delegated subagent work to the chosen tier via the Task / Workflow `model` parameter (the built-in `opusplan` alias is native routing of this shape). The prompt cache belongs to the model that wrote it, so the first turn after a switch pays a cache write; compacting first reduces that cost.
+- **One user action** (Claude Code): the main loop cannot switch its own model mid-session. Emit the exact one-key `/model` and `/effort` instruction, AND auto-route any delegated subagent work to the chosen tier via the Task / Workflow `model` parameter (the built-in `opusplan` alias is native routing of this shape).
 - **Manual only** (Cursor, Copilot, OpenCode): no flag, env, config, or rule field pins a model. Emit the recommendation plus a "select X in the model picker" instruction.
 
 ### Step 7: Mid-task escalation during an implement loop (upshift only)
 
-When routing is wired into an implementation loop (the `/implement` per-phase pre-flight), persistent failure is itself a routing signal, but more effort fixes only some failures. At the end of troubleshooting iteration 2, classify each repeating `IMPL` failure as an **edge-case miss** or a **wrong approach** by the failure-class definition in [`references/effort-modifiers.md`](references/effort-modifiers.md), and quote the evidence it names. `TEST` and `ENV` failures keep their existing handling. The routed escalation is option D of the troubleshooting loop's exhaustion menu:
-
-- **Edge-case miss**: raise effort one level. At `max` the failure is not fixable by effort: re-plan the failing sub-task, ask the user, or upshift the tier when it is below `frontier`.
-- **Wrong approach**: upshift the tier, re-plan the failing sub-task, or ask the user. Never raise effort alone, because more effort mostly adds verification and does not change the approach. At `frontier`, re-plan or ask.
-
-Rules for every escalation:
+When routing is wired into an implementation loop (the `/implement` per-phase pre-flight), persistent failure is itself a routing signal. If a phase's tests fail repeatedly -- after several troubleshooting iterations on the same failure -- the task was likely under-tiered, so recommend an **upshift** to a stronger reasoning tier or a higher effort before continuing. Rules:
 
 - **Upshift only.** Never auto-downshift mid-phase: the no-degradation guarantee forbids dropping to a cheaper model while a task is actively failing, because a downshift mid-failure trades the one thing routing must never gamble on (output quality on a hard task) for marginal token savings.
 - **Best-effort and platform-aware.** Follow the same posture as Step 6 -- on Claude Code surface the `/model` + `/effort` keystroke; on scriptable platforms (Codex, Antigravity `agy`, Gemini CLI) apply it with confirmation; on manual-only platforms print the picker instruction.
 - **Confirm, do not silently switch.** Surface that repeated failure triggered the escalation so the user can approve the stronger tier; it is a confirm-then-apply action, not an automatic one.
-- **Switch at a sub-task boundary and name the re-read cost.** A model change mid-conversation discards the cached prefix, and an effort change can invalidate part of it depending on the model and host, so the next request re-reads that context without the cache discount and may pay to write it again. Prefer applying an upshift between sub-tasks rather than mid-attempt, and say in the confirmation that the switch re-reads the context. How each provider's cache behaves is owned by [`step-8-optimize-cost-and-latency.md`](../prompt-engineering/references/step-8-optimize-cost-and-latency.md).
-
-### Repeated-failure ownership
-
-One owner per concern. Non-owners link to the owner and never restate the rule.
-
-| Concern | Owner | Status |
-|---|---|---|
-| Detecting a repeated failing command | `catalog/hooks/stuck-turn-notice.sh` (v4.15.5, opt-in with `NEXUS_STUCK_NOTICE=on`) | Shipped |
-| When to reset the session | `context-degradation`: two failed corrections reset | Shipped |
-| What changes on the retry | `model-routing`: `references/effort-modifiers.md`, escalation ladder | Shipped |
-
-Order: reset first, then retry one rung up the ladder.
 
 ## Platform routing profiles
 
@@ -219,8 +172,6 @@ Each platform is a small profile. Adding a platform is adding a row, not rewriti
 | Copilot | manual | in-app model picker | select in the model picker | none |
 | OpenCode | manual | `opencode models` / config | select in config or picker | none |
 
-Whether an effort change keeps the prompt cache depends on the model and host. See [`step-8-optimize-cost-and-latency.md`](../prompt-engineering/references/step-8-optimize-cost-and-latency.md) before relying on mid-phase switching.
-
 ## Common Rationalizations
 
 | Rationalization | Reality |
@@ -232,16 +183,11 @@ Whether an effort change keeps the prompt cache depends on the model and host. S
 | "`validate` passed, so the map is right." | `validate` grades shape only and passes a column with its frontier and standard cells swapped. Only `diff` compares placements. |
 | "Auto-switching works everywhere, so I'll script it on every platform." | The Claude Code main loop cannot switch its own model mid-session, and Cursor / Copilot / OpenCode expose no scriptable switch at all. Scripting a switch on a manual platform either no-ops silently or errors; the posture must branch on `can_script_switch`. |
 | "When unsure, I'll pick `strong` as a safe middle ground." | Uncertainty maps to `frontier` + `max`. A middle tier silently weakens the no-degradation guarantee. |
-| "It is still failing, so more effort will help." | More effort mostly adds verification. It fixes an edge-case miss, but a wrong approach fails the same way at every effort level and burns the troubleshooting budget. Classify the failure at iteration 2 (Step 7) before choosing the escalation. |
-| "The measured harness ratio should apply to this newer model too." | Harness behavior, model behavior, workload, and pricing can change independently; transferring a ratio can recommend an unmeasured pairing as if its cost and quality were known. |
-| "No significant quality difference means the cheaper harness is equivalent." | A small sample with multiple-comparison correction can miss a real quality gap. Report no difference detected at that power, with cost and quality together, rather than claiming equivalence or changing the default. |
 
 ## Verification
 
 - [ ] Every new plan phase contains only an allowed generic tier and effort; no host-only concrete id is authoritative.
 - [ ] The recommendation states all five signal readings; any `high` maps to `frontier`, and uncertainty maps to `frontier` + `max`.
-- [ ] A material harness consideration is emitted once per plan, separately from scoring, and reports exact-pair cost with quality or explicit unknowns; an unmeasured model receives no inferred ratio.
-- [ ] Benchmark-based routing cites sample size and correction; a non-significant rate result is not presented as equivalence, and a harness recommendation never changes the active host.
 - [ ] `model-map.py validate <candidate.json>` passes before a fresh map is written, and all 16 provider cells are non-empty.
 - [ ] `model-map.py diff <candidate.json>` was run against a fresh candidate and exited 0, or exited 3 and every reported move is carried in the plan's map section with its stated reason.
 - [ ] A fresh map cites official sources for Anthropic, OpenAI, Google, and Cursor; an offline map visibly uses the date from `last-known-model-map.json`.
@@ -249,9 +195,7 @@ Whether an effort change keeps the prompt cache depends on the model and host. S
 - [ ] `/implement` preserves or upshifts the plan's generic tier when the selected provider model is unavailable.
 - [ ] A direct `/route` model appears in the live-enumerated set, or the picker sentinel leaves the recommendation tier-named and manual.
 - [ ] The switch instruction matches the detected platform's `switch_mechanism` (scriptable execute / Claude Code keystroke / picker instruction) and never scripts a switch on a manual-only platform.
-- [ ] The escalation ladder appears once, in `references/effort-modifiers.md`, and the repeated-failure ownership table names one owner per concern.
 - [ ] A mid-task escalation (Step 7) only ever upshifts the tier or effort; the router never auto-downshifts a model mid-phase while a task is failing.
-- [ ] A Step 7 escalation names the failure class with quoted evidence from iteration 2; a wrong approach is never escalated by raising effort alone.
 - [ ] No new credential or dependency was introduced; public plan research uses existing web access, and optional Anthropic enumeration runs only with an existing key.
 
 ## Related Skills

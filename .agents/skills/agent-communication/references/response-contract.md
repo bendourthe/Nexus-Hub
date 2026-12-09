@@ -6,11 +6,9 @@ Tier-3 companion to the `agent-communication` skill. The canonical contract is [
 
 1. [Placeholder discipline: three cases](#placeholder-discipline-three-cases)
 2. [Error recovery: re-issuing the remaining sequence](#error-recovery-re-issuing-the-remaining-sequence)
-3. [Action needed: restating what waits on the user](#action-needed-restating-what-waits-on-the-user)
-4. [Waiting-state interim update](#waiting-state-interim-update)
-5. [End-of-task report](#end-of-task-report)
-6. [Comparison handoff](#comparison-handoff)
-7. [Plain-language substitutions](#plain-language-substitutions)
+3. [Waiting-state interim update](#waiting-state-interim-update)
+4. [End-of-task report](#end-of-task-report)
+5. [Plain-language substitutions](#plain-language-substitutions)
 
 ## Placeholder discipline: three cases
 
@@ -83,59 +81,6 @@ Every remaining step is present, renumbered from 1, with expected results. The u
 
 Renumber from 1, not from N. A sequence labeled "4, 5, 6" invites the reader to hunt for steps 1 through 3, which is exactly the scrollback trip the rule exists to prevent. The new sequence is a complete instruction set, not a continuation.
 
-## Action needed: restating what waits on the user
-
-Setup: three approval steps were given earlier in a long session, and the agent now ends a status message while still waiting on them.
-
-### Wrong
-
-> Waiting on you: the 3 migration-approval steps from earlier. Reply "done" when step 3 prints approved.
-
-The reader must scroll through the session to find the steps. "From earlier" is a reference they cannot resolve cheaply.
-
-### Right
-
-> ## Action needed
->
-> 1. On the staging host (SSH session), run `./migrate.sh --dry-run`. You should see: `plan ok`.
-> 2. Run `./migrate.sh --apply`. You should see: `applied 3 changes`.
-> 3. Run `./migrate.sh --status`. You should see: `approved`. Reply "done" when it does.
-
-The heading marks the message as waiting on the reader, and the steps are written out again in full even though the same steps were sent before. Naming alone is also wrong: "Send the MileStone message" or "paste the handoff" must be followed by the full text in the latest message, and a file path alone does not replace the content the user must paste. A pending decision follows the same shape: the heading, the complete question, the lettered options with the recommendation. The `action-restatement-guard` Stop hook blocks a final message that asks the user to act and points back to earlier text.
-
-### Decision
-
-Setup: a choice waits on the reader. Ask it through the host's native question or selection tool when one exists; keep background work running and start no further user-facing action until the answer arrives. Without such a tool, write the compact table and repeat it in every later message until it is answered.
-
-#### Wrong
-
-> ## Action needed
->
-> **Decision 9**
->
-> - **A.** Run `member-start` for each remaining plan and wait for the checks, then mark the minor MINOR COMPLETE.
-> - **B (recommended).** Skip v4.14.2 and v4.14.5 and close the minor with the other versions.
-
-The options are a dense list, the terms are internal, and the recommendation is not option A.
-
-#### Right
-
-> ## Action needed
->
-> **Decision 9: how to finish v4.15**
->
-> **The issue:** Two parts of the release are done and one is not. We must choose whether to wait for it or ship without it.
->
-> | Option | What happens | Trade-off |
-> |---|---|---|
-> | **A (recommended)** | Wait for the last part, then ship everything together. | Ships a day later. |
-> | **B** | Ship now and add the last part in the next release. | Users get an incomplete release. |
-> | **C** | Cancel this release. | The finished work waits unused. |
->
-> Reply with A, B or C.
-
-The issue is plain, option A is the recommendation, each cell says an outcome or a cost in plain words, and the reply instruction ends the message. The `action-restatement-guard` Stop hook blocks a decision that breaks this shape.
-
 ## Waiting-state interim update
 
 ### Wrong
@@ -175,22 +120,6 @@ The detail from the wrong version is not lost. It belongs in the completion repo
 
 Note the Open part. It is present, specific, and names where the risk is tracked. An absent Open section reads as "all clear", which is a claim, not an omission.
 
-## Comparison Handoff
-
-The retained `cross-project-comparison` skill owns the choices for `/compare` and direct skill use. Section 5.2 of the common installed communication guide (`~/.nexus-hub/style-guides/agent-communication.md` by default) owns presentation. This example illustrates the skill's handoff after a completed comparison with eligible recommendations:
-
-> Comparison complete. I recommend creating a plan from the recommended updates so you can review the work before implementation. Creating the plan does not implement the changes or grant new publication authority.
->
-> What would you like to do next?
-
-Use the available multiple-choice question tool with these labels. If no such tool is available, the numbered text fallback is:
-
-1. **Create the plan (Recommended)** - prepare a plan from this comparison for review.
-2. Review recommendations - adjust the proposed updates first.
-3. Stop here - keep the comparison report without starting a plan.
-
-Wait for the selection. Do not append a technical task list for the user to interpret, duplicate a question tool's choices in a table, or ask again if the user already requested planning.
-
 ## Plain-language substitutions
 
 | Instead of | Write |
@@ -200,11 +129,5 @@ Wait for the selection. Do not append a technical task list for the user to inte
 | "The invariant block diverged." | "One template's wording drifted from the other four, which must stay identical." |
 | "Fails open." | "When it breaks, it lets everything through instead of blocking, so a failure is silent." |
 | "I hoisted the comparison out of the loop." | "It now does the comparison once instead of once per file." |
-| "This config is load-bearing, so the cutover is risky." | "Three services read this config, so switching it can break all three." |
-| "The blast radius of this delete is the whole `reports/` folder." | "Deleting this removes every file in `reports/`, 212 files, and they cannot be recovered without the backup." |
-| "Let me spin up a sanity check before we land it." | "I will run a quick check before we merge it." |
-| "I will punt on the bespoke parser; it is orthogonal and a footgun." | "I will postpone the custom parser. It is unrelated to this change, and it is easy to misuse." |
-| "TL;DR: the de-risked path is to wire up the flag first." | "Summary: the safer order is to connect the flag first." |
-| "The secret scanner tripped on your file." | "The write was stopped with this message: `[secret-scan] BLOCKED: Potential secrets detected in deploy.env`. It means the check found text that looks like a password or an access key in `deploy.env`, so nothing was written. Move the value to an environment variable, then retry." |
 
-The last row shows the quote-exactly rule: the hook's own words stay intact and searchable, and the plain explanation follows them. The test is not whether the short version is less precise. It is whether the reader can decide what to do next. Where precision genuinely matters, keep the term and define it in place at first use.
+The test is not whether the short version is less precise. It is whether the reader can decide what to do next. Where precision genuinely matters, keep the term and define it in place at first use.

@@ -149,8 +149,6 @@ Run the full test suite. The characterization test from Step 1 must still pass. 
 
 Abstraction for 2 callers is premature. Abstraction that is harder to understand than the duplication it replaces is wrong.
 
-When a domain's logic is already copied across modules and you consolidate it, apply the three invariants in [`references/design-invariants.md`](references/design-invariants.md): one owning module per domain, every copy enumerated before consolidating, and no business logic in rendering.
-
 ## Common Rationalizations
 
 | Rationalization | Reality |
@@ -173,7 +171,7 @@ When a domain's logic is already copied across modules and you consolidate it, a
 
 - [[dead-code-eliminator]] -- systematic dead code removal at codebase scale
 - [[minimal-construction]] -- pre-write ladder (should this exist, stdlib, native, one line); this skill does not restate that ladder
-- [[refactoring-expert]] -- behavior-preserving refactoring using Fowler's catalog; its implicit-state-machine pass turns scattered flags into an explicit state type
+- [[refactoring-expert]] -- behavior-preserving refactoring using Fowler's catalog
 - [[python-cleanup]] -- Python-specific style and pattern cleanup
 - [[javascript-cleanup]] -- JavaScript/TypeScript-specific cleanup
 - [[code-smell-detector]] -- identify structural code quality issues before simplification
