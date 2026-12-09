@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 241
+**Open items**: 245
 
 ## v4.16.0
 
@@ -11,9 +11,9 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 112 | 0 |
+| Deferred (DF) | 115 | 0 |
 | Bugs / regressions (BG) | 6 | 13 |
-| Warnings (WN) | 55 | 0 |
+| Warnings (WN) | 56 | 0 |
 | Missing tests / coverage gaps (MT) | 18 | 0 |
 | Quality-gate gaps (QG) | 16 | 0 |
 
@@ -3582,6 +3582,46 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 - **Migrated from**: v4.15#DF-133 on 2026-12-08 (reason: user-deferred)
 - **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: not in the reconciliation table; carried under the recorded v4.15 migration grant (user-deferred)
+
+#### DF-165: Migrated item bodies cite v4.15 ids that the carry renumbered
+
+**Source phase**: v4.15.13 Phase 3, task T011 (Tier 3 deep pass), 2026-12-08
+
+**Plan reference**: [v4.15.13 plan](../v4.15/plans/v4.15.13-gap-reconciliation-and-carry.md)
+
+**Reason**: `minor_close.py migrate` renumbers each carried item to the next free id in the target ledger (for example v4.15 BG-1 became v4.16 BG-23) but leaves ids cited inside item bodies unchanged. 39 of the 217 items carried from v4.15 cite a v4.15 id that now names a different v4.16 item, for example v4.16 BG-24 cites BG-8, and WN-55 cites WN-1 and WN-2. A reader following such a reference lands on the wrong item. The entries were not hand-edited because migrated entries are written only by the helper.
+
+**Suggested next step**: extend the migration helper to rewrite in-body references to carried ids (or qualify them as `v4.15#<id>`), with a test that migrates two cross-referencing items; then repair the 39 existing bodies through the helper.
+
+#### DF-166: The v4.15.13 full local gate did not complete
+
+**Source phase**: v4.15.13 Phase 3, task T014, 2026-12-08
+
+**Plan reference**: [v4.15.13 plan](../v4.15/plans/v4.15.13-gap-reconciliation-and-carry.md)
+
+**Reason**: `python scripts/ci/run.py --profile full` on develop `a8dbec08a` stopped without a summary after 66 steps (63 ok, 3 failed). Failed: `hook-tests-heavy` (34 failures in `catalog/hooks/tests/test_git_guardrails.py`, which pass when that file runs alone, on the clean base and in the v4.15.13 worktree), `repo-tests-installer` (2 failures in `tests/installer/test_workspace_install_output.py`, which also fail on the clean base) and `repo-tests-governance-validators-a-c-check-plan` (its test list was not printed before the stop). The groups after `tests-validators` never ran. The console-window guard's pre-command scan then timed out after 90 s in this worktree and blocked test commands for a while. The maintainer chose on 2026-12-08 to publish Phase 3 with this record; pull-request CI ran the full remote matrix.
+
+**Suggested next step**: find why the console-window guard scan exceeds 90 s in a fresh worktree, then rerun the full profile on a quiet machine and classify each failing step as product or environment.
+
+#### DF-167: The installer can hang on the CI macOS runner
+
+**Source phase**: v4.15.24 publication, PR #854, 2026-12-08
+
+**Plan reference**: [v4.15.24 plan](../v4.15/plans/v4.15.24-later-gap-carry.md)
+
+**Reason**: in job `installer-smoke (macos-latest)` (run 48171247592, job 147849669552), `tests/test_git_attribution.py::test_real_workspace_installer_delivers_working_guard[global-bash]` stopped `scripts/installer.sh --platforms claude,codex,cursor,antigravity2,aider --yes` at its 300-second limit (`subprocess.TimeoutExpired`), and the step failed after 489.8 s. The same step passed in 130.3 s on PR #853 about an hour earlier, and PR #854 changes only Markdown, so the installer hung rather than ran slowly. The maintainer allowed one retry on 2026-12-08 as an exception to the fix-not-rerun rule, on condition that the hang is tracked here.
+
+**Suggested next step**: make the installer print a timestamped phase line, capture that output when the test times out, find the step that waits (network fetch, lock or prompt), and fix it; keep the retry exception from becoming a habit by linking any further occurrence here.
+
+#### WN-97: v4.16.0 Summary Resolved cells and the AR category are not counted
+
+**Source phase**: v4.15.13 Phase 3, task T011 (Tier 3 deep pass), 2026-12-08
+
+**Plan reference**: [v4.15.13 plan](../v4.15/plans/v4.15.13-gap-reconciliation-and-carry.md)
+
+**Reason**: the Summary reports 0 resolved DF and WN items while the parser reads 10 and 8, and the 34 AR items have no Summary row, so the rows add up to 207 against a header of 241. In v4.15, the v4.15.1, v4.15.3, v4.15.4, v4.15.5 and v4.15.8 sections list resolved counts with no item left under them. The migration helper checks only the Open cells, so nothing fails today.
+
+**Suggested next step**: recount the Resolved cells from the parser, add an AR row or document why AR is excluded, and decide whether the tracker should check Resolved cells too.
 
 ### AR-34: Antigravity legacy workflow retirement needs a dated vendor check
 
