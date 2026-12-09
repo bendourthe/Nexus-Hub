@@ -1,6 +1,6 @@
 # Decision: A Claude Code choice-box Approve records the approval
 
-Status: implemented in v4.15.26 - amends the 2026-12-03 click-capture verdict for Claude Code from `not-verifiable` to `accepted-risk`; every other platform keeps the typed word
+Status: implemented - in v4.15.26, amends the 2026-12-03 click-capture verdict for Claude Code from `not-verifiable` to `accepted-risk`; every other platform keeps the typed word
 
 ## Problem
 
