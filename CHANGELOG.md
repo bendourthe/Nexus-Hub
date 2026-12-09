@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.25] - 2026-12-08
+
 ### Added
 
 - Slide rules in `pptx-generation`. Font sizes come only from PowerPoint's drop-down values from 16 to 96 pt, template footers included. Shrink-on-overflow is not allowed, and each deck uses one type scale. Shapes fit their text, with no large empty areas. Slides stay short and detail goes into a handout. After every build the agent renders each slide, grades it, fixes and repeats until clean, and views each image.
@@ -20,7 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The refuse-the-stop output formats moved from `completion_gate.py` into a shared `hook_continuation.py`; `completion_gate.py` re-exports them unchanged.
+- The refuse-the-stop output formats moved from `completion_gate.py` into a shared `hook_continuation.py`, which the deck gate also uses. `completion_gate.py` imports `emit_continue` and `resolve_format` from it; the unused `FORMATS` re-export is gone.
+- The v4.15 known gaps were reconciled and carried: v4.15.13 resolved what it could in place and carried 217 open items to the v4.16.0 ledger, v4.15.24 carried the later gaps, and the v4.15.25 gaps were carried at its integration merge. Each carried item keeps a `Migrated from` line and its evidence. The v4.15 ledger header now matches its parser count.
+- The registered hook count reads 43 in both READMEs, `AGENTS.md`, the marketplace entry and the installation guide; the Chinese README had read 41.
+
+### Capability usage
+
+#### Deck gate opt-in
+
+- **Activation:** installed and on by default for Claude Code and Cursor by `.\scripts\installer.ps1 -Yes` (Windows) or `bash scripts/installer.sh --yes` (macOS and Linux). Codex runs it only after you trust the `deck-gate` entry through `/hooks`.
+- **Validation:** `python -m pytest catalog/hooks/tests/test_deck_gate.py -q`, and on an installed machine build a deck in the workspace and confirm the turn end asks once for `verify_deck.py` on that deck.
+- **Rollback:** set `NEXUS_DISABLED_HOOKS=deck-gate` (or `NEXUS_HOOK_PROFILE=minimal`) for the session, or remove the `deck-gate` entries from the platform's hook settings. Grade records and slide images already written under `~/.nexus-hub/deck-grades/` stay until you delete that folder.
+- **Boundary:** a passing grade proves only the measured font sizes and layout checks for those exact deck bytes. It does not review content, it cannot check the "unverified" reply on Cursor (DF-143), and it allows the turn end on any internal error, so it is a reminder, not a guarantee.
+- **Documentation:** `catalog/skills/specialized-domains/pptx-generation/SKILL.md` and `docs/decisions/implemented/tooling/2026-12-07-slide-deck-turn-end-gate.md`.
 
 ## [4.15.23] - 2026-12-06
 
