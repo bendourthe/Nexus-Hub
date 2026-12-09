@@ -225,6 +225,8 @@ def _write(path: Path, parts: list[tuple[str, str | bytes]]) -> None:
         for name, data in parts:
             info = zipfile.ZipInfo(name, STAMP)
             info.compress_type = zipfile.ZIP_DEFLATED
+            # zipfile records the host OS (0 on Windows, 3 elsewhere); pin it so the bytes match on every OS.
+            info.create_system = 0
             archive.writestr(info, data.encode("utf-8") if isinstance(data, str) else data)
 
 
