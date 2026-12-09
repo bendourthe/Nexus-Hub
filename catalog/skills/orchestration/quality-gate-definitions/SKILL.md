@@ -295,6 +295,33 @@ and it is the one the source project's failures traced to most often.
 Owners: `[[document-to-interactive-html]]` for R1 to R4 and R6,
 `catalog/rules/html/visual-self-verification.md` for R7.
 
+#### Gate: slide-deck-graded
+
+```markdown
+## Gate: slide-deck-graded
+**Type**: Implementation Gate
+**Automation**: Fully automatic, except the final criterion
+
+### Required Criteria
+| # | Criterion | Check |
+|---|-----------|-------|
+| S1 | Every effective font size and no shrink-on-overflow | `check_font_sizes.py <deck>` reports no size or shrink finding |
+| S2 | Every slide rendered and graded | the installed `verify_deck.py <deck>` exits 0, or exits 2 and the report says "unverified" with the checks that did not run |
+| S3 | The grade belongs to these exact bytes | `<nexus home>/deck-grades/<sha256>.json` exists for the deck's current SHA-256 |
+| S4 | Every slide image was viewed | the report describes each PNG the verifier listed |
+
+### On Fail
+Fix every FAIL line the verifier printed and run it again. A deck that changed
+after its grade has no grade.
+```
+
+On Claude Code, Codex and Cursor the turn-end deck gate enforces S1 to S3 and
+blocks once per changed deck version; S4 cannot be measured and stays an
+instruction. When the gate applies and why it is safe as a default:
+`docs/decisions/implemented/tooling/2026-12-07-slide-deck-turn-end-gate.md`.
+
+Owner: `[[pptx-generation]]` (the slide rules, the verifier and its record).
+
 #### Gate: docs-complete
 
 ```markdown

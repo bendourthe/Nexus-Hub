@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "renderer": "powerpoint",
+  "slide_width": 720,
+  "slide_height": 540,
+  "slides": [
+    {
+      "index": 1,
+      "png": "s01.png",
+      "shapes": [
+        {
+          "name": "Title 1",
+          "role": "title",
+          "left": 36,
+          "top": 21.62504005432129,
+          "width": 648,
+          "height": 90,
+          "filled": false,
+          "picture": false,
+          "text": "Quarterly results",
+          "measured": true,
+          "text_bounds": [
+            210.02752685546875,
+            40.225040435791016,
+            309.9449462890625,
+            52.79999923706055
+          ],
+          "autosize": "shrink"
+        },
+        {
+          "name": "Content Placeholder 2",
+          "role": "body",
+          "left": 36,
+          "top": 126,
+          "width": 648,
+          "height": 356.3750305175781,
+          "filled": false,
+          "picture": false,
+          "text": "Level zero bullet\rLevel 1 bullet\rLevel 2 bullet",
+          "measured": true,
+          "text_bounds": [
+            70.19999694824219,
+            129.60000610351562,
+            218.6250457763672,
+            113.27999877929688
+          ],
+          "autosize": "shrink"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "png": "s02.png",
+      "shapes": [
+        {
+          "name": "Title 1",
+          "role": "title",
+          "left": 54,
+          "top": 167.75,
+          "width": 612,
+          "height": 115.75,
+          "filled": false,
+          "picture": false,
+          "text": "Cover title",
+          "measured": true,
+          "text_bounds": [
+            267.5624694824219,
+            199.22500610351562,
+            194.8750457763672,
+            52.79999923706055
+          ],
+          "autosize": "shrink"
+        },
+        {
+          "name": "Subtitle 2",
+          "role": "body",
+          "left": 108,
+          "top": 306,
+          "width": 504,
+          "height": 138,
+          "filled": false,
+          "picture": false,
+          "text": "Cover subtitle",
+          "measured": true,
+          "text_bounds": [
+            269.7349853515625,
+            309.6000061035156,
+            187.77999877929688,
+            38.400001525878906
+          ],
+          "autosize": "shrink"
+        },
+        {
+          "name": "TextBox 3",
+          "role": "other",
+          "left": 0,
+          "top": 0,
+          "width": 236.22047424316406,
+          "height": 39.370079040527344,
+          "filled": false,
+          "picture": false,
+          "text": "Plain text box",
+          "measured": true,
+          "text_bounds": [
+            7.199999809265137,
+            3.5999999046325684,
+            102.73999786376953,
+            21.600000381469727
+          ],
+          "autosize": "shape-to-fit"
+        }
+      ]
+    }
+  ]
+}

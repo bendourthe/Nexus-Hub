@@ -7,7 +7,7 @@ set -e
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-NEXUS_HUB_VERSION="4.15.23"
+NEXUS_HUB_VERSION="4.15.25"
 
 # --- Window Title ---
 printf '\033]0;Nexus-Hub Installer\007'
@@ -3053,6 +3053,7 @@ install_python_dependencies() {
 install_reporting_runtime() {
     local repo_root="$1"
     safe_folder_copy "$repo_root/catalog/skills/workflow/implement-phase" "$HOME/.nexus-hub/skills/workflow/implement-phase" "[OK] Shared implementation reporting runtime installed"
+    safe_folder_copy "$repo_root/catalog/skills/specialized-domains/pptx-generation" "$HOME/.nexus-hub/skills/specialized-domains/pptx-generation" "[OK] Shared slide deck verifier installed"
 }
 
 install_templates() {
@@ -3172,6 +3173,15 @@ install_templates() {
     local completion_gate_source="$repo_root/scripts/completion_gate.py"
     if [ -f "$completion_gate_source" ]; then
         safe_copy "$completion_gate_source" "$scripts_dest/completion_gate.py" true "[OK] Completion gate installed at: $scripts_dest/completion_gate.py"
+    fi
+
+    # Copy the shared turn-end continuation emitter and the slide deck gate core (v4.15.25).
+    # completion_gate.py and deck_gate.py import the emitter from this installed directory.
+    if [ -f "$repo_root/scripts/hook_continuation.py" ]; then
+        safe_copy "$repo_root/scripts/hook_continuation.py" "$scripts_dest/hook_continuation.py" true "[OK] Turn-end continuation emitter installed at: $scripts_dest/hook_continuation.py"
+    fi
+    if [ -f "$repo_root/scripts/deck_gate.py" ]; then
+        safe_copy "$repo_root/scripts/deck_gate.py" "$scripts_dest/deck_gate.py" true "[OK] Slide deck gate installed at: $scripts_dest/deck_gate.py"
     fi
 
     # Copy the full-run runner (v4.13.2). `nexus-hub run-plan` forwards to it.

@@ -8,6 +8,7 @@ Releases from v4.0.0 onward each carry their own line. Releases v3.0.0 to v3.21.
 
 | Date | Version | Summary | Plan | History | Gaps |
 |---|---|---|---|---|---|
+| 2026-12-08 | v4.15.25 | Slide rules, a deck checker that grades exact deck bytes, and a turn-end deck gate for Claude Code, Codex and Cursor. | [Plan](releases/v4/v4.15/plans/v4.15.25-slide-typography-grading.md) | [History](releases/v4/v4.15/development/v4.15.25-slide-typography-grading-history.md) | [Gaps](releases/v4/v4.15/known-gaps.md#v41525) |
 | 2026-12-06 | v4.15.23 | Usage holds retire after a verified reset, held Codex resets show, and the settings warning reads one report. | [Changelog](../CHANGELOG.md#41523---2026-12-06) | [History](releases/v4/v4.15/development/v4.15.23-session-history.md) | [Gaps](releases/v4/v4.15/known-gaps.md#v41523) |
 | 2026-12-05 | v4.15.22 | Approval summaries, first-reply binding, and clearer running-work reports. | [Plan](releases/v4/v4.15/plans/v4.15.22-approval-summary-and-choice-box.md) | [History](releases/v4/v4.15/development/v4.15.22-session-history.md) | [Gaps](releases/v4/v4.15/known-gaps.md#v41522) |
 | 2026-12-04 | v4.15.21 | Daily promise checks, isolated upgrades, and verification scoped to the selected installation platforms. | [Plan](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) | [History](releases/v4/v4.15/development/v4.15.21-session-history.md) | [Gaps](releases/v4/v4.15/known-gaps.md#v41521) |

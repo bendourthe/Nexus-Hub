@@ -164,7 +164,7 @@ function Get-SanitizedBranchName {
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-$script:NexusHubVersion = "4.15.23"
+$script:NexusHubVersion = "4.15.25"
 
 $Host.UI.RawUI.WindowTitle = "Nexus-Hub Installer"
 $script:InstallerTitle = "Nexus-Hub Installer"
@@ -3172,6 +3172,7 @@ function Install-PythonDependencies {
 function Install-ReportingRuntime {
     param ($RepoRoot)
     Safe-Folder-Copy -Source (Join-Path $RepoRoot "catalog\skills\workflow\implement-phase") -Destination (Join-Path $env:USERPROFILE ".nexus-hub\skills\workflow\implement-phase") -CustomMessage "[OK] Shared implementation reporting runtime installed"
+    Safe-Folder-Copy -Source (Join-Path $RepoRoot "catalog\skills\specialized-domains\pptx-generation") -Destination (Join-Path $env:USERPROFILE ".nexus-hub\skills\specialized-domains\pptx-generation") -CustomMessage "[OK] Shared slide deck verifier installed"
 }
 
 function Install-Templates {
@@ -3296,6 +3297,17 @@ function Install-Templates {
     $completionGateSource = Join-Path $RepoRoot "scripts\completion_gate.py"
     if (Test-Path $completionGateSource) {
         Safe-Copy -Source $completionGateSource -Destination (Join-Path $scriptsDest "completion_gate.py") -Confirm:$true -CustomMessage "✓ Completion gate installed at: $scriptsDest\completion_gate.py"
+    }
+
+    # Copy the shared turn-end continuation emitter and the slide deck gate core (v4.15.25).
+    # completion_gate.py and deck_gate.py import the emitter from this installed directory.
+    $hookContinuationSource = Join-Path $RepoRoot "scripts\hook_continuation.py"
+    if (Test-Path $hookContinuationSource) {
+        Safe-Copy -Source $hookContinuationSource -Destination (Join-Path $scriptsDest "hook_continuation.py") -Confirm:$true -CustomMessage "✓ Turn-end continuation emitter installed at: $scriptsDest\hook_continuation.py"
+    }
+    $deckGateSource = Join-Path $RepoRoot "scripts\deck_gate.py"
+    if (Test-Path $deckGateSource) {
+        Safe-Copy -Source $deckGateSource -Destination (Join-Path $scriptsDest "deck_gate.py") -Confirm:$true -CustomMessage "✓ Slide deck gate installed at: $scriptsDest\deck_gate.py"
     }
 
     # Copy the full-run runner (v4.13.2). `nexus-hub run-plan` forwards to it.

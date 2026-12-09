@@ -106,7 +106,7 @@ def test_no_platform_passes_the_bar_today() -> None:
 
 
 def test_nothing_reads_the_policy_or_the_levers_field_at_run_time() -> None:
-    for name in ("approval_binding.py", "approval_page.py", "check_plan_completion.py", "completion_minor.py", "completion_gate.py"):
+    for name in ("approval_binding.py", "approval_page.py", "check_plan_completion.py", "completion_minor.py", "completion_gate.py", "hook_continuation.py"):
         source = (SCRIPTS / name).read_text(encoding="utf-8")
         code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
         assert "click_capture" not in code, name

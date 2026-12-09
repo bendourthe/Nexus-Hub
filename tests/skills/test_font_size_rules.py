@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DOMAINS = ROOT / "catalog/skills/specialized-domains"
 CHECKER = DOMAINS / "pptx-generation/scripts/check_font_sizes.py"
 
-SLIDE_LIST = "12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96"
+SLIDE_LIST = "16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96"
 DOCUMENT_LIST = "10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72"
 SLIDE_SIZES = {float(v) for v in SLIDE_LIST.split(", ")}
 DOCUMENT_SIZES = {float(v) for v in DOCUMENT_LIST.split(", ")}
@@ -32,6 +32,7 @@ POINT_PATTERNS = [
     re.compile(r"setFont\([^,()]+,\s*([\d.]+)\)"),
     re.compile(r"get\(\"size\",\s*([\d.]+)\)"),
     re.compile(r"\"font_size\":\s*([\d.]+)"),
+    re.compile(r"\((\d+(?:\.\d+)?)pt\)"),  # design-table prose such as "Title (36pt)"
 ]
 CSS_SIZE = re.compile(r"font-size:\s*([\d.]+)\s*([a-z%]+)")
 # docx-js TextRun sizes are half-points; table widths also use `size:`.
@@ -64,7 +65,9 @@ def test_slide_owner_states_list_and_minimum():
     body = _owner("pptx-generation")
     assert "## Font Sizes" in body
     assert SLIDE_LIST in body
-    assert "below 12 pt" in body and "explicitly asks" in body
+    assert "below 16 pt" in body and "explicitly asks" in body
+    assert "shrink text on overflow" in body
+    assert "references/slide-rules.md" in body
     assert "scripts/check_font_sizes.py" in body
 
 
@@ -124,22 +127,24 @@ def test_checker_flags_off_list_and_small_slide_sizes(tmp_path, capsys):
     deck = pptx.Presentation()
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     frame = slide.shapes.add_textbox(0, 0, Inches(4), Inches(2)).text_frame
-    for size in (12, 18, 44):
-        frame.add_paragraph().add_run().font.size = Pt(size)
+    for size in (16, 18, 44):
+        run = frame.add_paragraph().add_run()
+        run.text, run.font.size = f"{size} pt text", Pt(size)
     clean = tmp_path / "clean.pptx"
     deck.save(clean)
     assert checker.main([str(clean)]) == 0
 
-    frame.add_paragraph().add_run().font.size = Pt(13)
-    frame.add_paragraph().add_run().font.size = Pt(10)
+    for size in (17, 10):
+        run = frame.add_paragraph().add_run()
+        run.text, run.font.size = f"{size} pt text", Pt(size)
     dirty = tmp_path / "dirty.pptx"
     deck.save(dirty)
     problems = checker.check(dirty)
     assert len(problems) == 2
-    assert any("13 pt is not a standard size" in p for p in problems)
-    assert any("10 pt is below the 12 pt minimum" in p for p in problems)
+    assert any("17 pt is not a standard size" in p for p in problems)
+    assert any("10 pt is below the 16 pt minimum" in p for p in problems)
     assert checker.main([str(dirty)]) == 1
-    assert len(checker.check(dirty, (10.0, 13.0))) == 0
+    assert len(checker.check(dirty, (10.0, 17.0))) == 0
 
 
 def test_checker_resolves_used_docx_styles_only(tmp_path):

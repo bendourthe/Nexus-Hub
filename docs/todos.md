@@ -236,8 +236,15 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 **Usage and settings patch, 2026-12-06:** The owner approved [v4.15.23](../CHANGELOG.md#41523---2026-12-06) as a separate patch before the v4.15.13 close. It ships the stale usage hold retirement, the Codex held-reset display, the shared settings attention report, the T027 live spending controls and a guide test wait fix.
 
 - [x] Merge the five v4.15.23 pull requests (#838 to #842) with every required check green.
-- [ ] Publish v4.15.23 and download both release assets.
+- [x] Publish v4.15.23 and download both release assets. The archive matched its checksum and passed install verification for all 2,209 manifest files.
 - [ ] Confirm the Codex reset row and the settings attention banner in a signed-in editor after installing v4.15.23 (MT-15).
+
+**Slide rules and deck gate, 2026-12-07:** The owner chose [v4.15.25](releases/v4/v4.15/plans/v4.15.25-slide-typography-grading.md) as a standalone patch before the v4.15.13 close. It adds the owner's slide rules to `pptx-generation`, a deck checker that measures effective font sizes and grades layout, and a turn-end gate that sends Claude Code, Codex and Cursor back once when a changed deck has no passing grade.
+
+- [x] Implement v4.15.25 Phases 1 to 4 locally (T001 to T045).
+- [x] Finish v4.15.25 Phase 5 and integrate on green: #855 merged into develop at `bfa347c69` with every required check green, and develop's post-merge run passed.
+- [ ] Publish v4.15.25 and download both release assets.
+- [ ] Rerun the Codex and Cursor live checks after reinstalling from the release; trust the `deck-gate` hook in Codex through `/hooks` first.
 
 **Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 22/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.
 

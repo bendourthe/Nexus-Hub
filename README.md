@@ -2,22 +2,22 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.23 -->
+<!-- nexus-hub-version: 4.15.25 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
 <!-- promise:catalog-counts -->
-**Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 42 registered hooks, and 24 agents.
+**Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 43 registered hooks, and 24 agents.
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.23
+## What's New in v4.15.25
 
-- After a provider usage reset, an unanswered usage question is retired as soon as a fresh reading shows the allowance is back. No credits are approved.
-- The Codex usage monitor shows the resets you hold, and says when availability is unknown instead of reporting none.
-- The Nexus Hub status bar, its hover and the settings panel show the same warning, with a Resolve button when the repair is known.
+- Slide rules in `pptx-generation`: font sizes only from PowerPoint's 16 to 96 pt list, no shrink-on-overflow, one type scale per deck, shapes that fit their text, and short slides with detail in a handout.
+- A deck checker (`verify_deck.py`) measures each run's real font size and grades the layout for the deck's exact bytes, then the agent fixes and re-checks until it is clean.
+- A turn-end deck gate for Claude Code, Codex and Cursor sends the agent back once per deck version that has no passing grade. In Codex, trust it through `/hooks` first.
 
-[Release details and earlier versions](CHANGELOG.md#41523---2026-12-06)
+[Release details and earlier versions](CHANGELOG.md#41525---2026-12-08)
 
 ## Installation
 
