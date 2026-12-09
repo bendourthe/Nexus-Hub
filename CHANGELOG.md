@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.26] - 2026-12-09
+
+This release changes no opt-in capability or installer flag. The Claude Code choice-box approval below changes default behavior on an existing surface.
+
 ### Changed
 
 - On Claude Code, clicking Approve in an approval round's choice box now records the decision; typing the word still works. It counts only for the exact sealed round this session rendered, only when the round allows a one-word reply and its summary was complete, and only for a question the pre-tool hook saw asked, so a question that arrives with an answer already filled in never approves. Decline and "Other" record nothing. The owner accepted the remaining risk (a hook could fabricate a question result) on 2026-12-08; the policy marks Claude Code `accepted-risk` and every other platform keeps the typed word. See `docs/decisions/implemented/policy/2026-12-09-claude-code-question-click-records-approval.md`.

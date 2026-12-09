@@ -8,6 +8,7 @@ Releases from v4.0.0 onward each carry their own line. Releases v3.0.0 to v3.21.
 
 | Date | Version | Summary | Plan | History | Gaps |
 |---|---|---|---|---|---|
+| 2026-12-09 | v4.15.26 | A Claude Code choice-box Approve records the decision, minor approval rounds no longer loop the turn end, and the deck gate ignores decks already present. | [Plan](releases/v4/v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md) | [History](releases/v4/v4.15/development/v4.15.26-approval-loop-click-history.md) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-08 | v4.15.25 | Slide rules, a deck checker that grades exact deck bytes, and a turn-end deck gate for Claude Code, Codex and Cursor. | [Plan](releases/v4/v4.15/plans/v4.15.25-slide-typography-grading.md) | [History](releases/v4/v4.15/development/v4.15.25-slide-typography-grading-history.md) | [Gaps](releases/v4/v4.15/known-gaps.md#v41525) |
 | 2026-12-06 | v4.15.23 | Usage holds retire after a verified reset, held Codex resets show, and the settings warning reads one report. | [Changelog](../CHANGELOG.md#41523---2026-12-06) | [History](releases/v4/v4.15/development/v4.15.23-session-history.md) | [Gaps](releases/v4/v4.15/known-gaps.md#v41523) |
 | 2026-12-05 | v4.15.22 | Approval summaries, first-reply binding, and clearer running-work reports. | [Plan](releases/v4/v4.15/plans/v4.15.22-approval-summary-and-choice-box.md) | [History](releases/v4/v4.15/development/v4.15.22-session-history.md) | [Gaps](releases/v4/v4.15/known-gaps.md#v41522) |

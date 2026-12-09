@@ -409,3 +409,7 @@ This release does not change a seeded behavioral default. The [release platform 
 ### 2026-12-08 - v4.15.25 advisory release review
 
 This release does not change a seeded behavioral default. The [release platform review](../releases/v4/v4.15/development/v4.15.25-platform-verification.md) re-fetched the Claude Code and Codex hook documentation for the new deck gate and found no drift relative to v4.15.23.
+
+### 2026-12-09 - v4.15.26 advisory release review
+
+This release does not change a seeded behavioral default. The [release platform review](../releases/v4/v4.15/development/v4.15.26-platform-verification.md) carries the v4.15.25 hook review; no discovery path or hook registration changed.
