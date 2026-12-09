@@ -3745,7 +3745,9 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Reason**: The scheduled `vendor-canary.yml` run fails daily. Its propose job pushed `qualify/claude-2.1.339` and then stopped on "GitHub Actions is not permitted to create or approve pull requests (createPullRequest)", so qualified Claude Code builds never reach a pull request. **Owner**: repository owner (a repository setting this project never changes on its own).
 
-**Suggested next step**: the owner enables Settings, Actions, General, Workflow permissions, "Allow GitHub Actions to create and approve pull requests", or the job is changed to open an issue with the candidate instead.
+**Owner action taken**: on 2026-12-09 the owner enabled "Allow GitHub Actions to create and approve pull requests"; the repository now reports `can_approve_pull_request_reviews: true`.
+
+**Suggested next step**: close this item when the next scheduled `vendor-canary.yml` run opens its qualification pull request.
 
 #### MT-27: The Claude Code click approval has no live check yet
 
