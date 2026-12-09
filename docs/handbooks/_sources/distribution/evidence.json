@@ -5,8 +5,8 @@
       "docs/handbooks/_sources/distribution/model.json": "b22c3f8320226ac65a3051f82d9a9c957cf403843679c83e11803eac31662ef3",
       "docs/handbooks/_sources/distribution/source.md": "d948449425359d46ca258b6a896c2af9f3f7ad984c043766c5cc8a1dd6a5b898",
       "docs/handbooks/_sources/distribution/design.css": "077e21b3579305d70ee117d6c2ccf4f5dd0a1222232a4a4e905272b75669efb5",
-      "scripts/installer.ps1": "d4be36c5128b14a2ba01f8fe937fa4087dc579fa6ced03700604f76214617007",
-      "scripts/installer.sh": "e105bd3ceede21b9ca2e1f968311bd69a93ac3a46da093e72ccb9ab83f447c0d",
+      "scripts/installer.ps1": "f39751314f33f07cbf6cdc3640608af01d2cc42f20cc9db57fc22645e224a4fb",
+      "scripts/installer.sh": "046e3c84313d6ece44f6babee483c6bf2880f4e5a1966f545f1eb0ddd36a3156",
       "scripts/lib/integrations/runner.py": "96e538f1498545471391cd01b55c318eb792111e5a57b41075a28fc3ba0f90d2",
       "scripts/nexus_hub_cli.py": "c6b43b39eec0a9ddcf94e5465c4eab64f1af047b2935887d8fb4fac12d921ffe",
       "catalog/hooks/usage-guard.py": "cc27c1c0c5a82600fa72615a7c39df847cd27c04fe10857418074bccfccb2b3b",
@@ -36,8 +36,8 @@
   "checks": {
     "content": {
       "status": "pass",
-      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.25-handbooks/distribution-claim-review-v41525-deck-gate.md",
-      "evidence_sha256": "f896aebc987adb4330d453dbdf24f1fe8cd5a18485c56a840b0fef38002f3838"
+      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.25-handbooks/distribution-claim-review-v41525-version.md",
+      "evidence_sha256": "785a263599a2f275ed7d6e79241d348980b624c400213d95b30c08a1275a29a5"
     },
     "build": {
       "status": "pass",
