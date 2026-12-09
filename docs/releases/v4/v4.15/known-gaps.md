@@ -5071,3 +5071,109 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: With a pending `record render --minor v4.15 --action resume` round, the `implementation-state` turn-end hook blocked every turn end with `pre-create native context unavailable; render a replacement review page`. The pre-create context check in `scripts/check_plan_completion.py` reads a pending `resume` round as a one-plan resume and requires `render_context.descriptor`, which a minor resume does not carry, so re-rendering never satisfies it and the hook loops until the user replies. **Owner**: Nexus-Hub maintainer.
 
 **Suggested next step**: Treat a pending minor `resume` round as an evidenced wait for the user in the pre-create context resolver, with a test that renders a minor resume and runs the turn-end adapter.
+
+## v4.15.25
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 0 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+
+#### QG-20: The shared progress report cannot render for a fresh standalone plan run - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 run start, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: `run_plan.py reconcile` refuses a single-plan record while `check_plan_completion.py check` prints any `cannot-verify` line (`native run authority could not be verified`), and a fresh standalone run prints four: `release.main`, `gaps.carried`, `archive.minor` and `archive.empty-dirs`. `_external_predicate_unknowns` accepts `cannot-verify` only for minor members. Without a continuation frame, `status_snapshot.py` exits 2 (`unfinished implementation requires feasible authorized work or an evidenced waiting condition`), so the run uses plain progress notes instead of the shared report.
+
+**Suggested next step**: Let `reconcile_observation` treat the post-release predicates (`release.main`, `gaps.carried`, `archive.*`) as expected unknowns for a single-plan run that has not reached publication, with a test that reconciles a freshly created standalone record.
+
+#### DF-138: Slide grading does not check centered alignment, and side emptiness only warns - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 Phase 3, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: `grade_deck.py` compares left edges only, so a title centered on a different axis than the content below it (seen in a 16:9 deck built on a 4:3 template) passes. Empty sides and interior gaps are warnings, not failures, because their thresholds are not yet tuned on decks the owner approved and rejected (owner decision D5).
+
+**Suggested next step**: Tune the side, gap and alignment thresholds on owner-supplied decks (decision D8), then add a center-axis check and promote the tuned checks to hard failures.
+
+#### DF-139: The deck gate is not wired for Copilot, Kimi, Qwen, Gemini CLI, Antigravity 2 or Devin CLI - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 Phase 5 known-gaps reconciliation, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: Owner decision D3 limited the default gate to Claude Code, Codex and Cursor. `settings.json` also reaches four of these hosts, so `deck_gate.py` stays silent for their payloads.
+
+**Suggested next step**: Verify each host's turn-end payload and continuation format with a live session, then remove that host from the core's silence filter and add its payload to `test_deck_gate.py`.
+
+#### DF-140: Off Windows, layout checks are unverified - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 Phase 5 known-gaps reconciliation, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: Owner decision D2: LibreOffice renders slide images, but text bounds are not measured, so overflow, mostly empty shapes, overlapping text and the measured empty band report unverified on macOS and Linux.
+
+**Suggested next step**: Evaluate measured text bounds from LibreOffice's own layout (for example its PDF text positions) against PowerPoint on the fixture decks before trusting them as failures.
+
+#### DF-141: The warning thresholds are not tuned on real decks - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 Phase 5 known-gaps reconciliation, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: Owner decision D8: alignment (2 pt), spacing (4 pt), interior gap (1.5 in), empty side (a third of the width) and 40 words per slide are starting values, so they only warn.
+
+**Suggested next step**: Grade a folder of decks the owner approved and rejected, record false-failure and miss rates, tune the thresholds, then promote the reliable ones to failures.
+
+#### DF-142: Decks saved outside the workspace are not gated - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 Phase 5 known-gaps reconciliation, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: The gate scans the session's workspace (git's deck list plus a bounded walk). A deck written straight to OneDrive, Desktop or another folder is not seen; the skill tells agents to build and grade inside the workspace.
+
+**Suggested next step**: Collect deck paths from the session's tool calls where a platform exposes them, and gate those as well.
+
+#### DF-143: On Cursor the unverified-reply check cannot be enforced - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 Phase 5 known-gaps reconciliation, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: Cursor's `stop` payload carries no last assistant message, so an `unverified` grade cannot be matched against the final reply there; the block message still gives the exact report to send.
+
+**Suggested next step**: Re-check Cursor's hook reference for a last-message or transcript field and use it when one is documented.
+
+#### DF-144: The LibreOffice render path does not run in CI - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 Phase 5 known-gaps reconciliation, 2026-12-07
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: `test_libreoffice_renders_one_png_per_slide` skips when LibreOffice is absent, and the CI images do not install it; the path was exercised locally on Windows only.
+
+**Suggested next step**: Decide in a CI/CD-scoped plan whether the Linux job installs LibreOffice and poppler-utils so the live render test runs there.
+
+#### BG-9: The workspace install output test fails on a machine with a global CLAUDE.md - MIGRATED to v4.16.0
+
+**Source phase**: v4.15.25 Phase 5 full-suite run, 2026-12-08
+
+**Plan reference**: [v4.15.25 plan](plans/v4.15.25-slide-typography-grading.md)
+
+**Reason**: `tests/installer/test_workspace_install_output.py` (Bash and PowerShell) installs into a workspace under the system temp folder and isolates `HOME`. `project_claude_files` in `scripts/lib/integrations/claude.py` skips `.claude/CLAUDE.md` only in the home folders it knows, which are the isolated ones, so the real `~/.claude/CLAUDE.md` above the temp folder counts as a blocker. The recorded decision then reads "a CLAUDE.md in the working directory or above takes precedence" and the install writes `CLAUDE.md` instead of the shared `AGENTS.md`. The defect predates v4.15.25, which does not touch these files; CI runners have no global `CLAUDE.md`, so CI passes.
+
+**Suggested next step**: Point the test's temporary root outside the real home, or let the test pass the real home to the blocker scan as a known home, and rerun both variants on a workstation that has a global `CLAUDE.md`.

@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "renderer": "libreoffice",
+  "slide_width": 720.0,
+  "slide_height": 540.0,
+  "slides": [
+    {
+      "index": 1,
+      "png": "s01.png",
+      "shapes": [
+        {
+          "name": "Title 1",
+          "role": "title",
+          "left": 36.0,
+          "top": 21.62503937007874,
+          "width": 648.0,
+          "height": 90.0,
+          "filled": false,
+          "picture": false,
+          "text": "Quarterly results",
+          "measured": false,
+          "text_bounds": null,
+          "autosize": "shrink"
+        },
+        {
+          "name": "Content Placeholder 2",
+          "role": "body",
+          "left": 36.0,
+          "top": 126.0,
+          "width": 648.0,
+          "height": 356.37503937007875,
+          "filled": false,
+          "picture": false,
+          "text": "Level zero bullet Level 1 bullet Level 2 bullet",
+          "measured": false,
+          "text_bounds": null,
+          "autosize": "shrink"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "png": "s02.png",
+      "shapes": [
+        {
+          "name": "Title 1",
+          "role": "title",
+          "left": 54.0,
+          "top": 167.75,
+          "width": 612.0,
+          "height": 115.75,
+          "filled": false,
+          "picture": false,
+          "text": "Cover title",
+          "measured": false,
+          "text_bounds": null,
+          "autosize": "shrink"
+        },
+        {
+          "name": "Subtitle 2",
+          "role": "body",
+          "left": 108.0,
+          "top": 306.0,
+          "width": 504.0,
+          "height": 138.0,
+          "filled": false,
+          "picture": false,
+          "text": "Cover subtitle",
+          "measured": false,
+          "text_bounds": null,
+          "autosize": "shrink"
+        },
+        {
+          "name": "TextBox 3",
+          "role": "other",
+          "left": 0.0,
+          "top": 0.0,
+          "width": 236.2204724409449,
+          "height": 39.37007874015748,
+          "filled": false,
+          "picture": false,
+          "text": "Plain text box",
+          "measured": false,
+          "text_bounds": null,
+          "autosize": "shape-to-fit"
+        }
+      ]
+    }
+  ]
+}

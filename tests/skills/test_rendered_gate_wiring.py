@@ -31,10 +31,19 @@ WIRING = {
     ROOT / "catalog/skills/orchestration/quality-gate-definitions/SKILL.md": (
         "rendered-artifact-verified",
         "geometric_audit.py",
+        "slide-deck-graded",
+        "verify_deck.py",
     ),
     ROOT / "catalog/skills/workflow/verification-before-completion/SKILL.md": (
         "visual-self-verification.md",
+        "verify_deck.py",
     ),
+    # Slide decks (v4.15.25): the rule owner, the turn-end gate and its distribution.
+    ROOT / "catalog/skills/specialized-domains/pptx-generation/SKILL.md": ("verify_deck.py", "Render-and-Grade Loop"),
+    ROOT / "catalog/hooks/settings.json": ("bash .claude/hooks/deck-gate.sh",),
+    ROOT / "scripts/lib/integrations/cursor.py": ('command_for("deck-gate.sh")',),
+    ROOT / "scripts/installer.sh": ("deck_gate.py", "hook_continuation.py", "specialized-domains/pptx-generation"),
+    ROOT / "scripts/installer.ps1": ("deck_gate.py", "hook_continuation.py", "specialized-domains\\pptx-generation"),
 }
 
 

@@ -640,7 +640,7 @@ def test_a_capture_without_the_exact_text_digest_is_no_word(flow) -> None:
 def test_the_waiting_report_never_asks_for_the_legacy_line() -> None:
     import run_plan
 
-    for name in ("run_plan.py", "completion_gate.py", "approval_page.py"):
+    for name in ("run_plan.py", "completion_gate.py", "hook_continuation.py", "approval_page.py"):
         source = (SCRIPTS / name).read_text(encoding="utf-8").lower()
         assert "exact line as your complete message" not in source and "send this exact line" not in source, name
     report = (REPO / "catalog/skills/workflow/implement-phase/scripts/status_report.py").read_text(encoding="utf-8")

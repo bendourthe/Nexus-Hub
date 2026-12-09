@@ -153,7 +153,7 @@ def add_formatted_text(
 
         run = paragraph.add_run()
         run.text = block["text"]
-        run.font.size = Pt(block.get("size", 14))
+        run.font.size = Pt(block.get("size", 20))
         run.font.bold = block.get("bold", False)
         run.font.italic = block.get("italic", False)
 
@@ -229,19 +229,22 @@ def add_table_slide(
         cell.text = header
         for paragraph in cell.text_frame.paragraphs:
             paragraph.font.bold = True
-            paragraph.font.size = Pt(14)
+            paragraph.font.size = Pt(18)
             paragraph.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
             paragraph.alignment = PP_ALIGN.CENTER
         cell.fill.solid()
-        cell.fill.fore_color.rgb = RGBColor(0x2E, 0x4A, 0x7A)
+        # Document style rule: neutral dark-gray header no row color uses.
+        cell.fill.fore_color.rgb = RGBColor(0x26, 0x26, 0x26)
 
-    # Populate data rows
+    # Populate data rows, alternating white and light gray
     for row_idx, row_data in enumerate(rows):
         for col_idx, cell_value in enumerate(row_data):
             cell = table.cell(row_idx + 1, col_idx)
             cell.text = str(cell_value)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = RGBColor.from_string("FFFFFF" if row_idx % 2 == 0 else "F2F2F2")
             for paragraph in cell.text_frame.paragraphs:
-                paragraph.font.size = Pt(12)
+                paragraph.font.size = Pt(16)
                 paragraph.alignment = PP_ALIGN.LEFT
 
     # Set column widths proportionally

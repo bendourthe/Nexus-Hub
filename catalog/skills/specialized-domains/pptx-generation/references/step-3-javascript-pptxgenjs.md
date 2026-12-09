@@ -20,7 +20,7 @@ const DEFAULT_THEME: SlideTheme = {
   secondaryColor: "5B8DEF",
   fontFamily: "Segoe UI",
   titleSize: 28,
-  bodySize: 14,
+  bodySize: 20,
 };
 
 function createPresentation(theme: SlideTheme = DEFAULT_THEME): PptxGenJS {
@@ -185,7 +185,7 @@ function addTableSlide(
       bold: true,
       color: "FFFFFF",
       fill: { color: "262626" },
-      fontSize: 14,
+      fontSize: 18,
       align: "center" as const,
     },
   }));
@@ -194,7 +194,7 @@ function addTableSlide(
     row.map((cell) => ({
       text: cell,
       options: {
-        fontSize: 12,
+        fontSize: 16,
         color: "333333",
         fill: { color: rowIndex % 2 === 0 ? "FFFFFF" : "F2F2F2" },
         border: { type: "solid", pt: 0.5, color: "CCCCCC" },
