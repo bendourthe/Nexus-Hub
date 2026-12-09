@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On Claude Code, clicking Approve in an approval round's choice box now records the decision; typing the word still works. It counts only for the exact sealed round this session rendered, only when the round allows a one-word reply and its summary was complete, and only for a question the pre-tool hook saw asked, so a question that arrives with an answer already filled in never approves. Decline and "Other" record nothing. The owner accepted the remaining risk (a hook could fabricate a question result) on 2026-12-08; the policy marks Claude Code `accepted-risk` and every other platform keeps the typed word. See `docs/decisions/implemented/policy/2026-12-09-claude-code-question-click-records-approval.md`.
+
+### Fixed
+
+- A whole-minor approval round waiting for the owner no longer traps the agent at the turn end. The turn-end hook used to fail on the round with "pre-create native context unavailable; render a replacement review page" and block every turn until the host's limit (9 blocks in Claude Code). It now reports the waiting round once, and any pre-create state it cannot verify blocks once per state instead of looping (DF-164).
+- The slide deck gate no longer flags decks that were already in the workspace. When the session's starting scan missed them (for example, when the git listing failed on a busy machine), it flagged old tracked decks as changed; a deck missing from the starting scan now counts only if it was written after the scan.
+
 ## [4.15.25] - 2026-12-08
 
 ### Added

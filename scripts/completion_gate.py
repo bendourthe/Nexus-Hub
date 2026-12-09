@@ -465,9 +465,13 @@ def _observe_question_event(payload: dict) -> int:
     try:
         if found is None:
             pending = ck.precreate_owner_context(session, allow_resume=True)
-            if pending is None:
-                return 0
-            _context, path, record = pending
+            if pending is not None:
+                _context, path, record = pending
+            else:
+                minor_round = ck.precreate_minor_round(session)
+                if minor_round is None:
+                    return 0
+                path, record, _round = minor_round
         else:
             path, record = found
             if record.get('schema') == 1:
@@ -502,7 +506,9 @@ def _precreate_stop(payload: dict, session: str) -> int:
     try:
         resolved = ck.precreate_owner_context(session, allow_resume=True)
         if resolved is None:
-            return 0
+            # A whole-minor round has no plan context; it is a wait for the owner, never a loop.
+            minor_round = ck.precreate_minor_round(session)
+            return _minor_round_stop(payload, *minor_round) if minor_round is not None else 0
         ctx, path, metadata = resolved
         if metadata.get('schema') == 1:
             return _reconcile_stop(payload, path, metadata, ctx.root,
@@ -554,7 +560,42 @@ def _precreate_stop(payload: dict, session: str) -> int:
             return 0
         return emit_continue(resolve_format(payload), '\n\n'.join(required), 'implementation-state')
     except (approval_binding.Refusal, ck.Malformed, run_plan.RunnerError, OSError, ValueError, KeyError, TypeError) as exc:
-        return emit_continue(resolve_format(payload), 'Pre-create native context requires reconciliation: ' + str(exc), 'implementation-state')
+        # The agent cannot repair a sealed round it may not edit, so this refuses once per state.
+        return _once(payload, _precreate_gate_path(session), 'error:' + str(exc),
+                     'Pre-create native context requires reconciliation: ' + str(exc))
+
+
+def _precreate_gate_path(session: str) -> Path:
+    return _runs_dir() / "questions" / (hashlib.sha256(session.encode()).hexdigest() + ".precreate.gate.json")
+
+
+def _once(payload: dict, gate_path: Path, fingerprint: str, reason: str) -> int:
+    """Refuse the stop once for this fingerprint, then allow later stops until it changes."""
+    if _load_gate_state(gate_path).get("fingerprint") == fingerprint:
+        return 0
+    _save_gate_state(gate_path, {"fingerprint": fingerprint})
+    return emit_continue(resolve_format(payload), reason, 'implementation-state')
+
+
+def _minor_round_stop(payload: dict, path: Path, record: dict, pending: dict) -> int:
+    """A whole-minor round waiting for the owner: report it once, never loop.
+
+    A turn that ends on the round's own summary is the whole waiting report. Any other turn end
+    is reminded once per round; the run continues when the owner answers.
+    """
+    import approval_binding
+    import check_plan_completion as ck
+    message = payload.get('last_assistant_message')
+    secret = ck._secret(False)
+    if secret and approval_binding.observe_issued_request(path.parent, path.stem, secret, record, message,
+                                                          observer_session=str(pending.get('session') or '')):
+        return 0
+    scope = pending.get('page', {}).get('scope', {})
+    reason = (f"A whole-minor {pending.get('action')} round for {scope.get('minor')} is waiting for the owner. "
+              "End this turn on the round's summary and wait; it continues when the owner answers. "
+              "Do not render a replacement round.")
+    return _once(payload, _precreate_gate_path(str(pending.get('session', ''))),
+                 'minor:' + str(pending.get('nonce')), reason)
 
 
 def _unverified_stop(payload: dict, record_path: Path, reason: str) -> int:

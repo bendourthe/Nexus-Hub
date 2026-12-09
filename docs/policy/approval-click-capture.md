@@ -1,6 +1,6 @@
 # Approval Click Capture
 
-Summary: per-platform verdict on whether a click in a host question box (Approve / Decline) is proof that the user answered, under a three-part evidence bar. Today no platform passes, so a click is descriptive and one typed approving word records the decision.
+Summary: per-platform verdict on whether a click in a host question box (Approve / Decline) is proof that the user answered, under a three-part evidence bar. No platform passes the bar. Since v4.15.26 the owner has accepted the risk for Claude Code, where a choice-box Approve records the decision; everywhere else a click is descriptive and one typed approving word records the decision.
 Read this when: you change how an `/implement` approval round is answered, edit `CLICK_RECEIPTS` in `scripts/approval_binding.py`, edit the `click_capture` field in `docs/policy/completion-levers.json`, or consider letting a click approve on a platform.
 Covers: the evidence bar, the verdict table for Claude Code, Codex, Cursor, GitHub Copilot and Antigravity, the sources fetched, the turn-end display evidence each host delivers, and the rule for changing a verdict.
 
@@ -14,13 +14,15 @@ A `verifiable` verdict requires all three pieces of evidence:
 
 A local observation may only downgrade a verdict. It never grants one. An unknown platform is `not-verifiable`.
 
+An `accepted-risk` verdict is not evidence. It records a maintainer decision to let a click record the decision on one platform although the bar is not met, and its row links that decision record.
+
 ## Verdicts
 
 Fetched on 2026-12-03. "None" means the fetched official page does not state it.
 
 | Platform | Question tool | Click receipt | Verdict | Evidence (a) vendor statement | Evidence (b) separate channel | Evidence (c) negative test | Verified date |
 |---|---|---|---|---|---|---|---|
-| `claude` | `AskUserQuestion` | Tool result seen by a tool hook | `not-verifiable` | Fails. The hooks reference documents an optional `answers` input and a hook that answers with no prompt. | Fails. Hooks are registered in settings files the same account can write. | Not run. A test cannot grant a verdict. | 2026-12-03 |
+| `claude` | `AskUserQuestion` | Tool result seen by a tool hook | `accepted-risk` | Fails. The hooks reference documents an optional `answers` input and a hook that answers with no prompt. | Fails. Hooks are registered in settings files the same account can write. | Not run. The owner accepted the risk on 2026-12-08: a pre-filled question input is still refused, and the click counts only on the exact sealed round ([decision](../decisions/implemented/policy/2026-12-09-claude-code-question-click-records-approval.md)). | 2026-12-03 |
 | `codex` | `request_user_input`, `request_user_input_async` | Reply envelope inside an ordinary prompt | `not-verifiable` | None. The hooks page does not mention the question tool. | Fails. The answer arrives as prompt text, and the session transcript is writable by the same account. | Not run. | 2026-12-03 |
 | `cursor` | Ask questions (`AskQuestion`, `ask_question`) | None documented | `not-verifiable` | None. The agent page only says the agent asks clarifying questions. | None. The hooks page lists no question-answer event. | Not run. | 2026-12-03 |
 | `copilot/cli` | `ask_user` | Tool result seen by a tool hook | `not-verifiable` | None. The hooks reference only says "Ask the user a clarifying question." | Fails. A hook may substitute tool arguments and tool results. | Not run. | 2026-12-03 |
@@ -31,10 +33,12 @@ The rows `copilot`, `antigravity2/cli` and `antigravity` follow their surfaces a
 
 ## Result
 
-No platform passes the bar, so `CLICK_RECEIPTS` is empty. On every platform:
+No platform passes the bar. `CLICK_RECEIPTS` holds one `accepted-risk` row, Claude Code:
 
-- The choice box is shown, and a click is recorded only as a description of what the user chose.
-- The decision is recorded by one approving word typed as the user's first message after the round was shown.
+- On Claude Code, an Approve click in the `AskUserQuestion` box records the decision for the exact sealed round, when the round allows a one-word reply and its summary was complete. A question input that already carries an answer is refused, a Decline or "Other" answer records nothing, and the typed word still works.
+- On every other platform, the choice box is shown, a click is recorded only as a description of what the user chose, and the decision is recorded by one approving word typed as the user's first message after the round was shown.
+
+The accepted risk: a hook or the agent could pre-fill or fabricate a Claude Code question result, because hooks live in settings files the same account can write. The owner accepted it on 2026-12-08 after the typed-word requirement trapped a run in a turn-end loop.
 
 The rule that binds the typed word to the shown round is owned by the completion contract, sections "Manual decisions" and "Approval origin".
 
@@ -87,5 +91,6 @@ On a host that does not deliver the final message text, the display cannot be ob
 ## Changing a Verdict
 
 - Changing any row to `verifiable` needs its own maintainer decision through the approval flow, with all three pieces of evidence cited in the row.
+- Changing any row to `accepted-risk` needs a maintainer decision recorded under `docs/decisions/`, linked from the row's negative-test cell.
 - The table, the `click_capture` field in `completion-levers.json`, and `CLICK_RECEIPTS` change together. `tests/validators/test_approval_click_capture.py` fails when they disagree.
 - Nothing reads this document or the JSON field at run time. Only the reviewed constant in `scripts/approval_binding.py` can let a click approve.

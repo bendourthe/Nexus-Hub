@@ -403,6 +403,8 @@ def test_async_reply_missing_call_round_or_review_binding_never_becomes_consent(
 
 
 def test_answered_post_tool_question_proves_decision_without_forging_native_capture(owner):
+    asked = _question_event(owner, event='PreToolUse', tool_name='AskUserQuestion')
+    assert binding.observe_question_attempt(owner.runs, 'fixture', owner.secret, owner.record, asked) is True
     event = _question_event(owner, event='PostToolUse', tool_name='AskUserQuestion')
     question = event['tool_input']['questions'][0]
     event['tool_response'] = {'answers': {question['title']: 'Approve'}}

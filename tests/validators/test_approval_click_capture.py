@@ -23,7 +23,8 @@ sys.path.insert(0, str(SCRIPTS))
 import approval_binding
 
 REQUIRED = {"claude", "codex", "cursor", "copilot/cli", "copilot/vscode", "antigravity2"}
-VERDICTS = {"verifiable", "not-verifiable"}
+VERDICTS = {"verifiable", "accepted-risk", "not-verifiable"}
+COUNTING = {"verifiable", "accepted-risk"}
 COLUMNS = ["Platform", "Question tool", "Click receipt", "Verdict", "Evidence (a) vendor statement",
            "Evidence (b) separate channel", "Evidence (c) negative test", "Verified date"]
 
@@ -69,8 +70,8 @@ def test_a_verifiable_row_cites_all_three_pieces_of_evidence() -> None:
 def test_constant_levers_field_and_policy_table_agree() -> None:
     table, levers = _table(), _levers()
     assert set(table) <= set(levers)
-    verifiable = {key for key, row in table.items() if row["Verdict"].strip("`") == "verifiable"}
-    assert set(approval_binding.CLICK_RECEIPTS) == verifiable
+    counting = {key for key, row in table.items() if row["Verdict"].strip("`") in COUNTING}
+    assert set(approval_binding.CLICK_RECEIPTS) == counting
     for key, row in levers.items():
         entry = row.get("click_capture")
         assert isinstance(entry, dict) and entry.get("value") in VERDICTS, key
@@ -83,7 +84,7 @@ def test_constant_levers_field_and_policy_table_agree() -> None:
             assert entry["question_tool"] in table[key]["Question tool"], key
         else:
             assert entry["value"] == "not-verifiable", key
-        assert (entry["value"] == "verifiable") == (key in approval_binding.CLICK_RECEIPTS), key
+        assert (entry["value"] in COUNTING) == (key in approval_binding.CLICK_RECEIPTS), key
 
 
 def test_every_receipt_names_a_known_question_tool_and_a_shape() -> None:
@@ -99,10 +100,11 @@ def test_an_unknown_platform_has_no_click_receipt(platform: object) -> None:
     assert approval_binding.click_receipt(platform) is None
 
 
-def test_no_platform_passes_the_bar_today() -> None:
-    """The recorded Phase 1 result; a change here needs its own maintainer decision."""
-    assert approval_binding.CLICK_RECEIPTS == {}
-    assert all(approval_binding.click_receipt(key) is None for key in _levers())
+def test_no_platform_passes_the_bar_and_only_claude_code_counts_a_click() -> None:
+    """No row is `verifiable`; the one click that counts is the owner's accepted risk (2026-12-08)."""
+    assert not any(row["Verdict"].strip("`") == "verifiable" for row in _table().values())
+    assert approval_binding.CLICK_RECEIPTS == {"claude": ("AskUserQuestion", "post-tool-result-answers")}
+    assert all(approval_binding.click_receipt(key) is None for key in _levers() if key != "claude")
 
 
 def test_nothing_reads_the_policy_or_the_levers_field_at_run_time() -> None:
@@ -111,3 +113,13 @@ def test_nothing_reads_the_policy_or_the_levers_field_at_run_time() -> None:
         code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
         assert "click_capture" not in code, name
         assert not re.search(r"open\([^)]*approval-click-capture|read_text\([^)]*approval-click-capture", code), name
+
+
+def test_an_accepted_risk_row_links_an_existing_decision_record() -> None:
+    link = re.compile(r"\]\((\.\./decisions/[^)]+\.md)\)")
+    for key, row in _table().items():
+        if row["Verdict"].strip("`") != "accepted-risk":
+            continue
+        found = link.search(row["Evidence (c) negative test"])
+        assert found, f"{key}: an accepted-risk row must link its decision record"
+        assert (POLICY.parent / found.group(1)).resolve().is_file(), f"{key}: {found.group(1)} does not exist"

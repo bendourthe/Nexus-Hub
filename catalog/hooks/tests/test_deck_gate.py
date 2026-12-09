@@ -125,6 +125,32 @@ def test_a_lost_prompt_baseline_leaves_older_decks_alone(run, home) -> None:
     _silent(run("stop", claude(home, "Stop")))
 
 
+def _drop_from_baseline(home: Home) -> None:
+    """Model a prompt-time baseline whose git listing failed: it recorded no deck."""
+    (state,) = (home.nexus / "state" / "deck-gate").glob("*.json")
+    data = json.loads(state.read_text(encoding="utf-8"))
+    data["baseline"] = {}
+    state.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_an_old_deck_missing_from_the_baseline_stays_silent(run, home) -> None:
+    """Regression (2026-12-09): five archived decks untouched since September were flagged as the
+    session's work because the prompt-time git listing failed and the baseline missed them."""
+    deck = home.add_deck("inherited-footer.pptx")
+    old = deck.stat().st_mtime - 30 * 24 * 3600
+    os.utime(deck, (old, old))
+    _silent(run("baseline", claude(home, "UserPromptSubmit")))
+    _drop_from_baseline(home)
+    _silent(run("stop", claude(home, "Stop")))
+
+
+def test_a_deck_written_after_an_incomplete_baseline_is_still_gated(run, home) -> None:
+    _silent(run("baseline", claude(home, "UserPromptSubmit")))
+    _drop_from_baseline(home)
+    home.add_deck("inherited-footer.pptx")
+    assert "talk.pptx" in _blocked(run("stop", claude(home, "Stop")))
+
+
 def test_unchanged_workspace_is_silent(run, home) -> None:
     home.add_deck("inherited-footer.pptx")  # exists before the session: not the agent's work
     _silent(run("baseline", claude(home, "UserPromptSubmit")))
