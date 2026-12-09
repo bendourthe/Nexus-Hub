@@ -129,10 +129,9 @@ def _is_inside(path: Path, root: Path) -> bool:
 # --------------------------------------------------------------------------- stop
 
 
-# The refuse-the-stop formats live in hook_continuation.py, shared with deck_gate.py;
-# they are re-exported here so existing callers and tests keep working unchanged.
+# The refuse-the-stop formats live in hook_continuation.py, shared with deck_gate.py.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hook_continuation import FORMATS, emit_continue, resolve_format  # noqa: F401
+from hook_continuation import emit_continue, resolve_format
 
 
 def _budget() -> float:
