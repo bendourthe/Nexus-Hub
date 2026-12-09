@@ -3330,8 +3330,8 @@ def resolve_plan_controller(path: Path, session: str | None = None, *, budget_se
     return ctx, state.record
 
 
-def precreate_owner_context(session: str, *, allow_resume: bool = False) -> tuple[Context, Path, dict] | None:
-    """Resolve an exact sealed create or opt-in observer resume, without granting authority."""
+def _precreate_pending(session: str, allow_resume: bool) -> tuple[str, dict] | None:
+    """The sealed create (or opt-in resume) round this session issued, with its record key."""
     secret = _secret(False)
     if secret is None:
         return None
@@ -3361,6 +3361,50 @@ def precreate_owner_context(session: str, *, allow_resume: bool = False) -> tupl
         return None
     if pending.get('session') != session or pending.get('nonce') != marker.get('nonce'):
         raise Malformed('pre-create session or nonce mismatch')
+    return key, pending
+
+
+def _minor_scope(pending: dict) -> bool:
+    page = pending.get('page')
+    return isinstance(page, dict) and isinstance(page.get('scope'), dict) and page['scope'].get('kind') == 'minor'
+
+
+def precreate_minor_round(session: str) -> tuple[Path, dict, dict] | None:
+    """A whole-minor create or resume round waiting for the owner: (record path, owner record, round).
+
+    A create round has no record yet, so the owner is this session with no nonce, exactly as for a
+    plan create. A resume round names an existing signed minor record, which is verified before use.
+    Nothing here grants authority; it only lets the turn-end hook and the question observer see the
+    round instead of failing on a plan-only descriptor.
+    """
+    found = _precreate_pending(session, True)
+    if found is None or not _minor_scope(found[1]):
+        return None
+    key, pending = found
+    path = _runs_dir() / f"{key}.json"
+    if pending['action'] == 'create':
+        if path.exists():
+            raise Malformed('create review targets an existing native record; reconcile through its owner')
+        return path, {'session_id': session, 'nonce': None, 'version': pending['page']['scope'].get('minor')}, pending
+    record = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else None
+    if not isinstance(record, dict) or record.get('schema') != 2:
+        raise Malformed('observer minor resume has no native record')
+    _context, record = resolve_minor_controller(path, record['session_id'], budget_seconds=3,
+        minor_protocol=MINOR_AMENDMENT_PROTOCOL, execution_protocol=MINOR_EXECUTION_PROTOCOL)
+    if pending['page'].get('record_nonce') != record.get('nonce'):
+        raise Malformed('observer minor resume does not match its native record')
+    return path, record, pending
+
+
+def precreate_owner_context(session: str, *, allow_resume: bool = False) -> tuple[Context, Path, dict] | None:
+    """Resolve an exact sealed create or opt-in observer resume, without granting authority.
+
+    A whole-minor round has no plan context; `precreate_minor_round` resolves it.
+    """
+    found = _precreate_pending(session, allow_resume)
+    if found is None or _minor_scope(found[1]):
+        return None
+    key, pending = found
     page = pending['page']
     descriptor = page.get('native_context') if pending['action'] == 'create' else pending.get('render_context', {}).get('descriptor')
     if not isinstance(descriptor, dict) or type(descriptor.get('schema')) is not int or descriptor.get('schema') != 1:
