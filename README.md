@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.25 -->
+<!-- nexus-hub-version: 4.15.26 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.25
+## What's New in v4.15.26
 
-- Slide rules in `pptx-generation`: font sizes only from PowerPoint's 16 to 96 pt list, no shrink-on-overflow, one type scale per deck, shapes that fit their text, and short slides with detail in a handout.
-- A deck checker (`verify_deck.py`) measures each run's real font size and grades the layout for the deck's exact bytes, then the agent fixes and re-checks until it is clean.
-- A turn-end deck gate for Claude Code, Codex and Cursor sends the agent back once per deck version that has no passing grade. In Codex, trust it through `/hooks` first.
+- On Claude Code, clicking Approve in an approval round's choice box now records the decision; typing the word still works.
+- A whole-minor approval round waiting for you no longer traps the agent in a turn-end loop.
+- The slide deck gate no longer flags decks that were already in the workspace.
 
-[Release details and earlier versions](CHANGELOG.md#41525---2026-12-08)
+[Release details and earlier versions](CHANGELOG.md#41526---2026-12-09)
 
 ## Installation
 
