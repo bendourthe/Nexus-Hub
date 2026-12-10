@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 254
+**Open items**: 255
 
 ## v4.16.0
 
@@ -11,10 +11,10 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 122 | 0 |
-| Bugs / regressions (BG) | 7 | 13 |
+| Deferred (DF) | 122 | 1 |
+| Bugs / regressions (BG) | 7 | 14 |
 | Warnings (WN) | 56 | 0 |
-| Missing tests / coverage gaps (MT) | 18 | 0 |
+| Missing tests / coverage gaps (MT) | 19 | 0 |
 | Quality-gate gaps (QG) | 17 | 0 |
 
 ### Open Items
@@ -3570,19 +3570,6 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - **Migrated from**: v4.15#DF-132 on 2026-12-08 (reason: user-deferred)
 - **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: not in the reconciliation table; carried under the recorded v4.15 migration grant (user-deferred)
 
-#### DF-164: The turn-end hook blocks every turn while a minor resume waits for the user
-
-**Source phase**: v4.15.13 minor close session, 2026-12-06
-
-**Plan reference**: [v4.15.24 plan](../v4.15/plans/v4.15.24-later-gap-carry.md)
-
-**Reason**: With a pending `record render --minor v4.15 --action resume` round, the `implementation-state` turn-end hook blocked every turn end with `pre-create native context unavailable; render a replacement review page`. The pre-create context check in `scripts/check_plan_completion.py` reads a pending `resume` round as a one-plan resume and requires `render_context.descriptor`, which a minor resume does not carry, so re-rendering never satisfies it and the hook loops until the user replies. **Owner**: Nexus-Hub maintainer.
-
-**Suggested next step**: Treat a pending minor `resume` round as an evidenced wait for the user in the pre-create context resolver, with a test that renders a minor resume and runs the turn-end adapter.
-
-- **Migrated from**: v4.15#DF-133 on 2026-12-08 (reason: user-deferred)
-- **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: not in the reconciliation table; carried under the recorded v4.15 migration grant (user-deferred)
-
 #### DF-165: Migrated item bodies cite v4.15 ids that the carry renumbered
 
 **Source phase**: v4.15.13 Phase 3, task T011 (Tier 3 deep pass), 2026-12-08
@@ -3739,6 +3726,26 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 - **Migrated from**: v4.15#BG-9 on 2026-12-08 (reason: user-deferred)
 - **Migration evidence**: v4.15.25 integration merge 2026-12-08: found after the v4.15.13 carry; carried with the owner's approval of the v4.15.25 push (user-deferred)
+
+#### DF-175: Codex 26.1201 and later are not qualified for the Nexus Hub tab, Refresh, Restart and live effort
+
+**Source phase**: v4.15.26 Phase 4, 2026-12-09 (moved to v4.15.27 by owner decision "Split: Codex in v4.15.27").
+
+**Plan reference**: [v4.15.26 plan](../v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md), Phase 4.
+
+**Reason**: Codex 26.1201 removed the desktop bridge whose warning ended `activate`, changed `initializeWebview` to take the panel object, and changed the webview model-settings hook. `vendor_qualify.py` refuses every build from 26.1201.41126 (issue #806), so the settings extension changes no Codex file and turns off the Codex tab, single-tab Refresh, Codex-only Restart and live effort. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: v4.15.27: add the `chatgpt.resetNuxState` end-of-activation anchor (prototype resolves on 26.1204.51411), redesign `patchCodexRecovery` for the one-argument `initializeWebview`, re-find the model-settings hook, qualify 26.1204.51411 and check it live.
+
+#### MT-27: The Claude Code click approval has no live check yet
+
+**Source phase**: v4.15.26 Phase 2, 2026-12-09.
+
+**Plan reference**: [v4.15.26 plan](../v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md), task T024.
+
+**Reason**: Tests drive the real binding code with recorded `PreToolUse` and `PostToolUse` payloads, but no installed Claude Code session has yet shown an Approve click being consumed by a record write. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: after installing v4.15.26, render an approval round in Claude Code, click Approve, and confirm the record write succeeds with `capture.source` `host-question-click`.
 
 ### AR-34: Antigravity legacy workflow retirement needs a dated vendor check
 
@@ -5713,6 +5720,32 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+#### BG-29: The vendor canary cannot open its qualification pull requests
+
+**Source phase**: v4.15.26 Phase 4 investigation, 2026-12-09.
+
+**Plan reference**: [v4.15.26 plan](../v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md), task T019.
+
+**Reason**: The scheduled `vendor-canary.yml` run fails daily. Its propose job pushed `qualify/claude-2.1.339` and then stopped on "GitHub Actions is not permitted to create or approve pull requests (createPullRequest)", so qualified Claude Code builds never reach a pull request. **Owner**: repository owner (a repository setting this project never changes on its own).
+
+**Owner action taken**: on 2026-12-09 the owner enabled "Allow GitHub Actions to create and approve pull requests"; the repository now reports `can_approve_pull_request_reviews: true`.
+
+- **Resolved in**: v4.15.26 (2026-12-09). After the setting change the vendor canary opened [PR #859](https://github.com/bendourthe/Nexus-Hub/pull/859) ("feat(settings): qualify claude 2.1.340", by `app/github-actions`).
+
+#### DF-164: The turn-end hook blocks every turn while a minor resume waits for the user
+
+**Source phase**: v4.15.13 minor close session, 2026-12-06
+
+**Plan reference**: [v4.15.24 plan](../v4.15/plans/v4.15.24-later-gap-carry.md)
+
+**Reason**: With a pending `record render --minor v4.15 --action resume` round, the `implementation-state` turn-end hook blocked every turn end with `pre-create native context unavailable; render a replacement review page`. The pre-create context check in `scripts/check_plan_completion.py` reads a pending `resume` round as a one-plan resume and requires `render_context.descriptor`, which a minor resume does not carry, so re-rendering never satisfies it and the hook loops until the user replies. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: Treat a pending minor `resume` round as an evidenced wait for the user in the pre-create context resolver, with a test that renders a minor resume and runs the turn-end adapter.
+
+- **Migrated from**: v4.15#DF-133 on 2026-12-08 (reason: user-deferred)
+- **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: not in the reconciliation table; carried under the recorded v4.15 migration grant (user-deferred)
+- **Resolved in**: v4.15.26 (2026-12-09). `precreate_minor_round` resolves a pending whole-minor create or resume round, the turn-end hook reports it once as a wait for the owner, and every unverifiable pre-create state refuses the stop once per fingerprint. Test: `tests/validators/test_minor_round_stop_loop.py` (10 turn ends, at most one block).
 
 #### BG-22: A planned follow-on cannot verify once a history rewrite moves its anchor off the target branch
 

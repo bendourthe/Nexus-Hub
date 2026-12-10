@@ -246,6 +246,15 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 - [ ] Publish v4.15.25 and download both release assets.
 - [ ] Rerun the Codex and Cursor live checks after reinstalling from the release; trust the `deck-gate` hook in Codex through `/hooks` first.
 
+**Approval loop and click approval, 2026-12-09:** The owner chose [v4.15.26](releases/v4/v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md) as a patch after v4.15.25. It stops the turn-end loop on a waiting whole-minor approval round (DF-164), lets a Claude Code choice-box Approve record the decision (owner decision 2026-12-08, accepted risk), and stops the deck gate flagging decks that were already in the workspace. The Codex 26.1201+ qualification moved to v4.15.27 (DF-175).
+
+- [x] Fix the minor-round turn-end loop, the Claude Code click approval and the deck gate baseline locally, with regression tests (T001 to T013).
+- [x] Integrate on green: #860 merged into develop at `0505fe3ee` with every required check green, and develop's post-merge run passed.
+- [ ] Publish v4.15.26 and download both release assets.
+- [ ] After installing v4.15.26, click Approve in a Claude Code approval round and confirm it records the decision (MT-27).
+- [ ] v4.15.27: qualify Codex 26.1204.51411 for the tab, Refresh, Restart and live effort (DF-175).
+- [x] Owner: allow GitHub Actions to create pull requests so the vendor canary can propose qualified builds (BG-29; enabled 2026-12-09; the canary opened PR #859 the same day).
+
 **Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 22/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.
 
 - [x] Implement v4.15.20 Phases 1 to 4 local work (T001 to T025).

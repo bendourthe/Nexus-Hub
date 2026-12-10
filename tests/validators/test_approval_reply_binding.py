@@ -374,24 +374,74 @@ def test_an_other_answer_grants_nothing_and_keeps_the_round_open(flow, no_owner_
 # --------------------------------------------------------------------------- clicks stay descriptive
 
 
-def test_no_platform_claim_makes_a_click_approve(flow, no_owner_lookup, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A spoofed `--platform`, and even a platform in the reviewed constant, never lets a click write an approval."""
-    for platform in ("claude", "codex", "cursor", "no-such-platform", None):
+def test_only_a_platform_in_the_reviewed_constant_shows_a_click(flow, no_owner_lookup) -> None:
+    """A spoofed `--platform` never turns the box into a click; only the reviewed constant does."""
+    for platform in ("codex", "cursor", "no-such-platform", None):
         data = ROUNDS["pause"][0]()
         data["platform"] = platform
         assert approval_page.question_data(data)["capture"]["reply"] == "word", platform
-    monkeypatch.setitem(binding.CLICK_RECEIPTS, "claude", ("AskUserQuestion", "tool-result"))
     data = ROUNDS["pause"][0]()
     data["platform"] = "claude"
-    assert approval_page.question_data(data)["capture"]["reply"] == "click", "display only"
+    assert approval_page.question_data(data)["capture"]["reply"] == "click"
+
+
+def _click(flow, pending: dict, data: dict, answer: str) -> None:
+    record = _record(pending)
+    assert binding.observe_question_attempt(flow.runs, "round", SECRET, record, _box(pending, data)) is True
+    assert binding.observe_question_result(flow.runs, "round", SECRET, record,
+                                           _box(pending, data, answer=answer, event="PostToolUse")) is True
+
+
+def test_a_claude_code_approve_click_records_the_decision(flow, no_owner_lookup) -> None:
+    """Owner decision 2026-12-08: on Claude Code the choice-box Approve records the approval."""
+    data = ROUNDS["pause"][0]()
+    data["platform"] = "claude"
+    pending, data = flow.render(data=data)
+    _click(flow, pending, data, "Approve")
+    consumed, session = flow.consume(pending, data)
+    assert session == SESSION and consumed["pasted"] == "Approve"
+    assert consumed["capture"]["source"] == "host-question-click" and consumed["capture"]["call_id"] == "box-call"
+    assert not binding.pending_path(flow.runs, "round").is_file()
+
+
+def test_a_click_on_another_platform_still_needs_the_typed_word(flow, no_owner_lookup) -> None:
+    for platform in ("codex", None):
+        data = ROUNDS["pause"][0]()
+        data["platform"] = platform
+        pending, data = flow.render(data=data)
+        _click(flow, pending, data, "Approve")
+        flow.refused(pending, data, "approval-not-captured")  # the described click is not a captured answer
+        assert binding.pending_path(flow.runs, "round").is_file()
+
+
+def test_a_claude_code_decline_click_approves_nothing(flow, no_owner_lookup) -> None:
+    data = ROUNDS["pause"][0]()
+    data["platform"] = "claude"
+    pending, data = flow.render(data=data)
+    _click(flow, pending, data, "Decline")
+    flow.refused(pending, data, "approval-not-captured")
+
+
+def test_a_result_for_a_question_never_seen_asked_records_nothing(flow, no_owner_lookup) -> None:
+    data = ROUNDS["pause"][0]()
+    data["platform"] = "claude"
+    pending, data = flow.render(data=data)
+    answered = _box(pending, data, answer="Approve", event="PostToolUse")
+    assert binding.observe_question_result(flow.runs, "round", SECRET, _record(pending), answered) is False
+    flow.refused(pending, data, "approval-not-captured")
+
+
+def test_a_prefilled_claude_code_question_never_approves(flow, no_owner_lookup) -> None:
+    data = ROUNDS["pause"][0]()
+    data["platform"] = "claude"
     pending, data = flow.render(data=data)
     record = _record(pending)
+    asked = _box(pending, data)["tool_input"]["questions"][0]["question"]
+    prefilled = {"answers": {asked: "Approve"}}
+    assert binding.observe_question_attempt(flow.runs, "round", SECRET, record, _box(pending, data, extra=prefilled)) is False
     assert binding.observe_question_result(flow.runs, "round", SECRET, record,
-                                           _box(pending, data, answer="Approve", event="PostToolUse")) is True
-    (issued,) = binding._question_marker(flow.runs, SECRET, SESSION)["issued_rounds"]
-    assert issued["decision_answer"]["choice"] == "Approve"
-    flow.refused(pending, data, "approval-not-captured")  # the described click is not a captured answer
-    assert binding.pending_path(flow.runs, "round").is_file()
+                                           _box(pending, data, answer="Approve", event="PostToolUse", extra=prefilled)) is False
+    flow.refused(pending, data, "approval-not-captured")
 
 
 def test_a_prefilled_answer_is_never_an_asked_question(flow, no_owner_lookup) -> None:
@@ -409,6 +459,7 @@ def test_a_prefilled_answer_is_never_an_asked_question(flow, no_owner_lookup) ->
 def test_a_replayed_click_cannot_change_the_recorded_choice(flow, no_owner_lookup) -> None:
     pending, data = flow.render()
     record = _record(pending)
+    assert binding.observe_question_attempt(flow.runs, "round", SECRET, record, _box(pending, data)) is True
     first = _box(pending, data, answer="Decline", event="PostToolUse")
     assert binding.observe_question_result(flow.runs, "round", SECRET, record, first) is True
     assert binding.observe_question_result(flow.runs, "round", SECRET, record, first) is True  # the same click, seen again

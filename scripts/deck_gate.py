@@ -51,6 +51,7 @@ GIT_SECONDS = 5
 MAX_HASH_BYTES = 300 * 1024 * 1024
 CHECK_SECONDS = 20
 LATE_WINDOW_SECONDS = 30 * 60
+CLOCK_SKEW_SECONDS = 2  # file times and time.time() can differ slightly on network and cloud folders
 CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000  # offline, recall on open, recall on data access
 SKILL = Path("skills/specialized-domains/pptx-generation")
 SOURCE = "deck-gate"
@@ -237,6 +238,23 @@ def _record(state_path: Path, payload: dict, late: bool) -> dict:
     return state
 
 
+def _predates(path: Path, state: dict) -> bool:
+    """True when a deck was last written before the session baseline was taken.
+
+    The baseline can miss decks: its git listing can fail on a loaded machine and the bounded walk
+    can stop early. A deck the baseline did not list is the session's work only if it changed after
+    the baseline. A late baseline already treats the last LATE_WINDOW_SECONDS as session work.
+    """
+    created = state.get("created")
+    if type(created) not in (int, float):
+        return False
+    cutoff = created - (LATE_WINDOW_SECONDS if state.get("late") else 0) - CLOCK_SKEW_SECONDS
+    try:
+        return path.stat().st_mtime < cutoff
+    except OSError:
+        return False
+
+
 def rules_hash(skill: Path) -> str | None:
     """The installed verifier's own rules hash, so the two can never disagree."""
     import importlib.util
@@ -308,12 +326,15 @@ def stop(payload: dict) -> int:
     roots = sorted({*(Path(r) for r in state.get("roots", [])), *_roots(payload)}, key=str)
     decks, notes = scan([r for r in roots if r.is_dir()])
     blocked, failing = set(state.get("blocked", [])), []
+    baseline_known = state.get("baseline", {})
     for key, path in sorted(decks.items()):
+        if key not in baseline_known and _predates(path, state):
+            continue  # the baseline scan missed it, but it was not changed in this session
         sha = digest(path)
         if sha is None:
             notes.append(f"{path.name} was not checked (larger than 300 MB, or stored only in the cloud)")
             continue
-        if state.get("baseline", {}).get(key) == sha or sha in blocked:
+        if baseline_known.get(key) == sha or sha in blocked:
             continue
         why = problem(path, sha, skill, payload)
         if why:

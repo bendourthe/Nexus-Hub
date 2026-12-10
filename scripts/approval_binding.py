@@ -747,6 +747,12 @@ def consume(
                     raise Refusal('code-used')
                 event, short = candidate, word
                 matched = candidate['prompt']
+    click = None
+    if matched is None:
+        click = _click_approval(runs, key, secret, pending, session)
+        if click is not None:
+            short = 'Approve'
+            matched = click['response_sha256']
     if matched is None:
         if superseded & set(digests):
             raise Refusal("code-superseded")
@@ -773,6 +779,8 @@ def consume(
         pending['capture'] = context
         if pending.get('session') is None:
             pending['session'] = session  # Only the genuinely matched capture binds auto.
+    elif click is not None:
+        pending['capture'] = click  # the recorded choice-box answer, named as a click
     # The message the user actually pasted, so the record stores what was approved.
     if short is not None:
         pending["pasted"] = short
@@ -1608,17 +1616,53 @@ QUESTION_TOOLS = frozenset({'AskUserQuestion', 'AskQuestion', 'ask_question', 'c
                             'request_user_input', 'request_user_input_async'})
 
 # Platform id -> (question tool name, receipt shape) for every platform whose question-box
-# click is user-origin proof under the three-part bar in docs/policy/approval-click-capture.md.
-# Empty: no platform passes, so a click is descriptive only and a typed word records the
-# decision. This reviewed constant is the only authority: nothing reads the policy document or
-# completion-levers.json at run time, and tests/validators/test_approval_click_capture.py fails
-# when the three disagree. Adding a row needs its own maintainer decision.
-CLICK_RECEIPTS: dict[str, tuple[str, str]] = {}
+# click records the decision: a `verifiable` row under the three-part bar in
+# docs/policy/approval-click-capture.md, or an `accepted-risk` row the owner decided on.
+# Every other platform keeps the typed word. This reviewed constant is the only authority:
+# nothing reads the policy document or completion-levers.json at run time, and
+# tests/validators/test_approval_click_capture.py fails when the three disagree. Adding a row
+# needs its own maintainer decision.
+#   claude: accepted risk, owner decision 2026-12-08 ("Let the click count"); see
+#   docs/decisions/implemented/policy/2026-12-09-claude-code-question-click-records-approval.md.
+CLICK_RECEIPTS: dict[str, tuple[str, str]] = {
+    'claude': ('AskUserQuestion', 'post-tool-result-answers'),
+}
 
 
 def click_receipt(platform: object) -> tuple[str, str] | None:
     """The reviewed click receipt for a platform; an unknown platform has none."""
     return CLICK_RECEIPTS.get(platform) if isinstance(platform, str) else None
+
+
+def _click_approval(runs: Path, key: str, secret: bytes, pending: dict, session: str) -> dict | None:
+    """A sealed choice-box Approve for exactly this round, on a platform whose click counts.
+
+    The answer was recorded by `observe_question_result` from the host's own tool result and
+    sealed into the session's question marker. It counts only where `CLICK_RECEIPTS` names the
+    round's platform with the same question tool, the round allows a one-word reply, and its
+    summary was complete. A Decline, an "Other" answer and a pre-filled question never get here.
+    """
+    receipt = click_receipt(pending.get('platform'))
+    if (receipt is None or not pending.get('allow_short_reply') or pending.get('summary_complete') is False
+            or pending.get('session') not in {None, session}):
+        return None
+    marker = _question_marker(runs, secret, session)
+    rows = marker.get('issued_rounds', []) if isinstance(marker, dict) else []
+    for row in rows if isinstance(rows, list) else []:
+        if (not isinstance(row, dict) or row.get('nonce') != pending.get('nonce')
+                or row.get('issuance', {}).get('key') != key
+                or not hmac.compare_digest(str(row.get('mac', '')), _seal(secret, row))):
+            continue
+        answer = row.get('decision_answer')
+        if not isinstance(answer, dict) or answer.get('choice') != 'Approve' or not question_decision_valid(runs, row):
+            continue
+        source = answer.get('source') or {}
+        if source.get('origin') != 'host-question-result' or source.get('tool') != receipt[0]:
+            continue
+        return {'source': 'host-question-click', 'platform': pending.get('platform'), 'tool': source['tool'],
+                'call_id': source.get('call_id'), 'response_sha256': source.get('response_sha256'),
+                'at': source.get('at'), 'session': session}
+    return None
 
 
 _ANSWER_FIELDS = ('answers', 'answer', 'response', 'selected', 'selection')
@@ -1871,13 +1915,21 @@ def observe_question_result(runs: Path, key: str, secret: bytes, record: dict, p
     if not pending_matches_owner(pending, record, payload['session_id']):
         return False
     tool, call, questions = parsed
+    # The result may carry the user's answers in its tool input, so pre-filling is judged where the
+    # question is asked (`observe_question_attempt` refuses it); only a call seen asked counts here.
     with _question_mutation(runs, pending['session']):
         marker = _question_marker(runs, secret, pending['session'])
+        asked = {(row.get('call_id'), row.get('question_index')) for row in marker.get('question_attempts', [])
+                 if isinstance(row, dict)}
+        # A recorded answer removes its attempt; the same call seen again is still that asked question.
+        asked |= {(row['decision_answer'].get('question_call_id'), row['decision_answer'].get('question_index'))
+                  for row in marker.get('issued_rounds', [])
+                  if isinstance(row, dict) and isinstance(row.get('decision_answer'), dict)}
         chosen = []
         for index, question in enumerate(questions):
             attempt = _question_attempt(pending, key, tool, call, index, question, marker)
-            if attempt is None:
-                continue
+            if attempt is None or (call, index) not in asked:
+                continue  # Only a question the pre-tool hook saw asked, unanswered, can be answered.
             keys = [question.get(field) for field in ('id', 'header', 'question', 'title', 'prompt')]
             values = [answers[item] for item in keys if isinstance(item, str) and item in answers]
             if not values or any(not isinstance(value, str) or value not in {'Approve', 'Decline'} for value in values) or len(set(values)) != 1:
