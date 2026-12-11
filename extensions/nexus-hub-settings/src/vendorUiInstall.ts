@@ -275,6 +275,13 @@ async function installVendorUiLocked(vendor: UiVendor, root: string, storage: st
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") { throw error; } }
   if (saved && (saved.schema !== 1 || saved.vendor !== vendor || saved.version !== version || saved.root !== root || !Array.isArray(saved.files) || menuOnly && saved.files.some((file) => file.relative !== "package.json"))) { throw new Error("The native UI receipt is invalid and was preserved."); }
   const plan: PlannedFile[] = [];
+  // An output Nexus-Hub itself recorded writing for this build's file is replaced in place by the current output: a
+  // corrected adapter for an already listed build reaches files the earlier adapter changed. Nothing else is accepted.
+  const receipts = (await listReceipts(storage)).flatMap(item => item.receipt && samePath(item.receipt.root, root) ? [item.receipt] : []);
+  const ownOutputs = (relative: string, originalHash: string): Set<string> => new Set([
+    ...(saved?.files ?? []).filter((file) => file.relative === relative && file.original === originalHash).map((file) => file.written),
+    ...receipts.filter((item) => item.relative === relative && item.original === originalHash).flatMap((item) => [item.written, ...(item.earlier ?? [])]),
+  ]);
   for (const [relative, originalHash] of recipe ? Object.entries(recipe.files) : []) {
     const file = await target(root, relative);
     const current = await fs.readFile(file, "utf8");
@@ -283,7 +290,7 @@ async function installVendorUiLocked(vendor: UiVendor, root: string, storage: st
     const prior = new Set(vendor === "cursor" ? ["e5f988de7ba83d5a5be0d5ec9885016e535ac93dad05f6928c27c4e3724e3e50"] : ["a29c00bd196f7f2e4722315494b40963830772e3deed5272060d3ee2433f87bb", "da1c020756ec0c801146cf83fc652e492290a810cba37a736f59c99f0475a3d3", "9c220641be2fb616d8bc0704f6b2b869f13b42f7bc307b2060525742fe2d8e4f", "2fdf764e6571fb94f0e60a59453ba05a72f12ec2f112e7c0d6539d8dd3b64c99", "c00182705e37d9252b38c2242b14e302c676d69edf3d7ca3559b53281378d51d", "0fb29035fa289e055929949d32079e20393ac27b8048873482e40a4e85223b5a", "335b71af876a09a7ed7f204ebda3d796a028183aa7caeae159d4611fd167d4fe", "a4ab33595b77c8940a2bbda7e8b4038d78e790570ca93317d1f42ef63ffe978a", "e67e98679c28e285ec0cd80817d43588c155fdaa9ab7bc5100060d13e68e570e", "6a3b6783ed1d802f65deb540202c71cdb9b845379b9ace60be6d4a34ac6ea4c3", "eb20cbb9b45ca16410ed52debb01dd06067ecc787b6150c6d8b60e0a716eb1ba", "f465a08dbe889b5e27f93a868d2da4c5827416b8cd1f6e47f4dc91b7a4f7c006", "1af5b79c4df2a2e8d424b843004aedea2d640ecdad583ef31471b349137ca10c"]);
     // Exact 0.7.0 adapter outputs allow an in-place upgrade without accepting independent edits.
     if (vendor !== "cursor") { prior.add("ce52559ad43214f51abffb5d8932ea919ec66c179cf2f40b707bdad429c2ace6"); prior.add("d8fc75945b467894b6edce71661b624a924969e94328d451097438cd0e00b9e9"); }
-    if (current !== original && current !== after && !prior.has(uiHash(current)) && current !== providerOnlyOutput(vendor, relative, original)) { throw new Error("A customized native extension file was preserved."); }
+    if (current !== original && current !== after && !prior.has(uiHash(current)) && !ownOutputs(relative, originalHash).has(uiHash(current)) && current !== providerOnlyOutput(vendor, relative, original)) { throw new Error("A customized native extension file was preserved."); }
     plan.push({ relative, file, before: current, after, original: originalHash, written: uiHash(after), originalText: original });
   }
   if (extra) {
