@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env, stub, extensions as vscodeExtensions } from "./vscode-stub";
-import { allowVendorChanges, installNativeUi, pendingLine, resolveEditorScope, undoVendorChanges, vendorChangesOff } from "../src/vendorUi";
+import { stagedVendorRoots, allowVendorChanges, installNativeUi, pendingLine, resolveEditorScope, undoVendorChanges, vendorChangesOff } from "../src/vendorUi";
 import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, restoreVendorChanges, restoreVendorChangesUnlocked, vendorBuildStatus, withNativeUiPass } from "../src/vendorUiInstall";
 import { applyNativeEffort } from "../src/nativeEffort";
 vi.mock("../src/vendorUiInstall", () => ({ restoreVendorChanges: vi.fn(), restoreVendorChangesUnlocked: vi.fn(), vendorBuildStatus: vi.fn(), installVendorUi: vi.fn(), installProviderRecovery: vi.fn(), installPortableEffort: vi.fn(), withNativeUiPass: vi.fn(async (_storage: string, work: () => Promise<unknown>) => work()), managedFileTimes: vi.fn(async () => ({ code: 0, manifest: 0 })), refreshManifestScanCache: vi.fn(async () => false) }));
@@ -361,5 +361,40 @@ describe("Nexus-Hub: Undo vendor changes", () => {
     expect(scope).toEqual({ extensionsRoots: [path.resolve("editor-extensions")], cursorRoot: path.resolve("cursor-app") });
     expect(key).toBe(path.resolve("editor-extensions"));
     expect((await resolveEditorScope({})).key).toBe(path.resolve("cursor-app"));
+  });
+});
+
+
+describe("a vendor update installed while the window runs", () => {
+  async function extensionsWith(entries: unknown, staged = true): Promise<{ root: string; running: string; next: string }> {
+    const root = path.join(directory, "extensions"), running = path.join(root, "openai.chatgpt-1.0.0"), next = path.join(root, "openai.chatgpt-2.0.0");
+    await fs.mkdir(running, { recursive: true }); await fs.writeFile(path.join(running, "package.json"), "{}");
+    if (staged) { await fs.mkdir(next, { recursive: true }); await fs.writeFile(path.join(next, "package.json"), "{}"); }
+    await fs.writeFile(path.join(root, "extensions.json"), JSON.stringify(entries));
+    return { root, running, next };
+  }
+
+  it("finds the newly installed folder, never the running one or a path outside the extensions folder", async () => {
+    const { root, running, next } = await extensionsWith([
+      { identifier: { id: "openai.chatgpt" }, relativeLocation: "openai.chatgpt-2.0.0" },
+      { identifier: { id: "openai.chatgpt" }, relativeLocation: "openai.chatgpt-1.0.0" },
+      { identifier: { id: "openai.chatgpt" }, relativeLocation: "..\\outside" },
+      { identifier: { id: "anthropic.claude-code" }, relativeLocation: "anthropic.claude-code-9.0.0" },
+    ]);
+    expect(await stagedVendorRoots(root, "openai.chatgpt", running)).toEqual([next]);
+    expect(await stagedVendorRoots(path.join(directory, "missing"), "openai.chatgpt", running)).toEqual([]);
+  });
+
+  it("prepares the new folder when the editor records the update, so the next start needs no reload", async () => {
+    const { running, next } = await extensionsWith([{ identifier: { id: "openai.chatgpt" }, relativeLocation: "openai.chatgpt-2.0.0" }]);
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: running, isActive: true });
+    vi.mocked(vendorBuildStatus).mockResolvedValue({ ...ANCHORED, exact: true });
+    vi.mocked(installVendorUi).mockResolvedValue(MENU_ONLY);
+    await installNativeUi({ subscriptions } as never, { hostStart: 10_000, stagedDelayMs: 0 });
+    vi.mocked(installVendorUi).mockClear();
+    vscodeExtensions.fireChange();
+    await vi.waitFor(() => expect(installVendorUi).toHaveBeenCalledWith("codex", next, path.join(directory, "native-ui")));
+    expect(installVendorUi).not.toHaveBeenCalledWith("codex", running, expect.anything());
+    await vi.waitFor(() => expect(refreshManifestScanCache).toHaveBeenCalledWith(next, path.join(directory, "native-ui"), expect.any(Number)));
   });
 });
