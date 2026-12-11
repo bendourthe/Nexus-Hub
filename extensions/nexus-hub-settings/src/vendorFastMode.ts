@@ -21,9 +21,19 @@ export const CODEX_DEFAULTS_API = codexDefaultsApi("$e");
  */
 export const RSPACK_CATALOG_QUERY = "nexusUseModelCatalog";
 export const catalogScope = (query: string): string => query === RSPACK_CATALOG_QUERY ? ",conversationId:sessionId" : "";
+/**
+ * Rspack builds only: the first effort or defaults message a chat screen receives repeats the saved preference; it
+ * is not a change. Applying it to a conversation that already exists writes while Codex is still reopening that
+ * conversation, and Codex 26.1204 then never finishes the reopen. So the first message is the baseline: drafts take
+ * it, existing conversations take only later changes. Vite builds keep their exact text.
+ */
+export const startupBaseline = (query: string, name: string, value: string): { declare: string; capture: string; skip: (key: string) => string } =>
+  query === RSPACK_CATALOG_QUERY
+    ? { declare: `let ${name};\n`, capture: `${name}??=${value};\n  `, skip: (key: string) => `if(sessionId!=null&&${key}===${name})return;` }
+    : { declare: "", capture: "", skip: () => "" };
 
-export const codexDefaultsHook = ({ react, query }: { react: string; query: string }): string => `
-const nexusDefaultsObservers=new Set();
+export const codexDefaultsHook = ({ react, query }: { react: string; query: string }, base = startupBaseline(query, "nexusDefaultsBaseline", "JSON.stringify([data.effortRevision,data.fastRevision])")): string => `
+${base.declare}const nexusDefaultsObservers=new Set();
 window.addEventListener("message",event=>{
   const data=event.data;
   if(data?.type!=="nexus-defaults-v2")return;
@@ -31,7 +41,7 @@ window.addEventListener("message",event=>{
   if(data.effort!==undefined&&!["low","medium","high","xhigh","max","ultra"].includes(data.effort))return;
   if(data.fastMode!==undefined&&typeof data.fastMode!=="boolean")return;
   if([data.effortRevision,data.fastRevision].some(value=>value!==undefined&&(typeof value!=="string"||value.length>512)))return;
-  for(const observer of nexusDefaultsObservers)observer(data);
+  ${base.capture}for(const observer of nexusDefaultsObservers)observer(data);
 },true);
 function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){
   const catalog=${query}({hostId,enabled:hostId==="local"&&!settings.isLoading${catalogScope(query)}}).data;
@@ -39,7 +49,7 @@ function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,
   ref.current??={applied:new Map(),pending:new Map(),failed:new Map(),queue:Promise.resolve()};
   ${react}.useEffect(()=>{
     const state=ref.current;
-    const observer=message=>{
+    const observer=message=>{${base.skip("JSON.stringify([message.effortRevision,message.fastRevision])")}
       if(hostId!=="local"||settings.isLoading||sessionId==null&&!isDraft)return;
       const model=catalog?.models?.find(item=>item.model===settings.model);
       if(!model)return;

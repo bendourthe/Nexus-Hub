@@ -326,12 +326,13 @@ def _rspack_prelude(require: str, vscode_module: str, vscode_export: str, catalo
 
 def _rspack_calls(settings: str, select: str, host_id: str, session: str, draft: str, resolve: str, module: str, mark: str,
                   store: str, write: str) -> str:
-    """The bridge calls placed before the hook's final return. The next-turn setter repeats the vendor's own method and
-    passes the thread settings on, as the vendor's main setter does."""
+    """The bridge calls placed before the hook's final return. The next-turn setter is the vendor's own method, call for
+    call: 26.1201 dropped its thread-settings argument, so a change that needs one (a Fast tier for an open
+    conversation) is refused (`false`) and reported instead of being sent in a form the vendor no longer takes."""
     arguments = f"{settings},{select},{host_id},{session}"
-    next_turn = (f"async(nexusModel,nexusLevel,nexusOptions)=>{{const nexusResolved={resolve}(nexusModel);"
-                 f"(0,{module}.{mark})({store},{session},nexusResolved);"
-                 f"await {write}({{model:nexusResolved,reasoningEffort:nexusLevel}},nexusOptions?.threadSettings)}}")
+    next_turn = (f"async(nexusModel,nexusLevel,nexusOptions)=>{{if(nexusOptions?.threadSettings&&Object.keys(nexusOptions.threadSettings).length)return false;"
+                 f"const nexusResolved={resolve}(nexusModel);(0,{module}.{mark})({store},{session},nexusResolved);"
+                 f"await {write}({{model:nexusResolved,reasoningEffort:nexusLevel}})}}")
     return f"nexusUseEffortBridge({arguments});nexusUseDefaultsBridge({arguments},{next_turn},{draft});"
 
 

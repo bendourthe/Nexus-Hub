@@ -1,6 +1,6 @@
 import { CLAUDE_RECOVERY_NAMES_2_1_318, CODEX_RECOVERY_NAMES_26_1021, CODEX_TRACKER_NAMES_26_1021, CODEX_WEBVIEW_NAMES_26_1021, claudeRecoveryApi, codexRecoveryApi, codexSessionTracker, patchCodexRecovery, type ClaudeRecoveryNames, type CodexRecoveryNames, type CodexTrackerNames, type CodexWebviewNames } from "./vendorRecovery";
 import { createHash } from "node:crypto";
-import { catalogScope, claudeFastAdopt, claudeFastApi, codexDefaultsApi, codexDefaultsHook } from "./vendorFastMode";
+import { catalogScope, startupBaseline, claudeFastAdopt, claudeFastApi, codexDefaultsApi, codexDefaultsHook } from "./vendorFastMode";
 import { CURSOR_NAMES_3_29_9, CURSOR_WORKBENCH_HASH, CURSOR_WORKBENCH_PATH, CURSOR_WORKBENCH_VERSION, patchCursorWorkbench, type CursorNames } from "./cursorEffort";
 
 export type UiVendor = "claude" | "codex" | "cursor";
@@ -22,21 +22,21 @@ export const CLAUDE_UI_API = claudeUiApi("zre", CLAUDE_RECOVERY_NAMES_2_1_318);
 export const CODEX_UI_API = codexUiApi("$e", CODEX_RECOVERY_NAMES_26_1021);
 
 // This hook calls the same setter as the native effort picker. It does not synthesize server notifications.
-export const codexUiHook = ({ react, query }: { react: string; query: string }): string => `
-const nexusEffortObservers=new Set();
+export const codexUiHook = ({ react, query }: { react: string; query: string }, base = startupBaseline(query, "nexusEffortBaseline", "message.revision??message.effort")): string => `
+${base.declare}const nexusEffortObservers=new Set();
 window.addEventListener("message",event=>{
   const message=event.data;
   if(message?.type!=="nexus-effort-v1")return;
   event.stopImmediatePropagation();
   if(!${levels}.includes(message.effort))return;
-  for(const observer of nexusEffortObservers)observer(message.effort,message.revision??message.effort);
+  ${base.capture}for(const observer of nexusEffortObservers)observer(message.effort,message.revision??message.effort);
 },true);
 function nexusUseEffortBridge(settings,select,hostId,sessionId){
   const catalog=${query}({hostId,enabled:hostId==="local"&&!settings.isLoading${catalogScope(query)}}).data;
   const pending=${react}.useRef(null);
   ${react}.useEffect(()=>{
     const observer=(wanted,revision)=>{
-      const key=revision;
+      const key=revision;${base.skip("key")}
       if(pending.current?.key===key&&pending.current.done)return;
       if(hostId!=="local"||settings.isLoading)return;
       const supported=catalog?.models?.find(model=>model.model===settings.model)?.supportedReasoningEfforts?.map(level=>level.reasoningEffort);
@@ -160,7 +160,7 @@ const CODEX_26_1204_51411: CodexProfile = {
   },
   "webview": {
     "anchor": "return ey[117]!==tm||ey[118]!==eC||ey[119]!==th||ey[120]!==eI||ey[121]!==tC||ey[122]!==t_||ey[123]!==ty?(ef={modelSettings:th,setDefaultModelAndReasoningEffort:tC,async setModelAndReasoningEffortForNextTurn(e,t){let n=tm(e);(0,j.OS)(eI,eC,n),await ty({model:n,reasoningEffort:t})},setModelAndReasoningEffort:t_}",
-    "calls": "nexusUseEffortBridge(th,t_,eU,eC);nexusUseDefaultsBridge(th,t_,eU,eC,async(nexusModel,nexusLevel,nexusOptions)=>{const nexusResolved=tm(nexusModel);(0,j.OS)(eI,eC,nexusResolved);await ty({model:nexusResolved,reasoningEffort:nexusLevel},nexusOptions?.threadSettings)},eM);",
+    "calls": "nexusUseEffortBridge(th,t_,eU,eC);nexusUseDefaultsBridge(th,t_,eU,eC,async(nexusModel,nexusLevel,nexusOptions)=>{if(nexusOptions?.threadSettings&&Object.keys(nexusOptions.threadSettings).length)return false;const nexusResolved=tm(nexusModel);(0,j.OS)(eI,eC,nexusResolved);await ty({model:nexusResolved,reasoningEffort:nexusLevel})},eM);",
     "hook": {
       "react": "d",
       "query": "nexusUseModelCatalog"
