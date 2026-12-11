@@ -9,13 +9,14 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.26 更新内容
+## v4.15.27 更新内容
 
-- 在 Claude Code 中，点击审批选项框中的"批准"现在即可记录决定；输入该词仍然有效。
-- 等待您审批的整个次版本审批轮次，不再让代理在回合结束时陷入循环。
-- 演示文稿检查不再标记工作区中原本已有的演示文稿。
+- Codex 26.1204 和 26.1209 再次与 Nexus-Hub Settings 扩展兼容：Codex 以编辑器标签页打开，面板中的推理强度更改会作用于正在运行的对话。
+- Codex 或 Claude Code 更新后，下次启动不再需要额外重新加载窗口，重新打开的 Codex 对话也能正常加载。
+- 同时打开多个编辑器窗口时，不再出现"Another native UI operation is in progress"或 EPERM 重命名错误。
+- 连接检查警告会先自动重试并修复，之后才请您处理。
 
-[版本详情与早期版本](CHANGELOG.md#41526---2026-12-09)
+[版本详情与早期版本](CHANGELOG.md#41527---2026-12-11)
 
 ## 安装
 

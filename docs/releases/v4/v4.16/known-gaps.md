@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 255
+**Open items**: 254
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 122 | 1 |
+| Deferred (DF) | 121 | 2 |
 | Bugs / regressions (BG) | 7 | 14 |
 | Warnings (WN) | 56 | 0 |
 | Missing tests / coverage gaps (MT) | 19 | 0 |
@@ -3727,16 +3727,6 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - **Migrated from**: v4.15#BG-9 on 2026-12-08 (reason: user-deferred)
 - **Migration evidence**: v4.15.25 integration merge 2026-12-08: found after the v4.15.13 carry; carried with the owner's approval of the v4.15.25 push (user-deferred)
 
-#### DF-175: Codex 26.1201 and later are not qualified for the Nexus Hub tab, Refresh, Restart and live effort
-
-**Source phase**: v4.15.26 Phase 4, 2026-12-09 (moved to v4.15.27 by owner decision "Split: Codex in v4.15.27").
-
-**Plan reference**: [v4.15.26 plan](../v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md), Phase 4.
-
-**Reason**: Codex 26.1201 removed the desktop bridge whose warning ended `activate`, changed `initializeWebview` to take the panel object, and changed the webview model-settings hook. `vendor_qualify.py` refuses every build from 26.1201.41126 (issue #806), so the settings extension changes no Codex file and turns off the Codex tab, single-tab Refresh, Codex-only Restart and live effort. **Owner**: Nexus-Hub maintainer.
-
-**Suggested next step**: v4.15.27: add the `chatgpt.resetNuxState` end-of-activation anchor (prototype resolves on 26.1204.51411), redesign `patchCodexRecovery` for the one-argument `initializeWebview`, re-find the model-settings hook, qualify 26.1204.51411 and check it live.
-
 #### MT-27: The Claude Code click approval has no live check yet
 
 **Source phase**: v4.15.26 Phase 2, 2026-12-09.
@@ -5720,6 +5710,18 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+#### DF-175: Codex 26.1201 and later are not qualified for the Nexus Hub tab, Refresh, Restart and live effort
+
+**Source phase**: v4.15.26 Phase 4, 2026-12-09 (moved to v4.15.27 by owner decision "Split: Codex in v4.15.27").
+
+**Plan reference**: [v4.15.26 plan](../v4.15/plans/v4.15.26-approval-loop-click-and-codex-build.md), Phase 4.
+
+**Reason**: Codex 26.1201 removed the desktop bridge whose warning ended `activate`, changed `initializeWebview` to take the panel object, and changed the webview model-settings hook. `vendor_qualify.py` refuses every build from 26.1201.41126 (issue #806), so the settings extension changes no Codex file and turns off the Codex tab, single-tab Refresh, Codex-only Restart and live effort. **Owner**: Nexus-Hub maintainer.
+
+**Suggested next step**: v4.15.27: add the `chatgpt.resetNuxState` end-of-activation anchor (prototype resolves on 26.1204.51411), redesign `patchCodexRecovery` for the one-argument `initializeWebview`, re-find the model-settings hook, qualify 26.1204.51411 and check it live.
+
+- **Resolved in**: v4.15.27 (2026-12-10). Codex 26.1204.51411 and 26.1209.21055 are qualified: `vendor_qualify.py` resolves the nux-reset activation end, the panel-object `initializeWebview`, and rspack webview builds, and proves with TypeScript's checker that every bridge name resolves. Owner check on 26.1209.21055: a reopened conversation loads, the title-bar button opens a tab, and a restart needs no reload.
 
 #### BG-29: The vendor canary cannot open its qualification pull requests
 
