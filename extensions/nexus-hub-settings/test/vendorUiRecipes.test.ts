@@ -23,7 +23,7 @@ const CODEX_WEBVIEW = "function ycr(e,t){let re;return n[33]!==z||n[34]!==te||n[
 describe("qualified build list", () => {
   it("keeps the earlier builds and adds the new ones, each with its own file hashes", () => {
     expect(UI_RECIPES.claude.map((recipe) => recipe.version)).toEqual(["2.1.318", "2.1.332"]);
-    expect(UI_RECIPES.codex.map((recipe) => recipe.version)).toEqual(["26.1021.22027", "26.1120.50957", "26.1204.51411"]);
+    expect(UI_RECIPES.codex.map((recipe) => recipe.version)).toEqual(["26.1021.22027", "26.1120.50957", "26.1204.51411", "26.1209.21055"]);
     for (const recipe of [...UI_RECIPES.claude, ...UI_RECIPES.codex]) {
       expect(Object.keys(recipe.files).length).toBe(2);
       for (const hash of Object.values(recipe.files)) { expect(hash).toMatch(/^[a-f0-9]{64}$/); }

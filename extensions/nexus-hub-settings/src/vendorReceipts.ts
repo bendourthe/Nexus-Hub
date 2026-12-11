@@ -126,9 +126,10 @@ async function writeAtomic(file: string, text: string): Promise<void> {
 
 /**
  * On Windows a rename over a file that another window has open for reading fails with EPERM, EACCES or EBUSY for
- * as long as the read lasts. That is contention, not a fault: retry for up to five seconds before reporting it.
+ * as long as the read lasts, and an antivirus scan of the new copy can hold it for several seconds on a busy disk.
+ * That is contention, not a fault: retry for up to 30 seconds before reporting it.
  */
-export async function renameRetrying(from: string, to: string, waitMs = 5_000, rename: (from: string, to: string) => Promise<void> = fs.rename): Promise<void> {
+export async function renameRetrying(from: string, to: string, waitMs = 30_000, rename: (from: string, to: string) => Promise<void> = fs.rename): Promise<void> {
   const deadline = Date.now() + waitMs;
   for (let delay = 10; ; delay = Math.min(delay * 2, 250)) {
     try { await rename(from, to); return; }
