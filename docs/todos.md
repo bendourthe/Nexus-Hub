@@ -252,7 +252,8 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 - [x] Integrate on green: #860 merged into develop at `0505fe3ee` with every required check green, and develop's post-merge run passed.
 - [ ] Publish v4.15.26 and download both release assets.
 - [ ] After installing v4.15.26, click Approve in a Claude Code approval round and confirm it records the decision (MT-27).
-- [ ] v4.15.27: qualify Codex 26.1204.51411 for the tab, Refresh, Restart and live effort (DF-175).
+- [x] v4.15.27: qualify Codex 26.1204.51411 for the tab, Refresh, Restart and live effort (DF-175); 26.1209.21055 also qualified. #866 merged at `ff362fbd1`.
+- [ ] Publish v4.15.27 and download both release assets.
 - [x] Owner: allow GitHub Actions to create pull requests so the vendor canary can propose qualified builds (BG-29; enabled 2026-12-09; the canary opened PR #859 the same day).
 
 **Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 22/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.

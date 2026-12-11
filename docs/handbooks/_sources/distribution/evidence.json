@@ -5,8 +5,8 @@
       "docs/handbooks/_sources/distribution/model.json": "b22c3f8320226ac65a3051f82d9a9c957cf403843679c83e11803eac31662ef3",
       "docs/handbooks/_sources/distribution/source.md": "d948449425359d46ca258b6a896c2af9f3f7ad984c043766c5cc8a1dd6a5b898",
       "docs/handbooks/_sources/distribution/design.css": "077e21b3579305d70ee117d6c2ccf4f5dd0a1222232a4a4e905272b75669efb5",
-      "scripts/installer.ps1": "69ddcbd7c5dc7ff22da97a34e049f448c2fae7e42ee55ec95f9807ed46c13b55",
-      "scripts/installer.sh": "1855374dff9009172e48b0ef176273169d91a61d3dcac215edd4321f59d87d14",
+      "scripts/installer.ps1": "782d78cb2f42d2c81e917b507a22136555aa1ea8c049931594e25e654d5558a8",
+      "scripts/installer.sh": "398acad857a1139b1f1ac287e1131ba036a28bfd8a4c3b1635356e94b324bf51",
       "scripts/lib/integrations/runner.py": "96e538f1498545471391cd01b55c318eb792111e5a57b41075a28fc3ba0f90d2",
       "scripts/nexus_hub_cli.py": "c6b43b39eec0a9ddcf94e5465c4eab64f1af047b2935887d8fb4fac12d921ffe",
       "catalog/hooks/usage-guard.py": "cc27c1c0c5a82600fa72615a7c39df847cd27c04fe10857418074bccfccb2b3b",
@@ -36,8 +36,8 @@
   "checks": {
     "content": {
       "status": "pass",
-      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.26-handbooks/distribution-claim-review-v41526-version.md",
-      "evidence_sha256": "2479ac70c09aa0b9c3f489ada48601b33534ea8b4b3205c13c117abd19a0dd6a"
+      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.27-handbooks/distribution-claim-review-v41527-version.md",
+      "evidence_sha256": "7e86d3e8f5be9046716a5b0d18a6e46ebe926dd283fd4ecc21adf3812f05560e"
     },
     "build": {
       "status": "pass",

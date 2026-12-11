@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.26 -->
+<!-- nexus-hub-version: 4.15.27 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,14 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.26
+## What's New in v4.15.27
 
-- On Claude Code, clicking Approve in an approval round's choice box now records the decision; typing the word still works.
-- A whole-minor approval round waiting for you no longer traps the agent in a turn-end loop.
-- The slide deck gate no longer flags decks that were already in the workspace.
+- Codex 26.1204 and 26.1209 work with the Nexus-Hub Settings extension again: Codex opens as an editor tab, and an effort change from the panel reaches the running chat.
+- A Codex or Claude Code update no longer needs an extra window reload after the next start, and reopened Codex conversations load.
+- Opening several editor windows at once no longer shows "Another native UI operation is in progress" or EPERM rename errors.
+- The connection-check warning retries and repairs itself before it asks you to act.
 
-[Release details and earlier versions](CHANGELOG.md#41526---2026-12-09)
+[Release details and earlier versions](CHANGELOG.md#41527---2026-12-11)
 
 ## Installation
 
