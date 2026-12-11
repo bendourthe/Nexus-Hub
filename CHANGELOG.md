@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.27] - 2026-12-11
+
+This release changes no opt-in capability or installer flag. Patching a staged vendor update before the next start changes default behavior on an existing surface.
+
 ### Fixed
 
 - Codex 26.1204.51411 is qualified again, so the Nexus-Hub Settings extension once more opens Codex as an editor tab, reloads one tab with Refresh, restarts only Codex with Restart, and applies an effort change from the panel to the running Codex chat. Codex 26.1201 and later had changed three things the extension relied on: activation now ends on the `chatgpt.resetNuxState` command, `initializeWebview` takes the panel object instead of four arguments, and the chat panel is an rspack build of numbered chunks whose model settings hook returns its setters from one object. `vendor_qualify.py` resolves both forms of each, finds the hook chunk among the build's chunks (reading them in a few range requests from the registry, within a byte budget, and keeping only the chunks that can hold an anchor), and places the effort bridge at the start of the hook's module, because code appended to an rspack chunk cannot see the module's names. Builds already on the list keep their exact patches (DF-175).
