@@ -14,6 +14,14 @@ export const CLAUDE_FAST_ADOPT = claudeFastAdopt("r");
 export const codexDefaultsApi = (host: string): string => `applyNexusDefaults(settings){if(settings.effort!==undefined&&!["low","medium","high","xhigh","max","ultra"].includes(settings.effort)||settings.fastMode!==undefined&&typeof settings.fastMode!=="boolean")throw Error("Invalid Nexus defaults");for(const key of ["effortRevision","fastRevision"])if(settings[key]!==undefined&&(typeof settings[key]!=="string"||settings[key].length>512))throw Error("Invalid Nexus revision");${host}.broadcastToAllViews({type:"nexus-defaults-v2",...settings});return{queued:true}}`;
 export const CODEX_DEFAULTS_API = codexDefaultsApi("$e");
 
+/**
+ * The rspack catalog hook (from 26.1201) keys its query by the conversation as well; the model settings hook passes
+ * its own conversation id, so the bridge passes the same one and reads the vendor's own cached catalog instead of
+ * starting a second query for the open conversation. Vite builds keep their exact text.
+ */
+export const RSPACK_CATALOG_QUERY = "nexusUseModelCatalog";
+export const catalogScope = (query: string): string => query === RSPACK_CATALOG_QUERY ? ",conversationId:sessionId" : "";
+
 export const codexDefaultsHook = ({ react, query }: { react: string; query: string }): string => `
 const nexusDefaultsObservers=new Set();
 window.addEventListener("message",event=>{
@@ -26,7 +34,7 @@ window.addEventListener("message",event=>{
   for(const observer of nexusDefaultsObservers)observer(data);
 },true);
 function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){
-  const catalog=${query}({hostId,enabled:hostId==="local"&&!settings.isLoading}).data;
+  const catalog=${query}({hostId,enabled:hostId==="local"&&!settings.isLoading${catalogScope(query)}}).data;
   const ref=${react}.useRef(null);
   ref.current??={applied:new Map(),pending:new Map(),failed:new Map(),queue:Promise.resolve()};
   ${react}.useEffect(()=>{

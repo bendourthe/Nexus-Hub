@@ -547,6 +547,20 @@ export interface AttentionReport {
   steps: string[];
 }
 
+export const CONNECTION_CHECK_PREFIX = "Nexus Hub could not check which Claude Code and Codex sessions in this window use its live-effort bridge";
+
+/** The attention text for a connection check that keeps failing; `attentionReport` pairs it with its own steps. */
+export function connectionCheckIssue(reason: string): string {
+  return `${CONNECTION_CHECK_PREFIX}: ${reason}, three times in a row. Effort changes may not reach sessions that are already open.`;
+}
+
+/** Steps for a connection check that kept failing after Nexus Hub retried it and rebuilt a missing launcher. */
+export const CONNECTION_CHECK_STEPS = [
+  "Reload the window: press Ctrl+Shift+P (Cmd+Shift+P on macOS), type Developer: Reload Window, and press Enter.",
+  "If the message comes back, check whether your antivirus blocked launcher.exe in the live-effort folder of your Nexus-Hub install, and allow it.",
+  "Press Refresh in the Nexus Hub panel.",
+];
+
 /** Numbered steps built from the repair guidance the command-line bridge already gives for a missing or broken install. */
 export function manualSteps(platform: string): string[] {
   const windows = platform === "windows" || platform === "win32";
@@ -568,7 +582,10 @@ export function attentionReport(input: ViewModel): AttentionReport {
   const effort = summarizePreferences(model).effort;
   const repair = effort && issues.some(issue => repairable.has(issue)) ? { effort } : null;
   const manual = issues.some(issue => !repair || !repairable.has(issue));
-  return { issues, repair, steps: manual ? manualSteps(model.header?.platform ?? "") : [] };
+  if (!manual) { return { issues, repair, steps: [] }; }
+  // A connection check that keeps failing is not an install problem: its own steps replace the reinstall steps.
+  const onlyConnection = issues.every(issue => repairable.has(issue) || issue.startsWith(CONNECTION_CHECK_PREFIX));
+  return { issues, repair, steps: onlyConnection ? CONNECTION_CHECK_STEPS : manualSteps(model.header?.platform ?? "") };
 }
 
 /** A preference is distinct from a platform's effective value. Never hide an override behind a saved choice. */

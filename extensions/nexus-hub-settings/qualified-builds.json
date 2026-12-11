@@ -66,6 +66,20 @@
       "recipes": [
         "cursor-workbench-exact"
       ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1204.51411",
+      "source": "marketplace",
+      "target": "win32-x64",
+      "files": {
+        "out/extension.js": "d2214bfcfe5f313cc175500079e67f7d0b930d5b41d74c48779c3dcbc5fd28bb",
+        "webview/assets/async/273440.26237b1fdd.js": "f72919d7cc3b56a42c39584e9438ae4a404935fe2753258286180d6f117a9ed8"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
     }
   ]
 }

@@ -145,6 +145,18 @@ it("asks for a reload only when a file was written after this editor process sta
   expect((await installNativeUi({ subscriptions } as never, { hostStart: 10_000 }))!.summary().reloadRequired).toBe(true);
 });
 
+it("asks every window that loaded the vendor before a write to reload, each once", async () => {
+  stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: true });
+  vi.mocked(vendorBuildStatus).mockResolvedValue(ANCHORED);
+  vi.mocked(installVendorUi).mockResolvedValue(MENU_ONLY);
+  vi.mocked(managedFileTimes).mockResolvedValue({ code: 20_000, manifest: 20_000 });
+  // Two windows were already open when the files were written: the second is not silenced by the first.
+  expect((await installNativeUi({ subscriptions } as never, { hostStart: 10_000 }))!.summary().reloadRequired).toBe(true);
+  expect((await installNativeUi({ subscriptions } as never, { hostStart: 11_000 }))!.summary().reloadRequired).toBe(true);
+  // The same window is asked once.
+  expect((await installNativeUi({ subscriptions } as never, { hostStart: 10_000 }))!.summary().reloadRequired).toBe(false);
+});
+
 it("refreshes the editor's manifest cache once for an edited Codex manifest and not for earlier ones", async () => {
   stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "codex", isActive: false });
   vi.mocked(managedFileTimes).mockResolvedValue({ code: 0, manifest: 20_000 });
@@ -168,6 +180,9 @@ it("runs every layer of every vendor inside one cross-window pass and reports a 
   vi.mocked(installPortableEffort).mockImplementation(async () => { order.push("effort"); return false; });
   await setup();
   expect(order).toEqual(["pass:start", "restore", "ui", "recovery", "effort", "ui", "recovery", "effort", "pass:end"]);
+  // Windows that start together queue behind one another's pass instead of reporting it as an error (15 minutes;
+  // the holder refreshes its lock, so only live work is waited for).
+  expect(vi.mocked(withNativeUiPass).mock.calls.every((call) => call[2] === 15 * 60_000)).toBe(true);
   vi.mocked(withNativeUiPass).mockRejectedValue(new Error("Another native UI operation is in progress. Nothing was changed."));
   expect((await setup())!.summary().errors).toEqual(["Another native UI operation is in progress. Nothing was changed."]);
 });

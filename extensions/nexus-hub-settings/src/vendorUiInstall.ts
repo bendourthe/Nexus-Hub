@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { CODEX_MENU_RECIPE_ID, EXACT_RECIPE_IDS, codexTabManifest, patchedUiSource, recipeForVersion, uiHash, type UiRecipe, type UiVendor } from "./vendorUiPatch";
+import { CODEX_MENU_RECIPE_ID, EXACT_RECIPE_IDS, UI_RECIPES, codexTabManifest, patchedUiSource, recipeForVersion, uiHash, type UiRecipe, type UiVendor } from "./vendorUiPatch";
 import { listedMatch, qualifiedRecipes, recipeQualifiedForFile, type QualifiedBuild } from "./vendorQualification";
 import { cursorProductManifest } from "./cursorEffort";
 import { Script } from "node:vm";
@@ -177,8 +177,8 @@ async function replaceChecked(file: string, before: string, after: string): Prom
  * One pass at a time across all of them keeps the layers of one install from interleaving with another
  * window's, so the work finishes in one pass and the windows that arrive later find it done.
  */
-export async function withNativeUiPass<T>(storage: string, work: () => Promise<T>): Promise<T> {
-  return withStorageLock(passLock(storage), work, 60_000);
+export async function withNativeUiPass<T>(storage: string, work: () => Promise<T>, waitMs = 60_000): Promise<T> {
+  return withStorageLock(passLock(storage), work, waitMs);
 }
 
 /** Newest write time of the vendor files this extension changes, so a window can tell whether its vendor loaded them before or after. */
@@ -188,7 +188,10 @@ export async function managedFileTimes(vendor: Exclude<UiVendor, "cursor">, root
     for (const relative of relatives) { try { at = Math.max(at, (await fs.stat(path.join(root, relative))).mtimeMs); } catch { /* A file the build does not have. */ } }
     return at;
   };
-  const assets = vendor === "codex" ? (await fs.readdir(path.join(root, "webview", "assets")).catch(() => [] as string[])).filter((name) => /^(app-initial|use-model-settings)-.*\.js$/.test(name)).map((name) => path.join("webview", "assets", name)) : [];
+  const vite = vendor === "codex" ? (await fs.readdir(path.join(root, "webview", "assets")).catch(() => [] as string[])).filter((name) => /^(app-initial|use-model-settings)-.*\.js$/.test(name)).map((name) => path.join("webview", "assets", name)) : [];
+  // An rspack build (from 26.1201) numbers its chunks one folder deep; the qualified recipes name the one that is changed.
+  const chunks = vendor === "codex" ? UI_RECIPES.codex.flatMap((recipe) => Object.keys(recipe.files)).filter((relative) => /^webview\/assets\/[^/]+\/[^/]+\.js$/.test(relative)) : [];
+  const assets = [...vite, ...new Set(chunks)];
   const code = await newest(vendor === "claude" ? ["extension.js", "webview/index.js"] : ["out/extension.js", ...assets]);
   return { code, manifest: vendor === "codex" ? await newest(["package.json"]) : 0 };
 }

@@ -100,3 +100,7 @@ describe("Codex editor manifest guards", () => {
 it("preserves an unqualified Cursor workbench", () => {
   expect(() => patchCursorWorkbench("unqualified build")).toThrow("has not been qualified");
 });
+
+it("keeps the catalog call of Vite builds unchanged and scopes the rspack one to the conversation", () => {
+  expect(CODEX_UI_HOOK).toContain('it({hostId,enabled:hostId==="local"&&!settings.isLoading}).data');
+});

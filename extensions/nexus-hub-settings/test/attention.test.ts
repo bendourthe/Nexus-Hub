@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { attentionNotifier, reportResolution } from "../src/extension";
 import { RESOLVE_COMMAND, escapeMarkdown, summarize } from "../src/statusBar";
 import type { State } from "../src/types";
-import { attentionReport, badgeFor, emptyModel, summarizePreferences, type ControlView, type RowView, type ViewModel } from "../src/viewModel";
+import { CONNECTION_CHECK_STEPS, attentionReport, badgeFor, connectionCheckIssue, emptyModel, summarizePreferences, type ControlView, type RowView, type ViewModel } from "../src/viewModel";
+import { inspectionFailure } from "../src/liveEffort";
 import { stub } from "./vscode-stub";
 
 const require = createRequire(import.meta.url);
@@ -153,5 +154,27 @@ describe("the attention notification", () => {
   it("reports a failed Resolve as an error that keeps a way back to the panel", () => {
     reportResolution({ ...emptyModel("Default", "windows"), notice: { level: "error", text: "Resolve could not re-apply the high effort level: refused." } });
     expect(stub.errors).toEqual([{ message: "Resolve could not re-apply the high effort level: refused.", buttons: ["Open Nexus Hub"] }]);
+  });
+});
+
+describe("a connection check that keeps failing", () => {
+  it("names what was checked and why, and gives its own steps instead of reinstall steps", () => {
+    const issue = connectionCheckIssue("it did not answer within 5 seconds");
+    const report = attentionReport({ ...model([row("internal", "in-effect", "high"), row("claude", "in-effect", "high")]), liveEffort: { connected: 0, applied: 0, reloadRequired: false, error: issue } });
+    expect(report.issues).toEqual([issue]);
+    expect(issue).toContain("did not answer within 5 seconds, three times in a row");
+    expect(report.steps).toEqual(CONNECTION_CHECK_STEPS);
+  });
+  it("keeps the reinstall steps when another issue needs them too", () => {
+    const report = attentionReport({ ...model([row("internal", "in-effect", "high"), row("claude", "in-effect", "high")], "secret_scan"), liveEffort: { connected: 0, applied: 0, reloadRequired: false, error: connectionCheckIssue("it could not be started") } });
+    expect(report.steps).not.toEqual(CONNECTION_CHECK_STEPS);
+    expect(report.steps[0]).toContain("Install or repair Nexus-Hub");
+  });
+  it("describes each way one check can fail in plain words", () => {
+    expect(inspectionFailure({ killed: true, signal: "SIGTERM" }, 5000)).toBe("it did not answer within 5 seconds");
+    expect(inspectionFailure({ code: "ENOENT" }, 5000)).toBe("its launcher program is missing");
+    expect(inspectionFailure({ code: "EPERM" }, 5000)).toBe("Windows refused to run its launcher program");
+    expect(inspectionFailure({ code: 3 }, 5000)).toBe("it stopped with exit code 3");
+    expect(inspectionFailure(new Error("x"), 5000)).toBe("it could not be started");
   });
 });

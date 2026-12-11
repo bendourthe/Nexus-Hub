@@ -151,6 +151,13 @@ export async function newestVendorFolder(runningPath: string, id: string): Promi
   return best.folder ? path.join(parent, best.folder) : undefined;
 }
 
+/**
+ * How long a window's startup pass waits for another window's. The holder refreshes the lock while it works and a
+ * lock left unrefreshed for a minute is broken, so a long wait only ever waits for live work: windows that start
+ * together on a slow disk queue up instead of each reporting that another operation is in progress.
+ */
+const STARTUP_PASS_WAIT_MS = 15 * 60_000;
+
 /** True the first time a patch write is reported, across every window and every restart. A failed record reports nothing. */
 async function claimReloadPrompt(storage: string, keys: string[], name = "reload-prompts.json"): Promise<boolean> {
   if (!keys.length) { return false; }
@@ -164,7 +171,7 @@ async function claimReloadPrompt(storage: string, keys: string[], name = "reload
       await fs.mkdir(storage, { recursive: true });
       await fs.writeFile(file, JSON.stringify([...seen, ...fresh].slice(-64)));
       return true;
-    });
+    }, STARTUP_PASS_WAIT_MS);
   } catch { return false; }
 }
 
@@ -264,7 +271,7 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
           if (adopt && !result.field.unrecognized.length) { await updateEditorState(storage, key, (saved) => ({ ...saved, fieldRestore: FIELD_RESTORE_ID })); }
         } catch (error) { addError(`Vendor files were not checked for earlier changes: ${error instanceof Error ? error.message : "unknown error"}`); }
         if (!off) { await installPass(targets, key); }
-      });
+      }, STARTUP_PASS_WAIT_MS);
     }
     catch (error) { addError(error instanceof Error ? error.message : "Native UI installation failed."); }
     await announcePending();
@@ -274,11 +281,14 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
     for (const { item, root } of targets.filter((target) => !off && managed.has(target.root))) {
       try {
         const times = await managedFileTimes(item.vendor, root);
-        const stamp = `${root}|${times.code}|${times.manifest}`;
+        // Every window that loaded the files before this write needs its own reload: the record is per write AND per
+        // window process, so the first window to see a write does not silence the others. A window started later
+        // fails the time checks below and is never asked.
+        const stamp = `${root}|${times.code}|${times.manifest}|${Math.round(hostStart)}`;
         if (times.code > hostStart && item.extension.isActive) { keys.push(stamp); }
         if (item.vendor === "codex" && times.manifest > hostStart) {
           keys.push(stamp);
-          await withNativeUiPass(storage, () => refreshManifestScanCache(root, storage, times.manifest));
+          await withNativeUiPass(storage, () => refreshManifestScanCache(root, storage, times.manifest), STARTUP_PASS_WAIT_MS);
         }
       } catch { /* The reload hint is advisory; a file that cannot be inspected raises none. */ }
     }

@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { describeRestore, discardUnusedReceipt, editorStateFile, listReceipts, passLock, readEditorState, recordReceipt, restoreReceipts, sha256, uninstallRestore, updateEditorState, withStorageLock, type ReceiptRequest } from "../src/vendorReceipts";
+import { describeRestore, discardUnusedReceipt, editorStateFile, renameRetrying, listReceipts, passLock, readEditorState, recordReceipt, restoreReceipts, sha256, uninstallRestore, updateEditorState, withStorageLock, type ReceiptRequest } from "../src/vendorReceipts";
 
 const extension = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGINAL = "/* vendor code */\n";
@@ -305,5 +305,23 @@ describe("review fixes: restore and uninstall", () => {
     let held = false;
     await uninstallRestore(self(), storage, async (roots) => { held = (await fs.readdir(passLock(storage))).includes("adapter.lock"); expect(roots).toEqual([extensions]); return []; });
     expect(held).toBe(true);
+  });
+});
+
+describe("renaming over a file another window is reading", () => {
+  it("retries a refused rename until the reader lets go, and still reports a lasting refusal", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-rename-"));
+    try {
+      const target = path.join(directory, "wrapper-settings.json"), source = path.join(directory, "next.json");
+      await fs.writeFile(target, "old"); await fs.writeFile(source, "new");
+      let refusals = 3;
+      const refusing = async (from: string, to: string): Promise<void> => { if (refusals-- > 0) { throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" }); } await fs.rename(from, to); };
+      await renameRetrying(source, target, 5_000, refusing);
+      expect(await fs.readFile(target, "utf8")).toBe("new");
+      refusals = Infinity;
+      await fs.writeFile(source, "again");
+      await expect(renameRetrying(source, target, 50, refusing)).rejects.toThrow("EPERM");
+      await expect(renameRetrying(source, path.join(directory, "missing", "x.json"))).rejects.toThrow("ENOENT");
+    } finally { await fs.rm(directory, { recursive: true, force: true }); }
   });
 });

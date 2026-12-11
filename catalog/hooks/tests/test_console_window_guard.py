@@ -489,3 +489,32 @@ def test_agent_scratch_under_dot_tmp_is_not_scanned(tmp_path: Path) -> None:
     write(tmp_path, ".tmp/compare/fetch_screen.py", RISKY_LAUNCH)
     write(tmp_path, "tests/test_a.py", "def test_x():\n    assert True\n")
     assert run_hook(tmp_path, "pytest").returncode == 0
+
+
+def run_payload(payload: dict, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
+    merged = {key: value for key, value in __import__("os").environ.items()
+              if key not in {"NEXUS_DISABLED_HOOKS", "NEXUS_CONSOLE_GUARD", "NEXUS_CONSOLE_GUARD_PLATFORM"}}
+    merged.update(WINDOWS | env)
+    return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), capture_output=True, text=True,
+                          env=merged, cwd=cwd, timeout=60, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def test_a_host_that_sends_only_workspace_roots_has_that_project_scanned(tmp_path: Path) -> None:
+    project, home = tmp_path / "project", tmp_path / "home"
+    write(project, "tests/test_a.py", UNGUARDED_TEST)
+    (home / ".claude").mkdir(parents=True)
+    payload = {"tool_name": "Shell", "tool_input": {"command": "python -m pytest tests -q"}, "workspace_roots": [str(project)]}
+    result = run_payload(payload, home / ".claude", {"USERPROFILE": str(home), "HOME": str(home)})
+    assert result.returncode == 2 and str(project) in result.stderr
+
+
+def test_a_hook_run_from_a_settings_folder_without_a_project_is_not_blocked(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    write(home / ".claude", "hooks/tests/test_a.py", UNGUARDED_TEST)
+    payload = {"tool_name": "Shell", "tool_input": {"command": "python -m pytest hooks/tests -q"}}
+    result = run_payload(payload, home / ".claude", {"USERPROFILE": str(home), "HOME": str(home)})
+    assert result.returncode == 0, result.stderr
+    # A settings folder that is itself a git repository is a project, and is still checked.
+    (home / ".claude" / ".git").mkdir()
+    assert run_payload(payload | {"tool_input": {"command": "python -m pytest hooks/tests -q"}}, home / ".claude",
+                       {"USERPROFILE": str(home), "HOME": str(home)}).returncode == 2
