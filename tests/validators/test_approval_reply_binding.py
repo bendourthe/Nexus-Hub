@@ -118,8 +118,10 @@ def test_the_word_sets_are_exactly_the_owners() -> None:
     assert binding.APPROVE_REPLIES == APPROVE and binding.DECLINE_REPLIES == DECLINE
     assert binding.LEGACY_SIGNED_REPLIES == ("Approve", "Yes", "Continue")
     assert set(binding.LEGACY_SIGNED_REPLIES) <= set(APPROVE) and not set(APPROVE) & set(DECLINE)
-    assert sorted(binding.SHORT_REPLIES.values()) == sorted(APPROVE)
-    assert not set(binding.SHORT_REPLIES) & set(binding.DECLINE_DIGESTS)
+    assert all(binding.REPLY_VARIANTS[word] == word for word in (*APPROVE, *DECLINE)), "a set word signs as itself"
+    assert set(binding.REPLY_VARIANTS.values()) == set(APPROVE) | set(DECLINE), "a spelling never adds a word"
+    for text, word in binding.REPLY_VARIANTS.items():  # a spelling never crosses from approve to decline
+        assert (word in APPROVE) == (text.rstrip(".!").lower() in {w.lower() for w in APPROVE}), text
     assert binding.signed_reply_texts() == frozenset(APPROVE)
     assert not binding.signed_reply_texts() & set(DECLINE), "a decline word is never an accepted text"
 
@@ -170,7 +172,28 @@ def test_every_owner_word_approves(flow, word: str) -> None:
     assert flow.consume(pending, data)[0]["pasted"] == word
 
 
-@pytest.mark.parametrize("text", ["yes", "YES", "ok", "Approve.", "approve it", "Go Ahead", "APPROVE", "y", "Approve Approve"])
+@pytest.mark.parametrize(("typed", "word"), [
+    ("yes", "Yes"), ("YES", "Yes"), ("Approve.", "Approve"), ("APPROVE", "Approve"), ("Go Ahead", "Go ahead"),
+    ("GO AHEAD!", "Go ahead"), ("approve!!", "approve"), ("Continue...", "Continue"), ("agreed.", "agreed"),
+])
+def test_letter_case_and_trailing_full_stops_or_exclamation_marks_are_the_word(flow, typed: str, word: str) -> None:
+    """v4.15.28 T002: only case and trailing punctuation are tolerated, and the set word is what is signed."""
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say(typed)
+    assert flow.consume(pending, data)[0]["pasted"] == word
+
+
+@pytest.mark.parametrize("typed", ["NO", "no.", "Decline!"])
+def test_a_decline_in_another_case_still_declines(flow, typed: str) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say(typed)
+    flow.refused(pending, data, "declined")
+    assert not binding.pending_path(flow.runs, "round").exists()
+
+
+@pytest.mark.parametrize("text", ["ok", "approve it", "y", "Approve Approve", "Approve?", "Approve ,", "Yes .", "go on, but first fix the tests"])
 def test_any_other_text_is_an_ordinary_prompt_and_closes_the_window(flow, text: str) -> None:
     pending, data = flow.render()
     flow.show(pending)
@@ -233,23 +256,39 @@ def test_the_summary_of_a_replaced_round_is_no_display_of_the_new_round(flow) ->
     flow.refused(second, data, "short-reply-undisplayed")
 
 
-@pytest.mark.parametrize("wrap", ["text-first", "code-fence", "comment", "collapsed", "twice", "altered", "empty",
-                                  "second-question", "other-request", "inner-space", "zero-width"])
-def test_a_summary_that_is_not_first_in_the_delivered_message_is_no_display(flow, wrap: str) -> None:
+@pytest.mark.parametrize("wrap", ["text-first", "text-after", "code-fence", "twice", "zero-width", "request-line"])
+def test_a_summary_with_other_text_that_asks_nothing_is_a_display(flow, wrap: str) -> None:
+    """v4.15.28 T001: the agent may wrap the summary in plain text that asks nothing else."""
     pending, data = flow.render()
     summary = pending["chat_summary"]
     message = {
-        "text-first": "Here is the decision.\n\n" + summary,
+        "text-first": "Phase 0 is done. Here is the decision.\n\n" + summary,
+        "text-after": summary + "\n\nNothing runs until you decide.",
         "code-fence": "```text\n" + summary + "\n```",
+        "twice": summary + "\n\n" + summary,
+        "zero-width": summary + "\u200b",
+        "request-line": "Decision below.\n\n" + summary + "\n\n" + approval_page.WORD_REQUEST,
+    }[wrap]
+    assert binding.observe_shown_round(flow.runs, SECRET, SESSION, message) is True
+    flow.say("Approve")
+    assert flow.consume(pending, data)[0]["pasted"] == "Approve"
+
+
+@pytest.mark.parametrize("wrap", ["comment", "collapsed", "altered", "empty", "second-question", "other-request",
+                                  "inner-space", "asks-in-preamble", "answer-word"])
+def test_a_summary_that_is_hidden_changed_or_beside_another_question_is_no_display(flow, wrap: str) -> None:
+    pending, data = flow.render()
+    summary = pending["chat_summary"]
+    message = {
         "comment": "<!--\n" + summary + "\n-->",
         "collapsed": "<details>\n" + summary + "\n</details>",
-        "twice": summary + "\n\n" + summary,
         "altered": summary.replace("No approval is added or removed.", "Every approval is added."),
         "empty": "",
         "second-question": summary + "\n\nAlso delete the temp cache? Reply Yes.",
         "other-request": summary + "\n\n" + approval_page.WORD_REQUEST + " Yes also pushes to main.",
         "inner-space": summary.replace("No approval", "No  approval"),
-        "zero-width": summary + "\u200b",
+        "asks-in-preamble": "Shall I also push the tag?\n\n" + summary,
+        "answer-word": summary + "\n\nAnswer Yes to also delete the cache.",
     }[wrap]
     assert binding.observe_shown_round(flow.runs, SECRET, SESSION, message) is False
     assert "shown" not in binding._question_marker(flow.runs, SECRET, SESSION)
@@ -589,8 +628,21 @@ def test_real_cli_decline_leaves_the_record_bytes_unchanged_and_the_blocker_open
 
 
 @pytest.mark.parametrize("message", [
-    "", "  \n", None, "Should I also delete the temp cache? Reply Yes.", "Waiting for you: answer the decision.",
-], ids=["empty", "blank", "no-message", "another-question", "a-report"])
+    "", "  \n", None, "Waiting for your decision on the round above.", "Phase 1 is still running in the background.",
+], ids=["empty", "blank", "no-message", "a-status-line", "hook-continued"])
+def test_a_later_turn_end_that_asks_nothing_keeps_the_display(flow, message) -> None:
+    """v4.15.28 T001: a hook-continued turn or a status line does not close the window."""
+    pending, data = flow.render()
+    assert flow.show(pending) is True
+    assert binding.observe_shown_round(flow.runs, SECRET, SESSION, message) is False
+    assert "shown" in binding._question_marker(flow.runs, SECRET, SESSION)
+    flow.say("Yes")
+    assert flow.consume(pending, data)[0]["pasted"] == "Yes"
+
+
+@pytest.mark.parametrize("message", [
+    "Should I also delete the temp cache? Reply Yes.", "Waiting for you: answer the decision.", "Type Yes to delete the cache.",
+], ids=["another-question", "a-report-asking", "an-imperative-request"])
 def test_a_later_turn_end_on_anything_else_forgets_the_display(flow, message) -> None:
     """P1-a: a blocked stop followed by another message must not leave the earlier display valid."""
     pending, data = flow.render()
@@ -637,18 +689,20 @@ def test_the_reviewers_two_reproductions_are_refused(flow) -> None:
     flow.refused(pending, data, "short-reply-undisplayed")
 
 
-def test_the_delivered_message_is_the_summary_and_at_most_the_fixed_request(flow) -> None:
-    """P2-b, P2-c: exact after trimming leading and trailing ASCII whitespace; one fixed trailer."""
+def test_the_delivered_message_holds_the_whole_summary_and_asks_nothing_else(flow) -> None:
+    """P2-b, P2-c, v4.15.28: the whole summary after trimming, the fixed request only as its own line."""
     pending, _data = flow.render()
     summary = pending["chat_summary"]
     for message in (summary, "\n  " + summary + "  \n", summary.replace("\n", "\r\n"),
-                    summary + "\n\n" + approval_page.WORD_REQUEST, summary + "\n\n" + approval_page.WORD_REQUEST + "\n"):
-        assert binding.summary_first(message, summary) is True, message[-60:]
-    for message in (summary + "\n" + approval_page.WORD_REQUEST, summary + " " + approval_page.WORD_REQUEST,
-                    summary + "\n\n" + approval_page.WORD_REQUEST.lower(), summary + "\u00a0",
-                    summary.replace("Approve", "\u0410pprove"), summary + "\n\n" + approval_page.WORD_REQUEST + "\n\n" + summary,
-                    "> " + summary, summary[:-1], None, 7):
-        assert binding.summary_first(message, summary) is False, str(message)[-60:]
+                    summary + "\n\n" + approval_page.WORD_REQUEST, summary + "\n\n" + approval_page.WORD_REQUEST + "\n",
+                    summary + "\n" + approval_page.WORD_REQUEST, summary + "\u00a0",
+                    summary + "\n\n" + approval_page.WORD_REQUEST + "\n\n" + summary, "Context first.\n\n" + summary,
+                    "> " + summary):  # a quoted summary is still visible text
+        assert binding.summary_shown(message, summary) is True, message[-60:]
+    for message in (summary + " " + approval_page.WORD_REQUEST, summary + "\n\n" + approval_page.WORD_REQUEST.lower(),
+                    summary.replace("Approve", "\u0410pprove"), summary[:-1], None, 7,
+                    "<!-- " + summary + " -->", "<DETAILS>" + summary + "</DETAILS>", summary + "\n\nOK?"):
+        assert binding.summary_shown(message, summary) is False, str(message)[-60:]
 
 
 @pytest.mark.parametrize(("typed", "word"), [("Approve", "Approve"), ("  Approve \n", "Approve"), ("\tgo ahead\r\n", "go ahead")])
@@ -721,7 +775,10 @@ def test_a_turn_that_ends_on_the_shown_round_needs_no_further_report(tmp_path: P
     assert shown.returncode == 0 and shown.stdout.strip() == "", shown.stdout + shown.stderr
     marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
     assert marker["shown"]["nonce"] == question["challenge"]
-    stop("Here is something else entirely.")
+    stop("Here is something else entirely.")  # asks nothing: the display stays (v4.15.28)
+    marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
+    assert marker["shown"]["nonce"] == question["challenge"]
+    stop("Should I also delete the cache?")
     marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
     assert "shown" not in marker
     _hook(fx, session, "Approve")
@@ -851,3 +908,97 @@ def test_a_round_shown_for_another_record_still_gets_the_full_report(tmp_path: P
     assert marker["shown"]["key"] == "another-record"
     assert foreign.stdout.strip() != "", "a round shown for another record must not stand in for this plan's report"
     assert "Waiting for you" in foreign.stdout or "Pre-create native context" in foreign.stdout, foreign.stdout
+
+
+# --------------------------------------------------------------------------- v4.15.28: one reply approves a shown round
+
+
+def test_the_2026_12_11_loop_is_approved_by_the_first_reply(flow) -> None:
+    """T006 replay: text before the summary, then a hook-continued turn, then `approve`."""
+    pending, data = flow.render("resume")
+    summary = pending["chat_summary"]
+    assert binding.observe_shown_round(flow.runs, SECRET, SESSION, "Here is the decision this run needs.\n\n" + summary) is True
+    binding.observe_shown_round(flow.runs, SECRET, SESSION, "Waiting for your decision.")  # the Stop hook continued the turn
+    binding.observe_shown_round(flow.runs, SECRET, SESSION, None)  # and ended once more with no text
+    flow.say("approve")
+    assert flow.consume(pending, data)[0]["pasted"] == "approve"
+    flow.say("approve")
+    flow.refused(pending, data, "code-used")  # a second use of the round is refused
+
+
+def test_a_reply_after_the_window_expires_is_refused(flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    pending, data = flow.render()
+    clock = binding._clock
+    shown_at = clock()
+    monkeypatch.setattr(binding, "_clock", lambda: shown_at)
+    flow.show(pending)
+    monkeypatch.setattr(binding, "_clock", clock)
+    path = flow.runs / "prompts" / (binding.hashlib.sha256(SESSION.encode()).hexdigest() + ".jsonl")
+    flow.say("Approve")
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    rows[-1]["at"] = shown_at + binding.SHOWN_WINDOW_SECONDS + 1
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    flow.refused(pending, data, "short-reply-undisplayed")
+    assert binding.pending_path(flow.runs, "round").is_file()
+
+
+def test_a_reply_inside_the_window_is_accepted(flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    path = flow.runs / "prompts" / (binding.hashlib.sha256(SESSION.encode()).hexdigest() + ".jsonl")
+    flow.say("Approve")
+    shown_at = binding._question_marker(flow.runs, SECRET, SESSION)["shown"]["at"]
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    rows[-1]["at"] = shown_at + binding.SHOWN_WINDOW_SECONDS - 1
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert flow.consume(pending, data)[0]["pasted"] == "Approve"
+
+
+def test_a_reply_typed_before_the_round_was_rendered_is_refused(flow) -> None:
+    flow.say("Approve")
+    pending, data = flow.render()
+    flow.show(pending)
+    with pytest.raises(binding.Refusal) as caught:
+        flow.consume(pending, data)
+    assert caught.value.reason in ("approval-not-captured", "short-reply-undisplayed")
+
+
+def test_a_reply_to_a_superseded_round_never_approves_the_new_one(flow) -> None:
+    first, _ = flow.render("add-plan-class")
+    flow.show(first)
+    changed = ROUNDS["add-plan-class"][0]()
+    changed["page"]["classes"] = ["carry-gaps"]
+    second, data = flow.render(data=changed)
+    assert second["nonce"] != first["nonce"]
+    flow.say("Approve")
+    flow.refused(second, data, "short-reply-undisplayed")
+
+
+def test_a_failed_observation_is_never_reopened_by_a_later_quiet_turn(flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The quiet-turn rewind only applies when no turn since the display closed the window."""
+    from contextlib import contextmanager
+
+    pending, data = flow.render()
+    assert flow.show(pending) is True
+
+    @contextmanager
+    def busy(runs, session):
+        raise binding.Refusal("pending-unreadable")
+        yield
+
+    with monkeypatch.context() as patched:
+        patched.setattr(binding, "_question_mutation", busy)
+        with pytest.raises(binding.Refusal):
+            binding.observe_shown_round(flow.runs, SECRET, SESSION, "Should I also delete the cache?")
+    binding.observe_shown_round(flow.runs, SECRET, SESSION, "Still waiting.")
+    flow.say("Yes")
+    flow.refused(pending, data, "short-reply-undisplayed")
+
+
+def test_turn_ends_are_sealed_strictly_after_each_other_on_a_coarse_clock(flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    pending, _data = flow.render()
+    monkeypatch.setattr(binding, "_clock", lambda: 1_900_000_000.0)
+    flow.show(pending)
+    first = binding.last_turn_end(flow.runs, SECRET, SESSION)
+    binding.observe_shown_round(flow.runs, SECRET, SESSION, "Should I also delete the cache?")
+    assert binding.last_turn_end(flow.runs, SECRET, SESSION) > first

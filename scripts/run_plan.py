@@ -464,6 +464,18 @@ def _external_predicate_unknowns(scope, record_path: Path, record: dict, output:
         return False
 
 
+def drop_fulfilled_native_requests(requests: list[dict], prior: dict | None) -> list[dict]:
+    """The observed requests without native ones the previous disposition already resolved.
+
+    A native request id is derived from its round's nonce, and a re-render of an unchanged round
+    keeps that nonce. A fulfilled native request carried forward in an observation is therefore
+    the same request already resolved, not a new one, so it is dropped instead of failing the
+    reconciler's reuse guard (v4.15.28). Any other reused id still reaches that guard.
+    """
+    fulfilled = {r.get("request_id") for r in (prior or {}).get("resolved_requests", [])}
+    return [r for r in requests if not (str(r.get("id", "")).startswith("native:") and r.get("id") in fulfilled)]
+
+
 def reconcile_observation(scope, record_path: Path, record: dict, observation: dict,
                           checker_rc: int, checker_out: str, previous: dict | None = None, *, readonly: bool = False) -> dict:
     """Reconcile descriptive facts without weakening native verdicts or consent."""
@@ -499,6 +511,7 @@ def reconcile_observation(scope, record_path: Path, record: dict, observation: d
     prior = previous.get("disposition") if previous else None
     nonce = str(record.get("nonce", ""))
     prior_requests = {r["id"]: r for r in (prior or {}).get("requests", [])}
+    facts["requests"] = drop_fulfilled_native_requests(facts.get("requests", []), prior)
     for request in facts.get("requests", []):
         before = prior_requests.get(request.get("id"), {})
         if before:

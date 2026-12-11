@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 4
+**Open items**: 5
 
 ## v4.15.0
 
@@ -5177,3 +5177,28 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: `tests/installer/test_workspace_install_output.py` (Bash and PowerShell) installs into a workspace under the system temp folder and isolates `HOME`. `project_claude_files` in `scripts/lib/integrations/claude.py` skips `.claude/CLAUDE.md` only in the home folders it knows, which are the isolated ones, so the real `~/.claude/CLAUDE.md` above the temp folder counts as a blocker. The recorded decision then reads "a CLAUDE.md in the working directory or above takes precedence" and the install writes `CLAUDE.md` instead of the shared `AGENTS.md`. The defect predates v4.15.25, which does not touch these files; CI runners have no global `CLAUDE.md`, so CI passes.
 
 **Suggested next step**: Point the test's temporary root outside the real home, or let the test pass the real home to the blocker scan as a known home, and rerun both variants on a workstation that has a global `CLAUDE.md`.
+
+## v4.15.28
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 1 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+#### DF-176: A Codex choice-box answer still needs the typed word
+
+**Source phase**: v4.15.28 Phase 1, 2026-12-11
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T003
+
+**Reason**: `docs/policy/approval-click-capture.md` classes Codex `not-verifiable`: its question reply arrives as ordinary prompt text, so a process that can type into the session can answer it. T003 ships only with an owner decision accepting that risk, as the 2026-12-08 decision did for Claude Code. The run was full-auto, so no question was asked and the plan's recommended path (record this gap) was taken.
+
+**Suggested next step**: Ask the owner whether a Codex question reply should record the approval. If yes, count the envelope `observe_question_reply` already parses for the bound round, mark Codex `accepted-risk` with a decision record, and extend `test_approval_click_capture.py`.
