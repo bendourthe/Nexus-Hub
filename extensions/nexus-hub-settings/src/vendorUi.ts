@@ -158,6 +158,9 @@ export async function newestVendorFolder(runningPath: string, id: string): Promi
  */
 const STARTUP_PASS_WAIT_MS = 15 * 60_000;
 
+/** When this editor process started, read once: recomputing it per call drifts by a millisecond and would split one window's reload record in two. */
+const PROCESS_START = Math.round(Date.now() - process.uptime() * 1000);
+
 /** True the first time a patch write is reported, across every window and every restart. A failed record reports nothing. */
 async function claimReloadPrompt(storage: string, keys: string[], name = "reload-prompts.json"): Promise<boolean> {
   if (!keys.length) { return false; }
@@ -198,7 +201,7 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   let reloadStale = false;
   let cursorInstalled = false;
   const storage = path.join(hub, "native-ui");
-  const hostStart = options.hostStart ?? Date.now() - process.uptime() * 1000;
+  const hostStart = options.hostStart ?? PROCESS_START;
   const addError = (message: string): void => { if (!setupErrors.includes(message)) { setupErrors.push(message); } };
   const snapshot = (reloadRequired: boolean, errors: string[]): UiEffortSummary => ({
     reloadRequired, errors,

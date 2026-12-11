@@ -207,7 +207,7 @@ const CODEX_26_1209_21055: CodexProfile = {
       "vscode": "nexusVscode"
     },
     "prelude": "let nexusVscode;function nexusInitVscode(){nexusVscode??=n(\"QxyQ\").F}function nexusUseModelCatalog(options){return(0,D.Ym)(options)}",
-    "head": "Vyeu(e,t,n){"
+    "head": "eBus(e,t,n){"
   }
 };
 // vendor-qualify:profiles

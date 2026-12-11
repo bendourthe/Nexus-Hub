@@ -183,3 +183,22 @@ def test_prefetched_ranges_serve_reads_without_a_request() -> None:
     reader.seek(200)
     assert reader.readinto(buffer) == 50 and bytes(buffer) == data[200:250]
     assert requests == ["0-0", "100-599"]
+
+
+def test_the_hook_module_is_found_when_it_opens_with_its_exports() -> None:
+    # 26.1209: the hook's module defines its exports before its imports, and an earlier module opens with `var`.
+    exports_first = CHUNK.replace('qNMI(e,t,n){var r=n("QosV"),', 'qNMI(e,t,n){n.d(t,{aU:()=>X});var r=n("QosV"),')
+    web = vq._codex_webview_rspack(exports_first, API)
+    assert web["head"] == "qNMI(e,t,n){"
+
+
+@pytest.mark.parametrize("body, closes", [
+    ('{a("}");b(`${"}"}`);c(/}/g);/* } */d()}', True),
+    ("{return /[}]/.test(x)}", True),
+    ("{x=a/b;if(y){z()}}", True),
+    ('{s="\\"}"}', True),
+    ("{open(", False),
+])
+def test_the_block_scanner_skips_braces_in_strings_templates_regexes_and_comments(body: str, closes: bool) -> None:
+    end = vq._block_end(body, 0)
+    assert (end == len(body)) if closes else end == -1

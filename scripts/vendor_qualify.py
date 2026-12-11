@@ -336,12 +336,80 @@ def _rspack_calls(settings: str, select: str, host_id: str, session: str, draft:
     return f"nexusUseEffortBridge({arguments});nexusUseDefaultsBridge({arguments},{next_turn},{draft});"
 
 
+# A character after which a `/` starts a regular expression rather than a division.
+_REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+_REGEX_KEYWORDS = ("return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "await", "delete", "throw", "new")
+
+
+def _block_end(code: str, opening: int) -> int:
+    """The index just after the `}` that closes the `{` at `opening`, skipping strings, templates, comments and
+    regular expressions. -1 when the block does not close inside `code`."""
+    depth, i, size = 0, opening, len(code)
+    templates: list[int] = []  # brace depth at which each open template's `${` started
+    previous = ""
+    while i < size:
+        char = code[i]
+        if char in "\"'":
+            i += 1
+            while i < size and code[i] != char:
+                i += 2 if code[i] == "\\" else 1
+            previous = char
+        elif char == "`" or (char == "}" and templates and templates[-1] == depth):
+            if char == "}":
+                templates.pop()
+            i += 1
+            while i < size and code[i] != "`":
+                if code[i] == "\\":
+                    i += 2
+                    continue
+                if code.startswith("${", i):
+                    templates.append(depth)
+                    i += 1
+                    break
+                i += 1
+            previous = "`"
+        elif code.startswith("//", i):
+            i = code.find("\n", i)
+            i = size if i < 0 else i
+            continue
+        elif code.startswith("/*", i):
+            i = code.find("*/", i + 2)
+            i = size if i < 0 else i + 1
+        elif char == "/" and (previous in _REGEX_AFTER or previous == "" or code[:i].rstrip().endswith(_REGEX_KEYWORDS)):
+            i += 1
+            in_class = False
+            while i < size and (code[i] != "/" or in_class):
+                if code[i] == "\\":
+                    i += 1
+                elif code[i] == "[":
+                    in_class = True
+                elif code[i] == "]":
+                    in_class = False
+                i += 1
+            previous = "/r"
+        elif char == "{":
+            depth += 1
+            previous = char
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+            previous = char
+        elif not char.isspace():
+            previous = char
+        i += 1
+    return -1
+
+
 def _module_start(web: str, at: int) -> re.Match[str]:
-    """The header of the rspack module that holds position `at`: the last `key(e,t,require){var x=require("` before it."""
-    heads = list(re.finditer(rf"[,{{]({IDENT})\(({IDENT}),({IDENT}),({IDENT})\)\{{var {IDENT}=\4\(\"", web[:at]))
-    if not heads:
-        raise AnchorError("codex.webview.module", "the hook is not inside an rspack module")
-    return heads[-1]
+    """The header of the rspack module whose body holds position `at`: the nearest `key(a,b,require){` before it whose
+    block closes after `at` and that defines its exports through `require.d(`. Its shape is not assumed: a module
+    may open with its exports or with its imports."""
+    for head in reversed(list(re.finditer(rf"[,{{]({IDENT})\(({IDENT}),({IDENT}),({IDENT})\)\{{", web[:at]))):
+        end = _block_end(web, head.end() - 1)
+        if end > at and f"{head.group(4)}.d(" in web[head.end():at]:
+            return head
+    raise AnchorError("codex.webview.module", "the hook is not inside an rspack module")
 
 
 def _codex_webview_rspack(web: str, api: str) -> dict[str, Any]:
@@ -363,7 +431,7 @@ def _codex_webview_rspack(web: str, api: str) -> dict[str, Any]:
     react = single_name(rf"\(0,({IDENT})\.use\)\(", body, "codex.webview.react")
     scope = web[start.end():hook.start()]
     catalog, catalog_export = _single_pair(rf"let\{{data:{IDENT},isLoading:{IDENT}\}}=\(0,({IDENT})\.({IDENT})\)\({IDENT}\)", scope, "codex.webview.model-catalog")
-    header = web[start.start():start.end() + 4000]
+    header = web[start.end():hook.start()]
     for name, anchor in ((react, "codex.webview.react"), (catalog, "codex.webview.model-catalog")):
         if not re.search(rf"[,\s]{re.escape(name)}={re.escape(require)}\(\"", header):
             raise AnchorError(anchor, f"{name} is not a module this hook's module requires")
@@ -872,7 +940,20 @@ for (const relative of files) {
   if (vendor === "codex" && relative.startsWith("webview/")) {
     check("webview: both bridges are called once, before the hook's memo check", count(patched, profile.webview.calls + profile.webview.anchor) === 1);
     check("webview: both bridge functions are defined once", count(patched, "function nexusUseEffortBridge(") === 1 && count(patched, "function nexusUseDefaultsBridge(") === 1);
-    if (profile.webview.head) { check("webview: the bridge is placed once, at the start of the hook's module", count(patched, profile.webview.head + profile.webview.prelude) === 1); }
+    if (profile.webview.head) {
+      check("webview: the bridge is placed once, at the start of the hook's module", count(patched, profile.webview.head + profile.webview.prelude) === 1);
+      // A bridge placed in another module parses but throws "is not defined" when the hook renders, so every name the
+      // calls use must resolve. TypeScript's checker proves it; without TypeScript the check fails.
+      let resolved = false;
+      try {
+        const ts = require(path.join(out, "..", "node_modules", "typescript"));
+        const scope = inside(path.join(work, relative + ".scope.js")); fs.writeFileSync(scope, patched);
+        const program = ts.createProgram([scope], { allowJs: true, checkJs: true, noEmit: true, noLib: true, skipLibCheck: true });
+        const names = ["nexusUseEffortBridge", "nexusUseDefaultsBridge", "nexusUseModelCatalog", "nexusInitVscode", "nexusVscode"];
+        resolved = !ts.getPreEmitDiagnostics(program).some((d) => d.code === 2304 && names.some((n) => ts.flattenDiagnosticMessageText(d.messageText, " ").includes("'" + n + "'")));
+      } catch { resolved = false; }
+      check("webview: every bridge name the calls use resolves in the hook's module", resolved);
+    }
   }
   if (vendor === "cursor") {
     check("workbench: both actions are registered once, before the model action", count(patched, "nexusHubSettings.cursor.applyEffort") === 1 && count(patched, "nexusHubSettings.cursor.applyFastMode") === 1);
