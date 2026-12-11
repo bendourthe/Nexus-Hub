@@ -8,6 +8,7 @@ import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
 import { effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
+import { connectionCheckIssue } from "./viewModel";
 
 const execute = promisify(execFile);
 const digest = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
@@ -102,6 +103,18 @@ const shellQuote = (value: string): string => "'" + value.replace(/'/g, "'\\''")
  */
 export function shellLauncher(runtime: string, script: string, configuration: string): string {
   return ["#!/bin/sh", "# Nexus-Hub live-effort launcher. No shell expansion of arguments, no terminal, no credentials.", `NEXUS_EFFORT_CLIENT_PID="$PPID" ELECTRON_RUN_AS_NODE=1 exec ${shellQuote(runtime)} ${shellQuote(script)} ${shellQuote(configuration)} "$@"`, ""].join("\n");
+}
+
+export const INSPECT_FIRST_TIMEOUT_MS = 15000, INSPECT_TIMEOUT_MS = 5000, INSPECT_REPAIR_AFTER = 2, INSPECT_REPORT_AFTER = 3;
+
+/** Why one connection check failed, in plain words. */
+export function inspectionFailure(failure: unknown, limit: number): string {
+  const detail = failure as { killed?: boolean; signal?: string | null; code?: string | number };
+  if (detail?.killed || detail?.signal) { return `it did not answer within ${Math.round(limit / 1000)} seconds`; }
+  if (detail?.code === "ENOENT") { return "its launcher program is missing"; }
+  if (detail?.code === "EPERM" || detail?.code === "EACCES") { return "Windows refused to run its launcher program"; }
+  if (typeof detail?.code === "number") { return `it stopped with exit code ${detail.code}`; }
+  return "it could not be started";
 }
 
 /** Immutable runtime files survive extension updates. Existing customized files are never overwritten. */
@@ -204,6 +217,9 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
   const statuses = path.join(directory, "sessions");
   let reloadRequired = false, setupError: string | undefined;
   let inspector: string | undefined, inspectedAt = 0, unbridged: Provider[] = [];
+  // The connection check is retried before it is reported: a just-compiled launcher is often slow on its first run
+  // (antivirus scans it), so one slow answer is not a fault. A run of failures rebuilds a missing launcher once.
+  let inspections = 0, inspectFailures = 0, inspectFailure = "", inspectRepaired = false;
   const stalled: string[] = [];
   try {
     await fs.mkdir(statuses, { recursive: true });
@@ -276,12 +292,24 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       if (inspector && Date.now() - inspectedAt > 1000) {
         inspectedAt = Date.now();
         try {
-          const result = await execute(inspector, ["--nexus-editor-connections", String(process.pid)], { windowsHide: true, timeout: 2000, maxBuffer: 4096 });
-          const clients: unknown = JSON.parse(result.stdout);
-          if (!Array.isArray(clients)) { throw new Error("Invalid client status"); }
+          const limit = inspections++ === 0 ? INSPECT_FIRST_TIMEOUT_MS : INSPECT_TIMEOUT_MS;
+          const result = await execute(inspector, ["--nexus-editor-connections", String(process.pid)], { windowsHide: true, timeout: limit, maxBuffer: 4096 }).catch((failure: unknown) => { throw new Error(inspectionFailure(failure, limit)); });
+          let clients: unknown;
+          try { clients = JSON.parse(result.stdout); } catch { clients = undefined; }
+          if (!Array.isArray(clients)) { throw new Error("it returned an answer Nexus Hub could not read"); }
           unbridged = clients.filter((client): client is Provider => client === "claude" || client === "codex");
-        } catch { error ??= "The editor's agent connections could not be verified."; }
+          inspectFailures = 0;
+        } catch (failure) {
+          inspectFailures++;
+          inspectFailure = failure instanceof Error ? failure.message : "it failed";
+          if (inspectFailures === INSPECT_REPAIR_AFTER && !inspectRepaired && windows) {
+            inspectRepaired = true;
+            // A launcher removed after startup (for example by antivirus) is compiled again; a changed one is preserved.
+            inspector = await prepareWindowsRuntime(context.extensionUri.fsPath, directory).then((runtime) => runtime.launcher, () => inspector);
+          }
+        }
       }
+      if (inspectFailures >= INSPECT_REPORT_AFTER) { error ??= connectionCheckIssue(inspectFailure); }
       const missing = available.filter((item) => unbridged.includes(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
       // A settings file that cannot be written is named: the default for new sessions was not saved there.
       error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];

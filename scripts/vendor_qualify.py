@@ -62,9 +62,15 @@ USER_AGENT = "nexus-hub-vendor-qualify"
 IDENT = r"[$\w]+"
 NAME = re.compile(r"^[$\w]+\Z")
 CURSOR_WORKBENCH = "out/vs/workbench/workbench.desktop.main.js"
-# A Codex webview asset this script reads. The name is one path segment of plain characters: no separator of any
-# operating system and no `..`, so it can be joined to a working folder.
-ASSET = re.compile(r"webview/assets/(app-initial|use-model-settings)-[A-Za-z0-9_.-]+\.js")
+# A Codex webview asset this script reads. Vite builds (to 26.1120) name the asset; rspack builds (from 26.1201) number
+# their chunks, at most one plain folder deep. No part holds a separator of any operating system or `..`, so a name
+# can be joined to a working folder.
+VITE_ASSET = re.compile(r"webview/assets/(app-initial|use-model-settings)-[A-Za-z0-9_.-]+\.js")
+RSPACK_CHUNK = re.compile(r"webview/assets/(?:[a-z0-9-]{1,40}/)?[0-9]{1,12}\.[0-9a-f]{6,40}\.js")
+ASSET = re.compile(rf"{VITE_ASSET.pattern}|{RSPACK_CHUNK.pattern}")
+# An rspack build has thousands of chunks. Each is read in memory, one at a time, and kept only when it mentions the
+# model settings hook or acquires the VS Code API: no other chunk can hold an anchor.
+CHUNK_MARKS = (b"setModelAndReasoningEffortForNextTurn", b"acquireVsCodeApi()")
 # A version, registry or platform target, wherever it is placed in a branch name, a title or a file name.
 FIELD = re.compile(r"[\w.+-]{1,64}", re.ASCII)
 # A version is also part of a branch name: plain parts joined by single separators, which git accepts as a ref.
@@ -74,6 +80,10 @@ MAX_MEMBERS = 16
 MAX_MEMBER_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 160 * 1024 * 1024
 MAX_FETCH_BYTES = 256 * 1024 * 1024
+# Decompressed bytes of rspack chunks read to find the few this script keeps.
+MAX_SCAN_BYTES = 1024 * 1024 * 1024
+# Bytes between two chunks that are still downloaded with them, so neighboring chunks share one request.
+PREFETCH_GAP = 256 * 1024
 MAX_QUERY_BYTES = 32 * 1024 * 1024
 
 EXIT_OK, EXIT_FAILED, EXIT_FETCH_FAILED, EXIT_USAGE = 0, 2, 3, 64
@@ -181,6 +191,9 @@ CLAUDE_BEFORE = rf"if\(({IDENT})\){IDENT}\(e,{IDENT},\1(?:,[^;]{{0,400}}?)?\)"
 CLAUDE_AFTER = rf"\}}function {IDENT}\(e,t\)"
 # The end of Codex's activation function.
 CODEX_TAIL = rf"{IDENT}\(\)\.warning\(\"Desktop bridge init failed\",\{{safe:\{{\}},sensitive:\{{error:{IDENT}\}}\}}\)\}}\}}\)\(\)\}}"
+# From 26.1201 the desktop bridge is gone; activation ends on the nux-reset command registration.
+CODEX_TAIL_NUX = (rf"\.registerCommand\(\"chatgpt\.resetNuxState\",async\(\)=>\{{await {IDENT}\.reset\(\),"
+                  rf"await {IDENT}\.resetNuxState\(\)\}}\)\)\}}")
 
 
 def valid_version(version: Any) -> bool:
@@ -221,8 +234,18 @@ def _tracker_init(bridge: str) -> str:
     return f"{bridge}()"
 
 
+def _codex_tail(host: str) -> str:
+    """The last statement of the host's activate function: the old bridge warning, else the nux command."""
+    old = list(re.finditer(CODEX_TAIL, host))
+    new = list(re.finditer(CODEX_TAIL_NUX, host))
+    if len(old) + len(new) != 1:
+        raise AnchorError("codex.host.activation-end",
+                          "not found" if not old and not new else f"ambiguous ({len(old) + len(new)} matches)")
+    return (old or new)[0].group(0)
+
+
 def _codex_host(host: str) -> dict[str, Any]:
-    tail = unique(CODEX_TAIL, host, "codex.host.activation-end").group(0)
+    tail = _codex_tail(host)
     provider = single_name(rf"(?<![$\w.])({IDENT})\.triggerNewChatViaWebview\(\)", host, "codex.host.webview-provider")
     connection = single_name(rf"(?<![$\w.])({IDENT})\.startCodexProcess\(", host, "codex.host.connection", exclude=("this",))
     panel = unique(PANEL, host, "codex.host.new-panel")
@@ -234,16 +257,30 @@ def _codex_host(host: str) -> dict[str, Any]:
             "panel": {"original": panel.group(0), "unique": _panel_unique(panel.group(0), panel.group(1), alias)}}
 
 
+# From 26.1201 `initializeWebview` takes the panel or view object: `{webview, onDidDispose}` are read from it, and a
+# boolean (`"onDidChangeVisibility" in panel`, true for the sidebar view) replaces the "panel"/"sidebar" role argument.
+CODEX_SETUP_ARGS = rf"async initializeWebview\(({IDENT}),({IDENT}),({IDENT}),({IDENT})\)\{{let ({IDENT})="
+CODEX_SETUP_PANEL = (rf"async initializeWebview\(({IDENT})\)\{{let\{{webview:({IDENT}),onDidDispose:({IDENT})\}}=\1,"
+                     rf"({IDENT})=\"onDidChangeVisibility\"in \1,({IDENT})=")
+
+
 def _codex_webview_names(host: str) -> dict[str, str]:
-    sig = unique(rf"async initializeWebview\(({IDENT}),({IDENT}),({IDENT}),({IDENT})\)\{{let ({IDENT})=", host, "codex.host.initialize-webview")
-    webview, role, dispose, ready, local = sig.groups()
+    args, panel = list(re.finditer(CODEX_SETUP_ARGS, host)), list(re.finditer(CODEX_SETUP_PANEL, host))
+    if len(args) + len(panel) != 1:
+        raise AnchorError("codex.host.initialize-webview", "not found" if not args and not panel else f"ambiguous ({len(args) + len(panel)} matches)")
+    if panel:
+        owner, webview, dispose, sidebar, local = panel[0].groups()
+        names = {"panel": owner, "sidebar": sidebar}
+    else:
+        webview, role, dispose, ready, local = args[0].groups()
+        names = {"role": role, "ready": ready}
     message = unique(rf"let ({IDENT})={re.escape(webview)}\.onDidReceiveMessage\(({IDENT})=>\{{if\(({IDENT})\.markMessageReceived\(\)",
                      host, "codex.host.webview-messages")
     subscription, incoming, watchdog = message.groups()
     html = unique(rf"this\.subscriptions\.push\({re.escape(subscription)},{re.escape(dispose)}\(\(\)=>\{{{re.escape(watchdog)}\.dispose\(\),"
                   rf"this\.chunkedMessageSender\.dispose\({re.escape(webview)}\)\}}\)\),{re.escape(webview)}\.html=(.{{1,160}}?),{re.escape(watchdog)}\.start\(\)",
                   host, "codex.host.webview-html")
-    return {"webview": webview, "role": role, "dispose": dispose, "ready": ready, "local": local, "message": incoming,
+    return {"webview": webview, **names, "dispose": dispose, "local": local, "message": incoming,
             "watchdog": watchdog, "subscription": subscription, "html": html.group(1)}
 
 
@@ -267,10 +304,157 @@ def _codex_webview(web: str) -> dict[str, Any]:
             "hook": {"react": react, "query": query}, "tracker": {"react": react, "init": _tracker_init(bridge.group(1)), "vscode": bridge.group(2)}, "prelude": ""}
 
 
+# From 26.1201 the webview is an rspack build. The model settings hook returns its setters from one memoized object,
+# the next-turn setter is a method of that object, and the module reads React, the model catalog and the VS Code API
+# through its own `require` (the module's third parameter). Code appended to a chunk cannot see a module's names, so
+# the bridge functions are placed at the start of the hook's module and the calls before the hook's final `return`.
+RSPACK_HOOK = (rf"return ({IDENT})\[\d+\]!==[^?]{{1,600}}?\?\(({IDENT})=\{{modelSettings:({IDENT}),setDefaultModelAndReasoningEffort:{IDENT},"
+               rf"async setModelAndReasoningEffortForNextTurn\(({IDENT}),({IDENT})\)\{{let ({IDENT})=({IDENT})\(\4\);"
+               rf"\(0,({IDENT})\.({IDENT})\)\(({IDENT}),({IDENT}),\6\),await ({IDENT})\(\{{model:\6,reasoningEffort:\5\}}\)\}},"
+               rf"setModelAndReasoningEffort:({IDENT})\}}")
+RSPACK_HEAD = rf"({IDENT})\(({IDENT}),({IDENT}),({IDENT})\)\{{"
+RSPACK_VSCODE = rf"[,{{]({IDENT})\(({IDENT}),({IDENT}),({IDENT})\)\{{let ({IDENT})=acquireVsCodeApi\(\);\4\.d\(\3,\{{\}},\{{({IDENT}):\5\}}\)\}}"
+RSPACK_QUERY = "nexusUseModelCatalog"
+RSPACK_TRACKER_INIT, RSPACK_TRACKER_VSCODE = "nexusInitVscode()", "nexusVscode"
+
+
+def _rspack_prelude(require: str, vscode_module: str, vscode_export: str, catalog: str, catalog_export: str) -> str:
+    """Module-level code before the bridge functions. Every argument is a plain name of the build."""
+    return (f'let nexusVscode;function nexusInitVscode(){{nexusVscode??={require}("{vscode_module}").{vscode_export}}}'
+            f"function nexusUseModelCatalog(options){{return(0,{catalog}.{catalog_export})(options)}}")
+
+
+def _rspack_calls(settings: str, select: str, host_id: str, session: str, draft: str, resolve: str, module: str, mark: str,
+                  store: str, write: str) -> str:
+    """The bridge calls placed before the hook's final return. The next-turn setter is the vendor's own method, call for
+    call: 26.1201 dropped its thread-settings argument, so a change that needs one (a Fast tier for an open
+    conversation) is refused (`false`) and reported instead of being sent in a form the vendor no longer takes."""
+    arguments = f"{settings},{select},{host_id},{session}"
+    next_turn = (f"async(nexusModel,nexusLevel,nexusOptions)=>{{if(nexusOptions?.threadSettings&&Object.keys(nexusOptions.threadSettings).length)return false;"
+                 f"const nexusResolved={resolve}(nexusModel);(0,{module}.{mark})({store},{session},nexusResolved);"
+                 f"await {write}({{model:nexusResolved,reasoningEffort:nexusLevel}})}}")
+    return f"nexusUseEffortBridge({arguments});nexusUseDefaultsBridge({arguments},{next_turn},{draft});"
+
+
+# A character after which a `/` starts a regular expression rather than a division.
+_REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+_REGEX_KEYWORDS = ("return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "await", "delete", "throw", "new")
+
+
+def _block_end(code: str, opening: int) -> int:
+    """The index just after the `}` that closes the `{` at `opening`, skipping strings, templates, comments and
+    regular expressions. -1 when the block does not close inside `code`."""
+    depth, i, size = 0, opening, len(code)
+    templates: list[int] = []  # brace depth at which each open template's `${` started
+    previous = ""
+    while i < size:
+        char = code[i]
+        if char in "\"'":
+            i += 1
+            while i < size and code[i] != char:
+                i += 2 if code[i] == "\\" else 1
+            previous = char
+        elif char == "`" or (char == "}" and templates and templates[-1] == depth):
+            if char == "}":
+                templates.pop()
+            i += 1
+            while i < size and code[i] != "`":
+                if code[i] == "\\":
+                    i += 2
+                    continue
+                if code.startswith("${", i):
+                    templates.append(depth)
+                    i += 1
+                    break
+                i += 1
+            previous = "`"
+        elif code.startswith("//", i):
+            i = code.find("\n", i)
+            i = size if i < 0 else i
+            continue
+        elif code.startswith("/*", i):
+            i = code.find("*/", i + 2)
+            i = size if i < 0 else i + 1
+        elif char == "/" and (previous in _REGEX_AFTER or previous == "" or code[:i].rstrip().endswith(_REGEX_KEYWORDS)):
+            i += 1
+            in_class = False
+            while i < size and (code[i] != "/" or in_class):
+                if code[i] == "\\":
+                    i += 1
+                elif code[i] == "[":
+                    in_class = True
+                elif code[i] == "]":
+                    in_class = False
+                i += 1
+            previous = "/r"
+        elif char == "{":
+            depth += 1
+            previous = char
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+            previous = char
+        elif not char.isspace():
+            previous = char
+        i += 1
+    return -1
+
+
+def _module_start(web: str, at: int) -> re.Match[str]:
+    """The header of the rspack module whose body holds position `at`: the nearest `key(a,b,require){` before it whose
+    block closes after `at` and that defines its exports through `require.d(`. Its shape is not assumed: a module
+    may open with its exports or with its imports."""
+    for head in reversed(list(re.finditer(rf"[,{{]({IDENT})\(({IDENT}),({IDENT}),({IDENT})\)\{{", web[:at]))):
+        end = _block_end(web, head.end() - 1)
+        if end > at and f"{head.group(4)}.d(" in web[head.end():at]:
+            return head
+    raise AnchorError("codex.webview.module", "the hook is not inside an rspack module")
+
+
+def _codex_webview_rspack(web: str, api: str) -> dict[str, Any]:
+    hook = unique(RSPACK_HOOK, web, "codex.webview.model-settings")
+    _, _, settings, _, _, _, resolve, module, mark, store, session, write, select = hook.groups()
+    start = _module_start(web, hook.start())
+    require = start.group(4)
+    head = re.match(RSPACK_HEAD, web[start.start() + 1:start.end()]).group(0)
+    if web.count(head) != 1:
+        raise AnchorError("codex.webview.module", "the module header is not unique in the chunk")
+    # The hook starts by reading its conversation id into the session name the anchor's setter uses.
+    entries = list(re.finditer(rf"\(0,{IDENT}\.c\)\(\d+\),{re.escape(session)}=void 0===e\?null:e;", web[start.end():hook.start()]))
+    entry = entries[-1] if entries else None
+    body = web[start.end() + entry.start():hook.start()] if entry else ""
+    host = re.search(rf"({IDENT})=\(0,{IDENT}\.{IDENT}\)\({re.escape(session)}\),({IDENT})=\1\.hostId[,;]", body)
+    draft = re.search(rf"\{{draftSettings:{IDENT},isNewThreadDraft:({IDENT}),", body)
+    if not entry or not host or not draft:
+        raise AnchorError("codex.webview.model-settings-names", "conversationId, hostId or isNewThreadDraft was not found in the hook")
+    react = single_name(rf"\(0,({IDENT})\.use\)\(", body, "codex.webview.react")
+    scope = web[start.end():hook.start()]
+    catalog, catalog_export = _single_pair(rf"let\{{data:{IDENT},isLoading:{IDENT}\}}=\(0,({IDENT})\.({IDENT})\)\({IDENT}\)", scope, "codex.webview.model-catalog")
+    header = web[start.end():hook.start()]
+    for name, anchor in ((react, "codex.webview.react"), (catalog, "codex.webview.model-catalog")):
+        if not re.search(rf"[,\s]{re.escape(name)}={re.escape(require)}\(\"", header):
+            raise AnchorError(anchor, f"{name} is not a module this hook's module requires")
+    vscode = unique(RSPACK_VSCODE, api, "codex.webview.vscode-bridge")
+    vscode_module, vscode_export = vscode.group(1), vscode.group(6)
+    return {"anchor": hook.group(0), "calls": _rspack_calls(settings, select, host.group(2), session, draft.group(1), resolve, module, mark, store, write),
+            "hook": {"react": react, "query": RSPACK_QUERY},
+            "tracker": {"react": react, "init": RSPACK_TRACKER_INIT, "vscode": RSPACK_TRACKER_VSCODE},
+            "prelude": _rspack_prelude(require, vscode_module, vscode_export, catalog, catalog_export), "head": head}
+
+
+def _single_pair(pattern: str, source: str, anchor: str) -> tuple[str, str]:
+    """The one (name, name) pair every match of `pattern` captures."""
+    pairs = sorted(set(re.findall(pattern, source)))
+    if len(pairs) != 1:
+        raise AnchorError(anchor, "not found" if not pairs else f"ambiguous ({len(pairs)} pairs)")
+    return pairs[0]
+
+
 def codex_webview_asset(bundle: Bundle) -> str:
     """The one webview asset that holds the model settings hook."""
     assets = sorted(name for name in bundle.files if ASSET.fullmatch(name))
-    holders = [name for name in assets if re.search(HOOK_ANCHOR, bundle.text(name))]
+    holders = [name for name in assets if re.search(RSPACK_HOOK if RSPACK_CHUNK.fullmatch(name) else HOOK_ANCHOR, bundle.text(name))]
     if len(holders) != 1:
         raise AnchorError("codex.webview.asset", "not found" if not holders else f"ambiguous ({len(holders)} files)")
     return holders[0]
@@ -281,7 +465,14 @@ def derive_codex(bundle: Bundle) -> dict[str, Any]:
     host = bundle.text("out/extension.js")
     profile = _codex_host(host)
     profile["webviewNames"] = _codex_webview_names(host)
-    profile["webview"] = _codex_webview(bundle.text(codex_webview_asset(bundle)))
+    asset = codex_webview_asset(bundle)
+    if RSPACK_CHUNK.fullmatch(asset):
+        apis = [name for name in bundle.files if RSPACK_CHUNK.fullmatch(name) and "acquireVsCodeApi()" in bundle.text(name)]
+        if len(apis) != 1:
+            raise AnchorError("codex.webview.vscode-bridge", "not found" if not apis else f"ambiguous ({len(apis)} files)")
+        profile["webview"] = _codex_webview_rspack(bundle.text(asset), bundle.text(apis[0]))
+    else:
+        profile["webview"] = _codex_webview(bundle.text(asset))
     return profile
 
 
@@ -313,7 +504,7 @@ def derive(bundle: Bundle) -> Candidate:
     return Candidate(bundle.vendor, bundle.version, bundle.source, bundle.target, profile, files, [vendor.exact_recipe, *vendor.extra_recipes])
 
 
-NAME_KEYS = {"comms", "config", "applied", "next", "host", "conn", "webview", "role", "dispose", "ready", "local", "message", "watchdog",
+NAME_KEYS = {"comms", "config", "applied", "next", "host", "conn", "webview", "role", "dispose", "ready", "panel", "sidebar", "local", "message", "watchdog",
              "subscription", "react", "query", "vscode", "register", "base", "modelService", "dataService", "variant"}
 
 
@@ -328,16 +519,39 @@ def _check_names(value: Any, key: str = "") -> None:
 
 # Every key a profile may hold. A candidate file with another key, a missing key or a value that is not text is refused.
 _TEXT = None
+_SETUP_COMMON = {"webview": _TEXT, "dispose": _TEXT, "local": _TEXT, "message": _TEXT, "watchdog": _TEXT, "subscription": _TEXT, "html": _TEXT}
+# The two forms of `initializeWebview`: four arguments (to 26.1120), or one panel object (from 26.1201).
+SETUP_SHAPES = ({**_SETUP_COMMON, "role": _TEXT, "ready": _TEXT}, {**_SETUP_COMMON, "panel": _TEXT, "sidebar": _TEXT})
 PROFILE_SHAPES: dict[str, dict[str, Any]] = {
     "claude": {"comms": _TEXT, "recovery": {"comms": _TEXT}, "host": {"before": _TEXT, "after": _TEXT},
                "webview": {"config": _TEXT, "applied": _TEXT, "next": _TEXT}},
     "codex": {"host": _TEXT, "conn": _TEXT, "tail": _TEXT, "panel": {"original": _TEXT, "unique": _TEXT},
-              "webviewNames": {"webview": _TEXT, "role": _TEXT, "dispose": _TEXT, "ready": _TEXT, "local": _TEXT, "message": _TEXT,
-                               "watchdog": _TEXT, "subscription": _TEXT, "html": _TEXT},
+              "webviewNames": SETUP_SHAPES[0],
               "webview": {"anchor": _TEXT, "calls": _TEXT, "hook": {"react": _TEXT, "query": _TEXT},
                           "tracker": {"react": _TEXT, "init": _TEXT, "vscode": _TEXT}, "prelude": _TEXT}},
     "cursor": {"register": _TEXT, "base": _TEXT, "modelService": _TEXT, "dataService": _TEXT, "variant": _TEXT},
 }
+
+
+RSPACK_PRELUDE = (rf"let nexusVscode;function nexusInitVscode\(\)\{{nexusVscode\?\?=({IDENT})\(\"({IDENT})\"\)\.({IDENT})\}}"
+                  rf"function nexusUseModelCatalog\(options\)\{{return\(0,({IDENT})\.({IDENT})\)\(options\)\}}")
+
+
+def _check_rspack_webview(web: dict[str, Any]) -> None:
+    """The rspack form: the module header and the hook's return are anchors; prelude, calls and tracker are code."""
+    hook, head = re.fullmatch(RSPACK_HOOK, web["anchor"]), re.fullmatch(RSPACK_HEAD, web["head"])
+    if not hook or not head:
+        raise ValueError("the candidate's anchor webview.anchor or webview.head is not the hook's return or a module header")
+    prelude = re.fullmatch(RSPACK_PRELUDE, web["prelude"])
+    if not prelude or prelude[1] != head[4] or web["prelude"] != _rspack_prelude(*prelude.groups()):
+        raise ValueError("the candidate's code field webview.prelude is not built from the names of its module")
+    _, _, settings, _, _, _, resolve, module, mark, store, session, write, select = hook.groups()
+    ends = re.fullmatch(rf"nexusUseEffortBridge\({re.escape(settings)},{re.escape(select)},({IDENT}),{re.escape(session)}\);.*,({IDENT})\);", web["calls"])
+    if not ends or web["calls"] != _rspack_calls(settings, select, ends[1], session, ends[2], resolve, module, mark, store, write):
+        raise ValueError("the candidate's code field webview.calls is not built from the names of its anchor")
+    tracker = {"react": web["hook"]["react"], "init": RSPACK_TRACKER_INIT, "vscode": RSPACK_TRACKER_VSCODE}
+    if web["hook"]["query"] != RSPACK_QUERY or web["tracker"] != tracker:
+        raise ValueError("the candidate's code field tracker.init or hook.query is not the fixed rspack bridge")
 
 
 def _has_shape(value: Any, shape: dict[str, Any] | None) -> bool:
@@ -357,24 +571,32 @@ def _check_code_fields(vendor: str, profile: dict[str, Any]) -> None:
     vendor file as code: `webview.prelude`, `webview.calls`, `tracker.init` and `panel.unique`. They are accepted
     only when they equal the fixed templates above, filled with plain identifiers that agree with the anchors.
     """
-    if not _has_shape(profile, PROFILE_SHAPES[vendor]):
+    shapes = [PROFILE_SHAPES[vendor]]
+    if vendor == "codex":
+        # A Vite webview (to 26.1120) or an rspack webview, whose bridge goes at the start of a module (`head`).
+        webviews = (PROFILE_SHAPES[vendor]["webview"], {**PROFILE_SHAPES[vendor]["webview"], "head": _TEXT})
+        shapes = [{**PROFILE_SHAPES[vendor], "webviewNames": setup, "webview": web} for setup in SETUP_SHAPES for web in webviews]
+    if not any(_has_shape(profile, shape) for shape in shapes):
         raise ValueError("the candidate's profile does not have the expected fields")
     if vendor == "claude" and not (re.fullmatch(CLAUDE_BEFORE, profile["host"]["before"]) and re.fullmatch(CLAUDE_AFTER, profile["host"]["after"])):
         raise ValueError("the candidate's anchor host.before or host.after is not the end of the activation function")
     if vendor != "codex":
         return
-    if not re.fullmatch(CODEX_TAIL, profile["tail"]):
+    if not (re.fullmatch(CODEX_TAIL, profile["tail"]) or re.fullmatch(CODEX_TAIL_NUX, profile["tail"])):
         raise ValueError("the candidate's anchor tail is not the end of the activation function")
     web, panel = profile["webview"], profile["panel"]
-    if web["prelude"] != "":
-        raise ValueError("the candidate's code field webview.prelude must be empty")
-    hook = re.fullmatch(HOOK_HEAD, web["anchor"])
-    calls = re.fullmatch(rf"nexusUseEffortBridge\(({IDENT}),({IDENT}),({IDENT}),({IDENT})\);nexusUseDefaultsBridge\(\1,\2,\3,\4,({IDENT}),({IDENT})\);", web["calls"])
-    if not hook or not calls or (calls[1], calls[2], calls[5]) != (hook[3], hook[4], hook[6]) or web["calls"] != _codex_calls(*calls.groups()):
-        raise ValueError("the candidate's code field webview.calls is not built from the names of its anchor")
-    bridge = web["tracker"]["init"].removesuffix("()")
-    if not NAME.match(bridge) or web["tracker"]["init"] != _tracker_init(bridge):
-        raise ValueError("the candidate's code field tracker.init is not a call of one plain name")
+    if "head" in web:
+        _check_rspack_webview(web)
+    else:
+        if web["prelude"] != "":
+            raise ValueError("the candidate's code field webview.prelude must be empty")
+        hook = re.fullmatch(HOOK_HEAD, web["anchor"])
+        calls = re.fullmatch(rf"nexusUseEffortBridge\(({IDENT}),({IDENT}),({IDENT}),({IDENT})\);nexusUseDefaultsBridge\(\1,\2,\3,\4,({IDENT}),({IDENT})\);", web["calls"])
+        if not hook or not calls or (calls[1], calls[2], calls[5]) != (hook[3], hook[4], hook[6]) or web["calls"] != _codex_calls(*calls.groups()):
+            raise ValueError("the candidate's code field webview.calls is not built from the names of its anchor")
+        bridge = web["tracker"]["init"].removesuffix("()")
+        if not NAME.match(bridge) or web["tracker"]["init"] != _tracker_init(bridge):
+            raise ValueError("the candidate's code field tracker.init is not a call of one plain name")
     original = re.fullmatch(PANEL, panel["original"])
     alias = re.search(rf'\("/extension/panel/new\?nexus="\+\(0,({IDENT})\.randomUUID\)\(\)\)', panel["unique"])
     if not original or not alias or panel["unique"] != _panel_unique(panel["original"], original[1], alias[1]):
@@ -417,6 +639,7 @@ class RangeReader(io.RawIOBase):
     def __init__(self, url: str, opener: Callable[..., Any] = open_url) -> None:
         _require_allowed(url)
         self.url, self.pos, self.fetched, self._open = url, 0, 0, opener
+        self.blocks: list[tuple[int, bytes]] = []
         with self._open(urllib.request.Request(url, headers={"Range": "bytes=0-0", "User-Agent": USER_AGENT}), timeout=60) as response:
             status, content_range = getattr(response, "status", None), response.headers.get("Content-Range", "")
         match = re.fullmatch(r"bytes 0-0/(\d+)", content_range.strip())
@@ -437,12 +660,10 @@ class RangeReader(io.RawIOBase):
         self.pos = offset if whence == 0 else self.pos + offset if whence == 1 else self.size + offset
         return self.pos
 
-    def readinto(self, buffer: Any) -> int:
-        if not len(buffer) or self.pos >= self.size:
-            return 0
-        end = min(self.size, self.pos + len(buffer)) - 1
-        request = urllib.request.Request(self.url, headers={"Range": f"bytes={self.pos}-{end}", "User-Agent": USER_AGENT})
-        wanted = end - self.pos + 1
+    def _get(self, start: int, end: int) -> bytes:
+        """Bytes `start` to `end` (inclusive), in one range request."""
+        request = urllib.request.Request(self.url, headers={"Range": f"bytes={start}-{end}", "User-Agent": USER_AGENT})
+        wanted = end - start + 1
         with self._open(request, timeout=120) as response:
             status, data = getattr(response, "status", None), response.read(wanted + 1)
         # A reply that is not a partial reply, or that is longer than the range asked for, is not trusted.
@@ -451,6 +672,24 @@ class RangeReader(io.RawIOBase):
         self.fetched += len(data)
         if self.fetched > MAX_FETCH_BYTES:
             raise FetchError("the package needs more data than this script downloads")
+        return data
+
+    def prefetch(self, ranges: list[tuple[int, int]]) -> None:
+        """Download these byte ranges (start, end exclusive) once; later reads inside them make no request."""
+        for start, end in ranges:
+            start, end = max(0, start), min(self.size, end)
+            if start < end:
+                self.blocks.append((start, self._get(start, end - 1)))
+
+    def readinto(self, buffer: Any) -> int:
+        if not len(buffer) or self.pos >= self.size:
+            return 0
+        for start, block in self.blocks:
+            if start <= self.pos < start + len(block):
+                data = block[self.pos - start: self.pos - start + len(buffer)]
+                break
+        else:
+            data = self._get(self.pos, min(self.size, self.pos + len(buffer)) - 1)
         buffer[: len(data)] = data
         self.pos += len(data)
         return len(data)
@@ -466,27 +705,74 @@ def wanted_member(vendor: str, relative: str) -> bool:
     return relative == "out/extension.js" or ASSET.fullmatch(relative) is not None
 
 
-def read_archive(vendor: str, archive: zipfile.ZipFile) -> dict[str, bytes]:
+def _read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo, relative: str) -> bytes:
+    if info.file_size > MAX_MEMBER_BYTES:
+        raise FetchError(f"{relative} is larger than this script reads")
+    # The size a package states is not trusted: the read itself stops at the limit.
+    with archive.open(info) as member:
+        data = member.read(MAX_MEMBER_BYTES + 1)
+    if len(data) > MAX_MEMBER_BYTES:
+        raise FetchError(f"{relative} is larger than this script reads")
+    return data
+
+
+def _chunk_ranges(chunks: list[zipfile.ZipInfo]) -> list[tuple[int, int]]:
+    """The byte ranges that hold these members, neighbors merged, so a remote package is read in a few requests."""
+    ranges: list[list[int]] = []
+    for info in sorted(chunks, key=lambda item: item.header_offset):
+        start = info.header_offset
+        # The local header is 30 bytes, the name and an extra field whose local length can differ: allow 1 KiB.
+        end = start + 30 + len(info.filename.encode("utf-8")) + 1024 + info.compress_size
+        if ranges and start - ranges[-1][1] <= PREFETCH_GAP:
+            ranges[-1][1] = max(ranges[-1][1], end)
+        else:
+            ranges.append([start, end])
+    return [(start, end) for start, end in ranges]
+
+
+class ChunkScan:
+    """Read rspack chunks one at a time and keep only the ones that can hold an anchor, within a byte budget."""
+
+    def __init__(self) -> None:
+        self.scanned = 0
+        self.kept: dict[str, bytes] = {}
+
+    def offer(self, relative: str, data: bytes) -> None:
+        self.scanned += len(data)
+        if self.scanned > MAX_SCAN_BYTES:
+            raise FetchError("the webview chunks are larger than this script reads")
+        if any(mark in data for mark in CHUNK_MARKS):
+            self.kept[relative] = data
+            if len(self.kept) > MAX_MEMBERS:
+                raise FetchError("too many webview chunks mention the model settings hook")
+
+
+def read_archive(vendor: str, archive: zipfile.ZipFile, prefetch: Callable[[list[tuple[int, int]]], None] | None = None) -> dict[str, bytes]:
     """The members of a `.vsix` this script needs, within fixed limits. Nothing is extracted to disk and nothing in it is run."""
     entries = archive.infolist()
     if len(entries) > MAX_ARCHIVE_ENTRIES:
         raise FetchError("the package lists more files than this script reads")
     wanted = [info for info in entries if info.filename.startswith("extension/") and wanted_member(vendor, info.filename.removeprefix("extension/"))]
-    if len(wanted) > MAX_MEMBERS:
+    chunks = [info for info in wanted if RSPACK_CHUNK.fullmatch(info.filename.removeprefix("extension/"))]
+    direct = [info for info in wanted if not RSPACK_CHUNK.fullmatch(info.filename.removeprefix("extension/"))]
+    if len(direct) > MAX_MEMBERS:
         raise FetchError("the package holds more matching files than this script reads")
     files: dict[str, bytes] = {}
     total = 0
-    for info in wanted:
+    for info in direct:
         relative = info.filename.removeprefix("extension/")
-        if info.file_size > MAX_MEMBER_BYTES:
+        files[relative] = _read_member(archive, info, relative)
+        total += len(files[relative])
+        if total > MAX_TOTAL_BYTES:
             raise FetchError(f"{relative} is larger than this script reads")
-        # The size a package states is not trusted: the read itself stops at the limit.
-        with archive.open(info) as member:
-            data = member.read(MAX_MEMBER_BYTES + 1)
-        total += len(data)
-        if len(data) > MAX_MEMBER_BYTES or total > MAX_TOTAL_BYTES:
-            raise FetchError(f"{relative} is larger than this script reads")
-        files[relative] = data
+    if chunks:
+        if prefetch is not None:
+            prefetch(_chunk_ranges(chunks))
+        scan = ChunkScan()
+        for info in chunks:
+            relative = info.filename.removeprefix("extension/")
+            scan.offer(relative, _read_member(archive, info, relative))
+        files.update(scan.kept)
     return files
 
 
@@ -505,9 +791,18 @@ def load_bundle(vendor: str, path: Path, source: str, target: str) -> Bundle:
     if path.is_dir():
         candidates = ["package.json", "product.json", CURSOR_WORKBENCH] if vendor == "cursor" else ["package.json", "extension.js", "webview/index.js", "out/extension.js"]
         assets = path / "webview" / "assets"
+        scan = ChunkScan()
         if vendor == "codex" and assets.is_dir():
-            candidates += [f"webview/assets/{item.name}" for item in assets.iterdir() if wanted_member(vendor, f"webview/assets/{item.name}")]
+            for item in sorted(assets.rglob("*.js")):
+                relative = item.relative_to(path).as_posix()
+                if not item.is_file() or not wanted_member(vendor, relative):
+                    continue
+                if RSPACK_CHUNK.fullmatch(relative):
+                    scan.offer(relative, item.read_bytes())
+                else:
+                    candidates.append(relative)
         files = {relative: (path / relative).read_bytes() for relative in candidates if (path / relative).is_file()}
+        files.update(scan.kept)
     else:
         with zipfile.ZipFile(path) as archive:
             files = read_archive(vendor, archive)
@@ -580,9 +875,10 @@ def fetch_bundle(vendor: str, source: str, target: str, opener: Callable[..., An
     for attempt in range(attempts):
         try:
             _, address = newest_package(vendor, source, target, opener)
-            reader = io.BufferedReader(RangeReader(address, opener), buffer_size=1 << 20)
+            raw = RangeReader(address, opener)
+            reader = io.BufferedReader(raw, buffer_size=1 << 20)
             with zipfile.ZipFile(reader) as archive:
-                return _bundle(vendor, read_archive(vendor, archive), source, target)
+                return _bundle(vendor, read_archive(vendor, archive, raw.prefetch), source, target)
         except AnchorError:
             raise
         except (OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile, FetchError) as error:
@@ -644,6 +940,20 @@ for (const relative of files) {
   if (vendor === "codex" && relative.startsWith("webview/")) {
     check("webview: both bridges are called once, before the hook's memo check", count(patched, profile.webview.calls + profile.webview.anchor) === 1);
     check("webview: both bridge functions are defined once", count(patched, "function nexusUseEffortBridge(") === 1 && count(patched, "function nexusUseDefaultsBridge(") === 1);
+    if (profile.webview.head) {
+      check("webview: the bridge is placed once, at the start of the hook's module", count(patched, profile.webview.head + profile.webview.prelude) === 1);
+      // A bridge placed in another module parses but throws "is not defined" when the hook renders, so every name the
+      // calls use must resolve. TypeScript's checker proves it; without TypeScript the check fails.
+      let resolved = false;
+      try {
+        const ts = require(path.join(out, "..", "node_modules", "typescript"));
+        const scope = inside(path.join(work, relative + ".scope.js")); fs.writeFileSync(scope, patched);
+        const program = ts.createProgram([scope], { allowJs: true, checkJs: true, noEmit: true, noLib: true, skipLibCheck: true });
+        const names = ["nexusUseEffortBridge", "nexusUseDefaultsBridge", "nexusUseModelCatalog", "nexusInitVscode", "nexusVscode"];
+        resolved = !ts.getPreEmitDiagnostics(program).some((d) => d.code === 2304 && names.some((n) => ts.flattenDiagnosticMessageText(d.messageText, " ").includes("'" + n + "'")));
+      } catch { resolved = false; }
+      check("webview: every bridge name the calls use resolves in the hook's module", resolved);
+    }
   }
   if (vendor === "cursor") {
     check("workbench: both actions are registered once, before the model action", count(patched, "nexusHubSettings.cursor.applyEffort") === 1 && count(patched, "nexusHubSettings.cursor.applyFastMode") === 1);

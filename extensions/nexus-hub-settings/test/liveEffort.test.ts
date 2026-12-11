@@ -10,6 +10,7 @@ import { vendorBinaryPath } from "../src/liveEffortProxy";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readEditorState, updateEditorState } from "../src/vendorReceipts";
+import { connectionCheckIssue } from "../src/viewModel";
 import { stub, Uri } from "./vscode-stub";
 
 const extension = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -59,6 +60,30 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
     const refreshed = await installLiveEffort(context);
     expect(await refreshed!.summary()).toMatchObject({ connected: 2, applied: 2, missing: [], reloadRequired: false });
   }, 45000);
+  it("retries a failing connection check, rebuilds a launcher removed after startup, and never alerts on a recovered check", async () => {
+    const { context, directory } = await installation(); const bridge = await installLiveEffort(context);
+    const exe = (await fs.readdir(path.join(directory, "live-effort"))).filter((name) => name.startsWith("runtime-")).map((name) => path.join(directory, "live-effort", name, "launcher.exe"))[0]!;
+    const now = vi.spyOn(Date, "now"); let clock = Date.now() + 10_000; now.mockImplementation(() => (clock += 2000));
+    try {
+      await fs.rm(exe);
+      expect((await bridge!.summary()).error).toBeUndefined();
+      expect((await bridge!.summary()).error).toBeUndefined();
+      expect(await fs.stat(exe).then(() => true, () => false)).toBe(true);
+      expect((await bridge!.summary()).error).toBeUndefined();
+    } finally { now.mockRestore(); }
+  }, 90000);
+  it("reports a connection check that keeps failing with its reason, after the retries and one rebuild", async () => {
+    const { context, directory } = await installation(); const bridge = await installLiveEffort(context);
+    const exe = (await fs.readdir(path.join(directory, "live-effort"))).filter((name) => name.startsWith("runtime-")).map((name) => path.join(directory, "live-effort", name, "launcher.exe"))[0]!;
+    const now = vi.spyOn(Date, "now"); let clock = Date.now() + 10_000; now.mockImplementation(() => (clock += 2000));
+    vi.stubEnv("SystemRoot", path.join(directory, "no-windows"));
+    try {
+      await fs.rm(exe);
+      expect((await bridge!.summary()).error).toBeUndefined();
+      expect((await bridge!.summary()).error).toBeUndefined();
+      expect((await bridge!.summary()).error).toBe(connectionCheckIssue("its launcher program is missing"));
+    } finally { now.mockRestore(); }
+  }, 90000);
   it("records the real editor client parent from the Windows launcher", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-live-client-")); directories.push(directory);
     const runtime = await prepareWindowsRuntime(extension, directory); const launcher = path.join(directory, "bridge.exe"); await fs.copyFile(runtime.launcher, launcher);

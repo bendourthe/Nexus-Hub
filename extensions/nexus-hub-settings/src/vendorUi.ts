@@ -32,6 +32,10 @@ const providers: { vendor: Exclude<UiVendor, "cursor">; id: string; label: strin
 
 export interface NativeUiOptions {
   hostStart?: number;
+  /** Where a staged-update failure is written (the Nexus Hub output). */
+  log?: (line: string) => void;
+  /** Tests: the debounce before a staged update is prepared. */
+  stagedDelayMs?: number;
   /** Return before the install pass finishes; `ready` settles when it has. Activation uses this so the pass never blocks it. */
   background?: boolean;
   /** Interval between checks for a newer vendor build on disk. */
@@ -151,6 +155,16 @@ export async function newestVendorFolder(runningPath: string, id: string): Promi
   return best.folder ? path.join(parent, best.folder) : undefined;
 }
 
+/**
+ * How long a window's startup pass waits for another window's. The holder refreshes the lock while it works and a
+ * lock left unrefreshed for a minute is broken, so a long wait only ever waits for live work: windows that start
+ * together on a slow disk queue up instead of each reporting that another operation is in progress.
+ */
+const STARTUP_PASS_WAIT_MS = 15 * 60_000;
+
+/** When this editor process started, read once: recomputing it per call drifts by a millisecond and would split one window's reload record in two. */
+const PROCESS_START = Math.round(Date.now() - process.uptime() * 1000);
+
 /** True the first time a patch write is reported, across every window and every restart. A failed record reports nothing. */
 async function claimReloadPrompt(storage: string, keys: string[], name = "reload-prompts.json"): Promise<boolean> {
   if (!keys.length) { return false; }
@@ -164,8 +178,28 @@ async function claimReloadPrompt(storage: string, keys: string[], name = "reload
       await fs.mkdir(storage, { recursive: true });
       await fs.writeFile(file, JSON.stringify([...seen, ...fresh].slice(-64)));
       return true;
-    });
+    }, STARTUP_PASS_WAIT_MS);
   } catch { return false; }
+}
+
+/**
+ * Versions of a vendor extension that the editor installed while this window runs an older one. An update lands in
+ * its own folder and is recorded in the extensions root's `extensions.json`; the running window keeps the old
+ * folder until it restarts, so the new one is found on disk. Only a folder inside the extensions root is returned.
+ */
+export async function stagedVendorRoots(extensionsRoot: string, id: string, runningRoot: string): Promise<string[]> {
+  let entries: unknown;
+  try { entries = JSON.parse(await fs.readFile(path.join(extensionsRoot, "extensions.json"), "utf8")); } catch { return []; }
+  if (!Array.isArray(entries)) { return []; }
+  const roots: string[] = [];
+  for (const entry of entries as { identifier?: { id?: unknown }; relativeLocation?: unknown }[]) {
+    if (typeof entry?.identifier?.id !== "string" || entry.identifier.id.toLowerCase() !== id.toLowerCase() || typeof entry.relativeLocation !== "string") { continue; }
+    if (!/^[\w.-]+$/.test(entry.relativeLocation) || entry.relativeLocation.startsWith(".")) { continue; }
+    const root = path.join(extensionsRoot, entry.relativeLocation);
+    if (samePath(root, runningRoot)) { continue; }
+    try { if ((await fs.stat(path.join(root, "package.json"))).isFile()) { roots.push(root); } } catch { /* Not unpacked yet: the next change event finds it. */ }
+  }
+  return roots;
 }
 
 /** Native controls own their displayed state. The stdio bridge alone cannot update composers. */
@@ -191,7 +225,7 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   let reloadStale = false;
   let cursorInstalled = false;
   const storage = path.join(hub, "native-ui");
-  const hostStart = options.hostStart ?? Date.now() - process.uptime() * 1000;
+  const hostStart = options.hostStart ?? PROCESS_START;
   const addError = (message: string): void => { if (!setupErrors.includes(message)) { setupErrors.push(message); } };
   const snapshot = (reloadRequired: boolean, errors: string[]): UiEffortSummary => ({
     reloadRequired, errors,
@@ -264,7 +298,7 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
           if (adopt && !result.field.unrecognized.length) { await updateEditorState(storage, key, (saved) => ({ ...saved, fieldRestore: FIELD_RESTORE_ID })); }
         } catch (error) { addError(`Vendor files were not checked for earlier changes: ${error instanceof Error ? error.message : "unknown error"}`); }
         if (!off) { await installPass(targets, key); }
-      });
+      }, STARTUP_PASS_WAIT_MS);
     }
     catch (error) { addError(error instanceof Error ? error.message : "Native UI installation failed."); }
     await announcePending();
@@ -274,11 +308,14 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
     for (const { item, root } of targets.filter((target) => !off && managed.has(target.root))) {
       try {
         const times = await managedFileTimes(item.vendor, root);
-        const stamp = `${root}|${times.code}|${times.manifest}`;
+        // Every window that loaded the files before this write needs its own reload: the record is per write AND per
+        // window process, so the first window to see a write does not silence the others. A window started later
+        // fails the time checks below and is never asked.
+        const stamp = `${root}|${times.code}|${times.manifest}|${Math.round(hostStart)}`;
         if (times.code > hostStart && item.extension.isActive) { keys.push(stamp); }
         if (item.vendor === "codex" && times.manifest > hostStart) {
           keys.push(stamp);
-          await withNativeUiPass(storage, () => refreshManifestScanCache(root, storage, times.manifest));
+          await withNativeUiPass(storage, () => refreshManifestScanCache(root, storage, times.manifest), STARTUP_PASS_WAIT_MS);
         }
       } catch { /* The reload hint is advisory; a file that cannot be inspected raises none. */ }
     }
@@ -288,6 +325,36 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   const ready = initial();
   void ready.catch(() => undefined);
   if (!options.background) { await ready; }
+  // A vendor update installs while this window runs the old version. Patching the new folder now, inside the same
+  // cross-window pass, means the next start loads patched files and needs no reload. A failure is only logged: the
+  // next start's own pass tries again and reports it there.
+  let staging: Promise<void> = Promise.resolve();
+  const prepareStaged = (): Promise<void> => (staging = staging.then(async () => {
+    if (off) { return; }
+    for (const item of available) {
+      const running = item.extension.extensionPath;
+      for (const root of await stagedVendorRoots(path.dirname(running), item.id, running)) {
+        try {
+          await withNativeUiPass(storage, async () => {
+            const status = await vendorBuildStatus(item.vendor, root);
+            if (status.exact || status.menu) { await installVendorUi(item.vendor, root, storage); }
+            if (status.recovery) { await installProviderRecovery(item.vendor, root, storage); }
+            if (status.effort) { await installPortableEffort(item.vendor, root, storage); }
+            if (item.vendor === "codex") { await refreshManifestScanCache(root, storage, (await managedFileTimes("codex", root)).manifest); }
+          }, STARTUP_PASS_WAIT_MS);
+        } catch (error) { options.log?.(`${item.label} update ${path.basename(root)} was not prepared: ${error instanceof Error ? error.message : "unknown error"}. It is prepared at the next start.`); }
+      }
+    }
+  }));
+  let stagedTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleStaged = (): void => { clearTimeout(stagedTimer); stagedTimer = setTimeout(() => { void ready.then(prepareStaged); }, options.stagedDelayMs ?? 3000); };
+  for (const extensionsRoot of new Set(available.map((item) => path.dirname(item.extension.extensionPath)))) {
+    const watcher = vscode.workspace.createFileSystemWatcher?.(new vscode.RelativePattern(vscode.Uri.file(extensionsRoot), "extensions.json"));
+    if (watcher) { context.subscriptions.push(watcher, watcher.onDidChange(scheduleStaged), watcher.onDidCreate(scheduleStaged)); }
+  }
+  const extensionEvents = vscode.extensions?.onDidChange?.(scheduleStaged);
+  if (extensionEvents) { context.subscriptions.push(extensionEvents); }
+  context.subscriptions.push({ dispose: () => clearTimeout(stagedTimer) });
   let running = false;
   const updates = new Map<string, Promise<unknown>>();
   const updateProvider = async (id: string, work: () => Promise<unknown>): Promise<void> => {

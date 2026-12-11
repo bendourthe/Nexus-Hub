@@ -57,3 +57,36 @@ it("defers hidden renderer timers, replaces listeners on refresh and retains the
   for (const subscription of provider.subscriptions) { subscription.dispose(); }
   expect(removed).toHaveBeenCalledTimes(2);
 });
+
+it("patches the panel-object form: hidden tabs defer the timer, the sidebar starts at once, refresh keeps the conversation", async () => {
+  const source = 'async initializeWebview(t){let{webview:r,onDidDispose:n}=t,o="onDidChangeVisibility"in t,i=0;let s=new K2;this.registerClientCoordinationForWebview(t,s),this.workerBusMessageHandler.registerWebview(r);let a=r.onDidReceiveMessage(l=>{if(s.markMessageReceived(),l.type==="ready")o||this.onPanelReady(t)});this.subscriptions.push(a,n(()=>{s.dispose(),this.chunkedMessageSender.dispose(r)})),r.html=await iH(this.extensionUri,r,this.webviewMetaTags(r)),s.start()}';
+  const names = { webview: "r", panel: "t", sidebar: "o", dispose: "n", local: "i", message: "l", watchdog: "s", subscription: "a", html: "await iH(this.extensionUri,r,this.webviewMetaTags(r))" };
+  const patched = patchCodexRecovery(source, names);
+  expect(patched).toContain("await this.initializeWebview(panel);");
+  const timers: {start: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn>}[] = [];
+  class Timer {start = vi.fn(); dispose = vi.fn(); markMessageReceived = vi.fn(); constructor() {timers.push(this);} }
+  const state = {ready: true, pendingMessages: [] as unknown[], initialRoute: "/local/old"};
+  const iH = async () => state.initialRoute;
+  const methods = new Function("K2", "iH", `return new class{${patched}}`)(Timer, iH);
+  let listener: (event: unknown) => void = () => undefined, visible = () => undefined;
+  const removed = vi.fn();
+  const webview = {html: "", onDidReceiveMessage: (cb: typeof listener) => {listener = cb; return {dispose: removed};}};
+  const panel = {active: true, visible: false, webview, onDidDispose: () => ({dispose: vi.fn()}), onDidChangeViewState: (cb: () => void) => {visible = cb; return {dispose: vi.fn()};}};
+  const provider = Object.assign(methods, {subscriptions: [] as {dispose(): void}[], editorPanels: new Map([[panel, state]]), extensionUri: "x", webviewMetaTags: () => "", isPanelAlive: () => true, findPanelByWebview: (w: unknown) => (w === webview ? panel : undefined), registerClientCoordinationForWebview: vi.fn(), clearPendingRequestsForWebview: vi.fn(), disposeClientCoordinationForWebview: vi.fn(), workerBusMessageHandler: {registerWebview: vi.fn(), unregisterWebview: vi.fn()}, chunkedMessageSender: {dispose: vi.fn()}, onPanelReady: vi.fn()});
+  await provider.initializeWebview(panel);
+  expect(timers[0].start).not.toHaveBeenCalled(); panel.visible = true; visible(); expect(timers[0].start).toHaveBeenCalledTimes(1);
+  listener({type: "nexus-panel-session", id: "12345678-1234-1234-1234-123456789abc"});
+  await provider.nexusRefreshPanels(false);
+  expect(removed).toHaveBeenCalledTimes(1); expect(timers[0].dispose).toHaveBeenCalledTimes(1);
+  expect(webview.html).toBe("/local/12345678-1234-1234-1234-123456789abc"); expect(timers[1].start).toHaveBeenCalledTimes(1);
+  const sidebarWebview = {html: "", onDidReceiveMessage: () => ({dispose: vi.fn()})};
+  await provider.initializeWebview({webview: sidebarWebview, onDidDispose: () => ({dispose: vi.fn()}), onDidChangeVisibility: vi.fn()});
+  expect(timers[2].start).toHaveBeenCalledTimes(1);
+});
+
+it("refuses the panel-object names against a four-argument host and the reverse", () => {
+  const args = 'async initializeWebview(e,r,n,o){let i=0;}';
+  const panel = 'async initializeWebview(t){let{webview:r,onDidDispose:n}=t,o="onDidChangeVisibility"in t,i=0;}';
+  expect(() => patchCodexRecovery(args, { webview: "r", panel: "t", sidebar: "o", dispose: "n", local: "i", message: "l", watchdog: "s", subscription: "a", html: "x" })).toThrow("does not match");
+  expect(() => patchCodexRecovery(panel)).toThrow("does not match");
+});

@@ -445,7 +445,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
         if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
       }
       if (disposed) { context.subscriptions.slice(firstSubscription).forEach(item => item.dispose()); return; }
-      nativeUi ??= await installNativeUi(context, { background: true, announce });
+      nativeUi ??= await installNativeUi(context, { background: true, announce, log: (line) => report([line]) });
       if (disposed) { context.subscriptions.slice(firstSubscription).forEach(item => item.dispose()); return; }
       schedule();
     }),
@@ -456,7 +456,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   context.subscriptions.push({dispose: () => { void Promise.resolve(vscode.commands.executeCommand("setContext", "nexusHubSettings.enabled", false)).catch(() => undefined); }});
   liveEffort = await installLiveEffort(context);
   if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
-  nativeUi = await installNativeUi(context, { background: true, announce: (kind, lines) => { if (!disposed) { announce(kind, lines); } } });
+  nativeUi = await installNativeUi(context, { background: true, announce: (kind, lines) => { if (!disposed) { announce(kind, lines); } }, log: (line) => { if (!disposed) { report([line]); } } });
   if (!disposed) {
     void announceStalledStart(liveEffort?.stalled ?? []);
     // The vendor install pass runs in the background; its reload prompt and the first refresh wait for it.

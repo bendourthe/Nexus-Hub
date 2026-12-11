@@ -120,8 +120,25 @@ export const passLock = (storage: string): string => path.join(storage, "pass");
 async function writeAtomic(file: string, text: string): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = file + "." + randomUUID();
-  try { await fs.writeFile(temporary, text, { flag: "wx" }); await fs.rename(temporary, file); }
+  try { await fs.writeFile(temporary, text, { flag: "wx" }); await renameRetrying(temporary, file); }
   finally { await fs.unlink(temporary).catch(() => undefined); }
+}
+
+/**
+ * On Windows a rename over a file that another window has open for reading fails with EPERM, EACCES or EBUSY for
+ * as long as the read lasts, and an antivirus scan of the new copy can hold it for several seconds on a busy disk.
+ * That is contention, not a fault: retry for up to 30 seconds before reporting it.
+ */
+export async function renameRetrying(from: string, to: string, waitMs = 30_000, rename: (from: string, to: string) => Promise<void> = fs.rename): Promise<void> {
+  const deadline = Date.now() + waitMs;
+  for (let delay = 10; ; delay = Math.min(delay * 2, 250)) {
+    try { await rename(from, to); return; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!(code === "EPERM" || code === "EACCES" || code === "EBUSY") || Date.now() >= deadline) { throw error; }
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
 }
 
 function valid(storage: string, value: unknown): value is VendorReceipt {
@@ -340,6 +357,7 @@ export async function readEditorState(storage: string, extensionsRoot: string): 
 }
 /** Merge a change into one editor's state. `undefined` removes a key. Serialized so concurrent windows do not lose each other's change. */
 export async function updateEditorState(storage: string, extensionsRoot: string, change: (state: EditorState) => EditorState): Promise<EditorState> {
+  // Windows that start together all record their state at once; each write is short, so they queue instead of failing.
   return withStorageLock(path.join(storage, "state"), async () => {
     const file = await readStateFile(storage);
     const key = stateKey(file, extensionsRoot);
@@ -348,7 +366,7 @@ export async function updateEditorState(storage: string, extensionsRoot: string,
     file.editors[key] = JSON.parse(JSON.stringify(next)) as EditorState;
     await writeAtomic(editorStateFile(storage), JSON.stringify(file, null, 2) + "\n");
     return file.editors[key]!;
-  });
+  }, 60_000);
 }
 
 /* ------------------------------------------------------------------ */

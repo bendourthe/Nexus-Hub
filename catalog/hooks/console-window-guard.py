@@ -216,6 +216,32 @@ def effective_cwd(command: str, cwd: Path) -> Path:
     return target if target.is_dir() else cwd
 
 
+def command_directory(payload: dict) -> str:
+    """The folder the agent's command runs in: `cwd`, else the first workspace root (Cursor sends
+    `workspace_roots` and no `cwd`), else the hook's own working folder."""
+    roots = payload.get("workspace_roots")
+    first = roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else ""
+    return str(payload.get("cwd") or first or os.getcwd())
+
+
+# Folders that hold agent or Nexus-Hub settings, never an agent's project. A hook host may run hooks from one.
+SETTINGS_FOLDERS = (".claude", ".codex", ".cursor", ".gemini", ".copilot", ".nexus-hub", ".agents", ".config")
+
+
+def not_a_project(root: Path) -> bool:
+    """True for the home folder and a settings folder (or a folder inside one) that is not a git repository."""
+    if (root / ".git").exists():
+        return False
+    home = Path(os.path.expanduser("~")).resolve()
+    if root == home:
+        return True
+    try:
+        first = root.relative_to(home).parts[:1]
+    except ValueError:
+        return False
+    return bool(first) and first[0].lower() in SETTINGS_FOLDERS
+
+
 def project_root(cwd: Path) -> Path:
     for candidate in (cwd, *cwd.parents):
         if (candidate / ".git").exists():
@@ -647,8 +673,12 @@ def main() -> int:
     command = str(tool_input.get("command") or tool_input.get("cmd") or "")
     if not is_test_command(command):
         return 0
-    cwd = effective_cwd(command, Path(payload.get("cwd") or os.getcwd()).resolve())
+    cwd = effective_cwd(command, Path(command_directory(payload)).resolve())
     root = project_root(cwd)
+    if not_a_project(root):
+        # The host sent no project folder and the hook runs from the user's home or an agent's settings folder:
+        # that folder is not the agent's project, so there is nothing of the agent's to check here.
+        return 0
     incomplete: list[bool] = [False]
     findings = scan(root, incomplete)
     findings.extend(external_python_findings(command, root, cwd))

@@ -1,6 +1,6 @@
 import { CLAUDE_RECOVERY_NAMES_2_1_318, CODEX_RECOVERY_NAMES_26_1021, CODEX_TRACKER_NAMES_26_1021, CODEX_WEBVIEW_NAMES_26_1021, claudeRecoveryApi, codexRecoveryApi, codexSessionTracker, patchCodexRecovery, type ClaudeRecoveryNames, type CodexRecoveryNames, type CodexTrackerNames, type CodexWebviewNames } from "./vendorRecovery";
 import { createHash } from "node:crypto";
-import { claudeFastAdopt, claudeFastApi, codexDefaultsApi, codexDefaultsHook } from "./vendorFastMode";
+import { catalogScope, startupBaseline, claudeFastAdopt, claudeFastApi, codexDefaultsApi, codexDefaultsHook } from "./vendorFastMode";
 import { CURSOR_NAMES_3_29_9, CURSOR_WORKBENCH_HASH, CURSOR_WORKBENCH_PATH, CURSOR_WORKBENCH_VERSION, patchCursorWorkbench, type CursorNames } from "./cursorEffort";
 
 export type UiVendor = "claude" | "codex" | "cursor";
@@ -22,21 +22,21 @@ export const CLAUDE_UI_API = claudeUiApi("zre", CLAUDE_RECOVERY_NAMES_2_1_318);
 export const CODEX_UI_API = codexUiApi("$e", CODEX_RECOVERY_NAMES_26_1021);
 
 // This hook calls the same setter as the native effort picker. It does not synthesize server notifications.
-export const codexUiHook = ({ react, query }: { react: string; query: string }): string => `
-const nexusEffortObservers=new Set();
+export const codexUiHook = ({ react, query }: { react: string; query: string }, base = startupBaseline(query, "nexusEffortBaseline", "message.revision??message.effort")): string => `
+${base.declare}const nexusEffortObservers=new Set();
 window.addEventListener("message",event=>{
   const message=event.data;
   if(message?.type!=="nexus-effort-v1")return;
   event.stopImmediatePropagation();
   if(!${levels}.includes(message.effort))return;
-  for(const observer of nexusEffortObservers)observer(message.effort,message.revision??message.effort);
+  ${base.capture}for(const observer of nexusEffortObservers)observer(message.effort,message.revision??message.effort);
 },true);
 function nexusUseEffortBridge(settings,select,hostId,sessionId){
-  const catalog=${query}({hostId,enabled:hostId==="local"&&!settings.isLoading}).data;
+  const catalog=${query}({hostId,enabled:hostId==="local"&&!settings.isLoading${catalogScope(query)}}).data;
   const pending=${react}.useRef(null);
   ${react}.useEffect(()=>{
     const observer=(wanted,revision)=>{
-      const key=revision;
+      const key=revision;${base.skip("key")}
       if(pending.current?.key===key&&pending.current.done)return;
       if(hostId!=="local"||settings.isLoading)return;
       const supported=catalog?.models?.find(model=>model.model===settings.model)?.supportedReasoningEfforts?.map(level=>level.reasoningEffort);
@@ -80,8 +80,16 @@ export interface CodexProfile {
     calls: string;
     hook: { react: string; query: string };
     tracker: CodexTrackerNames;
-    /** Text that must precede the module when the bridge functions are not already in scope. */
+    /**
+     * Vite builds (to 26.1120): text that must precede the module when the bridge functions are not already in scope.
+     * Rspack builds: module-level code placed with the bridge functions right after `head`.
+     */
     prelude: string;
+    /**
+     * Rspack builds only (from 26.1201): the header of the hook's module, `key(e,t,require){`. Code appended to a
+     * chunk cannot see a module's names, so the bridge is placed at the start of this module instead.
+     */
+    head?: string;
   };
 }
 
@@ -130,6 +138,78 @@ const CODEX_26_1120: CodexProfile = {
   },
 };
 
+// Proposed by scripts/vendor_qualify.py from the marketplace package for win32-x64; reviewed before merge.
+const CODEX_26_1204_51411: CodexProfile = {
+  "host": "G",
+  "conn": "m",
+  "tail": ".registerCommand(\"chatgpt.resetNuxState\",async()=>{await u.reset(),await a.resetNuxState()}))}",
+  "panel": {
+    "original": "async createNewPanel(){let t=YU(\"/extension/panel/new\"),r=pt.window.activeTextEditor?.viewColumn??pt.ViewColumn.Active;await pt.commands.executeCommand(\"vscode.openWith\",t,e.customEditorViewType,{viewColumn:r,preserveFocus:!1,preview:!1})}",
+    "unique": "async createNewPanel(){let t=YU(\"/extension/panel/new?nexus=\"+(0,Jot.randomUUID)()),r=pt.window.activeTextEditor?.viewColumn??pt.ViewColumn.Active;await pt.commands.executeCommand(\"vscode.openWith\",t,e.customEditorViewType,{viewColumn:r,preserveFocus:!1,preview:!1})}"
+  },
+  "webviewNames": {
+    "webview": "r",
+    "panel": "t",
+    "sidebar": "o",
+    "dispose": "n",
+    "local": "i",
+    "message": "l",
+    "watchdog": "s",
+    "subscription": "a",
+    "html": "await iH(this.extensionUri,r,this.webviewMetaTags(r))"
+  },
+  "webview": {
+    "anchor": "return ey[117]!==tm||ey[118]!==eC||ey[119]!==th||ey[120]!==eI||ey[121]!==tC||ey[122]!==t_||ey[123]!==ty?(ef={modelSettings:th,setDefaultModelAndReasoningEffort:tC,async setModelAndReasoningEffortForNextTurn(e,t){let n=tm(e);(0,j.OS)(eI,eC,n),await ty({model:n,reasoningEffort:t})},setModelAndReasoningEffort:t_}",
+    "calls": "nexusUseEffortBridge(th,t_,eU,eC);nexusUseDefaultsBridge(th,t_,eU,eC,async(nexusModel,nexusLevel,nexusOptions)=>{if(nexusOptions?.threadSettings&&Object.keys(nexusOptions.threadSettings).length)return false;const nexusResolved=tm(nexusModel);(0,j.OS)(eI,eC,nexusResolved);await ty({model:nexusResolved,reasoningEffort:nexusLevel})},eM);",
+    "hook": {
+      "react": "d",
+      "query": "nexusUseModelCatalog"
+    },
+    "tracker": {
+      "react": "d",
+      "init": "nexusInitVscode()",
+      "vscode": "nexusVscode"
+    },
+    "prelude": "let nexusVscode;function nexusInitVscode(){nexusVscode??=n(\"QxyQ\").F}function nexusUseModelCatalog(options){return(0,F.Ym)(options)}",
+    "head": "qNMI(e,t,n){"
+  }
+};
+// Proposed by scripts/vendor_qualify.py from the marketplace package for win32-x64; reviewed before merge.
+const CODEX_26_1209_21055: CodexProfile = {
+  "host": "j",
+  "conn": "m",
+  "tail": ".registerCommand(\"chatgpt.resetNuxState\",async()=>{await u.reset(),await a.resetNuxState()}))}",
+  "panel": {
+    "original": "async createNewPanel(){let t=I1(\"/extension/panel/new\"),r=mt.window.activeTextEditor?.viewColumn??mt.ViewColumn.Active;await mt.commands.executeCommand(\"vscode.openWith\",t,e.customEditorViewType,{viewColumn:r,preserveFocus:!1,preview:!1})}",
+    "unique": "async createNewPanel(){let t=I1(\"/extension/panel/new?nexus=\"+(0,cst.randomUUID)()),r=mt.window.activeTextEditor?.viewColumn??mt.ViewColumn.Active;await mt.commands.executeCommand(\"vscode.openWith\",t,e.customEditorViewType,{viewColumn:r,preserveFocus:!1,preview:!1})}"
+  },
+  "webviewNames": {
+    "webview": "r",
+    "panel": "t",
+    "sidebar": "o",
+    "dispose": "n",
+    "local": "i",
+    "message": "l",
+    "watchdog": "s",
+    "subscription": "a",
+    "html": "await B2(this.extensionUri,r,this.webviewMetaTags(r))"
+  },
+  "webview": {
+    "anchor": "return eb[127]!==t_||eb[128]!==ex||eb[129]!==tC||eb[130]!==eT||eb[131]!==tI||eb[132]!==tk||eb[133]!==tx?(ev={modelSettings:tC,setDefaultModelAndReasoningEffort:tI,async setModelAndReasoningEffortForNextTurn(e,t){let n=t_(e);(0,j.OS)(eT,ex,n),await tx({model:n,reasoningEffort:t})},setModelAndReasoningEffort:tk}",
+    "calls": "nexusUseEffortBridge(tC,tk,eV,ex);nexusUseDefaultsBridge(tC,tk,eV,ex,async(nexusModel,nexusLevel,nexusOptions)=>{if(nexusOptions?.threadSettings&&Object.keys(nexusOptions.threadSettings).length)return false;const nexusResolved=t_(nexusModel);(0,j.OS)(eT,ex,nexusResolved);await tx({model:nexusResolved,reasoningEffort:nexusLevel})},ej);",
+    "hook": {
+      "react": "d",
+      "query": "nexusUseModelCatalog"
+    },
+    "tracker": {
+      "react": "d",
+      "init": "nexusInitVscode()",
+      "vscode": "nexusVscode"
+    },
+    "prelude": "let nexusVscode;function nexusInitVscode(){nexusVscode??=n(\"QxyQ\").F}function nexusUseModelCatalog(options){return(0,D.Ym)(options)}",
+    "head": "eBus(e,t,n){"
+  }
+};
 // vendor-qualify:profiles
 
 /** A vendor can have several qualified builds. An unknown file hash is always refused (see `patchedUiSource`). */
@@ -146,6 +226,8 @@ export const UI_RECIPES: Readonly<Record<UiVendor, readonly UiRecipe[]>> = {
   codex: [
     { version: "26.1021.22027", files: { "out/extension.js": "a9cc6736cd2c2d22f6cf43fc5763d5f8a873e4f741f522b44a600b1926f4e627", "webview/assets/use-model-settings-aafcff4b111c.js": "23d2322fe24ae6d151e2fef55108942be50ca8b38aacd52e5102143bb2d1b47e" }, codex: CODEX_26_1021 },
     { version: "26.1120.50957", files: { "out/extension.js": "0d442f72231e0e93e3479d74a7e8b9f3dccb0f4054762be3a57b14fc9aea1590", "webview/assets/app-initial-31f2b6f9e90d.js": "9b993c01370f5d79edebb956d0debc9ef35eeee65185ae847e9e1917ea965e51" }, codex: CODEX_26_1120 },
+    { version: "26.1204.51411", files: {"out/extension.js": "d2214bfcfe5f313cc175500079e67f7d0b930d5b41d74c48779c3dcbc5fd28bb", "webview/assets/async/273440.26237b1fdd.js": "f72919d7cc3b56a42c39584e9438ae4a404935fe2753258286180d6f117a9ed8"}, codex: CODEX_26_1204_51411 },
+    { version: "26.1209.21055", files: {"out/extension.js": "c4607e3a50df4415635b71e3cc1ea4a4e05cde03d1afd7a332b670fdc1e9aca8", "webview/assets/async/786525.a28be8ce6a.js": "d420f3890e072f136f2bed8c781507aef9a183268897b101275acbe462e3e353"}, codex: CODEX_26_1209_21055 },
     // vendor-qualify:codex-recipes
   ],
 };
@@ -181,9 +263,10 @@ export function patchCodex(profile: CodexProfile, relative: string, original: st
     const host = replaceOnce(original, profile.tail, profile.tail.slice(0, -1) + ";" + codexUiApi(profile.host, { host: profile.host, conn: profile.conn }) + "}");
     return patchCodexRecovery(replaceOnce(host, profile.panel.original, profile.panel.unique), profile.webviewNames);
   }
-  const { anchor, calls, hook, tracker, prelude } = profile.webview;
+  const { anchor, calls, hook, tracker, prelude, head } = profile.webview;
   const patched = replaceOnce(original, anchor, calls + anchor);
   const bridge = codexUiHook(hook) + codexDefaultsHook(hook).replace("function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){", "function nexusUseDefaultsBridge(settings,select,hostId,sessionId,selectNextTurn,isDraft){" + codexSessionTracker(tracker));
+  if (head) { return replaceOnce(patched, head, head + prelude + bridge); }
   return prelude + (patched.includes("//# sourceMappingURL=") ? patched.replace("//# sourceMappingURL=", bridge + "\n//# sourceMappingURL=") : patched + "\n" + bridge);
 }
 
