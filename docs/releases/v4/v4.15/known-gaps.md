@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 5
+**Open items**: 6
 
 ## v4.15.0
 
@@ -5185,7 +5185,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 1 | 0 |
+| Deferred (DF) | 2 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -5202,3 +5202,13 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: `docs/policy/approval-click-capture.md` classes Codex `not-verifiable`: its question reply arrives as ordinary prompt text, so a process that can type into the session can answer it. T003 ships only with an owner decision accepting that risk, as the 2026-12-08 decision did for Claude Code. The run was full-auto, so no question was asked and the plan's recommended path (record this gap) was taken.
 
 **Suggested next step**: Ask the owner whether a Codex question reply should record the approval. If yes, count the envelope `observe_question_reply` already parses for the bound round, mark Codex `accepted-risk` with a decision record, and extend `test_approval_click_capture.py`.
+
+#### DF-177: Nine handbook-qualification configs in ~/.codex carry no Nexus-Hub marker
+
+**Source phase**: v4.15.28 Phase 3, 2026-12-11
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T018
+
+**Reason**: `~/.codex/handbook-qualification-*.config.toml` (nine files on the owner's machine) name Nexus-Hub skill paths but carry no Nexus-Hub ownership marker, and no code in this repository writes them, so T018's rule (remove only what carries the marker) removes none. They were most likely written by a handbook-qualification session.
+
+**Suggested next step**: The owner confirms they are leftovers and removes them by hand; if a qualification script still writes such files, it should write them under a temporary folder and add a marker.

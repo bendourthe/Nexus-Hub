@@ -456,3 +456,35 @@ def test_packaged_windows_launcher_recovers_non_git_project(case, tmp_path, reta
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["decision"]["decision"] == "credits"
     assert guard.pending_decision("claude", {"cwd": str(project)})["decision"] == "credits"
+
+
+def test_the_canonical_inbox_is_never_directly_in_the_home_folder(case, monkeypatch, tmp_path):
+    """v4.15.28 T012: the canonical install keeps its inbox in the per-user state folder."""
+    guard = case[0]
+    profile = tmp_path / "profile"
+    (profile / ".nexus-hub").mkdir(parents=True)
+    monkeypatch.delenv("NEXUS_HOME", raising=False)
+    monkeypatch.setattr(guard.Path, "home", classmethod(lambda cls: profile))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    receipt = guard._answer_receipt_path("abc", create=True)
+    assert profile not in receipt.parents or receipt.parents[0].parent != profile
+    assert not any(path.name.startswith(".nexus-usage-answers-") for path in profile.iterdir())
+    assert "nexus-hub" in receipt.parts and "usage-answers" in receipt.parts
+
+
+def test_a_legacy_home_inbox_is_moved_once_and_removed(case, monkeypatch, tmp_path):
+    guard = case[0]
+    profile = tmp_path / "profile"
+    (profile / ".nexus-hub").mkdir(parents=True)
+    monkeypatch.delenv("NEXUS_HOME", raising=False)
+    monkeypatch.setattr(guard.Path, "home", classmethod(lambda cls: profile))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    key = guard.hashlib.sha256(str((profile / ".nexus-hub").resolve()).encode()).hexdigest()[:16]
+    legacy = profile / (".nexus-usage-answers-" + key)
+    legacy.mkdir(mode=0o700)
+    (legacy / "old.json").write_text('{"answer": "wait"}', encoding="utf-8")
+    moved = guard._answer_receipt_path("old")
+    assert not legacy.exists()
+    assert moved.read_text(encoding="utf-8") == '{"answer": "wait"}'

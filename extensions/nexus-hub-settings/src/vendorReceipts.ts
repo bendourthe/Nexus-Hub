@@ -350,6 +350,11 @@ async function readStateFile(storage: string): Promise<EditorStateFile> {
 }
 const stateKey = (file: EditorStateFile, extensionsRoot: string): string => Object.keys(file.editors).find(key => samePath(key, extensionsRoot)) ?? path.resolve(extensionsRoot);
 
+/** Every editor's state, keyed by its extensions folder. */
+export async function readEditorStates(storage: string): Promise<Record<string, EditorState>> {
+  return (await readStateFile(storage)).editors;
+}
+
 export async function readEditorState(storage: string, extensionsRoot: string): Promise<EditorState> {
   const file = await readStateFile(storage);
   const state = file.editors[stateKey(file, extensionsRoot)];
@@ -368,6 +373,26 @@ export async function updateEditorState(storage: string, extensionsRoot: string,
     return file.editors[key]!;
   }, 60_000);
 }
+
+/**
+ * Drop the state of editors whose extensions folder no longer exists (v4.15.28): an editor folder that is gone, such as
+ * a removed worktree, runs no wrapper and restores nothing, so its entry only keeps its launchers alive. Returns the
+ * extensions folders that were dropped, or would be with `dryRun`. Every other entry stays byte for byte.
+ */
+export async function pruneEditorState(storage: string, dryRun = false, gone: (folder: string) => Promise<boolean> = folderGone): Promise<string[]> {
+  return withStorageLock(path.join(storage, "state"), async () => {
+    const file = await readStateFile(storage);
+    const dropped: string[] = [];
+    for (const key of Object.keys(file.editors)) { if (await gone(key)) { dropped.push(key); } }
+    if (dropped.length && !dryRun) {
+      for (const key of dropped) { delete file.editors[key]; }
+      await writeAtomic(editorStateFile(storage), JSON.stringify(file, null, 2) + "\n");
+    }
+    return dropped;
+  }, 60_000);
+}
+const folderGone = (folder: string): Promise<boolean> =>
+  fs.stat(folder).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT" || error.code === "ENOTDIR");
 
 /* ------------------------------------------------------------------ */
 /*  Uninstall                                                           */

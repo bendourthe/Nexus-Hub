@@ -22,7 +22,7 @@ No drift. Phase 2's prerequisite (T002's reply rules) is committed in Phase 1 (`
 - `catalog/hooks/tests/test_git_guard_approve_once.py` (new): 21 passed. Both siblings: approve once and blocked again, a different command refused, another session refused, a non-approving reply shows the command and the next reply approves, decline, indirection never approvable, nothing outside Claude Code or without a session. In process: expired grant, expired pending entry, forged grant, non-set replies, one digest for both shells.
 - `catalog/hooks/tests/test_approval_mode_guard.py`: 179 passed, including the new grant-store cases (shell writes blocked for both siblings, Write and Edit blocked, `ls` allowed).
 - The bash sibling ran without `jq` on this machine, so the session fallback is exercised; CI's Linux legs have `jq`.
-- Not yet run at commit time: `test_hook_sibling_parity.py`, `test_installer_smoke.py` and the `test_git_guardrails.py` regression. The console-window guard blocked every test command in this worktree (its 90-second scan did not finish while directory listing ran at about 20 files per second). They are carried to the final local gate. The edits after the last green run were line endings, one format string and two comments, all lint-clean.
+- Not yet run at commit time: `test_hook_sibling_parity.py`, `test_installer_smoke.py` and the `test_git_guardrails.py` regression. The console-window guard blocked every test command in this worktree (its 90-second scan did not finish while directory listing ran at about 20 files per second). They ran after the commit, during Phase 3, on the committed files: 871 passed, 9 skipped (32 minutes).
 
 ## Functional check
 

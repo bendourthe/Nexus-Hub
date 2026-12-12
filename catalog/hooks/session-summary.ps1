@@ -107,6 +107,42 @@ if ($inRepo) {
 # --- Write project-scoped context digest ---
 if ($env:NEXUS_SESSION_DIGEST -eq "off") { exit 0 }
 
+# --- Never write .nexus/ into the home folder or a settings folder (v4.15.28) ---
+# One rule, in _project_root.py beside this hook (parity with the .sh). A folder with .git
+# is always a project. Without Python, only the home folder itself is recognized.
+function Test-NexusNotAProject {
+    param([string] $Root)
+    if (Test-Path -LiteralPath (Join-Path $Root '.git')) { return $false }
+    $helper = Join-Path $PSScriptRoot '_project_root.py'
+    if (Test-Path -LiteralPath $helper -PathType Leaf) {
+        foreach ($name in @('python3', 'python')) {
+            $exe = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $exe) { continue }
+            try {
+                $info = New-Object System.Diagnostics.ProcessStartInfo
+                $info.FileName = $exe.Source
+                $info.Arguments = '"' + $helper + '" "' + ($Root -replace '"', '') + '"'
+                $info.UseShellExecute = $false
+                $info.CreateNoWindow = $true
+                $info.RedirectStandardOutput = $true
+                $info.RedirectStandardError = $true
+                $proc = [System.Diagnostics.Process]::Start($info)
+                $null = $proc.StandardOutput.ReadToEnd()
+                $null = $proc.StandardError.ReadToEnd()
+                $proc.WaitForExit()
+                if ($proc.ExitCode -eq 0) { return $false }
+                if ($proc.ExitCode -eq 1) { return $true }
+            } catch { continue }
+        }
+    }
+    $userHome = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
+    if (-not $userHome) { return $false }
+    try {
+        return ([System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/') -ieq [System.IO.Path]::GetFullPath($userHome).TrimEnd('\', '/'))
+    } catch { return $false }
+}
+if (Test-NexusNotAProject -Root $projectRoot) { exit 0 }
+
 $digestRel = if ($env:NEXUS_SESSION_DIGEST_PATH) { $env:NEXUS_SESSION_DIGEST_PATH } else { ".nexus/context/last-session.md" }
 $digestPath = Join-Path $projectRoot $digestRel
 $digestDir = Split-Path $digestPath -Parent

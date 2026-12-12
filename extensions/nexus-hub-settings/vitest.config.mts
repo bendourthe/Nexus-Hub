@@ -13,6 +13,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],
+    // No test may reach the developer's real ~/.nexus-hub (v4.15.28): see test/isolatedHome.ts.
+    setupFiles: ["test/isolatedHome.ts"],
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "json", "clover"],

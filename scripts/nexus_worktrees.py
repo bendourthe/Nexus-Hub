@@ -2333,8 +2333,110 @@ def run_create(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _rename_plan(
+    identity: RepoIdentity, registered: list[RegisteredWorktree], root: Path, new: str
+) -> tuple[Path, Path, list[RegisteredWorktree]]:
+    """Check a project folder rename and return (source, target, worktrees to move), or refuse.
+
+    Refused while a live run record names a worktree in the folder, while one of its worktrees
+    is locked, or when the target folder exists and is not empty or belongs to another repository.
+    """
+    source, target = root / identity.project, root / new
+    _assert_project_free(_read_identity_map(), identity.id, new, key_of(identity.common_dir))
+    if target.exists():
+        marker = read_project_marker(target) if target.is_dir() else None
+        if marker is not None and marker["repo_id"] != identity.id:
+            raise PolicyError("project-name-conflict", f"the folder '{new}' belongs to another repository")
+        if not target.is_dir() or _project_entries(target):
+            raise PolicyError("rename-target-exists", f"the folder '{new}' already exists and is not empty")
+    moves = [w for w in registered if not w.bare and key_of(Path(w.path).parent) == key_of(source)]
+    locked = [w.path for w in moves if w.locked]
+    if locked:
+        raise PolicyError("worktree-locked", "a worktree in the folder is locked: " + ", ".join(locked))
+    bound, readable = native_bound_paths()
+    if not readable:
+        raise PolicyError("run-record-unreadable", "a run record is unreadable; refusing to move worktrees it may name")
+    active = [w.path for w in moves if key_of(w.path) in bound]
+    if active:
+        raise PolicyError("run-record-active", "a live run record names a worktree in the folder: " + ", ".join(active))
+    return source, target, moves
+
+
+def run_project_rename(args: argparse.Namespace) -> int:
+    """Rename this repository's project folder (v4.15.28). A dry run unless --apply.
+
+    Moves each worktree with `git worktree move`, runs `git worktree repair`, then rewrites the
+    folder marker and `identities.json`. When a move fails, the worktrees already moved are moved
+    back and nothing is recorded; when the move back also fails, the refusal names each path.
+    """
+    if args.alias:
+        raise PolicyError("rename-with-alias", "use --rename or --alias, not both")
+    git = GitInspector()
+    root = resolve_root()
+    new = project_alias(args.rename)
+    first, _ = repo_context(git, args.repo, root.path, write=False)
+    with RepoLock(first.id):
+        identity, registered = repo_context(git, args.repo, root.path, write=False)
+        if new == identity.project:
+            _emit({"status": "unchanged", "project": new}, args.json)
+            return EXIT_OK
+        source, target, moves = _rename_plan(identity, registered, root.path, new)
+        planned = [{"from": w.path, "to": str(target / Path(w.path).name)} for w in moves]
+        if not args.apply:
+            _emit({"status": "dry-run", "project": identity.project, "rename_to": new, "moves": planned,
+                   "next": "rerun with --apply to move these worktrees"}, args.json)
+            return EXIT_OK
+        target.mkdir(parents=True, exist_ok=True)
+        done: list[tuple[str, str]] = []
+        for item in planned:
+            made = git_write(git, ["-C", identity.main_path, "worktree", "move", item["from"], item["to"]],
+                             identity.main_path, neutral=True)
+            if made.rc != 0:
+                stuck = []
+                for moved_from, moved_to in reversed(done):
+                    back = git_write(git, ["-C", identity.main_path, "worktree", "move", moved_to, moved_from],
+                                     identity.main_path, neutral=True)
+                    if back.rc != 0:
+                        stuck.append(f"{moved_to} (move it back to {moved_from} with `git worktree move`)")
+                if not stuck:
+                    try:
+                        target.rmdir()
+                    except OSError:
+                        pass
+                raise PolicyError(
+                    "rename-failed",
+                    f"git worktree move failed for {item['from']}: {made.err.strip()[:200]}; "
+                    + ("the worktrees already moved were moved back and nothing was recorded"
+                       if not stuck else "these could not be moved back: " + "; ".join(stuck)),
+                )
+            done.append((item["from"], item["to"]))
+        git_write(git, ["-C", identity.main_path, "worktree", "repair", *[to for _, to in done]],
+                  identity.main_path, neutral=True)
+        mapping = _read_identity_map()
+        entry = mapping.get(identity.id)
+        if isinstance(entry, dict):
+            entry.update(project=new, project_alias=True)
+            _write_identity_map(mapping)
+        renamed = RepoIdentity(identity.id, identity.slug, identity.common_dir, identity.main_path,
+                               identity.adopted, new, "alias")
+        old_marker = source / PROJECT_MARKER
+        try:
+            marker = read_project_marker(source) if source.is_dir() else None
+        except PolicyError:
+            marker = None
+        write_project_marker(target, renamed)
+        if marker is not None and marker["repo_id"] == identity.id:
+            old_marker.unlink(missing_ok=True)
+        if source.is_dir() and not _project_entries(source) and not any(source.iterdir()):
+            source.rmdir()
+    _emit({"status": "renamed", "project": new, "moves": planned}, args.json)
+    return EXIT_OK
+
+
 def run_project(args: argparse.Namespace) -> int:
     """Show where a repository's worktrees go; with --alias, record the readable folder name."""
+    if getattr(args, "rename", None):
+        return run_project_rename(args)
     git = GitInspector()
     root = resolve_root()
     first, _ = repo_context(
@@ -3989,6 +4091,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     project.add_argument("--repo", required=True)
     project.add_argument("--alias", help=ALIAS_HELP)
+    project.add_argument(
+        "--rename",
+        help="Rename the project folder and move its worktrees there (a dry run unless --apply).",
+    )
+    project.add_argument("--apply", action="store_true", help="With --rename: perform the moves.")
     project.add_argument("--json", action="store_true")
     listing = sub.add_parser(
         "list", help="Registered worktrees with canonical destinations."

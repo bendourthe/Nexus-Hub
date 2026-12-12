@@ -57,6 +57,26 @@ if command -v git >/dev/null 2>&1; then
   fi
 fi
 
+# --- Never write .nexus/ into the home folder or a settings folder (v4.15.28) ---
+# One rule, in _project_root.py beside this hook (shared with session-summary and the
+# console-window guard). A folder with .git is always a project. Without Python, only the
+# home folder itself is recognized.
+_nexus_not_a_project() {
+  local root="$1" helper py rc
+  [ -e "$root/.git" ] && return 1
+  helper="$(dirname "${BASH_SOURCE[0]}")/_project_root.py"
+  if [ -f "$helper" ]; then
+    for py in python3 python; do
+      command -v "$py" >/dev/null 2>&1 || continue
+      rc=0
+      "$py" "$helper" "$root" >/dev/null 2>&1 || rc=$?
+      case $rc in 0) return 1 ;; 1) return 0 ;; esac
+    done
+  fi
+  [ "$(cd "$root" 2>/dev/null && pwd -P)" = "$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)" ]
+}
+if _nexus_not_a_project "$PROJECT_ROOT"; then exit 0; fi
+
 OBS_REL="${NEXUS_LEARNING_PATH:-.nexus/observations.jsonl}"
 OBS_PATH="$PROJECT_ROOT/$OBS_REL"
 OBS_DIR="$(dirname "$OBS_PATH")"
