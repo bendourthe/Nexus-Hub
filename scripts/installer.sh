@@ -3175,6 +3175,13 @@ install_templates() {
         safe_copy "$completion_gate_source" "$scripts_dest/completion_gate.py" true "[OK] Completion gate installed at: $scripts_dest/completion_gate.py"
     fi
 
+    # Copy the git guard's approve-once helper (v4.15.28). The git-guardrails hooks and
+    # completion_gate.py run it from this installed directory.
+    local git_guard_grant_source="$repo_root/scripts/git_guard_grant.py"
+    if [ -f "$git_guard_grant_source" ]; then
+        safe_copy "$git_guard_grant_source" "$scripts_dest/git_guard_grant.py" true "[OK] Git guard approve-once helper installed at: $scripts_dest/git_guard_grant.py"
+    fi
+
     # Copy the shared turn-end continuation emitter and the slide deck gate core (v4.15.25).
     # completion_gate.py and deck_gate.py import the emitter from this installed directory.
     if [ -f "$repo_root/scripts/hook_continuation.py" ]; then
