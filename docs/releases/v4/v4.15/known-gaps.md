@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 6
+**Open items**: 7
 
 ## v4.15.0
 
@@ -5185,7 +5185,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 2 | 0 |
+| Deferred (DF) | 3 | 0 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -5212,3 +5212,13 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: `~/.codex/handbook-qualification-*.config.toml` (nine files on the owner's machine) name Nexus-Hub skill paths but carry no Nexus-Hub ownership marker, and no code in this repository writes them, so T018's rule (remove only what carries the marker) removes none. They were most likely written by a handbook-qualification session.
 
 **Suggested next step**: The owner confirms they are leftovers and removes them by hand; if a qualification script still writes such files, it should write them under a temporary folder and add a marker.
+
+#### DF-178: The Antigravity IDE launcher `--version` crash is not reproduced
+
+**Source phase**: v4.15.28 Phase 4, 2026-12-12
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T023
+
+**Reason**: `Select-AntigravityLauncher` in `scripts/installer.ps1` no longer skips a launcher: it tries the bundled `agy` command first and falls back to the first IDE launcher, so the selection itself is safe. The reported crash of the IDE launcher's `--version` could not be reproduced, because the IDE launcher is not installed on the owner's machine; the bundled `agy --version` prints `1.5.15` and exits 0.
+
+**Suggested next step**: On a machine with the Antigravity IDE launcher installed, run it with `--version` and capture the exit code and output; if it still crashes, report it to the vendor and keep the bundled command first.
