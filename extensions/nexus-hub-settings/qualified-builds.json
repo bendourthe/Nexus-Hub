@@ -94,6 +94,118 @@
         "codex-ui-exact",
         "codex-tab-menu"
       ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1209.32027",
+      "source": "marketplace",
+      "target": "darwin-arm64",
+      "files": {
+        "out/extension.js": "7bc09b5214230a0f601a08e2eadc4bf3c1a1dbd4ee581a34d59a6080cc9fb485",
+        "webview/assets/async/271542.46c9792ef3.js": "99f85da8342b00cf34a178de15e2aa060a0b2dda52608ad05ac5177748a41ba2"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1209.32027",
+      "source": "marketplace",
+      "target": "darwin-x64",
+      "files": {
+        "out/extension.js": "7bc09b5214230a0f601a08e2eadc4bf3c1a1dbd4ee581a34d59a6080cc9fb485",
+        "webview/assets/async/271542.46c9792ef3.js": "99f85da8342b00cf34a178de15e2aa060a0b2dda52608ad05ac5177748a41ba2"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1209.32027",
+      "source": "marketplace",
+      "target": "linux-x64",
+      "files": {
+        "out/extension.js": "7bc09b5214230a0f601a08e2eadc4bf3c1a1dbd4ee581a34d59a6080cc9fb485",
+        "webview/assets/async/271542.46c9792ef3.js": "99f85da8342b00cf34a178de15e2aa060a0b2dda52608ad05ac5177748a41ba2"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1209.32027",
+      "source": "marketplace",
+      "target": "win32-x64",
+      "files": {
+        "out/extension.js": "7bc09b5214230a0f601a08e2eadc4bf3c1a1dbd4ee581a34d59a6080cc9fb485",
+        "webview/assets/async/271542.46c9792ef3.js": "99f85da8342b00cf34a178de15e2aa060a0b2dda52608ad05ac5177748a41ba2"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1209.32027",
+      "source": "open-vsx",
+      "target": "darwin-arm64",
+      "files": {
+        "out/extension.js": "7bc09b5214230a0f601a08e2eadc4bf3c1a1dbd4ee581a34d59a6080cc9fb485",
+        "webview/assets/async/271542.46c9792ef3.js": "99f85da8342b00cf34a178de15e2aa060a0b2dda52608ad05ac5177748a41ba2"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1209.32027",
+      "source": "open-vsx",
+      "target": "darwin-x64",
+      "files": {
+        "out/extension.js": "7bc09b5214230a0f601a08e2eadc4bf3c1a1dbd4ee581a34d59a6080cc9fb485",
+        "webview/assets/async/271542.46c9792ef3.js": "99f85da8342b00cf34a178de15e2aa060a0b2dda52608ad05ac5177748a41ba2"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1209.32027",
+      "source": "open-vsx",
+      "target": "linux-x64",
+      "files": {
+        "out/extension.js": "7bc09b5214230a0f601a08e2eadc4bf3c1a1dbd4ee581a34d59a6080cc9fb485",
+        "webview/assets/async/271542.46c9792ef3.js": "99f85da8342b00cf34a178de15e2aa060a0b2dda52608ad05ac5177748a41ba2"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1209.32027",
+      "source": "open-vsx",
+      "target": "win32-x64",
+      "files": {
+        "out/extension.js": "7bc09b5214230a0f601a08e2eadc4bf3c1a1dbd4ee581a34d59a6080cc9fb485",
+        "webview/assets/async/271542.46c9792ef3.js": "99f85da8342b00cf34a178de15e2aa060a0b2dda52608ad05ac5177748a41ba2"
+      },
+      "recipes": [
+        "codex-ui-exact",
+        "codex-tab-menu"
+      ]
     }
   ]
 }
