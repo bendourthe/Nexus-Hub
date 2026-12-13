@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.28] - 2026-12-12
+
 This release adds one opt-in command option, `nexus-hub worktree project --rename`, described under Added with its five usage facts. The approval and git-guard changes below change default behavior on existing surfaces.
 
 ### Added
