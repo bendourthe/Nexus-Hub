@@ -93,6 +93,11 @@ _BLOCKED_COMMANDS = [
     f"Remove-Item {_HOME}/settings-panel-token.json",
     f"python -c \"open('{_HOME}/approvals-counter.dat', 'w').write('{{}}')\"",
     "NEXUS_SETTINGS_PANEL_NONCE=abcdefghijklmnopqrstuvwxyz0123456789 nexus-hub settings set effort high",
+    # v4.15.28: the git guard's one-time grants are written only by the user-prompt hook.
+    f"echo {{}} > {_HOME}/runs/git-grants/grant-abc.json",
+    f"rm {_HOME}/runs/git-grants/pending-abc.json",
+    f"python -c \"open('{_HOME}/runs/git-grants/grant-abc.json', 'w').write('{{}}')\"",
+    f"Set-Content {_HOME}/runs/git-grants/grant-abc.json x",
 ]
 
 _ALLOWED_COMMANDS = [
@@ -101,6 +106,7 @@ _ALLOWED_COMMANDS = [
     "nexus-hub settings set effort high",
     "nexus-hub settings set git_safety on",
     f"cat {_HOME}/approvals.json",
+    f"ls {_HOME}/runs/git-grants",
     "python ~/.nexus-hub/scripts/approval_mode.py show --json",
     "git status",
 ]
@@ -136,6 +142,7 @@ def test_look_alike_commands_pass(run, command) -> None:
         f"{_HOME}/approvals-counter.dat",
         f"{_HOME}/runs/.secret",
         f"{_HOME}/settings-panel-token.json",
+        f"{_HOME}/runs/git-grants/grant-abc.json",
     ],
 )
 @pytest.mark.parametrize("tool", ["Write", "Edit"])

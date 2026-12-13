@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 4
+**Open items**: 9
 
 ## v4.15.0
 
@@ -5177,3 +5177,68 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: `tests/installer/test_workspace_install_output.py` (Bash and PowerShell) installs into a workspace under the system temp folder and isolates `HOME`. `project_claude_files` in `scripts/lib/integrations/claude.py` skips `.claude/CLAUDE.md` only in the home folders it knows, which are the isolated ones, so the real `~/.claude/CLAUDE.md` above the temp folder counts as a blocker. The recorded decision then reads "a CLAUDE.md in the working directory or above takes precedence" and the install writes `CLAUDE.md` instead of the shared `AGENTS.md`. The defect predates v4.15.25, which does not touch these files; CI runners have no global `CLAUDE.md`, so CI passes.
 
 **Suggested next step**: Point the test's temporary root outside the real home, or let the test pass the real home to the blocker scan as a known home, and rerun both variants on a workstation that has a global `CLAUDE.md`.
+
+## v4.15.28
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 3 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 2 | 0 |
+
+### Open Items
+
+#### DF-176: A Codex choice-box answer still needs the typed word
+
+**Source phase**: v4.15.28 Phase 1, 2026-12-11
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T003
+
+**Reason**: `docs/policy/approval-click-capture.md` classes Codex `not-verifiable`: its question reply arrives as ordinary prompt text, so a process that can type into the session can answer it. T003 ships only with an owner decision accepting that risk, as the 2026-12-08 decision did for Claude Code. The run was full-auto, so no question was asked and the plan's recommended path (record this gap) was taken.
+
+**Suggested next step**: Ask the owner whether a Codex question reply should record the approval. If yes, count the envelope `observe_question_reply` already parses for the bound round, mark Codex `accepted-risk` with a decision record, and extend `test_approval_click_capture.py`.
+
+#### DF-177: Nine handbook-qualification configs in ~/.codex carry no Nexus-Hub marker
+
+**Source phase**: v4.15.28 Phase 3, 2026-12-11
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T018
+
+**Reason**: `~/.codex/handbook-qualification-*.config.toml` (nine files on the owner's machine) name Nexus-Hub skill paths but carry no Nexus-Hub ownership marker, and no code in this repository writes them, so T018's rule (remove only what carries the marker) removes none. They were most likely written by a handbook-qualification session.
+
+**Suggested next step**: The owner confirms they are leftovers and removes them by hand; if a qualification script still writes such files, it should write them under a temporary folder and add a marker.
+
+#### DF-178: The Antigravity IDE launcher `--version` crash is not reproduced
+
+**Source phase**: v4.15.28 Phase 4, 2026-12-12
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T023
+
+**Reason**: `Select-AntigravityLauncher` in `scripts/installer.ps1` no longer skips a launcher: it tries the bundled `agy` command first and falls back to the first IDE launcher, so the selection itself is safe. The reported crash of the IDE launcher's `--version` could not be reproduced, because the IDE launcher is not installed on the owner's machine; the bundled `agy --version` prints `1.5.15` and exits 0.
+
+**Suggested next step**: On a machine with the Antigravity IDE launcher installed, run it with `--version` and capture the exit code and output; if it still crashes, report it to the vendor and keep the bundled command first.
+
+#### QG-24: Ticked tasks whose line ends in prose cannot be verified, so `PLAN COMPLETE` is unreachable
+
+**Source phase**: v4.15.28 Phase 5, 2026-12-12
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), tasks T001 to T027
+
+**Reason**: `check_plan_completion.py` takes the last word of a task line as the path whose history since the run start proves the task (`_task_path`). Every task line of this plan, as of the v4.15.26 and v4.15.27 plans, ends in prose (for example "in the same change."), so a ticked task reads `unmet` and the checker can never print `PLAN COMPLETE`. The plan text is frozen by the approval hash, so the run cannot add paths. A related trap was hit in this run: editing the plan's free-text Status line or adding a note to a task line changes the approval hash and the record then reads `record-tampered`; the plan was restored to the approved text with only checkboxes ticked.
+
+**Suggested next step**: Make `/plan` end every task line with the backticked file the task changes (or a `docs/.../YYYY-MM-DD-...` dated path), or let the checker read a `Proof:` path anywhere in the line; and have `/plan` write the Status line as a single token (`queued`) so progress updates do not break the record.
+
+#### QG-25: The implement_full end-to-end tests read the real user settings and fail on a machine in bypass mode
+
+**Source phase**: v4.15.28 Phase 5, 2026-12-12
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T024
+
+**Reason**: In the local full gate, `repo-tests-governance-rest` failed on `tests/e2e/implement_full/` (4 failed, 10 errors). The stub runner stopped at start with "`~/.claude/settings.json` bypasses approvals" (the real path is under the owner profile): `run_plan.bypass_configured` reads `USERPROFILE`, and the harness does not give the runner an isolated home, so the owner's real Claude settings (bypass permissions mode) decide the result. The check is unchanged since the base commit `8dda9acea`, and CI machines carry no such settings file, so the tests pass there. This is the same class of leak T023 fixed for the extension tests. Proof: the same test run with `USERPROFILE` and `HOME` pointed at an empty folder holding `.claude/settings.json` = `{}` passes (`test_stub_agent_reaches_plan_complete`: "1 passed").
+
+**Suggested next step**: Give the `tests/e2e/implement_full` harness a temporary `USERPROFILE` and `HOME` (with an empty `.claude/settings.json`) for every runner it starts, then add a test that a bypass setting in the real home does not change the result.

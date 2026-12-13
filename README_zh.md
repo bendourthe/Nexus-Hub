@@ -9,14 +9,15 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.27 更新内容
+## v4.15.28 更新内容
 
-- Codex 26.1204 和 26.1209 再次与 Nexus-Hub Settings 扩展兼容：Codex 以编辑器标签页打开，面板中的推理强度更改会作用于正在运行的对话。
-- Codex 或 Claude Code 更新后，下次启动不再需要额外重新加载窗口，重新打开的 Codex 对话也能正常加载。
-- 同时打开多个编辑器窗口时，不再出现"Another native UI operation is in progress"或 EPERM 重命名错误。
-- 连接检查警告会先自动重试并修复，之后才请您处理。
+- 审批轮次的完整摘要在对话消息中展示过后，一次表示同意的回复即可批准该轮次。
+- 在 Claude Code 中，被 git 防护拦截的 git 命令可以在对话中用一次同意的回复批准执行一次；同一命令的下一次运行会再次被拦截。
+- Nexus-Hub 不再在您的主目录中创建文件夹：用量上限的回答保存在私有状态文件夹中，没有项目的会话中钩子不写入任何内容。
+- Nexus-Hub Settings 扩展在启动时清理自己创建的旧运行时文件夹。
+- 新增 `nexus-hub worktree project --repo . --rename <name>`：在集中的工作树根目录下重命名本仓库的文件夹，并移动其所有工作树。
 
-[版本详情与早期版本](CHANGELOG.md#41527---2026-12-11)
+[版本详情与早期版本](CHANGELOG.md#41528---2026-12-12)
 
 ## 安装
 

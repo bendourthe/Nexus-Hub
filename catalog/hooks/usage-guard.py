@@ -1260,18 +1260,54 @@ def _submitted_answer(data: dict[str, Any], payload: dict[str, Any]) -> str | No
     return found[0] if found and len(set(found)) == 1 else None
 
 
+def _private_dir(directory: Path) -> bool:
+    """True for an existing private user-owned directory; raise for anything else that exists."""
+    if not (directory.exists() or directory.is_symlink()):
+        return False
+    info = directory.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or directory.is_symlink()
+            or (hasattr(os, "getuid") and (info.st_uid != os.getuid() or info.st_mode & 0o077))):
+        raise OSError("usage answer inbox must be a private user-owned directory")
+    return True
+
+
+def _answers_root(home: Path) -> Path:
+    """Where answer inboxes live: never the home folder itself (v4.15.28).
+
+    The canonical install home keeps its inbox in the platform's per-user state folder, which
+    is outside the install tree and its adoption baseline. A non-default NEXUS_HOME keeps the
+    earlier place beside it, so a test or relocated install never writes to the real profile.
+    """
+    if home != (Path.home() / ".nexus-hub").resolve():
+        return home.parent
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        return Path(os.environ["LOCALAPPDATA"]) / "nexus-hub" / "usage-answers"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "nexus-hub" / "usage-answers"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "nexus-hub" / "usage-answers"
+
+
 def _answer_receipt_path(ident: str, *, create: bool = False) -> Path:
     """Private capture inbox outside the install tree and its adoption baseline."""
     home = _nexus_home().resolve()
     key = hashlib.sha256(str(home).encode()).hexdigest()[:16]
-    directory = home.parent / (".nexus-usage-answers-" + key)
+    root = _answers_root(home)
+    directory = root / (".nexus-usage-answers-" + key) if root == home.parent else root / key
+    legacy = home.parent / (".nexus-usage-answers-" + key)
+    if legacy != directory and _private_dir(legacy):
+        # An inbox from before v4.15.28 sat directly in the home folder: move its receipts once.
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for receipt in legacy.glob("*.json"):
+            target = directory / receipt.name
+            if not target.exists():
+                os.replace(receipt, target)
+        for leftover in legacy.iterdir():
+            if leftover.is_file() and not leftover.is_symlink():
+                leftover.unlink()
+        legacy.rmdir()
     if create:
-        directory.mkdir(mode=0o700, exist_ok=True)
-    if directory.exists() or directory.is_symlink():
-        info = directory.lstat()
-        if (not stat.S_ISDIR(info.st_mode) or directory.is_symlink()
-                or (hasattr(os, "getuid") and (info.st_uid != os.getuid() or info.st_mode & 0o077))):
-            raise OSError("usage answer inbox must be a private user-owned directory")
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _private_dir(directory)
     return directory / (ident + ".json")
 
 

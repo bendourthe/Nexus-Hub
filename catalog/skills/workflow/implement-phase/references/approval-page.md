@@ -6,7 +6,7 @@ Covers: summary lines and the word rule, authority items, the choice line, the b
 
 The single display reference for upfront approval and manual questions. `approval_page.py` renders native data from `check_plan_completion.py record render`. The unflagged render prints the box payload for one explicitly bound session (`--question` is accepted and equals it):
 
-- `chat_summary`: the summary block the agent prints at the start of a chat message, and `summary_complete`.
+- `chat_summary`: the summary block the agent prints whole in a chat message (status text around it may ask nothing else), and `summary_complete`.
 - `question`: one line naming the action and scope, ending with `(round <id>)`, where the id is the first 12 characters of the challenge.
 - `options`: Approve and Decline. `other_option`: add it only on a host whose box has no free-text choice.
 - `capture.reply`: `click`, `word` or `none`, with `capture.reason` when it is `none`.

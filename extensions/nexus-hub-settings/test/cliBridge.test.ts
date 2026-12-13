@@ -83,6 +83,8 @@ function install(scenario: string, extra: Partial<ConstructorParameters<typeof C
 
 beforeEach(() => {
   launched.length = 0;
+  // Every bridge here gets its own temporary `home`; the isolated default home (test/isolatedHome.ts) would override it.
+  vi.stubEnv("NEXUS_HUB_HOME", undefined);
 });
 
 afterEach(() => {

@@ -2254,6 +2254,23 @@ def _v415_gate_process(command: list[str], snapshot: Path, env: dict, output):
             process.wait(timeout=5)
 
 
+def _v415_interpreter_site(root: Path) -> str | None:
+    """The running interpreter's own user package folder, passed by path.
+
+    A Microsoft Store Python installs packages only there; the sealed child
+    runs with PYTHONNOUSERSITE and a redirected home, so it would not find
+    the gate's own test runner. A folder inside the repository is refused.
+    """
+    import site
+
+    if not site.ENABLE_USER_SITE:
+        return None
+    folder = Path(site.getusersitepackages())
+    if not folder.is_dir() or folder.resolve().is_relative_to(root.resolve()):
+        return None
+    return str(folder)
+
+
 def _v415_run_gate(snapshot: Path, argv: list[str], report: Path, env: dict) -> dict:
     """Only called with the compiled gate argv and a private materialized snapshot."""
     command = [sys.executable, *[(str(snapshot / p) if p.endswith(".py") else p) for p in argv]]
@@ -2354,6 +2371,9 @@ def _qualify_v415_task(ctx: Context, tid: str, authority: V415TaskAuthority) -> 
                        NEXUS_HUB_HOME=str(home / "n"), NEXUS_HUB_RUNS_DIR=str(home / "r"),
                        NEXUS_EDIT_GUARD_DIR=str(home / "g"), NEXUS_EDIT_GUARD_SESSION="v415-qualification",
                        PYTHONNOUSERSITE="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+            interpreter_site = _v415_interpreter_site(ctx.root)
+            if interpreter_site:
+                env["PYTHONPATH"] = interpreter_site
             for args in ([ctx.git, "-c", "core.longpaths=true", "init", "-q", "--template=", str(snapshot)],
                          [ctx.git, "-C", str(snapshot), "config", "core.longpaths", "true"],
                          [ctx.git, "-C", str(snapshot), "-c", "core.hooksPath=" + str(home / "hooks"), "fetch", "-q", "--no-tags", "--depth=1", str(ctx.root), commit],

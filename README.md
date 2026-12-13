@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.27 -->
+<!-- nexus-hub-version: 4.15.28 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,14 +11,15 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.27
+## What's New in v4.15.28
 
-- Codex 26.1204 and 26.1209 work with the Nexus-Hub Settings extension again: Codex opens as an editor tab, and an effort change from the panel reaches the running chat.
-- A Codex or Claude Code update no longer needs an extra window reload after the next start, and reopened Codex conversations load.
-- Opening several editor windows at once no longer shows "Another native UI operation is in progress" or EPERM rename errors.
-- The connection-check warning retries and repairs itself before it asks you to act.
+- One approving reply now approves an approval round once its whole summary has been shown in a chat message.
+- On Claude Code, a git command the git guard blocks can be approved once from the chat with one approving reply; the next run of the same command is blocked again.
+- Nexus-Hub no longer writes folders into your home folder: usage-limit answers live in the private state folder, and hooks write nothing in a session with no project.
+- The Nexus-Hub Settings extension prunes its own old runtime folders at startup.
+- New `nexus-hub worktree project --repo . --rename <name>` renames this repository's folder under the central worktree root and moves its worktrees.
 
-[Release details and earlier versions](CHANGELOG.md#41527---2026-12-11)
+[Release details and earlier versions](CHANGELOG.md#41528---2026-12-12)
 
 ## Installation
 

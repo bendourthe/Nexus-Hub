@@ -623,6 +623,26 @@ except (ck.Malformed, OSError):
     assert not survived.exists(), f"descendant survived gate {mode} cleanup"
 
 
+def test_v415_interpreter_site_is_passed_only_from_outside_the_repository(tmp_path, monkeypatch):
+    import site
+
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))
+    import check_plan_completion as ck
+
+    root = tmp_path / "repo"
+    inside, outside = root / "site", tmp_path / "user-site"
+    inside.mkdir(parents=True)
+    outside.mkdir()
+    monkeypatch.setattr(site, "ENABLE_USER_SITE", True)
+    monkeypatch.setattr(site, "getusersitepackages", lambda: str(outside))
+    assert ck._v415_interpreter_site(root) == str(outside)
+    monkeypatch.setattr(site, "getusersitepackages", lambda: str(inside))
+    assert ck._v415_interpreter_site(root) is None
+    monkeypatch.setattr(site, "ENABLE_USER_SITE", False)
+    monkeypatch.setattr(site, "getusersitepackages", lambda: str(outside))
+    assert ck._v415_interpreter_site(root) is None
+
+
 @pytest.mark.parametrize("executable", [False, True], ids=["regular", "git-executable"])
 def test_v415_qualification_uses_clean_environment_and_readonly_committed_sources(tmp_path, monkeypatch, executable):
     ck, ctx, _start, authority, _evidence, _comparison = _v415_qualification_case(
@@ -645,7 +665,10 @@ def test_v415_qualification_uses_clean_environment_and_readonly_committed_source
     real = ck._v415_run_gate
     executed = []
     def inspect(snapshot, argv, report, env):
-        assert all(name not in env for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP"))
+        assert all(name not in env for name in ("PYTHONHOME", "PYTHONSTARTUP"))
+        # Only the interpreter's own package folder, never the inherited value.
+        assert env.get("PYTHONPATH") == ck._v415_interpreter_site(ctx.root)
+        assert env.get("PYTHONPATH") != str(ctx.root)
         assert all(name not in env for name in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS"))
         assert env["PATH"].split(os.pathsep)[:2] == [str(Path(sys.executable).parent), str(Path(ctx.git).parent)]
         assert str(ctx.root) not in env["PATH"].split(os.pathsep)

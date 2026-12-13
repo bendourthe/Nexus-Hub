@@ -164,7 +164,7 @@ function Get-SanitizedBranchName {
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-$script:NexusHubVersion = "4.15.27"
+$script:NexusHubVersion = "4.15.28"
 
 $Host.UI.RawUI.WindowTitle = "Nexus-Hub Installer"
 $script:InstallerTitle = "Nexus-Hub Installer"
@@ -3297,6 +3297,13 @@ function Install-Templates {
     $completionGateSource = Join-Path $RepoRoot "scripts\completion_gate.py"
     if (Test-Path $completionGateSource) {
         Safe-Copy -Source $completionGateSource -Destination (Join-Path $scriptsDest "completion_gate.py") -Confirm:$true -CustomMessage "✓ Completion gate installed at: $scriptsDest\completion_gate.py"
+    }
+
+    # Copy the git guard's approve-once helper (v4.15.28). The git-guardrails hooks and
+    # completion_gate.py run it from this installed directory.
+    $gitGuardGrantSource = Join-Path $RepoRoot "scripts\git_guard_grant.py"
+    if (Test-Path $gitGuardGrantSource) {
+        Safe-Copy -Source $gitGuardGrantSource -Destination (Join-Path $scriptsDest "git_guard_grant.py") -Confirm:$true -CustomMessage "✓ Git guard approve-once helper installed at: $scriptsDest\git_guard_grant.py"
     }
 
     # Copy the shared turn-end continuation emitter and the slide deck gate core (v4.15.25).

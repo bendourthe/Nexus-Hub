@@ -909,11 +909,36 @@ def cmd_capture() -> int:
                 pass  # Preserve the genuine whole-prompt capture even when UI interpretation is unavailable.
             if not observed:
                 print('[Nexus-Hub: implementation-state] The whole owner reply was captured, but its question call, current round or reviewed scope could not be verified. No synthetic approval was created.', file=sys.stderr)
+        _observe_git_grant(payload, session, prompt)
         _prune(prompts)
     except OSError:
         # Capture is best effort: a failed write leaves record create to fail closed.
         pass
     return 0
+
+
+def _observe_git_grant(payload: dict, session: str, prompt: str) -> None:
+    """Grant, decline or show a git command the git guard blocked in this session (v4.15.28).
+
+    Only this hook writes a grant, on a prompt the user typed (git_guard_grant.py). The reply
+    goes to the user as a systemMessage, which the agent cannot rewrite, and to the agent as
+    context. Claude Code only: elsewhere the guard never records a pending command.
+    """
+    pending = _runs_dir() / "git-grants" / f"pending-{hashlib.sha256(session.encode('utf-8')).hexdigest()}.json"
+    if "cursor_version" in payload or not pending.is_file():
+        return
+    try:
+        import approval_binding
+        import git_guard_grant
+        if approval_binding.detect_host() != "claude":
+            return
+        secret = approval_binding.run_secret(_runs_dir(), create=False)
+        message = git_guard_grant.observe_prompt(_runs_dir(), secret, session, prompt) if secret else None
+    except (ImportError, OSError, ValueError, KeyError, TypeError):
+        return  # the command stays blocked
+    if message:
+        sys.stdout.write(json.dumps({"systemMessage": message, "hookSpecificOutput": {
+            "hookEventName": "UserPromptSubmit", "additionalContext": message}}) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:

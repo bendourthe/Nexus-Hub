@@ -139,6 +139,49 @@ try {
 # If we couldn't extract a command, allow (don't block non-Bash tools).
 if (-not $command) { exit 0 }
 
+# --- Approve-once (v4.15.28, parity with _nexus_allowed_once in the .sh) ---
+# A blocked command from the pattern list (not the execution-indirection or bypass-flag
+# blocks) can be approved by the user once; scripts/git_guard_grant.py holds the rules.
+$script:HookSession = ''
+if ($payload.PSObject.Properties.Name -contains 'session_id' -and $payload.session_id -is [string]) {
+    $script:HookSession = $payload.session_id -replace "`r", ''
+}
+$script:GrantHint = $false
+function Test-NexusAllowedOnce {
+    param([string] $Text)
+    $homeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
+    if (-not $script:HookSession -or -not $homeDir) { return $false }
+    $helper = Join-Path $homeDir '.nexus-hub/scripts/git_guard_grant.py'
+    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { return $false }
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Text))
+    foreach ($name in @('python3', 'python')) {
+        $exe = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $exe) { continue }
+        try {
+            $info = New-Object System.Diagnostics.ProcessStartInfo
+            $info.FileName = $exe.Source
+            $info.Arguments = '"' + $helper + '" guard --session "' + ($script:HookSession -replace '"', '') + '"'
+            $info.UseShellExecute = $false
+            $info.CreateNoWindow = $true
+            $info.RedirectStandardInput = $true
+            $info.RedirectStandardOutput = $true
+            $info.RedirectStandardError = $true
+            $proc = [System.Diagnostics.Process]::Start($info)
+            $proc.StandardInput.Write($encoded)
+            $proc.StandardInput.Close()
+            $null = $proc.StandardOutput.ReadToEnd()
+            $null = $proc.StandardError.ReadToEnd()
+            $proc.WaitForExit()
+            $rc = $proc.ExitCode
+        } catch { continue }
+        if ($rc -eq 0) { return $true }
+        if ($rc -eq 1) { $script:GrantHint = $true; return $false }
+        if ($rc -eq 2 -or $rc -eq 3) { return $false }
+        # Any other code is not a working Python (the Windows Store stub): try the next one.
+    }
+    return $false
+}
+
 # --- Heredoc-body separation (parity with strip_heredoc_bodies in the .sh) ---
 # A command that WRITES a file (cat > doc.md <<'EOF' ... EOF) carries the file's
 # text inside the same raw string the patterns are matched against, so prose that
@@ -180,7 +223,15 @@ foreach ($entry in $dangerousPatterns) {
     $scanHit = if ($ci) { $scan -imatch $entry.Pattern } else { $scan -cmatch $entry.Pattern }
     $cmdHit = if ($ci) { $command -imatch $entry.Pattern } else { $command -cmatch $entry.Pattern }
     if ($scanHit) {
+        # The execution-indirection entries (core.*) are never approvable once.
+        if (-not $ci -and (Test-NexusAllowedOnce -Text $command)) {
+            Write-NexusMessage "ALLOWED ONCE: '$(ConvertTo-NexusVisible $command)' was approved by the user for one run. The next dangerous git command is blocked again."
+            exit 0
+        }
         Write-NexusMessage "BLOCKED: '$(ConvertTo-NexusVisible $command)' matches dangerous git pattern. $(ConvertTo-NexusVisible $entry.Desc). The user has prevented you from doing this."
+        if ($script:GrantHint) {
+            Write-NexusMessage "To allow this exact command once, the user types Approve as their next message; then run the same command again. Do not ask for it in other words."
+        }
         exit 2
     }
     if ($cmdHit) {

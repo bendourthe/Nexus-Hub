@@ -90,6 +90,18 @@ def _section(output: str) -> str:
     return output[start:end]
 
 
+def _outer_claude_files(workspace: Path) -> list[Path]:
+    """CLAUDE.md-family files above the scratch root, which the sandbox cannot hide.
+
+    On Windows the temporary folder sits inside the real profile, so the real
+    `~/.claude/CLAUDE.md` is an ancestor that the redirected HOME no longer
+    exempts. Claude Code's precedence rule then selects the project CLAUDE.md
+    path, and the installer correctly records that decision.
+    """
+    names = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
+    return [d / n for d in workspace.parent.parents for n in names if (d / n).is_file()]
+
+
 def _assert_global_layout(section: str, enterprise_flag: str, workspace: Path) -> None:
     assert "> NOT DETECTED (skipped)" in section, f"no grouped NOT DETECTED section:\n{section}"
     assert f"- Gemini CLI (enterprise-only; re-run with {enterprise_flag})" in section, section
@@ -105,6 +117,11 @@ def _assert_global_layout(section: str, enterprise_flag: str, workspace: Path) -
     # Claude renders the checklist, not the bespoke per-step lines.
     assert "Skills catalog installed" not in section, f"bespoke Claude lines remain:\n{section}"
     assert re.search(r"\] Skills: +\S*\.claude[\\/]skills", section), f"no Claude checklist row:\n{section}"
+    if _outer_claude_files(workspace):
+        # An outer CLAUDE.md takes precedence, so the project CLAUDE.md path is chosen.
+        assert re.search(r"\] Core Files: +\S*[\\/]ws[\\/]CLAUDE\.md\s*$", section, re.MULTILINE), section
+        assert (workspace / "CLAUDE.md").is_file()
+        return
     assert re.search(r"\] Core Files: +\S*AGENTS\.md \(shared project instructions\)", section), section
     assert (workspace / "AGENTS.md").is_file()
     assert (workspace / ".claude" / "rules" / "nexus-hub-claude.md").is_file()

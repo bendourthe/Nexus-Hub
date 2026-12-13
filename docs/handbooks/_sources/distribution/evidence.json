@@ -5,11 +5,11 @@
       "docs/handbooks/_sources/distribution/model.json": "b22c3f8320226ac65a3051f82d9a9c957cf403843679c83e11803eac31662ef3",
       "docs/handbooks/_sources/distribution/source.md": "d948449425359d46ca258b6a896c2af9f3f7ad984c043766c5cc8a1dd6a5b898",
       "docs/handbooks/_sources/distribution/design.css": "077e21b3579305d70ee117d6c2ccf4f5dd0a1222232a4a4e905272b75669efb5",
-      "scripts/installer.ps1": "782d78cb2f42d2c81e917b507a22136555aa1ea8c049931594e25e654d5558a8",
-      "scripts/installer.sh": "398acad857a1139b1f1ac287e1131ba036a28bfd8a4c3b1635356e94b324bf51",
+      "scripts/installer.ps1": "e83d0e68988992618d0cf700b02f90e79752f2f5ab44231233f887638681f197",
+      "scripts/installer.sh": "c20d0293e45239e6bcef72a215508a6a8190dc256afdd9771e8fb73372322160",
       "scripts/lib/integrations/runner.py": "96e538f1498545471391cd01b55c318eb792111e5a57b41075a28fc3ba0f90d2",
       "scripts/nexus_hub_cli.py": "c6b43b39eec0a9ddcf94e5465c4eab64f1af047b2935887d8fb4fac12d921ffe",
-      "catalog/hooks/usage-guard.py": "cc27c1c0c5a82600fa72615a7c39df847cd27c04fe10857418074bccfccb2b3b",
+      "catalog/hooks/usage-guard.py": "b0de8a54335c05394d6e2f2f548ff63ae048ff2abba31dc57169a7faae818335",
       "scripts/lib/integrations/claude.py": "be317356bf253d11c54d731bea38687380b65ce29567b3890053200b8f1e1eb5",
       "scripts/lib/integrations/_catalog_adapters.py": "d1ddd0148b512c9140e9e0e556ba623739364493be589e29533cf19eea12548b",
       "scripts/lib/integrations/_owned.py": "abfac9b0161e9148e236532b85a854bf512c3100bc5f39fed7e8474e7fd727e4",
@@ -36,8 +36,8 @@
   "checks": {
     "content": {
       "status": "pass",
-      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.27-handbooks/distribution-claim-review-v41527-version.md",
-      "evidence_sha256": "7e86d3e8f5be9046716a5b0d18a6e46ebe926dd283fd4ecc21adf3812f05560e"
+      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.28-handbooks/distribution-claim-review-v41528-version.md",
+      "evidence_sha256": "2a3d3775ab147157d62954b45457922ddd129ef59ad81b777c7b0a6bb5da5cbc"
     },
     "build": {
       "status": "pass",

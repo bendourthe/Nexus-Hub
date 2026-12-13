@@ -16,7 +16,7 @@ serves is the completion contract's "Approval origin" section.
                 prints, so the page and the bound data can never disagree:
                 a summary, a one-line choice, then every detail collapsed
     summary_block  the part of that page above the details, which the agent
-                prints at the start of a chat message
+                prints whole in a chat message that asks nothing else
     question_data  the one-line box question, the summary, and how the round
                 is answered (a typed word, or a click where one is verifiable)
 
@@ -2107,7 +2107,7 @@ def _block(summary: list[str], choice: list[str]) -> str:
 
 
 def summary_block(data: dict) -> tuple[str, bool]:
-    """(the summary to print at the start of a chat message, whether it is complete).
+    """(the summary to print whole in a chat message that asks nothing else, whether it is complete).
 
     The text is everything a page shows above its collapsed details. Two calls for the same
     round return the same text, so the binder can seal it and the turn-end observer can

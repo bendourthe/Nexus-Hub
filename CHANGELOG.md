@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.28] - 2026-12-12
+
+This release adds one opt-in command option, `nexus-hub worktree project --rename`, described under Added with its five usage facts. The approval and git-guard changes below change default behavior on existing surfaces.
+
+### Added
+
+- `nexus-hub worktree project --repo . --rename <name>` renames this repository's project folder under the central worktree root and moves its worktrees there. Before, a recorded folder could not be renamed ("alias-change"), so a cleanup needed a hand edit of `identities.json`.
+    - Activation: run `nexus-hub worktree project --repo . --rename <name>`; without `--apply` it only prints the planned moves.
+    - Validation: `nexus-hub worktree list --repo .` shows every worktree under the new folder name.
+    - Rollback: run `nexus-hub worktree project --repo . --rename <old-name> --apply`; when a move fails during a rename, the worktrees already moved are moved back and nothing is recorded, and when a move back also fails the refusal names each path.
+    - Boundary: it refuses while a run record names a worktree in the folder, while a worktree is locked, when the target name belongs to another repository or already exists, and with `--alias`; it never deletes a worktree or a branch.
+    - Documentation: `catalog/skills/workflow/using-git-worktrees/SKILL.md`.
+- On Claude Code, a git command that the git guard blocks can now be approved once from the chat. The block message shows the command, and an approving reply as your next message (for example "approve") allows that exact command once within 15 minutes; a decline or any other reply allows nothing. Commands that change `core.*` settings are never covered. The grant store is protected from agent writes. Other platforms keep the existing block. See `docs/decisions/implemented/tooling/2026-12-11-git-guard-approve-once.md`.
+
+### Changed
+
+- One approving reply now approves a shown approval round. The round counts as shown when a turn-end message contains its whole summary and asks no other question, even when other text comes before the summary; a later turn closes the window only when it asks something else, and a shown round expires after 30 minutes. Letter case and a trailing period or exclamation mark no longer matter for the existing approve and decline words; no new words were added. This removes the 2026-12-11 loop where `approve` was refused after a hook-continued turn. See `docs/decisions/implemented/policy/2026-12-11-loosen-approval-display-check.md`.
+- Usage-limit answers are kept in the platform's private state folder (`%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, the XDG state folder on Linux) instead of a `~/.nexus-usage-answers-<key>` folder in the home folder. A legacy answer is moved once.
+- The learning-capture and session-digest hooks write nothing when a session has no project (the home folder or an agent settings folder that is not a git repository), so they no longer create `.nexus/` in the home folder.
+- The Nexus-Hub Settings extension prunes its own runtime folders at startup: vendor backups and live-effort folders for builds that are gone and that no receipt names, stale relay status files, and `wrapper-settings.json` entries for removed builds. Only paths the extension created are removed.
+
+### Fixed
+
+- A fulfilled continuation request is no longer carried into the next observation, so a re-rendered round never reuses an answered request.
+- The v4.15 qualification sandbox finds its test runner on a Microsoft Store Python: the gate child receives the interpreter's own package folder, and only when that folder is outside the repository.
+- The bash installer prints Windows paths literally; status lines use `printf` instead of `echo -e`, which turned `\n` in a path into a line break.
+- The cursor and gemini usage-monitor lock files match their `package.json` version (0.1.4).
+- The workspace-install output test no longer fails on a Windows machine whose real profile holds `~/.claude/CLAUDE.md` above the test's temporary folder.
+- The settings extension's tests run in an isolated home folder, so a test run can no longer prune the real `~/.nexus-hub`.
+
 ## [4.15.27] - 2026-12-11
 
 This release changes no opt-in capability or installer flag. Patching a staged vendor update before the next start changes default behavior on an existing surface.
