@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 7
+**Open items**: 9
 
 ## v4.15.0
 
@@ -5189,7 +5189,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
-| Quality-gate gaps (QG) | 0 | 0 |
+| Quality-gate gaps (QG) | 2 | 0 |
 
 ### Open Items
 
@@ -5222,3 +5222,23 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: `Select-AntigravityLauncher` in `scripts/installer.ps1` no longer skips a launcher: it tries the bundled `agy` command first and falls back to the first IDE launcher, so the selection itself is safe. The reported crash of the IDE launcher's `--version` could not be reproduced, because the IDE launcher is not installed on the owner's machine; the bundled `agy --version` prints `1.5.15` and exits 0.
 
 **Suggested next step**: On a machine with the Antigravity IDE launcher installed, run it with `--version` and capture the exit code and output; if it still crashes, report it to the vendor and keep the bundled command first.
+
+#### QG-24: Ticked tasks whose line ends in prose cannot be verified, so `PLAN COMPLETE` is unreachable
+
+**Source phase**: v4.15.28 Phase 5, 2026-12-12
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), tasks T001 to T027
+
+**Reason**: `check_plan_completion.py` takes the last word of a task line as the path whose history since the run start proves the task (`_task_path`). Every task line of this plan, as of the v4.15.26 and v4.15.27 plans, ends in prose (for example "in the same change."), so a ticked task reads `unmet` and the checker can never print `PLAN COMPLETE`. The plan text is frozen by the approval hash, so the run cannot add paths. A related trap was hit in this run: editing the plan's free-text Status line or adding a note to a task line changes the approval hash and the record then reads `record-tampered`; the plan was restored to the approved text with only checkboxes ticked.
+
+**Suggested next step**: Make `/plan` end every task line with the backticked file the task changes (or a `docs/.../YYYY-MM-DD-...` dated path), or let the checker read a `Proof:` path anywhere in the line; and have `/plan` write the Status line as a single token (`queued`) so progress updates do not break the record.
+
+#### QG-25: The implement_full end-to-end tests read the real user settings and fail on a machine in bypass mode
+
+**Source phase**: v4.15.28 Phase 5, 2026-12-12
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T024
+
+**Reason**: In the local full gate, `repo-tests-governance-rest` failed on `tests/e2e/implement_full/` (4 failed, 10 errors). The stub runner stopped at start with "`~/.claude/settings.json` bypasses approvals" (the real path is under the owner profile): `run_plan.bypass_configured` reads `USERPROFILE`, and the harness does not give the runner an isolated home, so the owner's real Claude settings (bypass permissions mode) decide the result. The check is unchanged since the base commit `8dda9acea`, and CI machines carry no such settings file, so the tests pass there. This is the same class of leak T023 fixed for the extension tests. Proof: the same test run with `USERPROFILE` and `HOME` pointed at an empty folder holding `.claude/settings.json` = `{}` passes (`test_stub_agent_reaches_plan_complete`: "1 passed").
+
+**Suggested next step**: Give the `tests/e2e/implement_full` harness a temporary `USERPROFILE` and `HOME` (with an empty `.claude/settings.json`) for every runner it starts, then add a test that a bypass setting in the real home does not change the result.

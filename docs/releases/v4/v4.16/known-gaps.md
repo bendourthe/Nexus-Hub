@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 254
+**Open items**: 253
 
 ## v4.16.0
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 121 | 2 |
-| Bugs / regressions (BG) | 7 | 14 |
+| Bugs / regressions (BG) | 6 | 15 |
 | Warnings (WN) | 56 | 0 |
 | Missing tests / coverage gaps (MT) | 19 | 0 |
 | Quality-gate gaps (QG) | 17 | 0 |
@@ -3714,7 +3714,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - **Migrated from**: v4.15#DF-144 on 2026-12-08 (reason: user-deferred)
 - **Migration evidence**: v4.15.25 integration merge 2026-12-08: found after the v4.15.13 carry; carried with the owner's approval of the v4.15.25 push (user-deferred)
 
-#### BG-28: The workspace install output test fails on a machine with a global CLAUDE.md
+#### BG-28: The workspace install output test fails on a machine with a global CLAUDE.md - RESOLVED 2026-12-12
 
 **Source phase**: v4.15.25 Phase 5 full-suite run, 2026-12-08
 
@@ -3726,6 +3726,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 - **Migrated from**: v4.15#BG-9 on 2026-12-08 (reason: user-deferred)
 - **Migration evidence**: v4.15.25 integration merge 2026-12-08: found after the v4.15.13 carry; carried with the owner's approval of the v4.15.25 push (user-deferred)
+- **Resolved in**: v4.15.28 (2026-12-12), task T021. On Windows the temporary folder is inside the real profile, so no test-side root avoids the real `~/.claude/CLAUDE.md`. The test now detects a CLAUDE.md-family file above its scratch folder and then expects the project CLAUDE.md row the installer correctly chooses; without one it checks the shared AGENTS.md path as before. Both variants pass on the owner's workstation ("2 passed in 74.36s").
 
 #### MT-27: The Claude Code click approval has no live check yet
 
