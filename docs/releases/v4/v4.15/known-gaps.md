@@ -5189,7 +5189,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
-| Quality-gate gaps (QG) | 2 | 0 |
+| Quality-gate gaps (QG) | 3 | 0 |
 
 ### Open Items
 
@@ -5242,3 +5242,13 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 **Reason**: In the local full gate, `repo-tests-governance-rest` failed on `tests/e2e/implement_full/` (4 failed, 10 errors). The stub runner stopped at start with "`~/.claude/settings.json` bypasses approvals" (the real path is under the owner profile): `run_plan.bypass_configured` reads `USERPROFILE`, and the harness does not give the runner an isolated home, so the owner's real Claude settings (bypass permissions mode) decide the result. The check is unchanged since the base commit `8dda9acea`, and CI machines carry no such settings file, so the tests pass there. This is the same class of leak T023 fixed for the extension tests. Proof: the same test run with `USERPROFILE` and `HOME` pointed at an empty folder holding `.claude/settings.json` = `{}` passes (`test_stub_agent_reaches_plan_complete`: "1 passed").
 
 **Suggested next step**: Give the `tests/e2e/implement_full` harness a temporary `USERPROFILE` and `HOME` (with an empty `.claude/settings.json`) for every runner it starts, then add a test that a bypass setting in the real home does not change the result.
+
+#### QG-26: The git guard does not block a destructive command written with git global options
+
+**Source phase**: v4.15.28 owner manual test B, 2026-12-13
+
+**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), tasks T008 to T011; fix planned in [v4.15.29 plan](plans/v4.15.29-guard-options-and-plan-proof.md)
+
+**Reason**: `git -C "<worktree>" clean -fdX` ran without being blocked. Every destructive rule in `catalog/hooks/git-guardrails.sh` and `.ps1` (`clean -f`, `reset --hard`, `push --force`, `push --force-with-lease`, `branch -D`, `checkout .`, `checkout -- .`, `restore .`, `stash drop`, `stash clear`) matches only when the subcommand follows `git` directly (`git\s+clean\s+...`), so a global option between them (`-C <path>`, `-c <key>=<value>`, `--git-dir`, `--work-tree`, `--no-pager`) skips the guard. The gap predates v4.15.28; the v4.15.28 approve-once path itself works (a blocked `git clean -fdX` in a scratch repository ran once after one `Approve` and was blocked again on the next run).
+
+**Suggested next step**: v4.15.29 Phase 1: one shared global-option prefix for every destructive rule in both siblings, with parity tests for each option form.
