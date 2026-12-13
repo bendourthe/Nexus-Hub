@@ -109,7 +109,7 @@ write_header() {
     local color
     color=$(get_provider_color "$provider")
     echo ""
-    echo -e "  ${color}> ${provider}${RESET}"
+    printf '  %b> %s%b\n' "$color" "$provider" "$RESET"  # %s: text is never escape-interpreted (a Windows \n path)
 }
 
 write_item() {
@@ -121,7 +121,7 @@ write_item() {
     for ((i=0; i<indent; i++)); do spaces+=" "; done
 
     if [ -z "$color_code" ]; then color_code="${RESET}"; fi
-    echo -e "${spaces}${color_code}${message}${RESET}"
+    printf '%s%b%s%b\n' "$spaces" "$color_code" "$message" "$RESET"  # v4.15.28: a Windows path keeps its backslashes
 }
 
 read_prompt() {
@@ -140,7 +140,7 @@ write_subsection_banner() {
     local text="$1"
     local color="${2:-$YELLOW}"
     echo ""
-    echo -e "  ${color}- ${text}${RESET}"
+    printf '  %b- %s%b\n' "$color" "$text" "$RESET"
 }
 
 # A top-level "> SECTION" banner (column 0, uppercase) - the bash analog of the
@@ -151,7 +151,7 @@ write_section_banner() {
     local text="$1"
     local color="${2:-$CYAN}"
     echo ""
-    echo -e "${color}> ${text}${RESET}"
+    printf '%b> %s%b\n' "$color" "$text" "$RESET"
 }
 
 # --- Per-platform install checklist (v3.14.5 Phase 2) ---
@@ -195,9 +195,9 @@ write_undetected_group() {
     echo -e "  ${GRAY}> NOT DETECTED (skipped)${RESET}"
     local i
     for i in "${!UNDETECTED_PLATFORMS[@]}"; do
-        echo -e "    ${GRAY}- ${UNDETECTED_PLATFORMS[$i]}${RESET}"
+        printf '    %b- %s%b\n' "$GRAY" "${UNDETECTED_PLATFORMS[$i]}" "$RESET"
         if [ -n "${UNDETECTED_REMEDIES[$i]:-}" ]; then
-            echo -e "      ${GRAY}${UNDETECTED_REMEDIES[$i]}${RESET}"
+            printf '      %b%s%b\n' "$GRAY" "${UNDETECTED_REMEDIES[$i]}" "$RESET"
         fi
     done
 }
@@ -209,7 +209,7 @@ write_checklist_row() {
     if [ "$state" = "ok" ]; then mark="[OK]"; color="$GREEN"; else mark="[!]"; color="$YELLOW"; fi
     # Pad the label column (printf, no color escapes) then colorize via echo -e.
     col="$(printf '%-16s' "${label}:")"
-    echo -e "    ${color}${mark} ${col} ${detail}${RESET}"
+    printf '    %b%s %s %s%b\n' "$color" "$mark" "$col" "$detail" "$RESET"
 }
 
 render_platform_from_summary() {
@@ -1650,7 +1650,7 @@ install_global() {
     # the scope is already stated in the welcome + farewell lines.
     write_section_banner "SKILLS & COMMANDS"
 
-    echo -e "${GRAY}Checking User Profile ($user_home)...${RESET}"
+    printf '%bChecking User Profile (%s)...%b\n' "$GRAY" "$user_home" "$RESET"
     reset_undetected_platforms
 
     # Instruction-template placeholders, set unconditionally so every selected
@@ -3173,6 +3173,13 @@ install_templates() {
     local completion_gate_source="$repo_root/scripts/completion_gate.py"
     if [ -f "$completion_gate_source" ]; then
         safe_copy "$completion_gate_source" "$scripts_dest/completion_gate.py" true "[OK] Completion gate installed at: $scripts_dest/completion_gate.py"
+    fi
+
+    # Copy the git guard's approve-once helper (v4.15.28). The git-guardrails hooks and
+    # completion_gate.py run it from this installed directory.
+    local git_guard_grant_source="$repo_root/scripts/git_guard_grant.py"
+    if [ -f "$git_guard_grant_source" ]; then
+        safe_copy "$git_guard_grant_source" "$scripts_dest/git_guard_grant.py" true "[OK] Git guard approve-once helper installed at: $scripts_dest/git_guard_grant.py"
     fi
 
     # Copy the shared turn-end continuation emitter and the slide deck gate core (v4.15.25).

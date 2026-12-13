@@ -69,7 +69,10 @@ nexus-hub worktree create --repo <checkout> --branch <branch> --base <commit> --
 nexus-hub worktree list --repo <checkout> --json                   # registered paths and canonical destinations
 nexus-hub worktree project --repo <checkout> --json                # project folder, usable or refused, legacy entries
 nexus-hub worktree project --repo <checkout> --alias <name>        # record a readable alias when asked to
+nexus-hub worktree project --repo <checkout> --rename <name>       # dry run of a folder rename; add --apply to move
 ```
+
+`project --rename` renames a recorded project folder and moves its worktrees with `git worktree move` and `git worktree repair`. It refuses while a run record names a worktree in the folder (`run-record-active`), while a worktree is locked (`worktree-locked`), when the target belongs to another repository (`project-name-conflict`) or already exists (`rename-target-exists`), and together with `--alias`. If a move fails, the worktrees already moved are moved back and nothing is recorded.
 
 Pass the descriptive name only (`merchant-offers`, not a date); the helper adds today's date. `create` refuses an out-of-policy root, an existing branch, an unresolved base, a destination another repository owns, a duplicate descriptive name (`name-duplicate`), a case collision, a project name shared with another repository (`project-name-conflict`), a project folder that holds legacy or foreign entries (`project-folder-legacy`), and a destination reached through a symlink or junction. The last two are never worked around: record an alias with `project --alias`, as the refusal message says, and never write into the folder by hand. It exits 0 on success, 2 when it refused before changing anything, and 3 when a check could not be completed. Read the JSON `status` and `code`; do not retry with another path.
 

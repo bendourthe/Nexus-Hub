@@ -46,6 +46,10 @@ def bridge_case(tmp_path: Path, monkeypatch):
     log = Transcript(home, fx.work, time.time() - 10, session=CODEX_SESSION)
     fx.env.pop("PYTHONPATH", None)
     fx.env.update(PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1")
+    # A Microsoft Store Python keeps psutil only in its user package folder.
+    interpreter_site = ck._v415_interpreter_site(ROOT)
+    if interpreter_site:
+        fx.env["PYTHONPATH"] = interpreter_site
     monkeypatch.chdir(fx.work)
     return fx, log
 
@@ -724,6 +728,9 @@ def test_codeql_artifact_real_private_child_capture_and_report_resume(tmp_path, 
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
     monkeypatch.setenv("PYTHONNOUSERSITE", "1")
     monkeypatch.delenv("PYTHONPATH", raising=False)
+    interpreter_site = ck._v415_interpreter_site(ROOT)
+    if interpreter_site:
+        monkeypatch.setenv("PYTHONPATH", interpreter_site)
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w") as archive:
         archive.writestr("private-fixture.txt", b"Bounded immutable private artifact")

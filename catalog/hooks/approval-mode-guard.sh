@@ -84,7 +84,9 @@ if [ "$PARSED" = 0 ]; then COMMAND=$INPUT; fi
 
 _norm() { printf '%s' "${1//\\//}"; }
 
-PROTECTED='(approvals\.json|approvals-counter.dat|runs/\.secret|settings-panel-token\.json)'
+# runs/git-grants holds the git guard's sealed one-time grants (v4.15.28): only the user-prompt
+# hook may write one, so an agent tool call that changes it is blocked like the secret itself.
+PROTECTED='(approvals\.json|approvals-counter.dat|runs/\.secret|runs/git-grants|settings-panel-token\.json)'
 MUTATION='(^|[^[:alnum:]_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^[:alnum:]_-]|$)'
 
 if [ -n "$COMMAND" ]; then
@@ -112,7 +114,7 @@ case "$TOOL_NAME" in
   Write|Edit|MultiEdit|NotebookEdit|ApplyPatch|apply_patch|write_file|edit_file|create_file|str_replace_editor)
     if [ -n "$FILE_PATH" ]; then
       TARGET=$(_norm "$FILE_PATH")
-      if grep -qiE '(^|/)runs/\.secret$' <<<"$TARGET" \
+      if grep -qiE '(^|/)runs/(\.secret$|git-grants/)' <<<"$TARGET" \
         || { grep -qiE '(^|/)(approvals\.json|approvals-counter.dat|settings-panel-token\.json)$' <<<"$TARGET" \
              && { grep -qiE '(^|/)\.nexus-hub/' <<<"$TARGET" \
                   || { [ -n "${NEXUS_HUB_HOME:-}" ] && case "$TARGET" in "$(_norm "$NEXUS_HUB_HOME")"/*) true ;; *) false ;; esac; }; }; }; then

@@ -644,6 +644,7 @@ FULL_WINDOWS_VALIDATORS_DL_FILES = (
     "tests/validators/test_followon_patch_provenance.py",
     "tests/validators/test_framework_field_shape.py",
     "tests/validators/test_framework_standards_files.py",
+    "tests/validators/test_fulfilled_native_requests.py",
     "tests/validators/test_generate_release_changelog.py",
     "tests/validators/test_goal_restatements.py",
     "tests/validators/test_historical_authority.py",

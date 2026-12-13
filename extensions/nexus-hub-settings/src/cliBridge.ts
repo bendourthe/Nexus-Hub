@@ -79,7 +79,9 @@ function nodePath(platform: NodeJS.Platform): path.PlatformPath {
 export function installRoot(env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform = process.platform): string {
   const p = nodePath(platform);
   const override = env.NEXUS_HUB_HOME?.trim();
-  return override && p.isAbsolute(override) ? override : p.join(home, ".nexus-hub");
+  // An override absolute on this host counts too: a test that models another platform must never fall back to the
+  // real home because its temporary folder is written in this host's form (v4.15.28).
+  return override && (p.isAbsolute(override) || path.isAbsolute(override)) ? override : p.join(home, ".nexus-hub");
 }
 
 /** Highest Python 3 minor version first: `Python313` is 13, `PythonSoftwareFoundation.Python.3.12_x` is 12. */

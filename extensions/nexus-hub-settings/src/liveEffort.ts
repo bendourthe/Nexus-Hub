@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
 import { effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
+import { pruneRuntime } from "./runtimeRetention";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
 import { connectionCheckIssue } from "./viewModel";
 
@@ -221,6 +222,9 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
   // (antivirus scans it), so one slow answer is not a fault. A run of failures rebuilds a missing launcher once.
   let inspections = 0, inspectFailures = 0, inspectFailure = "", inspectRepaired = false;
   const stalled: string[] = [];
+  // Bounded retention (v4.15.28): old vendor backups, launch folders, runtimes and relay status files that nothing
+  // uses any more are removed before this window writes its own. It never throws and touches only owned paths.
+  await pruneRuntime(hub).catch(() => undefined);
   try {
     await fs.mkdir(statuses, { recursive: true });
     // Windows needs a native executable in the launch setting; macOS and Linux run a shell script.

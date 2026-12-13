@@ -70,7 +70,9 @@ if (-not $parsed) { $command = $inputText }
 
 function Get-Slashed { param([string]$Value) return ($Value -replace '\\', '/') }
 
-$protected = '(approvals\.json|approvals-counter.dat|runs/\.secret|settings-panel-token\.json)'
+# runs/git-grants holds the git guard's sealed one-time grants (v4.15.28): only the user-prompt
+# hook may write one, so an agent tool call that changes it is blocked like the secret itself.
+$protected = '(approvals\.json|approvals-counter.dat|runs/\.secret|runs/git-grants|settings-panel-token\.json)'
 $mutation = '(^|[^A-Za-z0-9_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^A-Za-z0-9_-]|$)'
 
 if ($command) {
@@ -96,7 +98,7 @@ if (($writeTools -contains $toolName) -and $filePath) {
     $target = Get-Slashed $filePath
     $hubHome = if ($env:NEXUS_HUB_HOME) { (Get-Slashed $env:NEXUS_HUB_HOME) } else { $null }
     $inHome = ($target -match '(^|/)\.nexus-hub/') -or ($hubHome -and $target.StartsWith("$hubHome/", [System.StringComparison]::OrdinalIgnoreCase))
-    if (($target -match '(^|/)runs/\.secret$') -or (($target -match '(^|/)(approvals\.json|approvals-counter.dat|settings-panel-token\.json)$') -and $inHome)) {
+    if (($target -match '(^|/)runs/(\.secret$|git-grants/)') -or (($target -match '(^|/)(approvals\.json|approvals-counter.dat|settings-panel-token\.json)$') -and $inHome)) {
         Stop-Blocked "refusing to write a file that holds the approval mode or its seal"
     }
 }

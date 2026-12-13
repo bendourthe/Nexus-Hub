@@ -142,6 +142,38 @@ if [ -z "${COMMAND:-}" ]; then
   exit 0
 fi
 
+# --- Approve-once (v4.15.28) ---
+# A blocked command from the pattern list (not the execution-indirection or bypass-flag
+# blocks) can be approved by the user once: the block message shows the exact command,
+# the user types an approving word as the next message, and the user-prompt hook writes a
+# one-time grant for this session and command. The helper consumes that grant here.
+# Specification: scripts/git_guard_grant.py. Without a session id, the helper or Python,
+# the command simply stays blocked.
+if command -v jq >/dev/null 2>&1; then
+  SESSION=$(printf '%s' "$INPUT" | jq -r '(.session_id // "") | if type == "string" then . else "" end' 2>/dev/null || true)
+else
+  SESSION=$(printf '%s' "$INPUT" | LC_ALL=C grep -oE '"session_id"[[:space:]]*:[[:space:]]*"[^"\\]*"' | head -1 | sed 's/.*"session_id"[[:space:]]*:[[:space:]]*"//;s/"$//' || true)
+fi
+SESSION=${SESSION//$'\r'/}
+GRANT_HINT=0
+_nexus_allowed_once() {
+  local helper encoded py rc
+  helper="${HOME:-${USERPROFILE:-}}/.nexus-hub/scripts/git_guard_grant.py"
+  [ -n "${SESSION:-}" ] && [ -f "$helper" ] || return 1
+  encoded=$(printf '%s' "$COMMAND" | base64 | tr -d '\r\n') || return 1
+  for py in python3 python; do
+    command -v "$py" >/dev/null 2>&1 || continue
+    rc=0
+    printf '%s' "$encoded" | "$py" "$helper" guard --session "$SESSION" >/dev/null 2>&1 || rc=$?
+    case $rc in
+      0) return 0 ;;
+      1) GRANT_HINT=1; return 1 ;;
+      2|3) return 1 ;;
+    esac  # any other code is not a working Python (the Windows Store stub): try the next one
+  done
+  return 1
+}
+
 # --- Heredoc-body separation ---
 # A command that WRITES a file (cat > doc.md <<'EOF' ... EOF) carries the file's
 # text inside the same raw string the patterns are matched against. Documentation
@@ -194,7 +226,15 @@ for entry in "${DANGEROUS_PATTERNS[@]}"; do
   case "$PATTERN" in *'core\.'*) GREP_FLAGS=-qiE ;; esac
 
   if echo "$SCAN" | grep "$GREP_FLAGS" "$PATTERN"; then
+    # The execution-indirection entries (core.*) are never approvable once.
+    if [ "$GREP_FLAGS" = -qE ] && _nexus_allowed_once; then
+      _nexus_msg "ALLOWED ONCE: '$(_nexus_esc "$COMMAND")' was approved by the user for one run. The next dangerous git command is blocked again."
+      exit 0
+    fi
     _nexus_msg "BLOCKED: '$(_nexus_esc "$COMMAND")' matches dangerous git pattern. $(_nexus_esc "$DESC"). The user has prevented you from doing this."
+    if [ "$GRANT_HINT" = 1 ]; then
+      _nexus_msg "To allow this exact command once, the user types Approve as their next message; then run the same command again. Do not ask for it in other words."
+    fi
     exit 2
   fi
   if echo "$COMMAND" | grep "$GREP_FLAGS" "$PATTERN"; then

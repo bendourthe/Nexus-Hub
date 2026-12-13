@@ -416,3 +416,17 @@ def test_a_used_naming_line_cannot_be_replayed(tmp_path):
     assert second.returncode == 0, second.stdout + second.stderr
     entry = _carry_entry(fx)
     assert entry["named"] == list(SENSITIVE) and len(entry["named_rounds"]) == 2
+
+
+def test_a_granted_class_opens_no_new_round_and_an_ungranted_one_does(run):
+    """v4.15.28 T005: an approved run is never asked again for a class it already holds."""
+    _line, first = _paste_and_add(run, ("carry-gaps",))
+    assert first.returncode == 0 and "carry-gaps" in _classes(run)
+    pending = run.runs / "pending"
+    before = sorted(path.name for path in pending.glob("*.json") if not path.name.endswith(".used.json"))
+    granted = _render(run, ("carry-gaps",))
+    assert granted.returncode == 2 and "already" in granted.stderr
+    assert sorted(path.name for path in pending.glob("*.json") if not path.name.endswith(".used.json")) == before
+    ungranted = _render(run, ("archive-minor",))
+    assert ungranted.returncode == 0, ungranted.stdout + ungranted.stderr
+    assert sorted(path.name for path in pending.glob("*.json") if not path.name.endswith(".used.json")) != before
