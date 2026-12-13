@@ -2402,6 +2402,8 @@ def run_project_rename(args: argparse.Namespace) -> int:
                     try:
                         target.rmdir()
                     except OSError:
+                        # Best effort: a leftover empty target folder is harmless, and the
+                        # rename failure raised next is the error the caller must see.
                         pass
                 raise PolicyError(
                     "rename-failed",
