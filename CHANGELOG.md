@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.29] - 2026-12-14
+
+This release changes no opt-in capability, installer flag, or host surface. The git-guard, task-proof and `/plan` changes below change default behavior on existing surfaces.
+
 ### Changed
 
 - The git guard reads past git's global options. A destructive command is blocked however the options before the subcommand are written (`git -C <path> clean -fdX`, `git -c a=b --no-pager reset --hard`, an option the guard does not list, or a quoted subcommand). It is also blocked when the destructive flag comes later among the other flags: `git clean -d -f`, `git clean --force`, `git reset -q --hard`, `git branch --delete --force`, `git push origin +main`, `rm -fr .git`. Quoted text that names a destructive command, such as `git log --grep "reset --hard"`, is now also blocked; one Approve clears it.

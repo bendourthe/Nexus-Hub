@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.28 -->
+<!-- nexus-hub-version: 4.15.29 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,15 +11,14 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.28
+## What's New in v4.15.29
 
-- One approving reply now approves an approval round once its whole summary has been shown in a chat message.
-- On Claude Code, a git command the git guard blocks can be approved once from the chat with one approving reply; the next run of the same command is blocked again.
-- Nexus-Hub no longer writes folders into your home folder: usage-limit answers live in the private state folder, and hooks write nothing in a session with no project.
-- The Nexus-Hub Settings extension prunes its own old runtime folders at startup.
-- New `nexus-hub worktree project --repo . --rename <name>` renames this repository's folder under the central worktree root and moves its worktrees.
+- The git guard blocks a destructive git command however git's global options are written before it (`git -C <path> clean -fdX`, `git -c a=b reset --hard`), and when the destructive flag comes later (`git clean -d -f`, `git push origin +main`).
+- One approval of a blocked git command never also releases a `core.fsmonitor` or `core.hooksPath` setting in the same command.
+- A ticked plan task whose line ends in a backticked or sentence-ending path now counts as done, so finished plans can reach `PLAN COMPLETE`.
+- `/plan` writes a one-word Status and ends each task with the file it changes; `plan_status.py --check` reports lines that break either rule.
 
-[Release details and earlier versions](CHANGELOG.md#41528---2026-12-12)
+[Release details and earlier versions](CHANGELOG.md#41529---2026-12-14)
 
 ## Installation
 
