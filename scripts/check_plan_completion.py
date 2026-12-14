@@ -526,9 +526,29 @@ def plan_record_paths(root: Path, key_repo: str, remote_url: str, rel: str) -> l
     ]
 
 
+_PROOF_REFUSED_RE = re.compile(r"[*?\[\]]|^:|^[A-Za-z]:|^[/\\]|(^|[/\\])\.\.([/\\]|$)")
+
+
 def _task_path(rest: str) -> str:
+    """The path whose history proves a task (QG-24, v4.15.29).
+
+    The last word names it, so a final `Proof: <path>` pair works as well; `Proof:`
+    anywhere else is ordinary text. One trailing `.`, `,` or `;` and surrounding
+    backticks are removed. A word that `git log` would read as more than one file
+    (a glob character, a leading `:` magic pathspec, a bare `.`) or a path outside
+    the repository (absolute, or with a `..` part) gives no path, so the task
+    stays unmet instead of being guessed.
+    """
     tokens = rest.split()
-    return tokens[-1] if tokens else ""
+    if not tokens:
+        return ""
+    word = tokens[-1]
+    if word[-1:] in ".,;":
+        word = word[:-1]
+    word = word.strip("`")
+    if not word or word == "." or _PROOF_REFUSED_RE.search(word):
+        return ""
+    return word
 
 
 # --------------------------------------------------------------------------- record

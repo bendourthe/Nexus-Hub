@@ -1374,6 +1374,120 @@ def test_a_task_counts_work_on_a_path_its_branch_later_moved(tmp_path: Path) -> 
     assert "task.T002 met" in fx.check().stdout
 
 
+# --------------------------------------------------------------------------- task proof (QG-24, v4.15.29)
+
+
+def _load(name: str, path: Path, monkeypatch: pytest.MonkeyPatch):
+    import importlib.util
+
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("rest", "path"),
+    [
+        (" Build part B src/b.txt", "src/b.txt"),
+        (" Build part B in `src/b.txt`", "src/b.txt"),
+        (" Build part B in `src/b.txt`.", "src/b.txt"),
+        (" Build part B in src/b.txt.", "src/b.txt"),
+        (" Build part B in src/b.txt,", "src/b.txt"),
+        (" Build part B in src/b.txt;", "src/b.txt"),
+        (" Record the outcome. Proof: src/b.txt", "src/b.txt"),
+        (" Record the outcome. Proof: `src/b.txt`.", "src/b.txt"),
+        (" Run make in Makefile", "Makefile"),
+    ],
+)
+def test_task_path_accepts_each_proof_form(monkeypatch: pytest.MonkeyPatch, rest: str, path: str) -> None:
+    assert _load("task_path_checker", CHECKER, monkeypatch)._task_path(rest) == path
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        " Cover every file in src/*.txt",                 # glob
+        " Cover src/b?.txt",
+        " Cover src/[ab].txt",
+        " Use the magic :(glob)src/**",                   # leading ":" pathspec
+        " Everything in .",                               # bare "."
+        " Absolute /etc/passwd",
+        " Windows C:/repo/src/b.txt",
+        " Outside ../other/src/b.txt",
+        " Outside src/../../b.txt",
+        "",
+    ],
+)
+def test_task_path_refuses_a_pathspec_that_matches_more_than_one_file(
+    monkeypatch: pytest.MonkeyPatch, rest: str
+) -> None:
+    assert _load("task_path_checker", CHECKER, monkeypatch)._task_path(rest) == ""
+
+
+def test_a_mid_line_proof_label_is_ordinary_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    ck = _load("task_path_checker", CHECKER, monkeypatch)
+    assert ck._task_path(" Proof: src/a.txt then explain the rest") == "rest"
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ["in `src/b.txt`.", "in src/b.txt.", "and record it. Proof: src/b.txt"],
+)
+def test_a_ticked_task_ending_in_a_marked_up_path_is_met(tmp_path: Path, tail: str) -> None:
+    fx = _build(tmp_path, plan=PLAN.replace("src/b.txt", tail))
+    result = fx.check()
+    assert "task.T002 met" in result.stdout, result.stdout
+
+
+def test_a_ticked_task_ending_in_prose_stays_unmet(tmp_path: Path) -> None:
+    fx = _build(tmp_path, plan=PLAN.replace("src/b.txt", "src/b.txt and say why it matters."))
+    assert "task.T002 unmet" in fx.check().stdout
+
+
+def test_every_declared_member_literal_still_parses_from_its_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A declared no-change target or task-target literal must equal what the new parser reads."""
+    ck = _load("task_path_checker", CHECKER, monkeypatch)
+    cm = _load("task_path_minor", REPO_ROOT / "scripts" / "completion_minor.py", monkeypatch)
+    checked = 0
+    for row in cm.MEMBER_DECLARATIONS.values():
+        plan = REPO_ROOT / row["plan_path"]
+        if not plan.is_file():
+            archived = REPO_ROOT / row["plan_path"].replace("docs/releases/", "docs/archives/", 1)
+            plan = archived
+        assert plan.is_file(), row["plan_path"]
+        parsed = {tid: ck._task_path(rest) for _mark, tid, rest in ck.TASK_RE.findall(plan.read_text(encoding="utf-8"))}
+        for tid, entry in (row.get("no_change") or {}).items():
+            assert parsed.get(tid) == entry["target"], (row["plan_path"], tid)
+            checked += 1
+        for tids, literal, _corrected in row.get("task_targets", ()):
+            for tid in tids:
+                assert parsed.get(tid) == literal, (row["plan_path"], tid)
+                checked += 1
+    assert checked > 0
+
+
+def test_plan_status_check_flags_a_prose_ending_and_a_free_text_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ps = _load("task_path_status", REPO_ROOT / "scripts" / "plan_status.py", monkeypatch)
+    plan = tmp_path / "plan.md"
+    plan.write_text(
+        "# Plan -- Demo\n\n**Version**: v0.2.0\n**Status**: planned, 0 of 2 tasks complete.\n\n## Phase 1: Build\n\n"
+        "- [ ] T001 Build part A in `src/a.txt`.\n- [ ] T002 Build part B and explain why.\n",
+        encoding="utf-8",
+    )
+    assert ps.main(["--check", str(plan)]) == ps.EXIT_CONTRACT
+    err = capsys.readouterr().err
+    assert 'status: "planned, 0 of 2 tasks complete." is not one token' in err
+    assert "task T002:" in err and "task T001:" not in err
+    plan.write_text(plan.read_text(encoding="utf-8").replace("planned, 0 of 2 tasks complete.", "queued")
+                    .replace("and explain why.", "in src/b.txt"), encoding="utf-8")
+    assert ps.main(["--check", str(plan)]) == ps.EXIT_OK
+
+
 DATED_PLAN =PLAN.replace("src/b.txt", "docs/decisions/YYYY-MM-DD-part-b.md")
 
 

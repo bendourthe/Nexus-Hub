@@ -169,7 +169,7 @@ CHECK_PLAN = """# Plan - Check
 **Recommended model tier**: strong
 **Recommended effort level**: high
 {field}
-- [ ] T001 open
+- [ ] T001 open in scripts/x.py
 """
 
 
