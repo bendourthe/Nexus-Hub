@@ -15,7 +15,7 @@ to run it, plus ONE tier and effort level.
 `**Recommended verification effort**` field: one stderr line per violation and
 exit 3 when a value is outside the effort vocabulary or below the phase's own
 effort. An absent field equals the phase's effort. `--plan` and `--next` ignore
-the field, so their output does not depend on it. Since v4.15.29 it also reports,
+the field, so their output does not depend on it. It also reports,
 with the same exit 3, every task line whose proof the completion checker would
 read as no path (`task T001: ...`), and a `**Status**` value that is not one
 token (`status: ...`), so a new plan fails before approval instead of at the end.

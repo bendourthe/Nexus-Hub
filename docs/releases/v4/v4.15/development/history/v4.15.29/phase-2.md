@@ -12,7 +12,7 @@ No drift. The two active v4.15 members (v4.15.13, v4.15.24) still carry free-tex
 
 ## What changed
 
-- `scripts/check_plan_completion.py` `_task_path`: the last word names the proof path, so a final `Proof: <path>` pair works too. One trailing `.`, `,` or `;` and surrounding backticks are removed. A glob character, a leading `:`, a bare `.`, an absolute path (including a drive letter) or a `..` part gives no path, so the task stays unmet.
+- `scripts/check_plan_completion.py` `_task_path`: the last word names the proof path, so a final `Proof: <path>` pair works too. One trailing `.`, `,` or `;` and surrounding backticks are removed. A glob in the first path segment (`*.py`, `**/x`), a leading `:`, a bare `.`, an absolute path (including a drive letter) or a `..` part gives no path, so the task stays unmet. A glob under a literal folder (`extensions/*/tests/*.py`) keeps its pathspec meaning.
 - `scripts/plan_status.py --check`: also reports each task line whose proof the checker would read as no path (`task T###: ...`) and a `**Status**` value that is not one token (`status: ...`), with exit 3. It uses the checker's own `TASK_RE`, `_task_path` and `STATUS_VALUE_RE`, so the two cannot disagree. A word counts as path-shaped when it holds a `/`, has an extension, or names a file in the repository (such as `Makefile`).
 - `catalog/skills/workflow/implementation-plan/SKILL.md` and its `.agents` mirror: the template gains `**Status**: queued`; the strict task-line section requires a bare final path or a final `Proof: <path>` and a one-token Status, explains why, and names the `--check` step.
 
@@ -37,8 +37,8 @@ No new test file, command, dependency, environment variable or artifact. The edi
 
 ## Plan delta
 
-**Disposition**: No delta.
+**Disposition**: Wrong (non-blocking; corrected in Phase 4).
 
 **Evidence**: Comparing old and new parsing across every plan under `docs/releases/` and `docs/archives/`: 287 task paths change, all in shipped or archived plans (mostly prose words losing a trailing period, plus the backticked paths QG-24 named, such as v4.15.28 T012). No active v4.15 member path changes, and all 10 declared rows in `completion_minor.py` still match.
 
-**Consequence for remaining phases**: none. Phase 4 resolves QG-24 with this evidence.
+**Consequence for remaining phases**: Phase 4 resolves QG-24 with this evidence. The full gate then showed T007's "refuse glob characters" was wrong for an existing, tested contract: `test_member_archive.py::test_the_final_archive_composes_with_a_member_archived_on_release` proves that folder, glob and dated task paths keep their git pathspec meaning (`extensions/*/tests/*.py` read `unmet` on this branch and `met` on the base commit). Phase 4 narrowed the refusal to a glob in the first path segment, which is what matches any change in the repository.

@@ -526,18 +526,20 @@ def plan_record_paths(root: Path, key_repo: str, remote_url: str, rel: str) -> l
     ]
 
 
-_PROOF_REFUSED_RE = re.compile(r"[*?\[\]]|^:|^[A-Za-z]:|^[/\\]|(^|[/\\])\.\.([/\\]|$)")
+_PROOF_REFUSED_RE = re.compile(r"^[^/\\]*[*?\[\]]|^:|^[A-Za-z]:|^[/\\]|(^|[/\\])\.\.([/\\]|$)")
 
 
 def _task_path(rest: str) -> str:
-    """The path whose history proves a task (QG-24, v4.15.29).
+    """The path whose history proves a task (known gap QG-24).
 
     The last word names it, so a final `Proof: <path>` pair works as well; `Proof:`
     anywhere else is ordinary text. One trailing `.`, `,` or `;` and surrounding
-    backticks are removed. A word that `git log` would read as more than one file
-    (a glob character, a leading `:` magic pathspec, a bare `.`) or a path outside
-    the repository (absolute, or with a `..` part) gives no path, so the task
-    stays unmet instead of being guessed.
+    backticks are removed. A word that `git log` would read as any change in the
+    repository (a glob in its first path segment such as `*.py` or `**/x`, a
+    leading `:` magic pathspec, a bare `.`) or a path outside the repository
+    (absolute, or with a `..` part) gives no path, so the task stays unmet instead
+    of being guessed. A glob under a literal folder (`extensions/*/tests/*.py`)
+    keeps its pathspec meaning, as folder and dated paths do.
     """
     tokens = rest.split()
     if not tokens:

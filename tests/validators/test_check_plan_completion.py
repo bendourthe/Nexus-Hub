@@ -1400,6 +1400,7 @@ def _load(name: str, path: Path, monkeypatch: pytest.MonkeyPatch):
         (" Record the outcome. Proof: src/b.txt", "src/b.txt"),
         (" Record the outcome. Proof: `src/b.txt`.", "src/b.txt"),
         (" Run make in Makefile", "Makefile"),
+        (" Add the extension tests extensions/*/tests/*.py", "extensions/*/tests/*.py"),  # scoped glob
     ],
 )
 def test_task_path_accepts_each_proof_form(monkeypatch: pytest.MonkeyPatch, rest: str, path: str) -> None:
@@ -1409,9 +1410,9 @@ def test_task_path_accepts_each_proof_form(monkeypatch: pytest.MonkeyPatch, rest
 @pytest.mark.parametrize(
     "rest",
     [
-        " Cover every file in src/*.txt",                 # glob
-        " Cover src/b?.txt",
-        " Cover src/[ab].txt",
+        " Cover every file *.txt",                        # glob in the first segment
+        " Cover **/b.txt",
+        " Cover [sa]rc/b.txt",
         " Use the magic :(glob)src/**",                   # leading ":" pathspec
         " Everything in .",                               # bare "."
         " Absolute /etc/passwd",

@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 9
+**Open items**: 6
 
 ## v4.15.0
 
@@ -5189,7 +5189,7 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
-| Quality-gate gaps (QG) | 3 | 0 |
+| Quality-gate gaps (QG) | 0 | 3 |
 
 ### Open Items
 
@@ -5223,32 +5223,27 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 
 **Suggested next step**: On a machine with the Antigravity IDE launcher installed, run it with `--version` and capture the exit code and output; if it still crashes, report it to the vendor and keep the bundled command first.
 
-#### QG-24: Ticked tasks whose line ends in prose cannot be verified, so `PLAN COMPLETE` is unreachable
+### Resolved
 
-**Source phase**: v4.15.28 Phase 5, 2026-12-12
+| ID | Title | Resolved in | Notes |
+|---|---|---|---|
+| QG-24 | Ticked tasks whose line ends in prose cannot be verified, so `PLAN COMPLETE` is unreachable | v4.15.29 | `_task_path` removes surrounding backticks and one trailing `.`, `,` or `;` (so a final `Proof: <path>` pair also works) and refuses a glob in the first path segment, a leading `:`, a bare `.`, absolute paths and `..`; a glob under a literal folder keeps its pathspec meaning. `/plan` writes a one-token Status and a final path, and `plan_status.py --check` reports both problems with exit 3. The plan hash rule is unchanged, so active member records stay valid; all 10 declared `completion_minor.py` rows still match (`test_every_declared_member_literal_still_parses_from_its_plan`). Frozen v4.15.26 to v4.15.28 task lines are not edited. |
+| QG-25 | The implement_full end-to-end tests read the real user settings and fail on a machine in bypass mode | v4.15.29 | `run_e2e.isolate_home` gives every runner, the stub included, a throwaway home with an empty `.claude/settings.json`; the fixture and `minor_e2e.py` use the same environment. `test_a_bypass_setting_in_the_parent_home_does_not_change_the_result` (with a negative control on `run_plan.bypass_configured`) and the existing stub test pass on the owner's machine in bypass mode. |
+| QG-26 | The git guard does not block a destructive command written with git global options | v4.15.29 | One shared global-option prefix plus a per-segment net for every destructive rule in both siblings, the subcommand-position forms, approve-once only when every matched check is approvable, and a fail-closed 2-second match limit in PowerShell. Decision record `docs/decisions/implemented/tooling/2026-12-13-git-guard-global-options.md`; cases in `test_git_guardrails.py` and `test_git_guard_approve_once.py`. Wrapper and alias forms are DF-179. |
 
-**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), tasks T001 to T027
+## v4.15.29
 
-**Reason**: `check_plan_completion.py` takes the last word of a task line as the path whose history since the run start proves the task (`_task_path`). Every task line of this plan, as of the v4.15.26 and v4.15.27 plans, ends in prose (for example "in the same change."), so a ticked task reads `unmet` and the checker can never print `PLAN COMPLETE`. The plan text is frozen by the approval hash, so the run cannot add paths. A related trap was hit in this run: editing the plan's free-text Status line or adding a note to a task line changes the approval hash and the record then reads `record-tampered`; the plan was restored to the approved text with only checkboxes ticked.
+### Summary
 
-**Suggested next step**: Make `/plan` end every task line with the backticked file the task changes (or a `docs/.../YYYY-MM-DD-...` dated path), or let the checker read a `Proof:` path anywhere in the line; and have `/plan` write the Status line as a single token (`queued`) so progress updates do not break the record.
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 0 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
 
-#### QG-25: The implement_full end-to-end tests read the real user settings and fail on a machine in bypass mode
+### Open Items
 
-**Source phase**: v4.15.28 Phase 5, 2026-12-12
-
-**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), task T024
-
-**Reason**: In the local full gate, `repo-tests-governance-rest` failed on `tests/e2e/implement_full/` (4 failed, 10 errors). The stub runner stopped at start with "`~/.claude/settings.json` bypasses approvals" (the real path is under the owner profile): `run_plan.bypass_configured` reads `USERPROFILE`, and the harness does not give the runner an isolated home, so the owner's real Claude settings (bypass permissions mode) decide the result. The check is unchanged since the base commit `8dda9acea`, and CI machines carry no such settings file, so the tests pass there. This is the same class of leak T023 fixed for the extension tests. Proof: the same test run with `USERPROFILE` and `HOME` pointed at an empty folder holding `.claude/settings.json` = `{}` passes (`test_stub_agent_reaches_plan_complete`: "1 passed").
-
-**Suggested next step**: Give the `tests/e2e/implement_full` harness a temporary `USERPROFILE` and `HOME` (with an empty `.claude/settings.json`) for every runner it starts, then add a test that a bypass setting in the real home does not change the result.
-
-#### QG-26: The git guard does not block a destructive command written with git global options
-
-**Source phase**: v4.15.28 owner manual test B, 2026-12-13
-
-**Plan reference**: [v4.15.28 plan](plans/v4.15.28-approval-friction-and-machine-hygiene.md), tasks T008 to T011; fix planned in [v4.15.29 plan](plans/v4.15.29-guard-options-and-plan-proof.md)
-
-**Reason**: `git -C "<worktree>" clean -fdX` ran without being blocked. Every destructive rule in `catalog/hooks/git-guardrails.sh` and `.ps1` (`clean -f`, `reset --hard`, `push --force`, `push --force-with-lease`, `branch -D`, `checkout .`, `checkout -- .`, `restore .`, `stash drop`, `stash clear`) matches only when the subcommand follows `git` directly (`git\s+clean\s+...`), so a global option between them (`-C <path>`, `-c <key>=<value>`, `--git-dir`, `--work-tree`, `--no-pager`) skips the guard. The gap predates v4.15.28; the v4.15.28 approve-once path itself works (a blocked `git clean -fdX` in a scratch repository ran once after one `Approve` and was blocked again on the next run).
-
-**Suggested next step**: v4.15.29 Phase 1: one shared global-option prefix for every destructive rule in both siblings, with parity tests for each option form.
+None. The one deferral this plan names (git reached through a variable, an alias or a script) is owned by v4.22.21 and recorded as DF-179 in [the v4.22 ledger](../v4.22/known-gaps.md#v42221).
