@@ -85,30 +85,66 @@ function Write-NexusMessage {
     [Console]::Error.WriteLine("$script:NexusTag $Message")
 }
 
+# --- Shared git global-option prefix (v4.15.29; parity with the .sh) ---
+# git accepts global options between `git` and the subcommand (`git -C <path> clean
+# -fdX`). $gitPre reads the documented ones exactly, including a quoted value that
+# holds a separator. $gitAny is the per-segment net: `git`, then anything up to a
+# `;`, `&`, `|` or a line end, then the subcommand, so an option $gitPre does not
+# name is still caught. The net also matches quoted text such as
+# `git log --grep "reset --hard"`; that accepted false block is cleared by one
+# Approve. The bypass-flag reader below uses the same $gitGopt and $gitVal. A bare
+# value may not start with a quote, so it never overlaps a quoted one (which also
+# keeps .NET backtracking bounded).
+$gitVal = '("[^"]*"|''[^'']*''|[^\s"''][^\s]*)'
+$gitGopt = '(-C\s+' + $gitVal + '|-c\s+' + $gitVal + '|--(git-dir|work-tree|namespace|super-prefix|config-env)(=|\s+)' + $gitVal +
+    '|--exec-path(=\S+)?|--(no-pager|paginate|bare|no-replace-objects|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-optional-locks|no-lazy-fetch|html-path|man-path|info-path)|-p|-P)'
+$gitPre = 'git(\.exe)?["'']?(\s+' + $gitGopt + ')*'
+$gitAny = 'git(\.exe)?["'']?[^;&|\r\n]*\s'
+$G = '(' + $gitPre + '\s+|' + $gitAny + ')["'']?'   # a destructive rule's git part; a quoted subcommand still counts
+$Q = '["'']?'                                    # the closing quote of a quoted subcommand
+$R = '(\s[^;&|\r\n]*)?\s'                      # other words of the same segment
+
+# Every match runs under a timeout; a match that runs out blocks (fail closed).
+$script:MatchTimeout = [TimeSpan]::FromSeconds(2)
+$script:MatchTimedOut = $false
+function Test-NexusMatch {
+    param([string] $Text, [string] $Pattern, [switch] $IgnoreCase)
+    $opts = [System.Text.RegularExpressions.RegexOptions]::None
+    if ($IgnoreCase) { $opts = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase }
+    try {
+        return [regex]::IsMatch($Text, $Pattern, $opts, $script:MatchTimeout)
+    } catch [System.Text.RegularExpressions.RegexMatchTimeoutException] {
+        $script:MatchTimedOut = $true
+        return $true
+    }
+}
+
 # --- Dangerous patterns ---
 # Each entry: @{ Pattern = '<regex>'; Desc = '<human-readable>' }
 $dangerousPatterns = @(
-    @{ Pattern = 'git\s+push\s+.*--force';            Desc = 'Force push overwrites remote history' }
-    @{ Pattern = 'git\s+push\s+-[a-zA-Z]*f';          Desc = 'Force push overwrites remote history' }
-    @{ Pattern = 'git\s+push\s+.*--force-with-lease'; Desc = 'Force-with-lease push overwrites remote history' }
-    @{ Pattern = 'git\s+reset\s+--hard';              Desc = 'Hard reset discards all uncommitted work' }
-    @{ Pattern = 'git\s+clean\s+-[a-zA-Z]*f';         Desc = 'Clean -f permanently deletes untracked files' }
-    @{ Pattern = 'git\s+branch\s+-D';                 Desc = 'Force-delete branch without merge check' }
-    @{ Pattern = 'git\s+checkout\s+\.';               Desc = 'Discards all working tree changes' }
-    @{ Pattern = 'git\s+checkout\s+--\s+\.';          Desc = 'Discards all working tree changes' }
-    @{ Pattern = 'git\s+restore\s+\.';                Desc = 'Discards all working tree changes' }
-    @{ Pattern = 'git\s+stash\s+drop';                Desc = 'Permanently loses stashed work' }
-    @{ Pattern = 'git\s+stash\s+clear';               Desc = 'Permanently loses all stashed work' }
-    @{ Pattern = 'rm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+\.git'; Desc = 'Destroys the entire repository' }
+    @{ Pattern = $G + 'push' + $Q + $R + '--force';                 Desc = 'Force push overwrites remote history' }
+    @{ Pattern = $G + 'push' + $Q + $R + '-[a-zA-Z]*f';             Desc = 'Force push overwrites remote history' }
+    @{ Pattern = $G + 'push' + $Q + $R + '\+\S';                    Desc = 'Force push (a +refspec) overwrites remote history' }
+    @{ Pattern = $G + 'push' + $Q + $R + '--force-with-lease';      Desc = 'Force-with-lease push overwrites remote history' }
+    @{ Pattern = $G + 'reset' + $Q + $R + '--hard';                 Desc = 'Hard reset discards all uncommitted work' }
+    @{ Pattern = $G + 'clean' + $Q + $R + '(-[a-zA-Z]*f|--force)';  Desc = 'Clean -f permanently deletes untracked files' }
+    @{ Pattern = $G + 'branch' + $Q + $R + '(-[a-zA-Z]*D|--delete' + $R + '--force|--force' + $R + '--delete)'; Desc = 'Force-delete branch without merge check' }
+    @{ Pattern = $G + 'checkout' + $Q + '\s+\.';                         Desc = 'Discards all working tree changes' }
+    @{ Pattern = $G + 'checkout' + $Q + '\s+--\s+\.';                    Desc = 'Discards all working tree changes' }
+    @{ Pattern = $G + 'restore' + $Q + '\s+\.';                          Desc = 'Discards all working tree changes' }
+    @{ Pattern = $G + 'stash' + $Q + '\s+drop';                          Desc = 'Permanently loses stashed work' }
+    @{ Pattern = $G + 'stash' + $Q + '\s+clear';                         Desc = 'Permanently loses all stashed work' }
+    @{ Pattern = 'rm\s+-[a-zA-Z]*(r[a-zA-Z]*f|f[a-zA-Z]*r)[a-zA-Z]*\s+\.git'; Desc = 'Destroys the entire repository' }
 
     # Execution indirection via git metadata (group B of the canonical
     # execution-trigger surface list). Both settings name something git EXECUTES
     # on ordinary operations, so writing either turns a routine git command into
-    # arbitrary code execution. The leading `(-c\s+\S+\s+)*` tolerates other -c
-    # options appearing first, so interleaving them is not an evasion.
-    @{ Pattern = 'git\s+(-c\s+\S+\s+)*-c\s*core\.hooksPath\s*=';
+    # arbitrary code execution. $gitPre tolerates other global options (another
+    # -c, -C <path>) appearing first, so interleaving them is not an evasion. These
+    # two are never approvable once, so they take the exact prefix and not the net.
+    @{ Pattern = $gitPre + '\s+-c\s*core\.hooksPath\s*=';
        Desc = 'Redirects git hooks to an agent-chosen directory, so a later git operation executes it' }
-    @{ Pattern = 'git\s+(-c\s+\S+\s+)*-c\s*core\.fsmonitor\s*=';
+    @{ Pattern = $gitPre + '\s+-c\s*core\.fsmonitor\s*=';
        Desc = 'Sets the filesystem-monitor command git runs on ordinary operations, which is arbitrary execution' }
 )
 
@@ -211,6 +247,16 @@ function Remove-HeredocBodies {
     return ($kept -join "`n")
 }
 
+# Every check below records its match here instead of exiting at once, so the
+# approve-once decision at the end sees all of them (v4.15.29, parity with the .sh).
+# A grant applies only when every match is approvable: one Approve for
+# `git -c core.fsmonitor=x reset --hard` would otherwise also run the indirection.
+$script:Hits = New-Object System.Collections.Generic.List[object]
+function Add-NexusHit {
+    param([string] $Message, [bool] $Approvable)
+    $script:Hits.Add(@{ Message = $Message; Ok = $Approvable }) | Out-Null
+}
+
 # $scan drives every block decision below; $command is kept for reporting and for
 # the written-content warning.
 if (-not (Test-NexusGuardrailDisabled -Key "block_dangerous_git")) {
@@ -220,21 +266,12 @@ $scan = Remove-HeredocBodies -Text $command
 foreach ($entry in $dangerousPatterns) {
     # git reads config keys case-insensitively, so the core.* entries must too.
     $ci = $entry.Pattern -clike '*core\.*'
-    $scanHit = if ($ci) { $scan -imatch $entry.Pattern } else { $scan -cmatch $entry.Pattern }
-    $cmdHit = if ($ci) { $command -imatch $entry.Pattern } else { $command -cmatch $entry.Pattern }
-    if ($scanHit) {
+    $script:MatchTimedOut = $false
+    if (Test-NexusMatch -Text $scan -Pattern $entry.Pattern -IgnoreCase:$ci) {
         # The execution-indirection entries (core.*) are never approvable once.
-        if (-not $ci -and (Test-NexusAllowedOnce -Text $command)) {
-            Write-NexusMessage "ALLOWED ONCE: '$(ConvertTo-NexusVisible $command)' was approved by the user for one run. The next dangerous git command is blocked again."
-            exit 0
-        }
-        Write-NexusMessage "BLOCKED: '$(ConvertTo-NexusVisible $command)' matches dangerous git pattern. $(ConvertTo-NexusVisible $entry.Desc). The user has prevented you from doing this."
-        if ($script:GrantHint) {
-            Write-NexusMessage "To allow this exact command once, the user types Approve as their next message; then run the same command again. Do not ask for it in other words."
-        }
-        exit 2
-    }
-    if ($cmdHit) {
+        $desc = if ($script:MatchTimedOut) { 'The command could not be checked in time, so it is blocked' } else { $entry.Desc }
+        Add-NexusHit "BLOCKED: '$(ConvertTo-NexusVisible $command)' matches dangerous git pattern. $(ConvertTo-NexusVisible $desc). The user has prevented you from doing this." (-not $ci)
+    } elseif (Test-NexusMatch -Text $command -Pattern $entry.Pattern -IgnoreCase:$ci) {
         Write-NexusMessage "NOTE: a dangerous git pattern ($(ConvertTo-NexusVisible $entry.Desc)) appears inside written file content, not as a command. Allowing the write."
     }
 }
@@ -247,11 +284,10 @@ foreach ($entry in $dangerousPatterns) {
 # same key is harmless: `git config --get core.hooksPath` only inspects, so
 # matching the key alone would false-positive on a diagnostic command. Flag the
 # write forms and let the read forms through.
-if (($scan -cmatch '(^|[;&|]|\s)git(\s|$).*config') -and
-    ($scan -imatch 'core\.(hooksPath|fsmonitor)') -and
+if ((Test-NexusMatch -Text $scan -Pattern '(^|[;&|]|\s)git(\s|$).*config') -and
+    (Test-NexusMatch -Text $scan -Pattern 'core\.(hooksPath|fsmonitor)' -IgnoreCase) -and
     -not ($scan -cmatch '--(get|get-all|get-regexp|get-urlmatch|list|unset|unset-all)(\s|=|$)')) {
-    Write-NexusMessage "BLOCKED: '$(ConvertTo-NexusVisible $command)' persists a git execution-indirection setting (core.hooksPath / core.fsmonitor). Git executes the named directory or command on ordinary operations, so this turns a later routine git call into arbitrary execution. The user has prevented you from doing this."
-    exit 2
+    Add-NexusHit "BLOCKED: '$(ConvertTo-NexusVisible $command)' persists a git execution-indirection setting (core.hooksPath / core.fsmonitor). Git executes the named directory or command on ordinary operations, so this turns a later routine git call into arbitrary execution. The user has prevented you from doing this." $false
 }
 
 # --- Protected-branch guard (opt-in via NEXUS_PROTECTED_BRANCHES) ---
@@ -270,8 +306,8 @@ if ($env:NEXUS_PROTECTED_BRANCHES -and
         $protectedList = $env:NEXUS_PROTECTED_BRANCHES -replace ',', ' '
         foreach ($b in ($protectedList -split '\s+' | Where-Object { $_ })) {
             if ($b -ceq $currentBranch) {
-                Write-NexusMessage "BLOCKED: direct commit to protected branch '$(ConvertTo-NexusVisible $currentBranch)'. Branch off the integration branch first (e.g. 'git checkout -b feat/<slug>') and commit there; the protected branch receives release merges only. To allow this one commit, set NEXUS_PROTECTED_BRANCH_ALLOW=1."
-                exit 2
+                Add-NexusHit "BLOCKED: direct commit to protected branch '$(ConvertTo-NexusVisible $currentBranch)'. Branch off the integration branch first (e.g. 'git checkout -b feat/<slug>') and commit there; the protected branch receives release merges only. To allow this one commit, set NEXUS_PROTECTED_BRANCH_ALLOW=1." $false
+                break
             }
         }
     }
@@ -382,9 +418,8 @@ function Find-GitBypass {
     $text = Remove-BypassMessages -Text $text
     $text = $text -replace '\\\r?\n', ' ' -replace '`\r?\n', ' '
     $q = '["'']'
-    $val = '("[^"]*"|''[^'']*''|\S+)'
-    $gopt = '(-C\s+' + $val + '|-c\s+' + $val + '|--(git-dir|work-tree|namespace|super-prefix|config-env)(=|\s+)' + $val +
-        '|--exec-path(=\S+)?|--(no-pager|paginate|bare|no-replace-objects|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-optional-locks|no-lazy-fetch|html-path|man-path|info-path)|-p|-P)'
+    $val = $gitVal
+    $gopt = $gitGopt
     $pre = '(^|[\s(`{"''])(\S*[/\\])?git(\.exe)?' + $q + '?(\s+' + $gopt + ')*'
     $end = '(\s|"|''|=|$)'
     $reNv = $pre + '\s+(commit|push|merge|rebase|am)\s+(.*\s)?' + $q + '?--no-v(e(r(i(f(y)?)?)?)?)?' + $end
@@ -395,11 +430,11 @@ function Find-GitBypass {
         '?(commit|tag)\.gpgsign' + $q + '?\s+(' + $q + '?(false|no|off|0)' + $q + '?|""|'''')(\s|$)'
     foreach ($seg in ($text -split '[;|&\r\n]+')) {
         if ($seg -cnotmatch 'git') { continue }
-        if ($seg -cmatch $reNv) { return '--no-verify skips git hooks' }
-        if ($seg -cmatch $reN) { return '-n skips git hooks' }
-        if ($seg -cmatch $reNg) { return '--no-gpg-sign skips commit signing' }
-        if ($seg -imatch $reInline) { return 'an inline gpgsign=false setting skips commit signing' }
-        if ($seg -imatch $reCfg) { return 'persisting gpgsign=false skips commit signing' }
+        if (Test-NexusMatch -Text $seg -Pattern $reNv) { return '--no-verify skips git hooks' }
+        if (Test-NexusMatch -Text $seg -Pattern $reN) { return '-n skips git hooks' }
+        if (Test-NexusMatch -Text $seg -Pattern $reNg) { return '--no-gpg-sign skips commit signing' }
+        if (Test-NexusMatch -Text $seg -Pattern $reInline -IgnoreCase) { return 'an inline gpgsign=false setting skips commit signing' }
+        if (Test-NexusMatch -Text $seg -Pattern $reCfg -IgnoreCase) { return 'persisting gpgsign=false skips commit signing' }
     }
     return $null
 }
@@ -410,11 +445,23 @@ if ($command -cmatch 'git') {
     if (Test-BypassModeOn) {
         $bypassReason = Find-GitBypass -Command $command
         if ($bypassReason) {
-            Write-NexusMessage "BLOCKED: '$(ConvertTo-NexusVisible $command)' skips git hooks or commit signing ($(ConvertTo-NexusVisible $bypassReason)). The opt-in bypass-flag guard is on (~/.nexus-hub/guardrails.json key block_git_bypass_flags; override NEXUS_GUARD_GIT_BYPASS=0 or 1 in the hook environment). To turn this mode off, set block_git_bypass_flags to false in that file; the next command is judged by the new value, with no restart. The user has prevented you from doing this."
-            exit 2
+            Add-NexusHit "BLOCKED: '$(ConvertTo-NexusVisible $command)' skips git hooks or commit signing ($(ConvertTo-NexusVisible $bypassReason)). The opt-in bypass-flag guard is on (~/.nexus-hub/guardrails.json key block_git_bypass_flags; override NEXUS_GUARD_GIT_BYPASS=0 or 1 in the hook environment). To turn this mode off, set block_git_bypass_flags to false in that file; the next command is judged by the new value, with no restart. The user has prevented you from doing this." $false
         }
     }
 }
 
-# Command is safe
-exit 0
+# --- Decision ---
+# No match: the command is safe. Any non-approvable match: block with its message and
+# leave a grant unconsumed. Only approvable matches: a one-time grant may allow it.
+if ($script:Hits.Count -eq 0) { exit 0 }
+$blocking = @($script:Hits | Where-Object { -not $_.Ok })
+if ($blocking.Count -eq 0 -and (Test-NexusAllowedOnce -Text $command)) {
+    Write-NexusMessage "ALLOWED ONCE: '$(ConvertTo-NexusVisible $command)' was approved by the user for one run. The next dangerous git command is blocked again."
+    exit 0
+}
+$first = if ($blocking.Count -gt 0) { $blocking[0].Message } else { $script:Hits[0].Message }
+Write-NexusMessage $first
+if ($blocking.Count -eq 0 -and $script:GrantHint) {
+    Write-NexusMessage "To allow this exact command once, the user types Approve as their next message; then run the same command again. Do not ask for it in other words."
+}
+exit 2
