@@ -146,6 +146,44 @@ def test_execution_indirection_is_never_approvable(guard, home: Path) -> None:
     assert _grants(home) == []
 
 
+def _plant_grant(home: Path, command: str) -> None:
+    """Write a real grant for `command`, as the user-prompt hook would after an Approve."""
+    import approval_binding
+
+    runs = home / ".nexus-hub" / "runs"
+    secret = approval_binding.run_secret(runs, create=True)
+    git_guard_grant.guard(runs, secret, _SESSION, command)
+    git_guard_grant.observe_prompt(runs, secret, _SESSION, "Approve")
+    assert _grants(home) == ["grant"]
+
+
+def test_a_grant_never_releases_an_indirection_in_the_same_command(guard, home: Path) -> None:
+    """v4.15.29 T004: approve-once applies only when every matched check is approvable."""
+    mixed = "git -c core.fsmonitor=x reset --hard"
+    _plant_grant(home, mixed)
+    code, err = guard(mixed)
+    assert code == 2 and "filesystem-monitor" in err and "ALLOWED ONCE" not in err
+    assert _grants(home) == ["grant"], "a non-approvable match leaves the grant unconsumed"
+
+
+def test_a_global_option_command_is_approved_once_then_blocked_again(guard, say) -> None:
+    """The owner's v4.15.28 repro: `git -C <path> clean -fdX` is blocked, then allowed once."""
+    command = 'git -C "C:/a b" clean -fdX'
+    code, err = guard(command)
+    assert code == 2 and "Clean -f" in err and "types Approve" in err
+    say("Approve")
+    assert guard(command)[0] == 0
+    assert guard(command)[0] == 2
+
+
+def test_the_accepted_false_block_clears_with_one_grant(guard, say) -> None:
+    """Quoted text that names a destructive command is blocked by the net; one Approve clears it."""
+    command = 'git log --grep "reset --hard"'
+    assert guard(command)[0] == 2
+    say("Approve")
+    assert guard(command)[0] == 0
+
+
 def test_outside_claude_code_or_without_a_session_nothing_changes(guard, home: Path) -> None:
     code, err = guard(_FORCE, claude=False)
     assert code == 2 and "types Approve" not in err

@@ -80,28 +80,47 @@ _nexus_msg() {
   printf '%s %s\n' "$_NEXUS_TAG" "$1" >&2
 }
 
+# --- Shared git global-option prefix (v4.15.29) ---
+# git accepts global options between `git` and the subcommand (`git -C <path> clean
+# -fdX`). GIT_PRE reads the documented ones exactly, including a quoted value that
+# holds a separator. GIT_ANY is the per-segment net: `git`, then anything up to a
+# `;`, `&`, `|` or the end of the line, then the subcommand, so an option GIT_PRE
+# does not name is still caught. The net also matches quoted text such as
+# `git log --grep "reset --hard"`; that accepted false block is cleared by one
+# Approve. The bypass-flag reader below uses the same GIT_GOPT and GIT_VAL.
+# A bare value may not start with a quote, so it never overlaps a quoted one.
+readonly GIT_VAL=$'("[^"]*"|\'[^\']*\'|[^[:space:]"\'][^[:space:]]*)'
+readonly GIT_GOPT="(-C[[:space:]]+$GIT_VAL|-c[[:space:]]+$GIT_VAL|--(git-dir|work-tree|namespace|super-prefix|config-env)(=|[[:space:]]+)$GIT_VAL|--exec-path(=[^[:space:]]+)?|--(no-pager|paginate|bare|no-replace-objects|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-optional-locks|no-lazy-fetch|html-path|man-path|info-path)|-p|-P)"
+readonly GIT_PRE="git(\\.exe)?[\"']?([[:space:]]+$GIT_GOPT)*"
+readonly GIT_ANY="git(\\.exe)?[\"']?[^;&|]*[[:space:]]"
+G="(${GIT_PRE}[[:space:]]+|${GIT_ANY})[\"']?"  # a destructive rule's git part; a quoted subcommand still counts
+Q="[\"']?"                                 # the closing quote of a quoted subcommand
+R='([[:space:]][^;&|]*)?[[:space:]]'      # other words of the same segment
+
 # --- Dangerous patterns ---
 # Each line: "extended_regex:::description"
 DANGEROUS_PATTERNS=(
-  'git\s+push\s+.*--force:::Force push overwrites remote history'
-  'git\s+push\s+-[a-zA-Z]*f:::Force push overwrites remote history'
-  'git\s+push\s+.*--force-with-lease:::Force-with-lease push overwrites remote history'
-  'git\s+reset\s+--hard:::Hard reset discards all uncommitted work'
-  'git\s+clean\s+-[a-zA-Z]*f:::Clean -f permanently deletes untracked files'
-  'git\s+branch\s+-D:::Force-delete branch without merge check'
-  'git\s+checkout\s+\.:::Discards all working tree changes'
-  'git\s+checkout\s+--\s+\.:::Discards all working tree changes'
-  'git\s+restore\s+\.:::Discards all working tree changes'
-  'git\s+stash\s+drop:::Permanently loses stashed work'
-  'git\s+stash\s+clear:::Permanently loses all stashed work'
-  'rm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+\.git:::Destroys the entire repository'
+  "${G}push${Q}${R}--force:::Force push overwrites remote history"
+  "${G}push${Q}${R}-[a-zA-Z]*f:::Force push overwrites remote history"
+  "${G}push${Q}${R}\\+[^[:space:]]:::Force push (a +refspec) overwrites remote history"
+  "${G}push${Q}${R}--force-with-lease:::Force-with-lease push overwrites remote history"
+  "${G}reset${Q}${R}--hard:::Hard reset discards all uncommitted work"
+  "${G}clean${Q}${R}(-[a-zA-Z]*f|--force):::Clean -f permanently deletes untracked files"
+  "${G}branch${Q}${R}(-[a-zA-Z]*D|--delete${R}--force|--force${R}--delete):::Force-delete branch without merge check"
+  "${G}checkout${Q}[[:space:]]+\\.:::Discards all working tree changes"
+  "${G}checkout${Q}[[:space:]]+--[[:space:]]+\\.:::Discards all working tree changes"
+  "${G}restore${Q}[[:space:]]+\\.:::Discards all working tree changes"
+  "${G}stash${Q}[[:space:]]+drop:::Permanently loses stashed work"
+  "${G}stash${Q}[[:space:]]+clear:::Permanently loses all stashed work"
+  'rm\s+-[a-zA-Z]*(r[a-zA-Z]*f|f[a-zA-Z]*r)[a-zA-Z]*\s+\.git:::Destroys the entire repository'
   # Execution indirection via git metadata (group B of the canonical
   # execution-trigger surface list). Both settings name something git EXECUTES on
   # ordinary operations, so writing either turns a routine git command into
-  # arbitrary code execution. The leading `(-c\s+\S+\s+)*` tolerates other -c
-  # options appearing first, so interleaving them is not an evasion.
-  'git\s+(-c\s+\S+\s+)*-c\s*core\.hooksPath\s*=:::Redirects git hooks to an agent-chosen directory, so a later git operation executes it'
-  'git\s+(-c\s+\S+\s+)*-c\s*core\.fsmonitor\s*=:::Sets the filesystem-monitor command git runs on ordinary operations, which is arbitrary execution'
+  # arbitrary code execution. GIT_PRE tolerates other global options (another -c,
+  # -C <path>) appearing first, so interleaving them is not an evasion. These two
+  # are never approvable once, so they take the exact prefix and not the net.
+  "${GIT_PRE}[[:space:]]+-c[[:space:]]*core\\.hooksPath[[:space:]]*=:::Redirects git hooks to an agent-chosen directory, so a later git operation executes it"
+  "${GIT_PRE}[[:space:]]+-c[[:space:]]*core\\.fsmonitor[[:space:]]*=:::Sets the filesystem-monitor command git runs on ordinary operations, which is arbitrary execution"
 )
 
 # --- Read JSON from stdin ---
@@ -212,6 +231,14 @@ strip_heredoc_bodies() {
   printf '%s' "$out"
 }
 
+# Every check below records its match here instead of exiting at once, so the
+# approve-once decision at the end sees all of them (v4.15.29). A grant applies only
+# when every match is approvable: one Approve for `git -c core.fsmonitor=x reset
+# --hard` would otherwise also run the indirection. HIT_OK is 1 for approvable.
+HIT_MSG=()
+HIT_OK=()
+_nexus_hit() { HIT_MSG+=("$1"); HIT_OK+=("$2"); }
+
 # SCAN drives every block decision below; COMMAND is kept for reporting and for
 # the written-content warning.
 if ! _nexus_guardrail_disabled block_dangerous_git; then
@@ -227,17 +254,10 @@ for entry in "${DANGEROUS_PATTERNS[@]}"; do
 
   if echo "$SCAN" | grep "$GREP_FLAGS" "$PATTERN"; then
     # The execution-indirection entries (core.*) are never approvable once.
-    if [ "$GREP_FLAGS" = -qE ] && _nexus_allowed_once; then
-      _nexus_msg "ALLOWED ONCE: '$(_nexus_esc "$COMMAND")' was approved by the user for one run. The next dangerous git command is blocked again."
-      exit 0
-    fi
-    _nexus_msg "BLOCKED: '$(_nexus_esc "$COMMAND")' matches dangerous git pattern. $(_nexus_esc "$DESC"). The user has prevented you from doing this."
-    if [ "$GRANT_HINT" = 1 ]; then
-      _nexus_msg "To allow this exact command once, the user types Approve as their next message; then run the same command again. Do not ask for it in other words."
-    fi
-    exit 2
-  fi
-  if echo "$COMMAND" | grep "$GREP_FLAGS" "$PATTERN"; then
+    OK=1
+    [ "$GREP_FLAGS" = -qE ] || OK=0
+    _nexus_hit "BLOCKED: '$(_nexus_esc "$COMMAND")' matches dangerous git pattern. $(_nexus_esc "$DESC"). The user has prevented you from doing this." "$OK"
+  elif echo "$COMMAND" | grep "$GREP_FLAGS" "$PATTERN"; then
     _nexus_msg "NOTE: a dangerous git pattern ($(_nexus_esc "$DESC")) appears inside written file content, not as a command. Allowing the write."
   fi
 done
@@ -253,8 +273,7 @@ done
 if echo "$SCAN" | grep -qE '(^|[;&|]|[[:space:]])git([[:space:]]|$).*config' \
    && echo "$SCAN" | grep -qiE 'core\.(hooksPath|fsmonitor)' \
    && ! echo "$SCAN" | grep -qE '\-\-(get|get-all|get-regexp|get-urlmatch|list|unset|unset-all)([[:space:]]|=|$)'; then
-  _nexus_msg "BLOCKED: '$(_nexus_esc "$COMMAND")' persists a git execution-indirection setting (core.hooksPath / core.fsmonitor). Git executes the named directory or command on ordinary operations, so this turns a later routine git call into arbitrary execution. The user has prevented you from doing this."
-  exit 2
+  _nexus_hit "BLOCKED: '$(_nexus_esc "$COMMAND")' persists a git execution-indirection setting (core.hooksPath / core.fsmonitor). Git executes the named directory or command on ordinary operations, so this turns a later routine git call into arbitrary execution. The user has prevented you from doing this." 0
 fi
 
 # --- Protected-branch guard (opt-in via NEXUS_PROTECTED_BRANCHES) ---
@@ -273,8 +292,8 @@ if [ -n "${NEXUS_PROTECTED_BRANCHES:-}" ] \
     PROTECTED_LIST=$(echo "${NEXUS_PROTECTED_BRANCHES}" | tr ',' ' ')
     for b in $PROTECTED_LIST; do
       if [ "$b" = "$CURRENT_BRANCH" ]; then
-        _nexus_msg "BLOCKED: direct commit to protected branch '$(_nexus_esc "${CURRENT_BRANCH}")'. Branch off the integration branch first (e.g. 'git checkout -b feat/<slug>') and commit there; the protected branch receives release merges only. To allow this one commit, set NEXUS_PROTECTED_BRANCH_ALLOW=1."
-        exit 2
+        _nexus_hit "BLOCKED: direct commit to protected branch '$(_nexus_esc "${CURRENT_BRANCH}")'. Branch off the integration branch first (e.g. 'git checkout -b feat/<slug>') and commit there; the protected branch receives release merges only. To allow this one commit, set NEXUS_PROTECTED_BRANCH_ALLOW=1." 0
+        break
       fi
     done
   fi
@@ -422,8 +441,7 @@ bypass_detect() {
   text=${text//\\$nl/ }
   text=${text//\`$nl/ }
   local q=$'["\']'
-  local val=$'("[^"]*"|\'[^\']*\'|[^[:space:]]+)'
-  local gopt="(-C[[:space:]]+$val|-c[[:space:]]+$val|--(git-dir|work-tree|namespace|super-prefix|config-env)(=|[[:space:]]+)$val|--exec-path(=[^[:space:]]+)?|--(no-pager|paginate|bare|no-replace-objects|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-optional-locks|no-lazy-fetch|html-path|man-path|info-path)|-p|-P)"
+  local val="$GIT_VAL" gopt="$GIT_GOPT"
   local pre="(^|[[:space:](\`{\"'])([^[:space:]]*[/\\\\])?git(\\.exe)?$q?([[:space:]]+$gopt)*"
   local end="([[:space:]\"'=]|\$)"
   local re_nv="${pre}[[:space:]]+(commit|push|merge|rebase|am)[[:space:]]+(.*[[:space:]])?$q?--no-v(e(r(i(f(y)?)?)?)?)?$end"
@@ -451,12 +469,32 @@ case "$COMMAND" in
   *git*)
     if bypass_mode_on; then
       if BYPASS_REASON=$(bypass_detect "$COMMAND"); then
-        _nexus_msg "BLOCKED: '$(_nexus_esc "$COMMAND")' skips git hooks or commit signing ($(_nexus_esc "$BYPASS_REASON")). The opt-in bypass-flag guard is on (~/.nexus-hub/guardrails.json key block_git_bypass_flags; override NEXUS_GUARD_GIT_BYPASS=0 or 1 in the hook environment). To turn this mode off, set block_git_bypass_flags to false in that file; the next command is judged by the new value, with no restart. The user has prevented you from doing this."
-        exit 2
+        _nexus_hit "BLOCKED: '$(_nexus_esc "$COMMAND")' skips git hooks or commit signing ($(_nexus_esc "$BYPASS_REASON")). The opt-in bypass-flag guard is on (~/.nexus-hub/guardrails.json key block_git_bypass_flags; override NEXUS_GUARD_GIT_BYPASS=0 or 1 in the hook environment). To turn this mode off, set block_git_bypass_flags to false in that file; the next command is judged by the new value, with no restart. The user has prevented you from doing this." 0
       fi
     fi
     ;;
 esac
 
-# Command is safe
-exit 0
+# --- Decision ---
+# No match: the command is safe. Any non-approvable match: block with its message and
+# leave a grant unconsumed. Only approvable matches: a one-time grant may allow it.
+if [ "${#HIT_MSG[@]}" -eq 0 ]; then
+  exit 0
+fi
+FIRST="${HIT_MSG[0]}"
+ALL_OK=1
+for i in "${!HIT_OK[@]}"; do
+  if [ "${HIT_OK[$i]}" != 1 ]; then
+    if [ "$ALL_OK" = 1 ]; then FIRST="${HIT_MSG[$i]}"; fi
+    ALL_OK=0
+  fi
+done
+if [ "$ALL_OK" = 1 ] && _nexus_allowed_once; then
+  _nexus_msg "ALLOWED ONCE: '$(_nexus_esc "$COMMAND")' was approved by the user for one run. The next dangerous git command is blocked again."
+  exit 0
+fi
+_nexus_msg "$FIRST"
+if [ "$ALL_OK" = 1 ] && [ "$GRANT_HINT" = 1 ]; then
+  _nexus_msg "To allow this exact command once, the user types Approve as their next message; then run the same command again. Do not ask for it in other words."
+fi
+exit 2

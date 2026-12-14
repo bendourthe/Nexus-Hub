@@ -292,6 +292,104 @@ def test_no_command_is_allowed(run, repo: Path, payload_cmd: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# v4.15.29: git global options and subcommand-position forms
+#
+# Every destructive rule must block however git's global options are written
+# before the subcommand (QG-26: `git -C <path> clean -fdX` ran unblocked), and
+# the subcommand-position forms below used to pass. Each row runs through both
+# siblings, so it is also an exit-code parity assertion. The commands are
+# assembled from parts so this file does not itself read as a destructive command.
+# ---------------------------------------------------------------------------
+
+_DESTRUCTIVE_TAILS = [
+    "push --" + "force origin main",
+    "push -" + "f origin main",
+    "push --" + "force-with-lease origin main",
+    "reset --" + "hard HEAD~1",
+    "clean -" + "fdX",
+    "branch -" + "D feat-x",
+    "checkout .",
+    "checkout -- .",
+    "restore .",
+    "stash " + "drop",
+    "stash " + "clear",
+]
+
+_OPTION_FORMS = [
+    "-C repo",                       # bare value
+    "--git-dir=.git",                # = form
+    '-C "C:/a b"',                   # quoted value with a space
+    "-c a=b -c c=d --no-pager",      # several options in a row
+    "--attr-source=x",               # an option the prefix does not name (the net)
+    '-C "a;b"',                      # a quoted value holding a separator (the prefix)
+]
+
+
+@pytest.mark.parametrize("option", _OPTION_FORMS)
+@pytest.mark.parametrize("tail", _DESTRUCTIVE_TAILS)
+def test_global_options_never_hide_a_destructive_command(run, workdir: Path, option: str, tail: str) -> None:
+    command = f"git {option} {tail}"
+    res = run(command, workdir)
+    assert res.returncode == _BLOCK, f"not blocked: {command} (stderr={res.stderr!r})"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git clean -d -" + "f",
+        "git clean --" + "force",
+        "git reset -q --" + "hard",
+        "git branch --delete --" + "force feat-x",
+        "git branch --" + "force --delete feat-x",
+        "git branch -v -" + "D feat-x",
+        "git push origin +" + "main",
+        "rm -" + "fr .git",
+        'git "clean" -' + "f",
+    ],
+)
+def test_subcommand_position_forms_are_blocked(run, workdir: Path, command: str) -> None:
+    res = run(command, workdir)
+    assert res.returncode == _BLOCK, f"not blocked: {command} (stderr={res.stderr!r})"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -C x status",
+        "git -c a=b log",
+        "git -C x -c core.pager=cat log",
+        "git --no-pager -C x diff --stat",
+        "git branch -d feat-x",
+        "git clean -n",
+        "git push -u origin fix/a-b",
+        "git push --follow-tags",
+        "git checkout -b feat/x",
+        "git stash list",
+        'git log --grep "fix"',
+    ],
+)
+def test_global_option_prefixes_keep_safe_commands_allowed(run, workdir: Path, command: str) -> None:
+    res = run(command, workdir)
+    assert res.returncode == _ALLOW, f"false positive: {command} (stderr={res.stderr!r})"
+
+
+def test_the_indirection_rules_see_through_global_options(run, workdir: Path) -> None:
+    res = run("git -C x -c core." + "hooksPath=y status", workdir)
+    assert res.returncode == _BLOCK and "hooks" in res.stderr
+
+
+def test_many_quoted_options_return_within_the_hook_time_limit(run, workdir: Path) -> None:
+    """40 quoted options must not make a .NET match backtrack past the time limit."""
+    import time
+
+    command = "git " + " ".join(f'-c "k{i}=v {i}"' for i in range(40)) + " clean -" + "f"
+    start = time.monotonic()
+    res = run(command, workdir)
+    assert res.returncode == _BLOCK
+    assert time.monotonic() - start < 30, "the hook ran close to its time limit"
+
+
+# ---------------------------------------------------------------------------
 # Written-content precision (heredoc bodies)
 #
 # A command that WRITES a file carries the file's text in the same raw string the

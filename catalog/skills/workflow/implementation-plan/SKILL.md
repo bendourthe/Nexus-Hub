@@ -134,6 +134,7 @@ Create `<version_dir>/plans/` if it does not exist and write to `<version_dir>/p
 **Slug**: [slug]
 **Plan Type**: [Initial Implementation / Feature / Refactor / Other]
 **Created**: [Date]
+**Status**: queued
 **Goal**: [One-sentence definition of done from the discovery interview]
 
 ## Overview
@@ -328,7 +329,9 @@ Every actionable sub-task MUST also appear as a strict checklist line, because `
 - `T###` is a zero-padded sequential id, unique across the whole plan.
 - `[P]` is optional and marks a task that can run in parallel with its siblings.
 - `[US#]` is optional and links the task to a user story.
-- The line ENDS with the primary file path the task creates or modifies.
+- The line ENDS with the primary file path the task creates or modifies, as a bare path (`scripts/a.py`, not prose and not a sentence-ending `scripts/a.py.`). When the task changes no single file, end it with a final `Proof: <path>` pair naming the file whose history proves the work. The completion checker reads the last word as that path; a line ending in prose, a glob, a leading `:`, a bare `.`, an absolute path or `..` reads as no path, so the ticked task stays unmet and the plan can never reach `PLAN COMPLETE`.
+- `**Status**` is one token: `queued`, `in-progress`, `complete`, `superseded`, `shipped` or `blocked`. Never write progress into it ("planned, 0 of 27 tasks complete."): the approval record hashes the plan text without that one-token line, so any other Status value changes the hash on every progress update and the run reads `record-tampered`. Progress belongs in the phase histories.
+- After writing the plan, `python ~/.nexus-hub/scripts/plan_status.py --check <plan>` reports each task line whose proof reads as no path and a Status that is not one token, with exit 3.
 - The consumer's regex is `^- \[ \] T[0-9]{3,}( \[P\])?( \[US[0-9]+\])? .+$`. A line that starts with `- [ ]` and a `T###` token but does not match it makes `[[tasks-to-issues]]` abort rather than skip, so the format is a hard requirement, not a convention.
 
 #### Phase Design Guidelines
