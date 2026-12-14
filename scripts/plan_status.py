@@ -15,7 +15,10 @@ to run it, plus ONE tier and effort level.
 `**Recommended verification effort**` field: one stderr line per violation and
 exit 3 when a value is outside the effort vocabulary or below the phase's own
 effort. An absent field equals the phase's effort. `--plan` and `--next` ignore
-the field, so their output does not depend on it.
+the field, so their output does not depend on it. It also reports,
+with the same exit 3, every task line whose proof the completion checker would
+read as no path (`task T001: ...`), and a `**Status**` value that is not one
+token (`status: ...`), so a new plan fails before approval instead of at the end.
 
 The single-recommendation rule matters and is not an average. `/implement <plan>
 in-full` runs every phase in one invocation, so the recommendation has to carry
@@ -163,6 +166,46 @@ def contract_violations(plan: Plan) -> list[str]:
             problems.append(
                 f"phase {phase['number']}: verification effort {value} below effort {effort}"
             )
+    return problems
+
+
+STATUS_FIELD_RE = re.compile(r"^\*\*Status\*\*:[ \t]*(.*?)[ \t]*\r?$", re.MULTILINE)
+STATUS_TOKENS = "queued, in-progress, complete, superseded, shipped, blocked"
+_PATH_SHAPED_RE = re.compile(r"/|^[\w.-]+\.[A-Za-z0-9]+$")
+
+
+def _repo_root(path: Path) -> Path | None:
+    for folder in path.resolve().parents:
+        if (folder / ".git").exists():
+            return folder
+    return None
+
+
+def proof_violations(plan: Plan) -> list[str]:
+    """Task lines the completion checker cannot prove, and a Status that is not one token.
+
+    The checker's own parser decides what each line's proof path is, so this check
+    and `check_plan_completion.py` never disagree. A word is path-shaped when it
+    holds a `/`, has a file extension, or names a file that exists in the plan's
+    repository (such as `Makefile`).
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import check_plan_completion as ck
+
+    root = _repo_root(plan.path)
+    problems = []
+    status = STATUS_FIELD_RE.search(plan.text)
+    if status and not ck.STATUS_VALUE_RE.match(status.group(0)):
+        problems.append(f'status: "{status.group(1)}" is not one token; use one of {STATUS_TOKENS}')
+    for _mark, tid, rest in ck.TASK_RE.findall(plan.text):
+        path = ck._task_path(rest)
+        if path and (_PATH_SHAPED_RE.search(path) or (root is not None and (root / path).exists())):
+            continue
+        last = rest.split()[-1] if rest.split() else ""
+        problems.append(
+            f'task {tid}: the last word "{last}" is not a path, so the completion checker cannot prove it; '
+            'end the line with the path it changes, or with a final "Proof: <path>"'
+        )
     return problems
 
 
@@ -343,7 +386,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.check.is_file():
             print(f"plan_status: no plan at {args.check}", file=sys.stderr)
             return EXIT_UNREADABLE
-        problems = contract_violations(Plan(args.check))
+        checked = Plan(args.check)
+        problems = contract_violations(checked) + proof_violations(checked)
         for problem in problems:
             print(problem, file=sys.stderr)
         return EXIT_CONTRACT if problems else EXIT_OK

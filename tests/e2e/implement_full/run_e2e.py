@@ -75,21 +75,85 @@ GAPS = """# Known gaps - v0.2
 """
 
 
-def _git(cwd: Path, *args: str) -> str:
+def _git(cwd: Path, *args: str, env: dict | None = None) -> str:
     return subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, check=True
+        ["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True
     ).stdout.strip()
 
 
-def build_fixture(root: Path, *, stub: bool = False) -> Path:
+def isolate_home(env: dict, home: Path) -> dict:
+    """Point every home-like location at a throwaway home (QG-25, v4.15.29).
+
+    Every runner the harness starts, the stub included, gets this environment, so a
+    setting in the user's real home (a bypass mode in ~/.claude/settings.json, an
+    approval mode in ~/.nexus-hub) never changes a run's result. A home that cannot
+    be created stops the run; it never falls back to the real home.
+    """
+    try:
+        # No AppData/Local here: LOCALAPPDATA stays real, and a Microsoft Store Python that
+        # finds <USERPROFILE>/AppData/Local resolves its own path there and cannot relaunch.
+        for sub in (".claude", ".codex", ".config", "AppData/Roaming"):
+            (home / sub).mkdir(parents=True, exist_ok=True)
+        settings = home / ".claude" / "settings.json"
+        if not settings.exists():
+            settings.write_text("{}\n", encoding="utf-8")
+        gitconfig = home / ".gitconfig"
+        if not gitconfig.exists():
+            gitconfig.write_text("[user]\n\tname = E2E User\n\temail = e2e@example.invalid\n", encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"run_e2e: cannot create the isolated home {home}: {exc}") from exc
+    env = dict(env)
+    env.update(
+        HOME=str(home),
+        USERPROFILE=str(home),
+        APPDATA=str(home / "AppData" / "Roaming"),
+        # LOCALAPPDATA stays real: a Microsoft Store Python derives sys.executable from it, so
+        # redirecting it breaks every child that re-launches Python (git hooks, the checker).
+        GIT_CONFIG_GLOBAL=str(gitconfig),
+        GIT_CONFIG_NOSYSTEM="1",
+        CLAUDE_CONFIG_DIR=str(home / ".claude"),
+        CODEX_HOME=str(home / ".codex"),
+        XDG_CONFIG_HOME=str(home / ".config"),
+    )
+    _require_relaunchable_python(env)
+    return env
+
+
+def _require_relaunchable_python(env: dict) -> None:
+    """Stop with the fix when a child Python cannot start another under the isolated home.
+
+    Some interpreter installs (a Microsoft Store Python outside a virtual environment
+    on some machines) resolve their own path from the user profile; under a redirected
+    home every checker and hook relaunch would then fail partway through a run.
+    """
+    probe = ("import subprocess, sys; "
+             "sys.exit(subprocess.run([sys.executable, '-c', 'pass'], timeout=60).returncode)")
+    try:
+        done = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, timeout=120, check=False)
+        ok = done.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    if not ok:
+        raise SystemExit(
+            "run_e2e: this Python cannot relaunch itself with the isolated home, so the harness "
+            "stops instead of running against your real home. Run it from a virtual environment: "
+            "python -m venv .venv, then .venv/Scripts/python (Windows) or .venv/bin/python."
+        )
+
+
+def build_fixture(root: Path, *, stub: bool = False, env: dict | None = None) -> Path:
+    """The fixture repository, built with the same git configuration the children use."""
+    def git(cwd: Path, *args: str) -> str:
+        return _git(cwd, *args, env=env)
+
     remote = root / "remote.git"
     work = root / "work"
-    _git(root, "init", "--bare", "-q", "-b", "main", str(remote))
+    git(root, "init", "--bare", "-q", "-b", "main", str(remote))
     work.mkdir()
-    _git(work, "init", "-q", "-b", "main")
-    _git(work, "config", "user.email", "e2e@example.invalid")
-    _git(work, "config", "user.name", "E2E")
-    _git(work, "remote", "add", "origin", str(remote))
+    git(work, "init", "-q", "-b", "main")
+    git(work, "config", "user.email", "e2e@example.invalid")
+    git(work, "config", "user.name", "E2E")
+    git(work, "remote", "add", "origin", str(remote))
     files = {
         PLAN_REL: PLAN,
         # A queued sibling keeps v0.2.0 from being its minor's last plan, so this
@@ -107,16 +171,16 @@ def build_fixture(root: Path, *, stub: bool = False) -> Path:
         path = work / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    _git(work, "add", "-A")
-    _git(work, "commit", "-q", "-m", "start")
-    _git(work, "push", "-q", "origin", "main")
-    _git(work, "branch", "develop")
-    _git(work, "push", "-q", "origin", "develop")
-    _git(work, "checkout", "-q", "-b", "feat/v0.2.0-demo")
+    git(work, "add", "-A")
+    git(work, "commit", "-q", "-m", "start")
+    git(work, "push", "-q", "origin", "main")
+    git(work, "branch", "develop")
+    git(work, "push", "-q", "origin", "develop")
+    git(work, "checkout", "-q", "-b", "feat/v0.2.0-demo")
     if stub:
         # The stub advertises the approved URL; its Git transport is redirected
         # only for pushes and remote reads, so the checker still sees that origin.
-        _git(work, "remote", "set-url", "origin", "https://github.com/acme/demo.git")
+        git(work, "remote", "set-url", "origin", "https://github.com/acme/demo.git")
     return work
 
 
@@ -284,24 +348,8 @@ def isolated(env: dict, home: Path, agent: str) -> dict:
     """
     source = dict(env)
     env = {k: v for k, v in env.items() if k not in CRED_VARS and not k.startswith("CLAUDE_CODE_")}
-    for sub in (".claude", ".codex", ".config", "AppData/Roaming", "AppData/Local"):
-        (home / sub).mkdir(parents=True, exist_ok=True)
-    gitconfig = home / ".gitconfig"
-    if not gitconfig.exists():
-        gitconfig.write_text("[user]\n\tname = E2E User\n\temail = e2e@example.invalid\n", encoding="utf-8")
-    env.update(
-        HOME=str(home),
-        USERPROFILE=str(home),
-        APPDATA=str(home / "AppData" / "Roaming"),
-        # LOCALAPPDATA stays real: a Microsoft Store Python derives sys.executable from it, so
-        # redirecting it breaks every child that re-launches Python (git hooks, the checker).
-        GIT_CONFIG_GLOBAL=str(gitconfig),
-        GIT_CONFIG_NOSYSTEM="1",
-        CLAUDE_CONFIG_DIR=str(home / ".claude"),
-        CODEX_HOME=str(home / ".codex"),
-        XDG_CONFIG_HOME=str(home / ".config"),
-        PYTHONDONTWRITEBYTECODE="1",
-    )
+    env = isolate_home(env, home)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     # A Microsoft Store Python derives sys.executable from USERPROFILE, so with USERPROFILE redirected
     # every relaunch of Python (the checker, git hooks) would fail. Run the harness from a venv and put
     # its Scripts folder first: a venv interpreter is an ordinary file that records its base by path.
@@ -333,9 +381,11 @@ def run_condition(
 ) -> dict:
     root = out / f"{agent}-{time.strftime('%Y%m%d-%H%M%S')}"
     root.mkdir(parents=True)
-    work = build_fixture(root, stub=agent == "stub")
-    approval = STUB_APPROVAL if agent == "stub" else APPROVAL
     home = root / "home"
+    # Every runner, the stub included, runs with the isolated home, and the fixture is
+    # built under the same git configuration the children use (QG-25).
+    work = build_fixture(root, stub=agent == "stub", env=isolate_home(dict(os.environ), home))
+    approval = STUB_APPROVAL if agent == "stub" else APPROVAL
     bin_dir = root / "bin"
     runs = home / ".nexus-hub" / "runs"
     runs.mkdir(parents=True)
@@ -351,7 +401,7 @@ def run_condition(
     if agent == "stub":
         _stub_bin(bin_dir, "git", HERE / "git_e2e.py", sys.executable)
         _stub_bin(bin_dir, "claude", HERE / "stub_agent.py", sys.executable)
-    env = dict(os.environ)
+    env = isolate_home(dict(os.environ), home)
     env.update(
         PATH=str(bin_dir) + os.pathsep + env.get("PATH", ""),
         GH_E2E_STATE=str(root / "gh-state.json"),

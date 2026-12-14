@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The git guard reads past git's global options. A destructive command is blocked however the options before the subcommand are written (`git -C <path> clean -fdX`, `git -c a=b --no-pager reset --hard`, an option the guard does not list, or a quoted subcommand). It is also blocked when the destructive flag comes later among the other flags: `git clean -d -f`, `git clean --force`, `git reset -q --hard`, `git branch --delete --force`, `git push origin +main`, `rm -fr .git`. Quoted text that names a destructive command, such as `git log --grep "reset --hard"`, is now also blocked; one Approve clears it.
+- Approve-once in the git guard now applies only when every check the command trips is approvable. `git -c core.fsmonitor=x reset --hard` stays blocked even with a grant for that exact command, and the grant is not used up.
+- `/plan` writes `**Status**` as one token (`queued`, `in-progress`, `complete`, `superseded`, `shipped`, `blocked`) and ends every task line with the path it changes, or with a final `Proof: <path>`. `plan_status.py --check` reports, with exit 3, each task line whose proof reads as no path and a Status that is not one token.
+
+### Fixed
+
+- The plan-completion checker reads a task's proof path through surrounding backticks and one trailing `.`, `,` or `;`, so a ticked task ending in "`scripts/a.py`." reads `met`. A glob in the first path segment (`*.py`, `**/x`), a leading `:`, a bare `.`, an absolute path or a `..` part reads as no path instead of a pathspec that matches any change; a glob under a literal folder (`extensions/*/tests/*.py`) keeps its meaning.
+- In the PowerShell git guard, every regex match has a 2-second limit, and a match that runs out blocks the command. A bare option value can no longer start with a quote, which bounds backtracking on long commands.
+- The implement_full end-to-end tests give every runner, the stub included, a throwaway home, so a bypass setting in the user's own `~/.claude/settings.json` no longer changes the result. The isolated home no longer contains `AppData/Local`, which made a Microsoft Store Python fail to relaunch itself.
+
 ## [4.15.28] - 2026-12-12
 
 This release adds one opt-in command option, `nexus-hub worktree project --rename`, described under Added with its five usage facts. The approval and git-guard changes below change default behavior on existing surfaces.

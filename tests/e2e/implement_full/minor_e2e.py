@@ -39,7 +39,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "tests" / "fixtures" / "gh_stub"))
+sys.path.insert(0, str(HERE))
 from launcher import fixed_ssh_env, make_stub
+from run_e2e import isolate_home
 
 SSH_URL = "git@github-work:acme/demo.git"
 SSH_HOSTS = {"github-work": "github.com"}
@@ -84,10 +86,12 @@ class Fixture:
         self.work = root / "work"
         self.runs = root / "home" / ".nexus-hub" / "runs"
         self.state: dict = {"prs": {}, "releases": {}, "activity": {}}
-        self.old = dict(os.environ, GIT_AUTHOR_DATE=f"{int(OLD)} +0000", GIT_COMMITTER_DATE=f"{int(OLD)} +0000")
+        # The fixture and every child share one isolated home and git configuration (QG-25).
+        self.base = isolate_home(dict(os.environ), root / "home")
+        self.old = dict(self.base, GIT_AUTHOR_DATE=f"{int(OLD)} +0000", GIT_COMMITTER_DATE=f"{int(OLD)} +0000")
 
     def git(self, cwd: Path, *args: str, old: bool = True) -> str:
-        proc = subprocess.run(["git", *args], cwd=cwd, env=self.old if old else None, capture_output=True,
+        proc = subprocess.run(["git", *args], cwd=cwd, env=self.old if old else self.base, capture_output=True,
                               text=True, check=True)
         return proc.stdout.strip()
 
@@ -198,7 +202,7 @@ def run(out: Path, max_cycles: int) -> dict:
     }
     real_git = shutil.which("git")
     assert real_git is not None, "git is required by the fixture"
-    env = {k: v for k, v in os.environ.items() if k not in TRANSPORT_OVERRIDES}
+    env = {k: v for k, v in fx.base.items() if k not in TRANSPORT_OVERRIDES}
     env.update(
         PATH=str(bin_dir) + os.pathsep + env.get("PATH", ""),
         GH_E2E_STATE=str(root / "gh-state.json"),
