@@ -9,15 +9,14 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.28 更新内容
+## v4.15.29 更新内容
 
-- 审批轮次的完整摘要在对话消息中展示过后，一次表示同意的回复即可批准该轮次。
-- 在 Claude Code 中，被 git 防护拦截的 git 命令可以在对话中用一次同意的回复批准执行一次；同一命令的下一次运行会再次被拦截。
-- Nexus-Hub 不再在您的主目录中创建文件夹：用量上限的回答保存在私有状态文件夹中，没有项目的会话中钩子不写入任何内容。
-- Nexus-Hub Settings 扩展在启动时清理自己创建的旧运行时文件夹。
-- 新增 `nexus-hub worktree project --repo . --rename <name>`：在集中的工作树根目录下重命名本仓库的文件夹，并移动其所有工作树。
+- 无论 git 的全局选项如何写在子命令之前（`git -C <path> clean -fdX`、`git -c a=b reset --hard`），或者破坏性选项出现在其他选项之后（`git clean -d -f`、`git push origin +main`），git 防护都会拦截破坏性的 git 命令。
+- 对被拦截的 git 命令的一次批准，绝不会同时放行同一命令中的 `core.fsmonitor` 或 `core.hooksPath` 设置。
+- 计划中已勾选的任务，即使其行尾是带反引号或句末标点的路径，现在也会被认定为已完成，因此完成的计划可以达到 `PLAN COMPLETE`。
+- `/plan` 将 Status 写成一个单词，并在每个任务末尾写上它修改的文件；`plan_status.py --check` 会报告违反任一规则的行。
 
-[版本详情与早期版本](CHANGELOG.md#41528---2026-12-12)
+[版本详情与早期版本](CHANGELOG.md#41529---2026-12-14)
 
 ## 安装
 
