@@ -844,8 +844,8 @@ def reply_of(row: dict) -> str | None:
 # to the canonical signed word (`Approve` or `Decline`), so signed history keeps its form.
 
 REPLY_MAX_CHARS = 120
-_INVISIBLE = re.compile('[​-‏‪-‮⁠-⁤⁦-⁩﻿]')
-_REPLY_EMOJI = {'\U0001f44d': ' yes ', '✅': ' yes ', '\U0001f44c': ' ok ', '\U0001f44e': ' no ', '❌': ' no '}
+_INVISIBLE = re.compile('[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]')
+_REPLY_EMOJI = {'\U0001f44d': ' yes ', '\u2705': ' yes ', '\U0001f44c': ' ok ', '\U0001f44e': ' no ', '\u274c': ' no '}
 _REPLY_TOKEN = re.compile(r"v?\d+(?:\.\d+)+|[^\W_]+(?:['-][^\W_]+)*", re.UNICODE)
 _VERSION_TOKEN = re.compile(r'v?\d+(?:\.\d+)+')
 # What a plain yes is made of: an approval core ...
@@ -902,7 +902,7 @@ def classify_reply(text: object) -> str | None:
         return None
     for emoji, word in _REPLY_EMOJI.items():
         raw = raw.replace(emoji, word)
-    low = raw.lower().replace('’', "'").replace('‘', "'")
+    low = raw.lower().replace('\u2019', "'").replace('\u2018', "'")
     tokens = _REPLY_TOKEN.findall(low)
     if not tokens or any(token in _REPLY_HOLD for token in tokens):
         return None
@@ -914,6 +914,22 @@ def classify_reply(text: object) -> str | None:
         return None
     allowed = _APPROVE_CORE | _APPROVE_FILLER
     return 'approve' if all(t in allowed or _VERSION_TOKEN.fullmatch(t) for t in tokens) else None
+
+
+def judged_reply_sealed(row: object, secret: bytes) -> bool:
+    """True when a capture row judged by meaning carries a valid seal (audit evidence only).
+
+    The seal proves the capture hook wrote the judgment; it adds no proof of user origin beyond
+    the hook boundary (known gap DF-19), because a row with the canonical digests reads as that
+    word either way.
+    """
+    if not isinstance(row, dict) or row.get('verdict') not in ('Approve', 'Decline'):
+        return False
+    fields = ('session', 'event_id', 'prompt', 'trimmed', 'verdict', 'original_prompt', 'original_trimmed')
+    if any(not isinstance(row.get(name), str) for name in fields):
+        return False
+    body = json.dumps({name: row[name] for name in fields}, sort_keys=True, separators=(',', ':')).encode()
+    return hmac.compare_digest(str(row.get('verdict_mac', '')), hmac.new(secret, body, hashlib.sha256).hexdigest())
 
 
 def canonical_reply_word(text: object) -> str | None:
@@ -1102,6 +1118,9 @@ def _context_status(context: object, allowed_cwds: set[str]) -> dict:
 def _event_matches(event: dict | None, message: str) -> bool:
     if event is None:
         return False
+    # A reply judged by meaning (v4.15.30) matches its canonical signed word only.
+    if event.get('canonical') is not None and event['canonical'] == message:
+        return True
     raw = message.encode('utf-8')
     return event['text_utf8_length'] == len(raw) and event['text_sha256'] == hashlib.sha256(raw).hexdigest()
 
@@ -1175,12 +1194,14 @@ def _read_transcript(path: Path, session: str, allowed_cwds: set[str], *,
                 if _human_user_event(row, payload):
                     message = payload['message']
                     text_bytes = trimmed(message).encode('utf-8')  # the same trim as the hook path
-                    ordinary = (message not in APPROVE_REPLIES and message not in DECLINE_REPLIES
+                    # A set-word spelling keeps its own word; only new phrasing is judged (v4.15.30).
+                    canonical = None if trimmed(message) in REPLY_VARIANTS else canonical_reply_word(message)
+                    ordinary = (canonical is None and message not in APPROVE_REPLIES and message not in DECLINE_REPLIES
                                 and not re.fullmatch(r'.*\(approval [A-Z2-7]{8}\)', message))
                     event = {'at': at, 'offset': offset, 'sha256': hashlib.sha256(line).hexdigest(),
                              'prompt_sha256': digest(message), 'text_utf8_length': len(text_bytes),
                              'text_sha256': hashlib.sha256(text_bytes).hexdigest(), 'is_ordinary': bool(ordinary),
-                             'context': context}
+                             'canonical': canonical, 'context': context}
                     result['last_event'] = event
                     result['has_ordinary_event'] |= bool(ordinary)
                     if boundary is not None and offset >= boundary:
@@ -3194,7 +3215,9 @@ def codex_transcript_context(path: Path, session: str, event: dict, allowed_cwds
                 context = payload
             elif row.get('type') == 'event_msg' and payload.get('type') == 'user_message':
                 message = payload.get('message')
-                if not isinstance(message, str) or digest(message) != event['prompt']:
+                if not isinstance(message, str) or (
+                        digest(message) != event['prompt']
+                        and digest(canonical_reply_word(message) or '\x00') != event['prompt']):
                     continue
                 at = _timestamp(row.get('timestamp'))
                 if abs(at - _timestamp(event.get('at'))) > 10:

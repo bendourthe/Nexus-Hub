@@ -834,6 +834,39 @@ def _digest(text: str) -> str:
     return hashlib.sha256(_normalize(text).encode("utf-8")).hexdigest()
 
 
+def _judge_reply(entry: dict, prompt: str) -> None:
+    """Store a reply judged by meaning as its canonical signed word (v4.15.30).
+
+    A message that means a plain yes or no is stored with the digests of `Approve` or `Decline`,
+    so every reader and every signed-history verifier sees an ordinary one-word row. The original
+    digests stay in audit fields, the raw text is never stored, and an HMAC under the run secret
+    seals the judged row. A message that is neither keeps its own digests, as before.
+    """
+    try:
+        import approval_binding
+        if approval_binding.reply_of(entry) is not None:
+            return  # already one of the owner's set words: stored and signed exactly as before
+        word = approval_binding.canonical_reply_word(prompt)
+    except Exception as exc:  # noqa: BLE001 - a judging fault must never stop the prompt
+        sys.stderr.write(f"completion_gate: reply not judged ({exc.__class__.__name__})\n")
+        return
+    if word is None:
+        return
+    entry["original_prompt"], entry["original_trimmed"] = entry["prompt"], entry["trimmed"]
+    entry["prompt"] = _digest(word)
+    entry["digests"] = [entry["prompt"]]
+    entry["trimmed"] = hashlib.sha256(word.encode("utf-8")).hexdigest()
+    entry["verdict"] = word
+    try:
+        key = (_runs_dir() / ".secret").read_bytes()
+    except OSError:
+        return
+    sealed = {k: entry[k] for k in ("session", "event_id", "prompt", "trimmed", "verdict",
+                                    "original_prompt", "original_trimmed")}
+    entry["verdict_mac"] = hmac.new(key, json.dumps(sealed, sort_keys=True, separators=(",", ":")).encode(),
+                                    hashlib.sha256).hexdigest()
+
+
 def _prompt(payload: dict) -> str:
     for key in ("prompt", "user_prompt", "userPrompt", "message", "text"):
         value = payload.get(key)
@@ -882,6 +915,7 @@ def cmd_capture() -> int:
             entry = {"session": session, "prompt": whole, "digests": [whole], "at": time.time(),
                      "event_id": secrets.token_hex(16),
                      "trimmed": hashlib.sha256(exact.encode("utf-8")).hexdigest()}
+            _judge_reply(entry, prompt)
             mode = payload.get('permission_mode')
             if isinstance(mode, str):
                 entry['permission_mode'] = mode

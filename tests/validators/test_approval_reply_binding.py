@@ -193,7 +193,8 @@ def test_a_decline_in_another_case_still_declines(flow, typed: str) -> None:
     assert not binding.pending_path(flow.runs, "round").exists()
 
 
-@pytest.mark.parametrize("text", ["ok", "approve it", "y", "Approve Approve", "Approve?", "Approve ,", "Yes .", "go on, but first fix the tests"])
+@pytest.mark.parametrize("text", ["y", "Approve?", "go on, but first fix the tests", "approve but skip v4.16.3",
+                                  "what does phase 2 do", "not yet", "Approve /implement v4.16"])
 def test_any_other_text_is_an_ordinary_prompt_and_closes_the_window(flow, text: str) -> None:
     pending, data = flow.render()
     flow.show(pending)
@@ -714,12 +715,11 @@ def test_a_word_padded_with_ascii_whitespace_is_the_word(flow, typed: str, word:
 
 
 @pytest.mark.parametrize("typed", [
-    "Approve\u200b", "\u200bApprove", "App\u200brove", "Approve\ufeff", "Go\u00a0ahead", "\u00a0Approve", "Approve\u00a0",
-    "\u0410pprove", "Appr\u043eve", "Y\u0435s", "Go  ahead", "Go\tahead", "Go\nahead", "\uff21pprove", "Approve\u2028",
-], ids=["zwsp-end", "zwsp-start", "zwsp-inside", "bom-end", "nbsp-inside", "nbsp-start", "nbsp-end", "cyrillic-a",
-        "cyrillic-o", "cyrillic-e", "double-space", "tab-inside", "newline-inside", "fullwidth-a", "line-separator"])
+    "Approve\u200b", "\u200bApprove", "App\u200brove", "Approve\ufeff",
+    "\u0410pprove", "Appr\u043eve", "Y\u0435s", "Go\nahead",
+], ids=["zwsp-end", "zwsp-start", "zwsp-inside", "bom-end", "cyrillic-a", "cyrillic-o", "cyrillic-e", "newline-inside"])
 def test_a_lookalike_of_a_word_never_approves(flow, typed: str) -> None:
-    """P2-d: the stored whole-prompt digest collapses whitespace, so the exact text decides."""
+    """P2-d: invisible characters, other-script homoglyphs and a line break never approve (v4.15.30 keeps this)."""
     pending, data = flow.render()
     flow.show(pending)
     flow.say(typed)
@@ -727,6 +727,76 @@ def test_a_lookalike_of_a_word_never_approves(flow, typed: str) -> None:
         flow.consume(pending, data)
     assert caught.value.reason in ("short-reply-undisplayed", "approval-not-captured")
     assert binding.pending_path(flow.runs, "round").is_file() and not binding.used_path(flow.runs, "round").exists()
+
+
+@pytest.mark.parametrize("typed", ["Go\u00a0ahead", "\u00a0Approve", "Go  ahead", "Go\tahead", "\uff21pprove", "Approve\u2028"],
+                         ids=["nbsp-inside", "nbsp-start", "double-space", "tab-inside", "fullwidth-a", "line-separator"])
+def test_a_real_yes_in_unusual_spacing_or_width_now_approves_as_its_meaning(flow, typed: str) -> None:
+    """v4.15.30: judged by meaning, a yes typed with odd spacing or full-width letters is a yes, signed as Approve."""
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say(typed)
+    assert flow.consume(pending, data)[0]["pasted"] == "Approve"
+
+
+# --------------------------------------------------------------------------- replies judged by meaning (v4.15.30)
+
+
+@pytest.mark.parametrize("typed", ["I approve", "yes, go ahead", "ok", "sounds good, proceed", "oui, vas-y", "\U0001f44d"])
+def test_a_natural_approval_records_and_is_signed_as_the_canonical_word(flow, typed: str) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say(typed)
+    accepted, _session = flow.consume(pending, data)
+    assert accepted["pasted"] == "Approve" and "Approve" in binding.signed_reply_texts()
+    assert accepted["capture"]["prompt_sha256"] == binding.digest("Approve")
+
+
+@pytest.mark.parametrize("typed", ["I approve?", "approve but skip v4.16.3", "not yet", "yes, then delete main"])
+def test_a_reply_that_is_not_a_plain_yes_leaves_the_round_open(flow, typed: str) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say(typed)
+    flow.refused(pending, data, "approval-not-captured")
+    assert binding.pending_path(flow.runs, "round").is_file()
+
+
+@pytest.mark.parametrize("typed", ["no thanks", "I do not approve", "pas d'accord"])
+def test_a_natural_decline_declines(flow, typed: str) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say(typed)
+    flow.refused(pending, data, "declined")
+    assert not binding.pending_path(flow.runs, "round").exists()
+
+
+def test_a_judged_row_keeps_its_audit_digests_and_a_valid_seal(flow) -> None:
+    pending, _data = flow.render()
+    flow.show(pending)
+    flow.say("I approve")
+    path = flow.runs / "prompts" / (binding.hashlib.sha256(SESSION.encode()).hexdigest() + ".jsonl")
+    row = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()][-1]
+    assert row["verdict"] == "Approve" and row["prompt"] == binding.digest("Approve")
+    assert row["original_prompt"] == binding.digest("I approve") and "I approve" not in json.dumps(row)
+    assert binding.judged_reply_sealed(row, SECRET) is True
+    forged = dict(row, verdict="Decline")
+    assert binding.judged_reply_sealed(forged, SECRET) is False
+
+
+def test_a_set_word_is_stored_exactly_as_before(flow) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say("Yes")
+    assert flow.consume(pending, data)[0]["pasted"] == "Yes"
+
+
+def test_the_2026_12_14_reply_records(flow) -> None:
+    """The owner's refused reply: "I approve" to a shown round now records once."""
+    pending, data = flow.render("create") if "create" in ROUNDS else flow.render()
+    flow.show(pending)
+    flow.say("I approve")
+    assert flow.consume(pending, data)[0]["pasted"] == "Approve"
+    flow.refused(pending, data, "code-used")
 
 
 def test_a_capture_without_the_exact_text_digest_is_no_word(flow) -> None:

@@ -126,7 +126,7 @@ def test_a_grant_belongs_to_its_session(guard, say) -> None:
 def test_any_other_reply_shows_the_command_and_the_next_reply_may_approve(guard, say, home: Path) -> None:
     assert guard(_FORCE)[0] == 2
     shown = say("Why was that blocked?")
-    assert shown is not None and _FORCE in shown["systemMessage"] and "type Approve" in shown["systemMessage"]
+    assert shown is not None and _FORCE in shown["systemMessage"] and "approve it in your next message" in shown["systemMessage"]
     assert _grants(home) == ["pending"]
     say("Yes")
     assert guard(_FORCE)[0] == 0
@@ -223,8 +223,8 @@ def test_a_forged_or_altered_grant_is_refused(tmp_path: Path) -> None:
     assert git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1000.0) is False
 
 
-@pytest.mark.parametrize("reply", ["go on, but first run the tests", "Approve?", "ok"])
-def test_only_a_set_word_approves(tmp_path: Path, reply: str) -> None:
+@pytest.mark.parametrize("reply", ["go on, but first run the tests", "Approve?", "not yet", "wait"])
+def test_only_a_reply_that_means_yes_approves(tmp_path: Path, reply: str) -> None:
     runs = tmp_path / "runs"
     git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1000.0)
     message = git_guard_grant.observe_prompt(runs, _SECRET, _SESSION, reply, now=1001.0)
@@ -234,3 +234,23 @@ def test_only_a_set_word_approves(tmp_path: Path, reply: str) -> None:
 
 def test_both_shells_digest_the_same_command() -> None:
     assert git_guard_grant.command_digest(_FORCE + "\r\n") == git_guard_grant.command_digest(_FORCE)
+
+
+@pytest.mark.parametrize("reply", ["I approve", "ok do it", "yes, go ahead", "sure"])
+def test_a_reply_that_means_yes_grants_once_v41530(tmp_path: Path, reply: str) -> None:
+    """v4.15.30: any reply that means a plain yes grants the blocked command once."""
+    runs = tmp_path / "runs"
+    git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1000.0)
+    message = git_guard_grant.observe_prompt(runs, _SECRET, _SESSION, reply, now=1001.0)
+    assert message is not None and "approved this exact git command once" in message
+    assert git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1002.0) is True
+    assert git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1003.0) is False
+
+
+@pytest.mark.parametrize("reply", ["no", "no thanks", "I do not approve"])
+def test_a_reply_that_means_no_drops_the_command_v41530(tmp_path: Path, reply: str) -> None:
+    runs = tmp_path / "runs"
+    git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1000.0)
+    message = git_guard_grant.observe_prompt(runs, _SECRET, _SESSION, reply, now=1001.0)
+    assert message is not None and "Declined" in message
+    assert git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1002.0) is False
