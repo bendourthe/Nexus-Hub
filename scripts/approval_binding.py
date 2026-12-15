@@ -833,6 +833,95 @@ def reply_of(row: dict) -> str | None:
     return word if word is not None and REPLY_BY_EXACT.get(row.get('trimmed')) == word else None
 
 
+# --------------------------------------------------------------------------- replies judged by meaning
+#
+# The owner's rule (2026-12-06, restated 2026-12-14): any message that means approval approves,
+# judged by meaning, with no fixed word list. `classify_reply` reads the whole message as one
+# short utterance. Refusal rules run first, and the approval reading is a whole-message grammar:
+# every word must be part of a plain yes (an approval core plus courtesy or reference words), so
+# a word that adds anything else ("yes, then delete main") makes the message not an approval.
+# Hesitation never reads as a decline, so "not yet" leaves a round open. The verdict is mapped
+# to the canonical signed word (`Approve` or `Decline`), so signed history keeps its form.
+
+REPLY_MAX_CHARS = 120
+_INVISIBLE = re.compile('[​-‏‪-‮⁠-⁤⁦-⁩﻿]')
+_REPLY_EMOJI = {'\U0001f44d': ' yes ', '✅': ' yes ', '\U0001f44c': ' ok ', '\U0001f44e': ' no ', '❌': ' no '}
+_REPLY_TOKEN = re.compile(r"v?\d+(?:\.\d+)+|[^\W_]+(?:['-][^\W_]+)*", re.UNICODE)
+_VERSION_TOKEN = re.compile(r'v?\d+(?:\.\d+)+')
+# What a plain yes is made of: an approval core ...
+_APPROVE_CORE = frozenset({
+    'approve', 'approved', 'approving', 'approval', 'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'sure',
+    'fine', 'agree', 'agreed', 'go', 'proceed', 'proceeding', 'continue', 'confirmed', 'lgtm', 'accept',
+    'accepted', 'absolutely', 'definitely', 'certainly', 'correct', 'alright', 'good', 'great',
+    'perfect', 'ship', 'do', 'granted', 'course', 'launch', 'start', 'begin', 'carry', 'keep', 'going', 'happy',
+    'oui', 'ouais', "d'accord", 'daccord', 'vas-y', 'allez', 'go-ahead', 'parfait', 'bon', 'marche',
+    'valide', 'validé', 'approuvé', 'approuve', "j'approuve", 'lance',
+})
+# ... with courtesy words and references to the shown action around it.
+_APPROVE_FILLER = frozenset({
+    'please', 'pls', 'thanks', 'thank', 'thx', 'you', 'merci', "s'il", 'te', 'vous', 'plait', 'plaît',
+    'i', "i'm", 'im', 'am', 'we', "let's", 'lets', 'let', 'us', 'it', "it's", 'its', 'this', 'that',
+    'the', 'a', 'all', 'everything', 'plan', 'run', 'round', 'version', 'release', 'now', 'ahead',
+    'with', 'on', 'for', 'to', 'me', 'my', 'side', 'sounds', 'looks', 'seems', 'set', 'ready',
+    'very', 'much', 'so', 'just', 'really', 'totally', 'fully', 'is', 'are', "that's", 'thats', 'sir',
+    'ça', 'ca', "c'est", 'cest', 'est', 'on', 'je', 'tout', 'le', 'la', 'les', 'ce', 'pour', 'moi',
+    'oh', 'well', 'cool', 'nice', 'awesome', 'yay', 'indeed', 'of', 'course', 'by', 'means',
+})
+# A plain no ...
+_DECLINE_CORE = frozenset({
+    'no', 'nope', 'nah', 'decline', 'declined', 'reject', 'rejected', 'refuse', 'refused', 'deny',
+    'denied', 'disapprove', 'non', 'pas', 'never', 'not', "don't", 'dont', "do-not", 'cancel',
+    'abort', 'annule', 'annuler', 'refusé', 'jamais',
+})
+# ... may carry only these besides its core (so "I do not approve" declines, "no, but" does not).
+_DECLINE_FILLER = frozenset({'i', 'do', 'approve', 'approved', 'this', 'that', 'it', 'thanks', 'thank',
+                             'you', 'merci', 'je', 'the', 'plan', 'run', 'please', 'way', 'sorry', "d'accord", 'daccord'})
+# Anything that turns a yes into "not yet", "only if" or "yes and something else".
+_REPLY_HOLD = frozenset({
+    'wait', 'hold', 'hmm', 'hm', 'maybe', 'perhaps', 'unsure', 'later', 'first', 'before', 'after',
+    'until', 'unless', 'if', 'but', 'except', 'only', 'once', 'when', 'then', 'also', 'however',
+    'though', 'although', 'instead', 'without', 'yet', 'still', 'should', 'would', 'could', 'might',
+    'what', 'why', 'how', 'which', 'mais', 'sauf', 'attends', 'attendez', 'peut-être', 'plus', 'tard',
+    'si', 'quand', 'avant', 'après', 'apres', 'and', 'et', 'or', 'ou',
+})
+
+
+def classify_reply(text: object) -> str | None:
+    """`"approve"`, `"decline"` or None for one whole user message (see the block comment above).
+
+    None means "not a plain yes or no": the round stays open and nothing is granted.
+    """
+    if not isinstance(text, str):
+        return None
+    import unicodedata
+
+    raw = unicodedata.normalize('NFKC', text).strip()
+    if not raw or len(raw) > REPLY_MAX_CHARS or _INVISIBLE.search(raw):
+        return None
+    if raw[0] in '<[{/\\`>' or '?' in raw or '\n' in raw.strip():
+        return None
+    for emoji, word in _REPLY_EMOJI.items():
+        raw = raw.replace(emoji, word)
+    low = raw.lower().replace('’', "'").replace('‘', "'")
+    tokens = _REPLY_TOKEN.findall(low)
+    if not tokens or any(token in _REPLY_HOLD for token in tokens):
+        return None
+    negated = [t for t in tokens if t in _DECLINE_CORE or t.startswith(("n'", "don'"))]
+    if negated:
+        rest = [t for t in tokens if t not in _DECLINE_CORE and not t.startswith(("n'", "don'"))]
+        return 'decline' if all(t in _DECLINE_FILLER for t in rest) else None
+    if not any(t in _APPROVE_CORE for t in tokens):
+        return None
+    allowed = _APPROVE_CORE | _APPROVE_FILLER
+    return 'approve' if all(t in allowed or _VERSION_TOKEN.fullmatch(t) for t in tokens) else None
+
+
+def canonical_reply_word(text: object) -> str | None:
+    """The signed word a judged message stands for: `Approve`, `Decline`, or None."""
+    verdict = classify_reply(text)
+    return {'approve': 'Approve', 'decline': 'Decline'}.get(verdict) if verdict else None
+
+
 def signed_reply_texts() -> frozenset[str]:
     """Every one-word text a signed history entry may carry; a decline word is never one."""
     return frozenset(APPROVE_REPLIES) | frozenset(LEGACY_SIGNED_REPLIES)
