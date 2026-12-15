@@ -1639,7 +1639,13 @@ SHOWN_WINDOW_SECONDS = 30 * 60
 # Markup that keeps text out of the rendered chat: a summary inside it was never seen.
 _HIDING_MARKUP = re.compile(r'<!--|<details\b', re.IGNORECASE)
 # What asks the user something: a question mark, or a word that requests an answer.
-_ASKS = re.compile(r'[?\uff1f]|\b(?:reply|type|answer|respond|say|confirm)\b', re.IGNORECASE)
+# A request word counts only as an imperative: at the start of a line, a sentence, a list item or
+# after a colon ("Reply Yes.", "Waiting for you: answer the decision."). The same word inside a
+# sentence ("any approving reply works") asks nothing; reading it as a question kept a round
+# from ever counting as shown on 2026-12-14 (v4.15.30).
+_ASKS = re.compile(
+    r'[?\uff1f]|(?:^|[.!:;]\s+)\s*(?:[-*>]\s*|\d+[.)]\s*)?(?:please\s+)?(?:reply|type|answer|respond|say|confirm|approve)\b',
+    re.IGNORECASE | re.MULTILINE)
 
 
 def asks_question(text: object) -> bool:

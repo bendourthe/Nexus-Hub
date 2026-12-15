@@ -1072,3 +1072,35 @@ def test_turn_ends_are_sealed_strictly_after_each_other_on_a_coarse_clock(flow, 
     first = binding.last_turn_end(flow.runs, SECRET, SESSION)
     binding.observe_shown_round(flow.runs, SECRET, SESSION, "Should I also delete the cache?")
     assert binding.last_turn_end(flow.runs, SECRET, SESSION) > first
+
+
+# --------------------------------------------------------------------------- the 2026-12-14 display trap (v4.15.30)
+
+
+_MID_SENTENCE_WRAPS = {
+    "reply-noun": "Nothing was recorded yet. The same round is still open, so your one-word reply applies to it.\n\n{summary}",
+    "type-in-step": "{summary}\n\n## Action needed\n\n1. In this Claude Code chat, type exactly this one word as your next message.",
+    "listed-words": "The check treats the words reply, type, answer, respond, say or confirm as requests.\n\n{summary}",
+}
+
+
+@pytest.mark.parametrize("wrap", sorted(_MID_SENTENCE_WRAPS))
+def test_request_words_inside_a_sentence_do_not_hide_the_display(flow, wrap: str) -> None:
+    """v4.15.30: text around a summary that only mentions these words still shows the round."""
+    pending, data = flow.render()
+    message = _MID_SENTENCE_WRAPS[wrap].replace("{summary}", pending["chat_summary"])
+    assert binding.observe_shown_round(flow.runs, SECRET, SESSION, message) is True
+    flow.say("Approve")
+    assert flow.consume(pending, data)[0]["pasted"] == "Approve"
+
+
+@pytest.mark.parametrize("text", ["Reply Yes to also push.", "Please confirm the release.", "- Type Yes to delete it.",
+                                  "Waiting for you: answer the decision.", "Shall I push?", "2. Answer the question"])
+def test_an_imperative_request_or_a_question_still_asks(text: str) -> None:
+    assert binding.asks_question(text) is True
+
+
+@pytest.mark.parametrize("text", ["any approving reply works", "the message type is plain text",
+                                  "1. In this chat, type the word", "I will confirm once the checks pass."])
+def test_a_request_word_inside_a_sentence_asks_nothing(text: str) -> None:
+    assert binding.asks_question(text) is False

@@ -462,6 +462,6 @@ if ($blocking.Count -eq 0 -and (Test-NexusAllowedOnce -Text $command)) {
 $first = if ($blocking.Count -gt 0) { $blocking[0].Message } else { $script:Hits[0].Message }
 Write-NexusMessage $first
 if ($blocking.Count -eq 0 -and $script:GrantHint) {
-    Write-NexusMessage "To allow this exact command once, the user types Approve as their next message; then run the same command again. Do not ask for it in other words."
+    Write-NexusMessage "To allow this exact command once, the user approves it in their next message, in any words; then run the same command again. Do not ask for it in other words."
 }
 exit 2

@@ -97,7 +97,7 @@ def _grants(home: Path) -> list[str]:
 
 def test_an_approving_reply_allows_the_exact_command_once(guard, say, home: Path) -> None:
     code, err = guard(_FORCE)
-    assert code == 2 and "BLOCKED" in err and "types Approve as their next message" in err
+    assert code == 2 and "BLOCKED" in err and "approves it in their next message" in err
     assert _grants(home) == ["pending"]
     shown = say("Approve")
     assert shown is not None and _FORCE in shown["systemMessage"] and "once" in shown["systemMessage"]
@@ -142,7 +142,7 @@ def test_a_decline_drops_the_pending_command(guard, say, home: Path) -> None:
 
 def test_execution_indirection_is_never_approvable(guard, home: Path) -> None:
     code, err = guard("git -c core.hooksPath=/tmp/x status")
-    assert code == 2 and "types Approve" not in err
+    assert code == 2 and "approves it in their next message" not in err
     assert _grants(home) == []
 
 
@@ -170,7 +170,7 @@ def test_a_global_option_command_is_approved_once_then_blocked_again(guard, say)
     """The owner's v4.15.28 repro: `git -C <path> clean -fdX` is blocked, then allowed once."""
     command = 'git -C "C:/a b" clean -fdX'
     code, err = guard(command)
-    assert code == 2 and "Clean -f" in err and "types Approve" in err
+    assert code == 2 and "Clean -f" in err and "approves it in their next message" in err
     say("Approve")
     assert guard(command)[0] == 0
     assert guard(command)[0] == 2
@@ -186,9 +186,9 @@ def test_the_accepted_false_block_clears_with_one_grant(guard, say) -> None:
 
 def test_outside_claude_code_or_without_a_session_nothing_changes(guard, home: Path) -> None:
     code, err = guard(_FORCE, claude=False)
-    assert code == 2 and "types Approve" not in err
+    assert code == 2 and "approves it in their next message" not in err
     code, err = guard(_FORCE, session=None)
-    assert code == 2 and "types Approve" not in err
+    assert code == 2 and "approves it in their next message" not in err
     assert _grants(home) == []
 
 
