@@ -32,5 +32,7 @@ export function describeProviderError(error: ProviderFetchError): string {
       return `The Claude API returned an error${suffix}.`;
     case "parse-error":
       return "Could not parse the API response.";
+    case "timeout":
+      return "The Claude API did not answer in time. Try again in a moment.";
   }
 }

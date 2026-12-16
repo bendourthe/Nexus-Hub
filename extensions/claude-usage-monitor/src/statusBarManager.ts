@@ -80,6 +80,11 @@ export class StatusBarManager {
     this.scheduleAutoRefresh();
   }
 
+  /** Whole minutes until the next automatic fetch, never below 1; includes the rate-limit backoff. */
+  nextRefreshMinutes(): number {
+    return Math.max(1, Math.round(this.computeRefreshDelayMs() / 60_000));
+  }
+
   resetBackoff(): void {
     if (this.backoffMultiplier !== 1) {
       this.backoffMultiplier = 1;

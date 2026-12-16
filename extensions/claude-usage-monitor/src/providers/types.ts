@@ -22,7 +22,8 @@ export type ProviderFetchErrorCode =
   | "rate-limited"
   | "network-error"
   | "api-error"
-  | "parse-error";
+  | "parse-error"
+  | "timeout";
 
 /** A fetch error, rendered into a human-readable message by {@link describeProviderError}. */
 export interface ProviderFetchError {

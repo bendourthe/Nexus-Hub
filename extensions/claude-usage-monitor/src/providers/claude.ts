@@ -97,8 +97,12 @@ const ANTHROPIC_BETA_HEADER = "oauth-2025-04-20";
  */
 export const WAITING_FOR_CLAUDE_CODE = "waiting for Claude Code";
 
+class BodyTimeoutError extends Error {}
+
 const SERVER_ERROR_CODES = new Set([500, 502, 503, 504]);
 const RETRY_DELAYS_MS = [2_000, 5_000];
+/** One budget for the request and for reading its body; a stalled body must not hang a fetch. */
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * The Claude usage provider: reads the Claude Code OAuth token (file on
@@ -238,11 +242,25 @@ export class ClaudeUsageProvider implements UsageProvider {
     };
 
     let response: Response;
+    let release: () => void;
+    let abort: () => void;
     try {
-      response = await this.fetchWithRetry(USAGE_API_URL, headers);
+      ({ response, release, abort } = await this.fetchWithRetry(USAGE_API_URL, headers));
     } catch {
       return this.fail("network-error");
     }
+    try {
+      return await this.handleResponse(response, abort, currentModel);
+    } finally {
+      release();
+    }
+  }
+
+  private async handleResponse(
+    response: Response,
+    abort: () => void,
+    currentModel: string | undefined,
+  ): Promise<ProviderFetchResult> {
 
     if (!response.ok) {
       if (response.status === 401) {
@@ -264,10 +282,19 @@ export class ClaudeUsageProvider implements UsageProvider {
     }
 
     let apiData: ApiUsageResponse;
+    let bodyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      apiData = (await response.json()) as ApiUsageResponse;
-    } catch {
-      return this.fail("parse-error");
+      const timedOut = new Promise<never>((_resolve, reject) => {
+        bodyTimer = setTimeout(() => {
+          abort();
+          reject(new BodyTimeoutError());
+        }, REQUEST_TIMEOUT_MS);
+      });
+      apiData = (await Promise.race([response.json(), timedOut])) as ApiUsageResponse;
+    } catch (error) {
+      return this.fail(error instanceof BodyTimeoutError ? "timeout" : "parse-error");
+    } finally {
+      clearTimeout(bodyTimer);
     }
     this.lastRawResponse = apiData;
 
@@ -277,40 +304,42 @@ export class ClaudeUsageProvider implements UsageProvider {
     };
   }
 
+  /**
+   * The abort timer of the returned response stays armed until the caller calls
+   * `release`, so it also covers reading the body.
+   */
   private async fetchWithRetry(
     url: string,
     headers: Record<string, string>
-  ): Promise<Response> {
-    let lastResponse: Response | undefined;
+  ): Promise<{ response: Response; release: () => void; abort: () => void }> {
+    let last: { response: Response; release: () => void; abort: () => void } | undefined;
 
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 30_000);
+      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const release = (): void => clearTimeout(timeoutId);
+      const abort = (): void => controller.abort();
       let response: Response;
       try {
         response = await fetch(url, { method: "GET", headers, signal: controller.signal });
-      } finally {
-        clearTimeout(timeoutId);
+      } catch (error) {
+        release();
+        throw error;
       }
 
-      if (response.ok) {
-        return response;
+      if (response.ok || !SERVER_ERROR_CODES.has(response.status)) {
+        return { response, release, abort };
       }
 
-      const isServerError = SERVER_ERROR_CODES.has(response.status);
-
-      if (!isServerError) {
-        return response;
-      }
-
-      lastResponse = response;
+      release();
+      last = { response, release, abort };
 
       if (attempt < RETRY_DELAYS_MS.length) {
         await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
       }
     }
 
-    return lastResponse!;
+    return last!;
   }
 
   private mapApiResponse(
