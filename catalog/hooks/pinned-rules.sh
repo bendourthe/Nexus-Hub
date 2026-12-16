@@ -46,16 +46,35 @@ if [ "${NEXUS_HOOK_PROFILE:-}" = "minimal" ]; then exit 0; fi
 
 readonly MAX_OUTPUT=10000
 readonly MAX_AGE_DAYS=7
+readonly MAX_RULE_CHARS=1000
+
+# Nexus-Hub source label: every message this hook prints starts with the tag.
+readonly _NEXUS_TAG="[Nexus-Hub: pinned-rules]"
+# Print the tag and the message to stdout (context the agent reads); every
+# further argument is a continuation line printed as is.
+_nexus_msg() {
+  local line
+  printf '%s %s\n' "$_NEXUS_TAG" "$1"
+  shift
+  for line in "$@"; do printf '%s\n' "$line"; done
+}
 
 INPUT=$(cat 2>/dev/null || true)
 [ -n "$INPUT" ] || exit 0
+
+# Early exit before any parser starts: only a payload that mentions a pin or a
+# compact source can need work. This keeps the common prompt to one cheap match.
+case "$INPUT" in
+  *'#'[Pp][Ii][Nn]*|*'"compact"'*) ;;
+  *) exit 0 ;;
+esac
 
 _find_python() {
   local candidate
   for candidate in python3 python; do
     if command -v "$candidate" >/dev/null 2>&1 \
       && "$candidate" -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then
-      printf '%s' "$candidate"
+      printf '%s' "$candidate" # nexus: hook-msg-exempt data returned to the caller, not a message
       return 0
     fi
   done
@@ -67,24 +86,45 @@ if ! command -v jq >/dev/null 2>&1; then
   PY=$(_find_python) || exit 0
 fi
 
-# Print one top-level string field of the payload, or nothing.
-_field() {
-  if [ -z "$PY" ]; then
-    printf '%s' "$INPUT" | jq -r --arg k "$1" 'if type == "object" and (.[$k] | type) == "string" then .[$k] else empty end' 2>/dev/null
-  else
-    printf '%s' "$INPUT" | "$PY" -c 'import json, sys
+# Read every needed field in ONE launch. Output: event, session_id and source on
+# one line each, then the prompt (which may span lines) to the end. Nothing is
+# printed when the payload is not an object or a short field holds a newline.
+# shellcheck disable=SC2016 # the jq program is literal text; $f is a jq variable
+JQ_PROGRAM='def s: if type == "string" then . else "" end;
+  if type != "object" then empty else
+    [(.hook_event_name | s), (.session_id | s), (.source | s)] as $f
+    | if any($f[]; test("\n")) then empty else ($f[], (.prompt | s)) end
+  end'
+PY_PROGRAM='import json, sys
 try:
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    value = data.get(sys.argv[1]) if isinstance(data, dict) else None
 except Exception:
     sys.exit(0)
-if isinstance(value, str):
-    sys.stdout.buffer.write(value.encode("utf-8"))' "$1" 2>/dev/null
+if not isinstance(data, dict):
+    sys.exit(0)
+def s(key):
+    value = data.get(key)
+    return value if isinstance(value, str) else ""
+head = [s("hook_event_name"), s("session_id"), s("source")]
+if any("\n" in item for item in head):
+    sys.exit(0)
+sys.stdout.buffer.write("\n".join(head + [s("prompt")]).encode("utf-8"))'
+_parse() {
+  if [ -z "$PY" ]; then
+    printf '%s' "$INPUT" | jq -r "$JQ_PROGRAM" 2>/dev/null # nexus: hook-msg-exempt parser input, not a message
+  else
+    printf '%s' "$INPUT" | "$PY" -c "$PY_PROGRAM" 2>/dev/null # nexus: hook-msg-exempt parser input, not a message
   fi
 }
 
-EVENT=$(_field hook_event_name) || exit 0
-SESSION_ID=$(_field session_id) || exit 0
+PARSED=$(_parse) || exit 0
+[ -n "$PARSED" ] || exit 0
+{
+  IFS= read -r EVENT || true
+  IFS= read -r SESSION_ID || true
+  IFS= read -r SOURCE || true
+  PROMPT=$(cat) || true
+} <<<"$PARSED"
 
 [[ "$SESSION_ID" =~ ^[A-Za-z0-9_-]+$ ]] || exit 0
 
@@ -95,6 +135,8 @@ STORE="$PIN_DIR/$SESSION_ID.txt"
 SECRET_PATTERNS=(
   'AKIA[0-9A-Z]{16}:::AWS Access Key ID'
   'sk-[a-zA-Z0-9]{20,}:::API key (sk- prefix)'
+  'sk-ant-[A-Za-z0-9_-]{20,}:::Anthropic API key'
+  'AIza[0-9A-Za-z_-]{35}:::Google API key'
   'ghp_[a-zA-Z0-9]{36,}:::GitHub Personal Access Token'
   'gho_[a-zA-Z0-9]{36,}:::GitHub OAuth Token'
   'ghs_[a-zA-Z0-9]{36,}:::GitHub Server Token'
@@ -105,26 +147,36 @@ SECRET_PATTERNS=(
   '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----:::private key'
 )
 ASSIGN_RE="(password|secret|token|api_key|apikey|auth_token|access_token)[[:space:]]*[:=][[:space:]]*[\"'][^\"']{8,}"
+ASSIGN_UNQUOTED_RE="[A-Za-z0-9_]*(key|token|secret|password)[A-Za-z0-9_]*=[^[:space:]\"']{16,}"
 
 # Print the description of the first secret pattern the text matches.
 _secret_match() {
   local entry
   for entry in "${SECRET_PATTERNS[@]}"; do
     if grep -qE -e "${entry%%:::*}" <<<"$1" 2>/dev/null; then
-      printf '%s' "${entry##*:::}"
+      printf '%s' "${entry##*:::}" # nexus: hook-msg-exempt data returned to the caller, not a message
       return 0
     fi
   done
   if grep -qiE -e "$ASSIGN_RE" <<<"$1" 2>/dev/null; then
-    printf '%s' "password, secret, or token assignment"
+    printf '%s' "password, secret, or token assignment" # nexus: hook-msg-exempt data returned to the caller, not a message
+    return 0
+  fi
+  if grep -qiE -e "$ASSIGN_UNQUOTED_RE" <<<"$1" 2>/dev/null; then
+    printf '%s' "unquoted key, secret, or token assignment" # nexus: hook-msg-exempt data returned to the caller, not a message
     return 0
   fi
   return 1
 }
 
+# Delete store files older than MAX_AGE_DAYS.
+_prune() {
+  find "$PIN_DIR" -maxdepth 1 -type f -name '*.txt' -mtime +"$MAX_AGE_DAYS" -delete 2>/dev/null || true
+}
+
 _pin() {
   local prompt lead rule found
-  prompt=$(_field prompt)
+  prompt=$PROMPT
   lead="${prompt#"${prompt%%[![:space:]]*}"}"
   lead="${lead%%$'\n'*}"
   lead="${lead%$'\r'}"
@@ -133,41 +185,46 @@ _pin() {
   rule="${rule%"${rule##*[![:space:]]}"}"
   [ -n "$rule" ] || return 0
 
+  if [ "${#rule}" -gt "$MAX_RULE_CHARS" ]; then
+    _nexus_msg "A pin was not saved: the rule is longer than $MAX_RULE_CHARS characters. Pin a shorter rule."
+    return 0
+  fi
   if found=$(_secret_match "$rule"); then
-    printf 'A pin was not saved: the text matches a secret pattern (%s). Secrets are never stored in the pin store.\n' "$found"
+    _nexus_msg "A pin was not saved: the text matches a secret pattern ($found). Secrets are never stored in the pin store."
     return 0
   fi
   if ! (umask 077; mkdir -p -- "$PIN_DIR") 2>/dev/null \
     || ! { printf '%s\n' "$rule" >>"$STORE"; } 2>/dev/null; then
-    printf 'The pin was not saved: the pin store could not be written.\n'
+    _nexus_msg "The pin was not saved: the pin store could not be written."
     return 0
   fi
-  find "$PIN_DIR" -maxdepth 1 -type f -name '*.txt' -mtime +"$MAX_AGE_DAYS" -delete 2>/dev/null || true
-  printf 'Pinned rule recorded for this session: %s\n' "$rule"
+  _prune
+  _nexus_msg "Pinned rule recorded for this session: $rule"
 }
 
 _restore() {
-  local source header out line count=0 omitted=0 rules
-  source=$(_field source)
-  [ "$source" = "compact" ] || return 0
+  local header size line omitted=0 rules
+  local -a body=()
+  [ "$SOURCE" = "compact" ] || return 0
   [ -f "$STORE" ] || return 0
   rules=$(tr -d '\r' <"$STORE" | awk 'NF && !seen[$0]++') || return 0
   [ -n "$rules" ] || return 0
   header='Rules the user pinned earlier in this session, restored after compaction:'
-  out="$header"
+  size=$(( ${#_NEXUS_TAG} + 1 + ${#header} ))
   while IFS= read -r line; do
     # Reserve room for a final omitted-count line.
-    if [ $(( ${#out} + ${#line} + 3 + 60 )) -gt "$MAX_OUTPUT" ]; then
+    if [ $(( size + ${#line} + 3 + 90 )) -gt "$MAX_OUTPUT" ]; then
       omitted=$((omitted + 1))
     else
-      out+=$'\n'"- $line"
-      count=$((count + 1))
+      body+=("- $line")
+      size=$(( size + ${#line} + 3 ))
     fi
   done <<<"$rules"
   if [ "$omitted" -gt 0 ]; then
-    out+=$'\n'"- ($omitted more pinned rules omitted to stay within the context size limit)"
+    body+=("- ($omitted more pinned rules omitted to stay within the context size limit)")
   fi
-  printf '%s\n' "$out"
+  _nexus_msg "$header" "${body[@]}"
+  _prune
 }
 
 case "$EVENT" in

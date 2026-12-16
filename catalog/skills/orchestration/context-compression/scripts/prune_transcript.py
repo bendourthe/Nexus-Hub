@@ -87,6 +87,7 @@ class Result:
 @dataclass
 class Digest:
     user_messages: list[tuple[str, bool]] = field(default_factory=list)
+    compact_summaries: list[str] = field(default_factory=list)
     calls: list[Call] = field(default_factory=list)
     results: list[Result] = field(default_factory=list)
     messages_in: int = 0
@@ -181,6 +182,10 @@ def main_chain(records: list[tuple[int, dict[str, Any]]]) -> dict[int, int]:
         if is_message(rec) and not rec.get("isSidechain"):
             chain.append(number)
         parent = rec.get("parentUuid")
+        if not isinstance(parent, str):
+            # A compact boundary has a null parentUuid and names the record it
+            # follows in logicalParentUuid; keep walking so earlier messages stay.
+            parent = rec.get("logicalParentUuid")
         cur = by_uuid.get(parent) if isinstance(parent, str) else None
     chain.reverse()
     return {n: i for i, n in enumerate(chain)}
@@ -240,8 +245,12 @@ def absorb(
                 )
             )
             dig.total_chars += len(text)
-    if rec["type"] == "user" and texts:
-        dig.user_messages.append(("\n".join(texts), side))
+    if rec["type"] == "user" and texts and not rec.get("isMeta"):
+        joined = "\n".join(texts)
+        if rec.get("isCompactSummary"):
+            dig.compact_summaries.append(joined)
+        else:
+            dig.user_messages.append((joined, side))
     dig.total_chars += sum(len(t) for t in texts)
 
 
@@ -404,6 +413,11 @@ def render(dig: Digest, ledger: list[str], notes: list[str]) -> str:
     ]
     if pins:
         out += ["## Pinned rules", ""] + [f"- {p}" for p in dict.fromkeys(pins)] + [""]
+    if dig.compact_summaries:
+        out += ["## Compaction summaries", "", "Written by Claude Code at a compact "
+                "boundary. These are not user messages.", ""]
+        for number, text in enumerate(dig.compact_summaries, 1):
+            out += [f"### Compaction summary {number}", "", text, ""]
     out += ["## Files touched", ""] + (files_touched(dig) or ["- none"]) + [""]
     out += ["## Omission ledger", ""] + (ledger or ["- none"]) + [""]
     if notes:

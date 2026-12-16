@@ -29,6 +29,7 @@ _SETTINGS = _HOOKS_DIR / "settings.json"
 
 _FAKE_SECRET = "sk-FAKE0000000000000000000"
 _CONTEXT_CAP = 10_000
+_TAG = "[Nexus-Hub: pinned-rules]"
 
 
 @pytest.fixture(params=["sh", "ps1"])
@@ -103,7 +104,7 @@ def test_pin_is_stored_and_acknowledged(run) -> None:
     assert proc.returncode == 0
     assert _store(run) == ["Never edit src/generated"]
     assert _out(proc).strip() == (
-        "Pinned rule recorded for this session: Never edit src/generated"
+        f"{_TAG} Pinned rule recorded for this session: Never edit src/generated"
     )
 
 
@@ -143,7 +144,7 @@ def test_compact_restores_rules_in_order_without_duplicates(run) -> None:
     proc = run(_start("compact"))
     assert proc.returncode == 0
     assert _out(proc).splitlines() == [
-        "Rules the user pinned earlier in this session, restored after compaction:",
+        f"{_TAG} Rules the user pinned earlier in this session, restored after compaction:",
         "- alpha",
         "- beta",
         "- gamma",
@@ -183,7 +184,33 @@ def test_secret_pin_is_refused_without_echo(run) -> None:
     assert _store(run) == []
     text = _out(proc)
     assert "not saved" in text
+    assert text.startswith(_TAG)
     assert _FAKE_SECRET not in text
+
+
+_SECRET_PINS = {
+    "anthropic": "use sk-ant-api03-" + "A1b2C3d4" * 4,
+    "google": "key AI" + "za" + "A" * 35,
+    "unquoted-assignment": "export API_" + "KEY=abcdef1234567890xyz",
+    "unquoted-token": "TOK" + "EN=0123456789abcdef0123",
+}
+
+
+@pytest.mark.parametrize("name", sorted(_SECRET_PINS))
+def test_each_secret_pattern_is_refused(run, name: str) -> None:
+    proc = run(_pin("#pin " + _SECRET_PINS[name]))
+    assert proc.returncode == 0
+    assert _store(run) == []
+    assert "not saved" in _out(proc)
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["Use the key= flag when sorting", "keep API_KEY=short", "monkey patch nothing"],
+)
+def test_ordinary_rules_with_key_words_are_still_stored(run, rule: str) -> None:
+    run(_pin("#pin " + rule))
+    assert _store(run) == [rule]
 
 
 def test_assignment_style_secret_is_refused(run) -> None:
@@ -246,6 +273,53 @@ def test_old_store_files_are_pruned_on_pin(run) -> None:
     assert fresh.exists()
 
 
+def test_restore_dedup_is_case_sensitive(run) -> None:
+    run(_pin("#pin Use tabs"))
+    run(_pin("#pin use tabs"))
+    assert _out(run(_start("compact"))).splitlines()[1:] == ["- Use tabs", "- use tabs"]
+
+
+def test_session_id_with_trailing_newline_is_rejected(run, tmp_path: Path) -> None:
+    proc = run(_pin("#pin sneaky", session="abc\n"))
+    assert proc.returncode == 0
+    assert proc.stdout == b""
+    assert not any(tmp_path.rglob("*.txt"))
+
+
+def test_over_long_rule_is_refused(run) -> None:
+    proc = run(_pin("#pin " + "x" * 1001))
+    assert proc.returncode == 0
+    assert _store(run) == []
+    assert "longer than 1000" in _out(proc)
+    run(_pin("#pin " + "y" * 1000))
+    assert _store(run) == ["y" * 1000]
+
+
+def test_old_store_files_are_pruned_on_restore(run) -> None:
+    run(_pin("#pin alpha"))
+    old = run.pins / "OLD.txt"
+    old.write_text("stale\n", encoding="utf-8")
+    eight_days = time.time() - 8 * 86400
+    os.utime(old, (eight_days, eight_days))
+    run(_start("compact"))
+    assert not old.exists()
+    assert (run.pins / "S1.txt").exists()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"hook_event_name": "UserPromptSubmit", "session_id": "S1", "prompt": "hi"},
+        {"hook_event_name": "SessionStart", "session_id": "S1", "source": "startup"},
+    ],
+)
+def test_irrelevant_payload_exits_before_any_work(run, payload: dict) -> None:
+    proc = run(payload)
+    assert proc.returncode == 0
+    assert proc.stdout == b""
+    assert not run.pins.exists()
+
+
 def test_hook_is_registered_under_both_events() -> None:
     hooks = json.loads(_SETTINGS.read_text(encoding="utf-8"))["hooks"]
     for event in ("UserPromptSubmit", "SessionStart"):
@@ -253,3 +327,10 @@ def test_hook_is_registered_under_both_events() -> None:
             handler["command"] for group in hooks[event] for handler in group["hooks"]
         ]
         assert "bash .claude/hooks/pinned-rules.sh" in commands, event
+        timeouts = [
+            handler.get("timeout")
+            for group in hooks[event]
+            for handler in group["hooks"]
+            if handler["command"] == "bash .claude/hooks/pinned-rules.sh"
+        ]
+        assert timeouts == [5], event
