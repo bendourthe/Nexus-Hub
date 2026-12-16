@@ -131,6 +131,16 @@ When context is large and structured (logs, JSONL, a repository tree, a table, a
 
 Reach for this before compaction and before optical/image-token tricks. Byte-exact identifiers still stay as text (see the optical-compression section below). Cross-link [[context-optimization]] for the compressor that enforces filtering at the tool boundary.
 
+### Compute, don't read
+
+When the question is an aggregate over data larger than the answer (a count, a filter, a search with counts, a diff, a top-N), run one script or batched command whose output is the answer. Do not read the underlying files or output into context first.
+
+Example: asked for the number of lines in each of forty source files, reading them one by one costs forty tool calls and puts every line of every file in context, and the model then counts by eye. One command or short script over the tree prints a forty-row table and nothing else.
+
+Exception: when you must reason over the content itself (why a loop retries, what a function means), reading is correct. The rule covers questions whose answer is a number, a list or a table computed from the data.
+
+The frozen paired eval for this rule is `evals/evals.json` (six fixtures; the last one is the reading exception). Its baseline status and delta are recorded in the v4.16.3 development notes.
+
 ### Step 3: Implement Dynamic Filtering
 
 Filter large outputs before they enter the context window. This is especially important for web searches, file reads, and API responses.
@@ -307,6 +317,7 @@ So at any resolution where the code stays legible, the image costs roughly 1.5x 
 | "Compacting harder always saves more, so more is better." | Past a point, aggressive compaction strips the context the model needs and quality drops, forcing re-work that costs more tokens than it saved. Token reduction that degrades output is a net loss, not a win. |
 | "Programmatic tool calling is overkill; I will just call the tools one at a time." | For an exploration-heavy workflow, sequential tool calls re-pay the round-trip token cost on every step. A single script that batches the calls and returns only the relevant slice is where the 24-85% reduction comes from. |
 | "I need to read the whole log so I do not miss anything." | That spends the window on the blob instead of the question. Functions-over-data (a script or query that returns counts, exceptions, and the matching slice) scores higher at lower token spend than a token-by-token read. |
+| "I only need a count, but I will open the files first to be sure." | Reading is where the miscount comes from: the model tallies lines by eye over forty files and drifts, and the context now holds the whole tree for the rest of the session. A command that prints the table is exact, repeatable and costs the size of the table. |
 | "Rendering the big files as images will cut my token bill with no downside." | It is lossy by construction: exact strings are silently confabulated (published tests report 0% 12-character hex recall on Opus-class models), so a wrong hash or version pin passes lint and review undetected. And on the high-resolution image tier that strong models use, a legible page costs more tokens than the text it replaces. Use lossless prompt caching and context pruning, and keep byte-exact content as text. |
 
 ## Verification

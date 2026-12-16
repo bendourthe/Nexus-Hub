@@ -60,3 +60,22 @@ def test_v4163_usage_command_declares_the_context_scope_and_unsupported_platform
     body = _text(ROOT / "catalog" / "commands" / "usage.md")
     assert "/usage context" in body and "_context_report.py --current" in body
     assert re.search(r"only Claude Code transcripts are supported", body, re.I)
+
+
+def test_v4163_compute_dont_read_rule_has_one_owner() -> None:
+    anchor = "whose output is the answer"
+    assert anchor in _text(PTO)
+    others = [p.parent.name for p in SK.glob("*/*/SKILL.md") if p != PTO and anchor in _text(p)]
+    assert not others, others
+
+
+def test_v4163_moved_eval_parses_and_is_referenced_from_the_skill() -> None:
+    import json
+
+    evals = PTO.parent / "evals" / "evals.json"
+    cases = json.loads(evals.read_text(encoding="utf-8"))
+    assert len(cases) >= 6
+    for case in cases:
+        assert case["id"] and case["query"] and isinstance(case["should_trigger"], bool)
+        assert case["assertions"] and all(a["text"] for a in case["assertions"])
+    assert "evals/evals.json" in _text(PTO)
