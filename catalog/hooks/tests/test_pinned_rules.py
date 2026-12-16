@@ -11,6 +11,7 @@ is also the .sh/.ps1 parity check.
 Run from the repo root:
     python -m pytest catalog/hooks/tests/test_pinned_rules.py -v
 """
+
 from __future__ import annotations
 
 import json
@@ -47,8 +48,10 @@ def run(request, tmp_path: Path):
     def _run(
         payload: dict | str, env_extra: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess:
-        body = payload if isinstance(payload, str) else json.dumps(
-            payload, ensure_ascii=False
+        body = (
+            payload
+            if isinstance(payload, str)
+            else json.dumps(payload, ensure_ascii=False)
         )
         env = {**os.environ, "NEXUS_HUB_HOME": str(home)}
         for key in ("NEXUS_DISABLED_HOOKS", "NEXUS_HOOK_PROFILE"):
@@ -61,6 +64,7 @@ def run(request, tmp_path: Path):
             capture_output=True,
             env=env,
             timeout=120,
+            check=False,
         )
 
     _run.pins = home / "state" / "pins"  # type: ignore[attr-defined]
@@ -189,7 +193,9 @@ def test_assignment_style_secret_is_refused(run) -> None:
     assert "hunter2" not in _out(proc)
 
 
-@pytest.mark.parametrize("payload", ["", "not json", "[]", "{}", "null", '{"session_id":1}'])
+@pytest.mark.parametrize(
+    "payload", ["", "not json", "[]", "{}", "null", '{"session_id":1}']
+)
 def test_malformed_input_exits_zero_silently(run, payload: str) -> None:
     proc = run(payload)
     assert proc.returncode == 0
@@ -244,8 +250,6 @@ def test_hook_is_registered_under_both_events() -> None:
     hooks = json.loads(_SETTINGS.read_text(encoding="utf-8"))["hooks"]
     for event in ("UserPromptSubmit", "SessionStart"):
         commands = [
-            handler["command"]
-            for group in hooks[event]
-            for handler in group["hooks"]
+            handler["command"] for group in hooks[event] for handler in group["hooks"]
         ]
         assert "bash .claude/hooks/pinned-rules.sh" in commands, event

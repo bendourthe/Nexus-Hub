@@ -337,6 +337,7 @@ After compressing, verify no critical information was lost.
 1. Use Approach C (Regenerative Full Summary)
 2. Write to `tasks/handoff-YYYY-MM-DD.md`
 3. Next session: "Read tasks/handoff-YYYY-MM-DD.md and continue from where we left off"
+4. For a long transcript, build the handoff deterministically: `python scripts/prune_transcript.py <session.jsonl>` (from this skill's folder), which writes `state/handoffs/<name>-digest.md` under `~/.nexus-hub` by default. It never modifies its input and never writes inside a repository unless `--allow-in-repo` is passed. The digest keeps user messages verbatim and is not redacted: apply [[egress-redaction]] before sharing it.
 
 ### Pattern 2: Tool Output Compaction
 

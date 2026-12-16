@@ -1061,6 +1061,7 @@ WINDOWS_HOOKS_REST = Group(
             "tests/skills/test_security_audit_benchmark.py",
             "tests/skills/test_security_audit_benchmark_lifecycle.py",
             "tests/skills/test_security_audit_contract_e2e.py",
+            "tests/skills/test_prune_transcript.py",
             platforms=("windows",),
             timeout=1200,
             env={"NEXUS_TEST_POWERSHELL": "powershell"},
