@@ -118,6 +118,7 @@ rg "function_name" --type-add 'src:*.{py,js,ts,java,go,cs,cpp}'
    - When the review scope names one critical path or business workflow, trace it with the workflow record owned by `analyze-codebase`: read `../../developer-experience/analyze-codebase/references/workflow-record.md` (installed skills sit side by side under `skills/`, so the same file is `../analyze-codebase/references/workflow-record.md` there) and write one record for the selected workflow in the Key Components section of the report. Do not restate its rules here.
    - Keep the existing review scope. Do not expand one traced workflow into a repository-wide audit.
    - Static dependency and call maps show that code could run, not that it ran, was authorized, or matches intent. Mark such edges as inferred and the rest as unknown.
+   - Then build the path table from [references/workflow-path-coverage.md](references/workflow-path-coverage.md): one row per applicable path category (normal, denied, duplicate or replay, concurrent, timeout or unknown effect, partial failure, recovery), with source inspected, test present, test executed and runtime observed kept apart. A missing row of evidence is `not examined`, never a pass.
 
 ### Step 3: Dependency Health Check
 
@@ -202,6 +203,7 @@ Create a report with:
 - [ ] Dependency vulnerability scan run (`pip-audit` / `npm audit` / equivalent) with output saved
 - [ ] Critical paths mapped (auth, payments, data writes, network boundaries)
 - [ ] When one workflow was selected, a workflow record with citations and unknowns is included and no edge is presented as proof of execution
+- [ ] The path table separates inspected, test present, test executed and runtime observed, and no missing evidence is reported as a pass
 - [ ] Codebase metrics collected (lines of code, complexity)
 - [ ] Context report generated at the documented path with review-focus recommendations
 

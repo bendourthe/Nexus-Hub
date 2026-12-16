@@ -16,6 +16,10 @@ Summary: observed behavior of the current describe and review skills on the froz
 
 Cases a and c ran against an earlier source hash that differed only in `shop/checkout.py` and `shop/store.py` content they do not trace; their traced files are unchanged. Case b was rerun on the final hash (see the supersession note).
 
+## Later refreeze
+
+During Phase 3 a candidate investigator found one more real flaw in the healthy control: the idempotency key was scoped by string concatenation (`customer + ":" + key`), so customer `a:b` with key `k` collided with customer `a` and key `b:k`. The scope was changed to a tuple, giving the final source hash `dfbe9fa91c5bfe4f2ffb2944bea0afdc97c0db9b1b613537d2116f40089b6a3f` (requirements and oracle hashes unchanged). The baseline cases above ran on the earlier hash; the change touches only `shop/checkout.py` and `shop/store.py` lines that the baseline outputs did not rely on for any graded claim. Phase 3 candidates, including a case b rerun, ran on the final hash.
+
 ## Method and limits
 
 - Host and model: Claude Code subagents inheriting claude-sonnet-5-5; effort not separately settable. One fresh investigator per case, each with no authoring conversation, oracle, expected findings or other case output.

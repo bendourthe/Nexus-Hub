@@ -12,7 +12,7 @@ def checkout(caller: dict, customer: str, order_id: str, amount: int, key: str) 
     if amount <= 0:
         raise auth.Denied("amount must be positive")
     with _LOCK:
-        scoped_key = customer + ":" + key
+        scoped_key = (customer, key)
         if scoped_key in store.IDEMPOTENT_RESULTS:
             return store.IDEMPOTENT_RESULTS[scoped_key]
         if order_id in store.ORDERS:
