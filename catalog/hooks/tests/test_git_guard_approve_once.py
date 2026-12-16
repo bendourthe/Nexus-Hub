@@ -97,7 +97,7 @@ def _grants(home: Path) -> list[str]:
 
 def test_an_approving_reply_allows_the_exact_command_once(guard, say, home: Path) -> None:
     code, err = guard(_FORCE)
-    assert code == 2 and "BLOCKED" in err and "types Approve as their next message" in err
+    assert code == 2 and "BLOCKED" in err and "approves it in their next message" in err
     assert _grants(home) == ["pending"]
     shown = say("Approve")
     assert shown is not None and _FORCE in shown["systemMessage"] and "once" in shown["systemMessage"]
@@ -126,7 +126,7 @@ def test_a_grant_belongs_to_its_session(guard, say) -> None:
 def test_any_other_reply_shows_the_command_and_the_next_reply_may_approve(guard, say, home: Path) -> None:
     assert guard(_FORCE)[0] == 2
     shown = say("Why was that blocked?")
-    assert shown is not None and _FORCE in shown["systemMessage"] and "type Approve" in shown["systemMessage"]
+    assert shown is not None and _FORCE in shown["systemMessage"] and "approve it in your next message" in shown["systemMessage"]
     assert _grants(home) == ["pending"]
     say("Yes")
     assert guard(_FORCE)[0] == 0
@@ -142,7 +142,7 @@ def test_a_decline_drops_the_pending_command(guard, say, home: Path) -> None:
 
 def test_execution_indirection_is_never_approvable(guard, home: Path) -> None:
     code, err = guard("git -c core.hooksPath=/tmp/x status")
-    assert code == 2 and "types Approve" not in err
+    assert code == 2 and "approves it in their next message" not in err
     assert _grants(home) == []
 
 
@@ -170,7 +170,7 @@ def test_a_global_option_command_is_approved_once_then_blocked_again(guard, say)
     """The owner's v4.15.28 repro: `git -C <path> clean -fdX` is blocked, then allowed once."""
     command = 'git -C "C:/a b" clean -fdX'
     code, err = guard(command)
-    assert code == 2 and "Clean -f" in err and "types Approve" in err
+    assert code == 2 and "Clean -f" in err and "approves it in their next message" in err
     say("Approve")
     assert guard(command)[0] == 0
     assert guard(command)[0] == 2
@@ -186,9 +186,9 @@ def test_the_accepted_false_block_clears_with_one_grant(guard, say) -> None:
 
 def test_outside_claude_code_or_without_a_session_nothing_changes(guard, home: Path) -> None:
     code, err = guard(_FORCE, claude=False)
-    assert code == 2 and "types Approve" not in err
+    assert code == 2 and "approves it in their next message" not in err
     code, err = guard(_FORCE, session=None)
-    assert code == 2 and "types Approve" not in err
+    assert code == 2 and "approves it in their next message" not in err
     assert _grants(home) == []
 
 
@@ -223,8 +223,8 @@ def test_a_forged_or_altered_grant_is_refused(tmp_path: Path) -> None:
     assert git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1000.0) is False
 
 
-@pytest.mark.parametrize("reply", ["go on, but first run the tests", "Approve?", "ok"])
-def test_only_a_set_word_approves(tmp_path: Path, reply: str) -> None:
+@pytest.mark.parametrize("reply", ["go on, but first run the tests", "Approve?", "not yet", "wait"])
+def test_only_a_reply_that_means_yes_approves(tmp_path: Path, reply: str) -> None:
     runs = tmp_path / "runs"
     git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1000.0)
     message = git_guard_grant.observe_prompt(runs, _SECRET, _SESSION, reply, now=1001.0)
@@ -234,3 +234,23 @@ def test_only_a_set_word_approves(tmp_path: Path, reply: str) -> None:
 
 def test_both_shells_digest_the_same_command() -> None:
     assert git_guard_grant.command_digest(_FORCE + "\r\n") == git_guard_grant.command_digest(_FORCE)
+
+
+@pytest.mark.parametrize("reply", ["I approve", "ok do it", "yes, go ahead", "sure"])
+def test_a_reply_that_means_yes_grants_once_v41530(tmp_path: Path, reply: str) -> None:
+    """v4.15.30: any reply that means a plain yes grants the blocked command once."""
+    runs = tmp_path / "runs"
+    git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1000.0)
+    message = git_guard_grant.observe_prompt(runs, _SECRET, _SESSION, reply, now=1001.0)
+    assert message is not None and "approved this exact git command once" in message
+    assert git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1002.0) is True
+    assert git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1003.0) is False
+
+
+@pytest.mark.parametrize("reply", ["no", "no thanks", "I do not approve"])
+def test_a_reply_that_means_no_drops_the_command_v41530(tmp_path: Path, reply: str) -> None:
+    runs = tmp_path / "runs"
+    git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1000.0)
+    message = git_guard_grant.observe_prompt(runs, _SECRET, _SESSION, reply, now=1001.0)
+    assert message is not None and "Declined" in message
+    assert git_guard_grant.guard(runs, _SECRET, _SESSION, _FORCE, now=1002.0) is False

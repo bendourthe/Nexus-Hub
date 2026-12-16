@@ -9,7 +9,7 @@ allow that exact command once, with one approving reply, without turning the gua
    grant for this exact command, it consumes the grant and exits 0 (allow once). Otherwise
    it records a sealed pending entry for the session and command and exits 1 (stay blocked).
 2. `observe_prompt` (called by the user-prompt hook core, completion_gate.py capture): when
-   the user's prompt is an approving word (approval_binding.reply_of) and it is the first
+   the user's prompt means approval (approval_binding.classify_reply, v4.15.30) and it is the first
    prompt since the pending command was shown, it writes a sealed one-time grant that
    expires after 15 minutes. Any other prompt shows the command again in the hook's
    systemMessage, so the next prompt may approve it; a decline word drops it.
@@ -123,8 +123,11 @@ def observe_prompt(runs: Path, secret: bytes, session: str, prompt: str, *, now:
         pending_path.unlink(missing_ok=True)
         return None
     shown = _visible(str(pending.get("command", "")))
-    row = {"prompt": approval_binding.digest(prompt), "trimmed": approval_binding.exact_digest(prompt)}
-    word = approval_binding.reply_of(row)
+    # Judged by meaning (v4.15.30): any reply that means a plain yes or no counts.
+    word = approval_binding.canonical_reply_word(prompt)
+    if word is None:
+        row = {"prompt": approval_binding.digest(prompt), "trimmed": approval_binding.exact_digest(prompt)}
+        word = approval_binding.reply_of(row)
     if word in approval_binding.APPROVE_REPLIES:
         pending_path.unlink(missing_ok=True)
         _write(_path(runs, "grant", session), secret, {
@@ -137,7 +140,8 @@ def observe_prompt(runs: Path, secret: bytes, session: str, prompt: str, *, now:
     pending["shown_at"] = now
     _write(pending_path, secret, pending)
     return (f"[Nexus-Hub: git-guardrails] A blocked git command is waiting: {shown}. "
-            "To allow it once, type Approve as your next message; anything else keeps it blocked.")
+            "To allow it once, approve it in your next message (for example \"approve\" or \"yes, go ahead\"); "
+            "anything else keeps it blocked.")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -127,6 +127,20 @@ def test_new_transcript_reply_records_typed_sealed_provenance_without_hook_captu
         _consume(runs, pending)
 
 
+@pytest.mark.parametrize("reply", ["I approve", "yes, go ahead"])
+def test_a_transcript_reply_judged_by_meaning_records_as_approve_v41530(transcript_round, reply: str) -> None:
+    runs, log = transcript_round
+    pending = _render(runs, log)
+    log.user(reply)
+    consumed, session = _consume(runs, pending)
+    context = consumed["capture"]
+    assert session == SESSION and consumed["pasted"] == "Approve"
+    assert context["origin"] == "codex-host-transcript" and context["prompt_sha256"] == binding.digest("Approve")
+    assert binding.consumed_capture_valid(runs, context, pending["rendered_at"])
+    with pytest.raises(binding.Refusal, match="code-used"):
+        _consume(runs, pending)
+
+
 @pytest.mark.parametrize("classes", [None, 7, {}, "malformed"])
 @pytest.mark.parametrize("location", ["authorization_context", "continuations"])
 def test_malformed_classes_preserve_other_recognized_transcript_provenance(
@@ -267,7 +281,7 @@ def test_exact_generated_compatibility_reply_works_without_short_reply_question(
     assert consumed["capture"]["origin"] == "codex-host-transcript"
 
 
-@pytest.mark.parametrize("reply", ["Decline", "No", "Approve and raise the cap", 'The document says "Approve"', "ok"])
+@pytest.mark.parametrize("reply", ["Decline", "No", "Approve and raise the cap", 'The document says "Approve"', "ok, but first raise the cap"])
 def test_negative_embedded_or_expanded_reply_cannot_approve(transcript_round, reply: str) -> None:
     runs, log = transcript_round
     pending = _render(runs, log)

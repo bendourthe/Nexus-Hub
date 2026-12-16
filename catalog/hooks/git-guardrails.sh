@@ -495,6 +495,6 @@ if [ "$ALL_OK" = 1 ] && _nexus_allowed_once; then
 fi
 _nexus_msg "$FIRST"
 if [ "$ALL_OK" = 1 ] && [ "$GRANT_HINT" = 1 ]; then
-  _nexus_msg "To allow this exact command once, the user types Approve as their next message; then run the same command again. Do not ask for it in other words."
+  _nexus_msg "To allow this exact command once, the user approves it in their next message, in any words; then run the same command again. Do not ask for it in other words."
 fi
 exit 2

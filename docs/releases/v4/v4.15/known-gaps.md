@@ -5267,3 +5267,20 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 ### Open Items
 
 None. The one deferral this plan names (git reached through a variable, an alias or a script) is owned by v4.22.21 and recorded as DF-179 in [the v4.22 ledger](../v4.22/known-gaps.md#v42221).
+
+## v4.15.30
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 0 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+None. The two deferrals of v4.15.30 (other languages, a model judge for undecided replies) are DF-182 and DF-183, and the load flake its full gate measured (a pre-existing 10-second host-call budget) is QG-27, all in [the v4.16 ledger](../v4.16/known-gaps.md), which the v4.16 run reconciles.

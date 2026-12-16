@@ -833,6 +833,111 @@ def reply_of(row: dict) -> str | None:
     return word if word is not None and REPLY_BY_EXACT.get(row.get('trimmed')) == word else None
 
 
+# --------------------------------------------------------------------------- replies judged by meaning
+#
+# The owner's rule (2026-12-06, restated 2026-12-14): any message that means approval approves,
+# judged by meaning, with no fixed word list. `classify_reply` reads the whole message as one
+# short utterance. Refusal rules run first, and the approval reading is a whole-message grammar:
+# every word must be part of a plain yes (an approval core plus courtesy or reference words), so
+# a word that adds anything else ("yes, then delete main") makes the message not an approval.
+# Hesitation never reads as a decline, so "not yet" leaves a round open. The verdict is mapped
+# to the canonical signed word (`Approve` or `Decline`), so signed history keeps its form.
+
+REPLY_MAX_CHARS = 120
+_INVISIBLE = re.compile('[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]')
+_REPLY_EMOJI = {'\U0001f44d': ' yes ', '\u2705': ' yes ', '\U0001f44c': ' ok ', '\U0001f44e': ' no ', '\u274c': ' no '}
+_REPLY_TOKEN = re.compile(r"v?\d+(?:\.\d+)+|[^\W_]+(?:['-][^\W_]+)*", re.UNICODE)
+_VERSION_TOKEN = re.compile(r'v?\d+(?:\.\d+)+')
+# What a plain yes is made of: an approval core ...
+_APPROVE_CORE = frozenset({
+    'approve', 'approved', 'approving', 'approval', 'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'sure',
+    'fine', 'agree', 'agreed', 'go', 'proceed', 'proceeding', 'continue', 'confirmed', 'lgtm', 'accept',
+    'accepted', 'absolutely', 'definitely', 'certainly', 'correct', 'alright', 'good', 'great',
+    'perfect', 'ship', 'do', 'granted', 'course', 'launch', 'start', 'begin', 'carry', 'keep', 'going', 'happy',
+    'oui', 'ouais', "d'accord", 'daccord', 'vas-y', 'allez', 'go-ahead', 'parfait', 'bon', 'marche',
+    'valide', 'validé', 'approuvé', 'approuve', "j'approuve", 'lance',
+})
+# ... with courtesy words and references to the shown action around it.
+_APPROVE_FILLER = frozenset({
+    'please', 'pls', 'thanks', 'thank', 'thx', 'you', 'merci', "s'il", 'te', 'vous', 'plait', 'plaît',
+    'i', "i'm", 'im', 'am', 'we', "let's", 'lets', 'let', 'us', 'it', "it's", 'its', 'this', 'that',
+    'the', 'a', 'all', 'everything', 'plan', 'run', 'round', 'version', 'release', 'now', 'ahead',
+    'with', 'on', 'for', 'to', 'me', 'my', 'side', 'sounds', 'looks', 'seems', 'set', 'ready',
+    'very', 'much', 'so', 'just', 'really', 'totally', 'fully', 'is', 'are', "that's", 'thats', 'sir',
+    'ça', 'ca', "c'est", 'cest', 'est', 'on', 'je', 'tout', 'le', 'la', 'les', 'ce', 'pour', 'moi',
+    'oh', 'well', 'cool', 'nice', 'awesome', 'yay', 'indeed', 'of', 'course', 'by', 'means',
+})
+# A plain no ...
+_DECLINE_CORE = frozenset({
+    'no', 'nope', 'nah', 'decline', 'declined', 'reject', 'rejected', 'refuse', 'refused', 'deny',
+    'denied', 'disapprove', 'non', 'pas', 'never', 'not', "don't", 'dont', "do-not", 'cancel',
+    'abort', 'annule', 'annuler', 'refusé', 'jamais',
+})
+# ... may carry only these besides its core (so "I do not approve" declines, "no, but" does not).
+_DECLINE_FILLER = frozenset({'i', 'do', 'approve', 'approved', 'this', 'that', 'it', 'thanks', 'thank',
+                             'you', 'merci', 'je', 'the', 'plan', 'run', 'please', 'way', 'sorry', "d'accord", 'daccord'})
+# Anything that turns a yes into "not yet", "only if" or "yes and something else".
+_REPLY_HOLD = frozenset({
+    'wait', 'hold', 'hmm', 'hm', 'maybe', 'perhaps', 'unsure', 'later', 'first', 'before', 'after',
+    'until', 'unless', 'if', 'but', 'except', 'only', 'once', 'when', 'then', 'also', 'however',
+    'though', 'although', 'instead', 'without', 'yet', 'still', 'should', 'would', 'could', 'might',
+    'what', 'why', 'how', 'which', 'mais', 'sauf', 'attends', 'attendez', 'peut-être', 'plus', 'tard',
+    'si', 'quand', 'avant', 'après', 'apres', 'and', 'et', 'or', 'ou',
+})
+
+
+def classify_reply(text: object) -> str | None:
+    """`"approve"`, `"decline"` or None for one whole user message (see the block comment above).
+
+    None means "not a plain yes or no": the round stays open and nothing is granted.
+    """
+    if not isinstance(text, str):
+        return None
+    import unicodedata
+
+    raw = unicodedata.normalize('NFKC', text).strip()
+    if not raw or len(raw) > REPLY_MAX_CHARS or _INVISIBLE.search(raw):
+        return None
+    if raw[0] in '<[{/\\`>' or '?' in raw or '\n' in raw.strip():
+        return None
+    for emoji, word in _REPLY_EMOJI.items():
+        raw = raw.replace(emoji, word)
+    low = raw.lower().replace('\u2019', "'").replace('\u2018', "'")
+    tokens = _REPLY_TOKEN.findall(low)
+    if not tokens or any(token in _REPLY_HOLD for token in tokens):
+        return None
+    negated = [t for t in tokens if t in _DECLINE_CORE or t.startswith(("n'", "don'"))]
+    if negated:
+        rest = [t for t in tokens if t not in _DECLINE_CORE and not t.startswith(("n'", "don'"))]
+        return 'decline' if all(t in _DECLINE_FILLER for t in rest) else None
+    if not any(t in _APPROVE_CORE for t in tokens):
+        return None
+    allowed = _APPROVE_CORE | _APPROVE_FILLER
+    return 'approve' if all(t in allowed or _VERSION_TOKEN.fullmatch(t) for t in tokens) else None
+
+
+def judged_reply_sealed(row: object, secret: bytes) -> bool:
+    """True when a capture row judged by meaning carries a valid seal (audit evidence only).
+
+    The seal proves the capture hook wrote the judgment; it adds no proof of user origin beyond
+    the hook boundary (known gap DF-19), because a row with the canonical digests reads as that
+    word either way.
+    """
+    if not isinstance(row, dict) or row.get('verdict') not in ('Approve', 'Decline'):
+        return False
+    fields = ('session', 'event_id', 'prompt', 'trimmed', 'verdict', 'original_prompt', 'original_trimmed')
+    if any(not isinstance(row.get(name), str) for name in fields):
+        return False
+    body = json.dumps({name: row[name] for name in fields}, sort_keys=True, separators=(',', ':')).encode()
+    return hmac.compare_digest(str(row.get('verdict_mac', '')), hmac.new(secret, body, hashlib.sha256).hexdigest())
+
+
+def canonical_reply_word(text: object) -> str | None:
+    """The signed word a judged message stands for: `Approve`, `Decline`, or None."""
+    verdict = classify_reply(text)
+    return {'approve': 'Approve', 'decline': 'Decline'}.get(verdict) if verdict else None
+
+
 def signed_reply_texts() -> frozenset[str]:
     """Every one-word text a signed history entry may carry; a decline word is never one."""
     return frozenset(APPROVE_REPLIES) | frozenset(LEGACY_SIGNED_REPLIES)
@@ -1013,6 +1118,9 @@ def _context_status(context: object, allowed_cwds: set[str]) -> dict:
 def _event_matches(event: dict | None, message: str) -> bool:
     if event is None:
         return False
+    # A reply judged by meaning (v4.15.30) matches its canonical signed word only.
+    if event.get('canonical') is not None and event['canonical'] == message:
+        return True
     raw = message.encode('utf-8')
     return event['text_utf8_length'] == len(raw) and event['text_sha256'] == hashlib.sha256(raw).hexdigest()
 
@@ -1086,12 +1194,14 @@ def _read_transcript(path: Path, session: str, allowed_cwds: set[str], *,
                 if _human_user_event(row, payload):
                     message = payload['message']
                     text_bytes = trimmed(message).encode('utf-8')  # the same trim as the hook path
-                    ordinary = (message not in APPROVE_REPLIES and message not in DECLINE_REPLIES
+                    # A set-word spelling keeps its own word; only new phrasing is judged (v4.15.30).
+                    canonical = None if trimmed(message) in REPLY_VARIANTS else canonical_reply_word(message)
+                    ordinary = (canonical is None and message not in APPROVE_REPLIES and message not in DECLINE_REPLIES
                                 and not re.fullmatch(r'.*\(approval [A-Z2-7]{8}\)', message))
                     event = {'at': at, 'offset': offset, 'sha256': hashlib.sha256(line).hexdigest(),
                              'prompt_sha256': digest(message), 'text_utf8_length': len(text_bytes),
                              'text_sha256': hashlib.sha256(text_bytes).hexdigest(), 'is_ordinary': bool(ordinary),
-                             'context': context}
+                             'canonical': canonical, 'context': context}
                     result['last_event'] = event
                     result['has_ordinary_event'] |= bool(ordinary)
                     if boundary is not None and offset >= boundary:
@@ -1529,7 +1639,13 @@ SHOWN_WINDOW_SECONDS = 30 * 60
 # Markup that keeps text out of the rendered chat: a summary inside it was never seen.
 _HIDING_MARKUP = re.compile(r'<!--|<details\b', re.IGNORECASE)
 # What asks the user something: a question mark, or a word that requests an answer.
-_ASKS = re.compile(r'[?\uff1f]|\b(?:reply|type|answer|respond|say|confirm)\b', re.IGNORECASE)
+# A request word counts only as an imperative: at the start of a line, a sentence, a list item or
+# after a colon ("Reply Yes.", "Waiting for you: answer the decision."). The same word inside a
+# sentence ("any approving reply works") asks nothing; reading it as a question kept a round
+# from ever counting as shown on 2026-12-14 (v4.15.30).
+_ASKS = re.compile(
+    r'[?\uff1f]|(?:^|[.!:;]\s+)\s*(?:[-*>]\s*|\d+[.)]\s*)?(?:please\s+)?(?:reply|type|answer|respond|say|confirm|approve)\b',
+    re.IGNORECASE | re.MULTILINE)
 
 
 def asks_question(text: object) -> bool:
@@ -3105,7 +3221,9 @@ def codex_transcript_context(path: Path, session: str, event: dict, allowed_cwds
                 context = payload
             elif row.get('type') == 'event_msg' and payload.get('type') == 'user_message':
                 message = payload.get('message')
-                if not isinstance(message, str) or digest(message) != event['prompt']:
+                if not isinstance(message, str) or (
+                        digest(message) != event['prompt']
+                        and digest(canonical_reply_word(message) or '\x00') != event['prompt']):
                     continue
                 at = _timestamp(row.get('timestamp'))
                 if abs(at - _timestamp(event.get('at'))) > 10:
