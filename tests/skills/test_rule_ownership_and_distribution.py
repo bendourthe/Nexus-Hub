@@ -24,6 +24,8 @@ _CATALOG = _ROOT / "catalog"
 _SK = _CATALOG / "skills"
 
 CONTEXT_DEGRADATION = _SK / "orchestration" / "context-degradation" / "SKILL.md"
+MEMORY_REFERENCE = _SK / "ai-development" / "ai-agent-development" / "references" / "step-3-build-memory-systems.md"
+AGENT_MEMORY = _SK / "workflow" / "agent-memory" / "SKILL.md"
 REACTIVATE_FIXTURES = CONTEXT_DEGRADATION.parent / "evals" / "reactivate-before-restart.json"
 
 # Literal built from parts so this file is not itself a bare occurrence.
@@ -43,7 +45,10 @@ _SOURCE_NAMES = (
 )
 
 # Artifacts this plan edits; later phases append to this set.
-DECLARED_ARTIFACTS = (CONTEXT_DEGRADATION,)
+DECLARED_ARTIFACTS = (CONTEXT_DEGRADATION, MEMORY_REFERENCE, AGENT_MEMORY)
+
+# Denylist for the citation shape: authors, title, arXiv id and year only.
+_CITATION_DENYLIST = ("tau-bench", "tau2", "Claude Opus", "Qwen", "github.com/yifannnwu", "Mem0")
 
 
 @dataclass(frozen=True)
@@ -58,6 +63,11 @@ RULES = (
         rule="reactivate-before-restart",
         owner=CONTEXT_DEGRADATION,
         anchor="try targeted reactivation of that one item BEFORE any restart",
+    ),
+    Rule(
+        rule="memory-as-intervention",
+        owner=MEMORY_REFERENCE,
+        anchor="whether any retained state should become active in the next decision",
     ),
 )
 
@@ -137,3 +147,52 @@ def test_no_restart_first_rationalization_survives_for_the_quotable_case() -> No
     assert "saturated" in row
     best = _section(text, "## Best Practices", "## Common Patterns")
     assert "for saturated sessions" in best
+
+
+def test_memory_type_table_serves_failure_avoidance_without_a_fifth_row() -> None:
+    text = _text(MEMORY_REFERENCE)
+    table = _section(text, "**Memory Type Overview**", "**Working Memory")
+    rows = [r for r in table.splitlines() if r.startswith("| **")]
+    assert [r.split("**")[1] for r in rows] == ["Working", "Episodic", "Semantic", "Procedural"]
+    episodic = next(r for r in rows if r.startswith("| **Episodic**"))
+    assert "avoid repeating failed attempts" in episodic
+    procedural = next(r for r in rows if r.startswith("| **Procedural**"))
+    assert "failed" not in procedural
+
+
+def test_memory_reference_teaches_the_four_intervention_elements() -> None:
+    text = _text(MEMORY_REFERENCE)
+    section = text[text.index("**Memory as Intervention**") :]
+    assert "The control question" in section
+    assert "Two phases, kept apart" in section
+    assert "A three-part store" in section and "private progress field" in section
+    assert "The trigger" in section
+    # The boundary sentence: this is teaching material and Nexus-Hub ships no trigger.
+    assert "Nexus-Hub ships no such trigger" in section and "v4.15.1" in section
+
+
+def test_ablation_ordering_travels_with_provenance_and_exception() -> None:
+    text = _text(MEMORY_REFERENCE)
+    for needle in (
+        "one unreplicated study",
+        "one harness",
+        "macro-average",
+        "did not hold in one of the three domains",
+        "Always-on injection is therefore not a safe default",
+    ):
+        assert needle in text, needle
+    assert "arXiv:2607.08716" in text
+
+
+@pytest.mark.parametrize("path", (MEMORY_REFERENCE, AGENT_MEMORY), ids=lambda p: p.name)
+def test_citation_denylist_is_absent(path: Path) -> None:
+    text = _text(path)
+    for token in _CITATION_DENYLIST:
+        assert token not in text, token
+
+
+def test_agent_memory_points_to_the_owner_and_does_not_restate_the_architecture() -> None:
+    text = _text(AGENT_MEMORY)
+    assert "intra-task memory and reminder policy belongs to `[[ai-agent-development]]`" in text
+    for restated in ("private progress field", "Two phases, kept apart", "three-part store"):
+        assert restated not in text
