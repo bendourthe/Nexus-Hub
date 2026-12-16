@@ -51,7 +51,7 @@ Definition of Done items:
 5. Met. The aggregate test proves each rule appears in exactly one artifact.
 6. Met. No edited artifact contains the literal `AGENTS.md` string (asserted in `tests/skills/test_rule_ownership_and_distribution.py`).
 7. Met. No source point estimate appears in any edited artifact (asserted).
-8. FULL-GATE-PENDING (the coordinator runs the full profile).
+8. Full-suite testing: see the section below; the full profile runs on the integration pull request (QG-28).
 
 Gap carried forward: DoD item 2 (live eval delta) is a known gap, listed above.
 
@@ -74,8 +74,10 @@ Run a deliberately long session in a scratch repository: state a constraint earl
 
 ## Full-suite testing and stabilization
 
-FULL-GATE-PENDING
+Local gate after merging `origin/develop` (with v4.16.0) into the branch: `python scripts/ci/run.py --profile fast` passed (20 of 20); `python -m pytest tests/ci -q` 362 passed; `tests/skills/test_rule_ownership_and_distribution.py` 19 passed; `tests/validators/test_validate_decision_records.py` passed; `catalog/hooks/tests/test_context_compression_rubric.py` 8 passed. The full profile runs on the integration pull request (QG-28).
 
 ## Publication and integration
 
-PUBLICATION-PENDING
+Publication: one push of `feat/v4161-memory-intervention` and one pull request to `develop`, merged on green required checks.
+
+Known gaps recorded in the v4.16 ledger: DF-188 (Memory reminder hook deferred to the v4.15.1 context-injection decision), DF-189 (Memory-intervention eval delta unmeasured), DF-190 (Advisory-calibration clause not started).
