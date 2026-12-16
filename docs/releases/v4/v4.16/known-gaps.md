@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 253
+**Open items**: 256
 
 ## v4.16.0
 
@@ -11,11 +11,11 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 121 | 2 |
+| Deferred (DF) | 123 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
 | Warnings (WN) | 56 | 0 |
 | Missing tests / coverage gaps (MT) | 19 | 0 |
-| Quality-gate gaps (QG) | 17 | 0 |
+| Quality-gate gaps (QG) | 18 | 0 |
 
 ### Open Items
 
@@ -6200,3 +6200,33 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: `stuck-turn-notice.sh` reads stdin one byte at a time (about 2 s for a 900 KB payload on Git Bash), and payloads over 1 MiB are dropped silently, so large writes never count toward edit churn.
 
 **Suggested next step**: pipe stdin straight to the first available interpreter and buffer only when a fallback is needed.
+
+#### DF-182: Approval replies in languages other than English and French stay undecided
+
+**Source phase**: v4.15.30 Phase 1 (recorded here because the v4.16 run reconciles the next gaps)
+
+**Plan reference**: [v4.15.30 plan](../v4.15/plans/v4.15.30-approval-by-meaning.md), Scope Cut-Lines, Deferrable
+
+**Reason**: `approval_binding.classify_reply` judges approval phrases in English and French only. A plain yes in another language ("si", "ja, mach weiter") reads as undecided, so the round stays open and the user has to answer again in English or French.
+
+**Suggested next step**: add the approval and decline cores of the languages the owner uses, with corpus cases in `tests/fixtures/approval_replies.json`.
+
+#### DF-183: No model judge for approval replies the classifier leaves undecided
+
+**Source phase**: v4.15.30 Phase 1 (recorded here because the v4.16 run reconciles the next gaps)
+
+**Plan reference**: [v4.15.30 plan](../v4.15/plans/v4.15.30-approval-by-meaning.md), Scope Cut-Lines, Deferrable
+
+**Reason**: an approving reply phrased outside the deterministic grammar (an idiom, a long courteous sentence) keeps the round open. A host-model judge was rejected for v4.15.30 because the capture hook cannot rely on a network call or a host model feature on every platform, and a model verdict cannot be pinned by a test.
+
+**Suggested next step**: on hosts with a verified prompt-hook model feature, ask it only about undecided replies, never let it override a refusal, and log every verdict for review.
+
+#### QG-27: Completion checks report cannot-verify when the machine is loaded
+
+**Source phase**: v4.15.30 Phase 4 full gate (the cause predates v4.15.30; no file it touches changed)
+
+**Plan reference**: [v4.15.30 plan](../v4.15/plans/v4.15.30-approval-by-meaning.md), T025
+
+**Reason**: `scripts/repo_host.py` gives each host call a 10-second budget (`DEFAULT_TIMEOUT_SECONDS`). Under parallel test load, the e2e harness's stand-in `gh` (a Python script) can take longer to start, and the checker then reports `release.tag`, `release.github`, `release.main`, `cleanup.*`, `gaps.carried` and `archive.*` as `cannot-verify`. Measured on 2026-12-15: `tests/e2e/implement_full/test_harness.py` passed 2 of 2 runs on an idle machine and failed 1 of 3 beside a running shard; the direct harness passed 8 of 8 idle runs on both the branch and `origin/develop`, and failed 1 of 3 under load with `runner_exit 0` and a final check of `INCOMPLETE ... cannot-verify`. `test_untracked_record_inside_a_home_git_tree_is_accepted` fails the same way under load and passes alone.
+
+**Suggested next step**: let the harness and these tests raise the host-call budget through an environment variable read by `repo_host.py`, or have the stand-in `gh` start without a new interpreter, then rerun the governance shards under the full gate.

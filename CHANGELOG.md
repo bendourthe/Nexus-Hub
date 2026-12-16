@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Approval replies are judged by meaning, with no fixed word list. Any message that means a plain yes approves an approval round or a blocked git command: "I approve", "yes, go ahead", "ok", "sounds good, proceed", "d'accord", a thumbs-up. A plain no ("no thanks", "I do not approve") declines. A message that hesitates, asks a question, adds a condition or adds another instruction ("not yet", "approve but skip v4.16.3", "yes, then delete main") approves nothing and keeps the round open. The former set words still count and are recorded as before; any other approving message is recorded as `Approve`, so existing signed records verify unchanged.
+- Every approval request (the round's choice line, the run controller's guidance, the git guard's block message, the completion contract and runbook) says that any reply meaning yes approves, instead of asking for one exact word.
+
+### Fixed
+
+- Text around a round's summary no longer stops the round from counting as shown. Words such as "reply" or "type" inside a sentence asked the user nothing but were read as a question, so a later "Approve" was refused as `short-reply-undisplayed`; only a question mark or one of those words used as a request at the start of a line or sentence now asks.
+- The capture hook seals each judged reply with an HMAC and keeps the original digests as audit fields; raw reply text is still never stored.
+
 ## [4.15.29] - 2026-12-14
 
 This release changes no opt-in capability, installer flag, or host surface. The git-guard, task-proof and `/plan` changes below change default behavior on existing surfaces.
