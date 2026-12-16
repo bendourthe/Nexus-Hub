@@ -247,6 +247,15 @@ Two rules from those references are load-bearing enough to state here:
 - **A grader an optimizing loop can read is a grader it will game.** When a loop optimizes against a score, keep a held-out grading set the loop never sees and re-measure on it before accepting an improvement, because a metric gain that appears only on the visible grader is evidence of gaming rather than of quality.
 - **Abstention is a signal, never an imputed label.** A reviewer forced to choose on an item the rubric does not cover produces a fabricated label indistinguishable from a real one. Report abstention rate alongside every label distribution.
 
+### Judge cascade
+
+A cheaper judge speeds up evaluation only if it cannot silently lower quality:
+
+- **Threshold source**: a cheaper judge may accept a verdict only at or above an acceptance threshold measured with `references/evaluator-validation.md` on this rubric.
+- **Unvalidated judge**: a cheaper judge that has not been validated on this rubric accepts nothing, so everything escalates.
+- **Escalation**: everything below the threshold goes to a stronger judge or a human.
+- **Escalation rate**: record it per run. A rising rate is a rubric or judge problem to investigate, not noise.
+
 ## Reproducible Receipts
 
 When an evaluation produces a headline score (an LLM-as-judge rate, a rubric average, a pass/fail proportion), back it with a reproducible receipt rather than reporting the bare number. Attach three things: a committed artifact from which the score recomputes (the per-item results file the dimensional scores roll up from), a single documented recompute step so a reader can verify the headline without rerunning the judge, and a confidence interval - or, when the sample is too small for a meaningful interval, an explicit "preliminary / small-sample" label instead of a bare percentage. A score with no committed source and no interval is an opinion wearing a number. This is the same discipline `[[skill-eval-loop]]` applies to skill benchmarks; see it for the fuller treatment (committed `benchmark.json`, a single aggregate step, and a Wilson interval per rate).
