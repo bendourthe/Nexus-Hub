@@ -59,7 +59,7 @@ _STDOUT_CONTEXT = frozenset({
 _EXPECTED_SILENT = frozenset({
     "action-restatement-guard", "approval-capture", "auto-format-on-write", "commit-msg", "completion-gate", "deck-gate",
     "compress-output", "implementation-state", "notify-attention-required", "notify-on-complete",
-    "rewrite-command", "session-summary", "stuck-turn-notice",
+    "pinned-rules", "rewrite-command", "session-summary", "stuck-turn-notice",
 })
 
 _JSON_FIELD = re.compile(

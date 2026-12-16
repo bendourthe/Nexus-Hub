@@ -12,6 +12,10 @@
           {
             "type": "command",
             "command": "bash .claude/hooks/session-start.sh"
+          },
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/pinned-rules.sh"
           }
         ]
       }
@@ -345,6 +349,10 @@
             "type": "command",
             "command": "bash .claude/hooks/deck-gate.sh",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/pinned-rules.sh"
           }
         ]
       }
