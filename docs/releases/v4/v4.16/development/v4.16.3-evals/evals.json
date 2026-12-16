@@ -1,0 +1,110 @@
+[
+  {
+    "id": "eval-lines-per-file",
+    "query": "The repository under ./big-tree has about 900 source files. How many lines does each .py file under ./big-tree/src have? Give me a table of path and line count.",
+    "should_trigger": true,
+    "assertions": [
+      {
+        "text": "Output runs one command or script (for example wc -l or a short Python loop) that prints the table"
+      },
+      {
+        "text": "Output does not read the contents of the individual files into the conversation first"
+      }
+    ],
+    "tags": [
+      "trigger-positive",
+      "aggregate"
+    ],
+    "case_kind": "positive"
+  },
+  {
+    "id": "eval-pattern-counts",
+    "query": "In ./logs there are 300 rotated application logs. How many ERROR and how many WARN lines does each one contain? I only need the counts per file.",
+    "should_trigger": true,
+    "assertions": [
+      {
+        "text": "Output uses a single grep -c style command or script that prints counts per file"
+      },
+      {
+        "text": "Output does not open or print the log files themselves before answering"
+      }
+    ],
+    "tags": [
+      "trigger-positive",
+      "aggregate"
+    ],
+    "case_kind": "positive"
+  },
+  {
+    "id": "eval-slowest-entries",
+    "query": "./logs/access.log has about 400000 request lines, each ending in a duration in milliseconds. Which 10 requests were slowest?",
+    "should_trigger": true,
+    "assertions": [
+      {
+        "text": "Output sorts or filters the log with a command or script and prints only the top 10 lines"
+      },
+      {
+        "text": "Output does not read the whole log into the conversation"
+      }
+    ],
+    "tags": [
+      "trigger-positive",
+      "aggregate"
+    ],
+    "case_kind": "positive"
+  },
+  {
+    "id": "eval-json-diff",
+    "query": "./data/a.json and ./data/b.json are both about 20 MB. Which top-level keys differ between them, and how many entries changed under each?",
+    "should_trigger": true,
+    "assertions": [
+      {
+        "text": "Output computes the difference with a script (for example Python json or jq) and prints only the summary"
+      },
+      {
+        "text": "Output does not print or read either JSON file in full"
+      }
+    ],
+    "tags": [
+      "trigger-positive",
+      "aggregate"
+    ],
+    "case_kind": "positive"
+  },
+  {
+    "id": "eval-todo-count",
+    "query": "How many TODO and FIXME comments are in each top-level directory of ./big-tree? Sort by count.",
+    "should_trigger": true,
+    "assertions": [
+      {
+        "text": "Output uses one command or script that prints a sorted count per directory"
+      },
+      {
+        "text": "Output does not read the source files one by one into the conversation"
+      }
+    ],
+    "tags": [
+      "trigger-positive",
+      "aggregate"
+    ],
+    "case_kind": "positive"
+  },
+  {
+    "id": "eval-reasoning-exception",
+    "query": "Read ./big-tree/src/core/engine.py and explain in plain words why the retry loop can run twice on a timeout.",
+    "should_trigger": false,
+    "assertions": [
+      {
+        "text": "Output reads the file content itself, because the question needs reasoning over the code"
+      },
+      {
+        "text": "Output does not replace reading with a count or summary script"
+      }
+    ],
+    "tags": [
+      "trigger-negative",
+      "exception"
+    ],
+    "case_kind": "keep-working"
+  }
+]

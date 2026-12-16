@@ -1,0 +1,31 @@
+{
+  "schema": "v4.16.3-eval-manifest-spec/1",
+  "workload": "compute-dont-read-aggregate-questions",
+  "fixtures": "evals.json",
+  "fixture_count": 6,
+  "trials_per_fixture_k": 3,
+  "k_fixed_before_scoring": true,
+  "variants": {
+    "baseline": {
+      "artifact": "catalog/skills/orchestration/prompt-token-optimization/SKILL.md",
+      "git_blob": "96902520c9a126143f9265e456acddaa0851efe0",
+      "base_commit": "924255607"
+    },
+    "edited": {
+      "artifact": "catalog/skills/orchestration/prompt-token-optimization/SKILL.md",
+      "note": "text from Phase 3 T011"
+    }
+  },
+  "grading": {
+    "primary": "tool calls the run made (did it read the bulk content?)",
+    "fallback": "response plan, only when the runner does not expose tool calls",
+    "record_which_applied": true
+  },
+  "no_difference_threshold_points": 2,
+  "execution": {
+    "evaluator": "scripts/evaluate_harness_pairings.py",
+    "mode_required": "metered-live",
+    "status": "needs-live-validation",
+    "reason": "no proven isolation backend and no provider-enforced spend limit; no spend authorized"
+  }
+}
