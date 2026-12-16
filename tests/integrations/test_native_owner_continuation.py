@@ -62,7 +62,7 @@ def test_delivered_native_page_is_recovered_without_model_observations(owner):
     assert frame['remaining_tasks'] == 7
     assert frame['requests'][0]['kind'] == 'decision' and frame['requests'][0]['manual_capture'] is True
     steps = ' '.join(frame['requests'][0]['steps'])
-    assert 'displayed choices' in steps and 'type Approve as your next message' in steps
+    assert 'displayed choices' in steps and 'in any words you like' in steps
     assert owner.pending['paste_lines'][0] not in json.dumps(frame), 'no report asks for the legacy line'
     assert frame['jobs'] == []
 
@@ -360,7 +360,7 @@ def test_genuine_bound_async_owner_answer_becomes_manual_capture_not_another_dec
     required = '\n'.join(report.required_parts(frame['disposition']))
     assert 'Prerequisites:' in required and '1. ' in required and 'Expected result:' in required and 'Acknowledgment:' in required
     assert owner.pending['paste_lines'][0] not in required and '(approval ' not in required
-    assert 'Answer in the choice box.' in required and 'type Approve as your next message' in required
+    assert 'Answer in the choice box.' in required and 'in any words you like' in required
     assert owner.path.read_bytes() == before
     assert not binding.used_path(owner.runs, 'fixture').exists()
     assert owner.record['approvals']['classes'] == []

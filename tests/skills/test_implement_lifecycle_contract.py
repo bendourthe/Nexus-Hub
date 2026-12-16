@@ -220,7 +220,7 @@ def test_final_phase_publishes_once_under_verified_authority(runbook: str):
     assert "later downgrade or unknown mode cannot keep borrowing an older full-access event" in authority
     assert "Continue covered implementation, verification, repairs and publication without repeating a consent question" in authority
     assert 'New scope or a manual/unknown permission mode follows "Manual decisions"' in authority
-    assert "match an allowed affirmative reply and be consumed once" in manual
+    assert "be judged a plain yes and be consumed once" in manual
     assert "Never translate a tool click into a forged prompt event" in manual
 
 

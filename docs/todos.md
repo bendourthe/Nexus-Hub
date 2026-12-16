@@ -210,6 +210,18 @@ The earlier six-path source question (`97ab...`) is also still pending, independ
 
 - [ ] Obtain implementation authority and refresh admission before executing the v4.16.4 plan; retain the unused-tool obligation during final reconciliation.
 
+**Lean instruction surface comparison, 2026-12-15:** The maintainer confirmed adoption target v4.16.5. The [comparison](releases/v4/v4.16/comparisons/v4.16.5-comparison-context-longrun-prompting-simplification.md) covers context-mode, OpenAI's long-running work and GPT-6.3 prompting guides, and a pasted simplification prompt.
+
+- [x] Compare the four sources, record source screening and the security assessment, and confirm v4.16.5 placement.
+
+- [x] Draft and critique the [v4.16.5 adoption plan](releases/v4/v4.16/plans/v4.16.5-adoption-context-longrun-prompting-simplification.md): three phases plus the final phase, 27 tasks; five lenses raised 47 findings (12 P1), all applied or recorded, and one grill round settled four decisions.
+
+- [x] Confirm the reviewed phase breakdown and authorize planning publication.
+
+- [ ] Run the split-out items on their own: `/tune-prompting gpt-6.3-astra --profiles-only`, the release-review deletion default, and a queue-triage pass.
+
+- [ ] Obtain implementation authority and refresh admission before executing the v4.16.5 plan.
+
 **Portable status parity, 2026-11-16:** Authorized implementation in `fix/portable-status-contract` aligns compact/full content, spaced headings, cadence and installed resources across supported platforms.
 
 - [x] Implement and locally qualify the shared renderer, reporting owners, platform delivery and hook reminders: 63 focused tests, 204 broader adapter tests with one expected skip, 10 selected hook-parity tests, CLI smoke and affected validators pass. [Evidence](releases/v4/v4.15/development/portable-status-contract.md).
@@ -258,6 +270,7 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 - [x] Publish v4.15.28 and download both release assets: released 2026-12-12 (#874, #875, #876, back-merge #877); `Nexus-Hub-4.15.28.tar.gz` and `SHA256SUMS` attached; the downloaded archive verified 2224 files.
 - [ ] Owner: after installing v4.15.28, re-test a MileStone approval round (one approving reply) and approve a blocked git command once from the chat. The git half passed on 2026-12-13 (one `Approve` let a blocked `git clean -fdX` run once; the next run was blocked again); the MileStone round is still to test. The same test found QG-26.
 - [x] v4.15.29: the git guard blocks destructive commands written with git global options (QG-26), ticked tasks reach `PLAN COMPLETE` and Status edits never read as tampering (QG-24), and the implement_full tests ignore the user's own settings (QG-25) ([plan](releases/v4/v4.15/plans/v4.15.29-guard-options-and-plan-proof.md)). #880 merged at `e6e987b9b`; open: DF-179 (v4.22.21).
+- [x] v4.15.30: any message that means approval approves a round or a blocked git command (no word list), and text around a summary no longer closes the approval window ([plan](releases/v4/v4.15/plans/v4.15.30-approval-by-meaning.md)). Owner decision 2026-12-14: ships before the v4.16 run, which then starts under the owner's chat approval.
 - [x] Owner: allow GitHub Actions to create pull requests so the vendor canary can propose qualified builds (BG-29; enabled 2026-12-09; the canary opened PR #859 the same day).
 
 **Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 22/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.

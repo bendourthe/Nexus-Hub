@@ -9,14 +9,14 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.29 更新内容
+## v4.15.30 更新内容
 
-- 无论 git 的全局选项如何写在子命令之前（`git -C <path> clean -fdX`、`git -c a=b reset --hard`），或者破坏性选项出现在其他选项之后（`git clean -d -f`、`git push origin +main`），git 防护都会拦截破坏性的 git 命令。
-- 对被拦截的 git 命令的一次批准，绝不会同时放行同一命令中的 `core.fsmonitor` 或 `core.hooksPath` 设置。
-- 计划中已勾选的任务，即使其行尾是带反引号或句末标点的路径，现在也会被认定为已完成，因此完成的计划可以达到 `PLAN COMPLETE`。
-- `/plan` 将 Status 写成一个单词，并在每个任务末尾写上它修改的文件；`plan_status.py --check` 会报告违反任一规则的行。
+- 审批轮次或被拦截的 git 命令现在接受任何表示同意的回复，可以用您自己的话说："I approve"、"yes, go ahead"、"sounds good, proceed"或"Approve"都可以。不再有固定的词表。
+- 拒绝、犹豫、提问或附加条件的回复（"not yet"、"wait"、"approve?"、"yes, but first run the tests"）绝不会批准。
+- 审批摘要周围的文字不再导致您的回复无效：句子中的"reply"或"type"等词不再被当作提问。
+- 只有您本人在同一会话中输入的消息才能批准，且只生效一次；代理仍然无法自行批准。
 
-[版本详情与早期版本](CHANGELOG.md#41529---2026-12-14)
+[版本详情与早期版本](CHANGELOG.md#41530---2026-12-16)
 
 ## 安装
 

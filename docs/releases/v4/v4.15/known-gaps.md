@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 6
+**Open items**: 8
 
 ## v4.15.0
 
@@ -4023,13 +4023,33 @@ None. Eleven follow-ups still open at release moved to the v4.16 ledger, section
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 0 | 1 |
+| Deferred (DF) | 2 | 1 |
 | Bugs / regressions (BG) | 0 | 0 |
 | Warnings (WN) | 0 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
 | Quality-gate gaps (QG) | 0 | 0 |
 
 ### Open Items
+
+#### DF-180: v4.15.8 living-doc edits were proposed but never applied
+
+**Source phase**: v4.15.8 Phase 5, task T021 (recorded 2026-12-14 in the v4.15 reconciliation)
+
+**Plan reference**: [v4.15.8 plan](plans/v4.15.8-extension-delivery.md), task T021
+
+**Reason**: The [v4.15.8 last-phase evidence](development/v4.15.8-last-phase-evidence.md) lists three coordinator-owned edits as "Proposed, not applied": `docs/reference/settings-preferences.md`, `docs/policy/settings-control-contract.md` and `guides/NEXUS_HUB_SETTINGS.md` (installation defaults, Refresh and History). The release-preparation commit `77132682e` did not apply them, and no gap recorded them, so T021 stayed unticked with no owner.
+
+**Suggested next step**: Carry into v4.16 through its approval round; apply the three edits against the current extension behavior and re-run the handbook and link checks.
+
+#### DF-181: v4.15.8 full-gate timeouts were left undetermined
+
+**Source phase**: v4.15.8 Phase 5, task T023 (recorded 2026-12-14 in the v4.15 reconciliation)
+
+**Plan reference**: [v4.15.8 plan](plans/v4.15.8-extension-delivery.md), task T023
+
+**Reason**: The v4.15.8 full profile ended with 5 TIMEOUT steps (`hook-tests-heavy` and `hook-tests-rest` at 2400 s; `d-o-m5`, `d-o-minor-execution-files` and `p-z-rest` at 1800 s), recorded as "Not rerun ... undetermined" (commit `46411d64b`), so T023's final evidence was never written. Later evidence from the v4.15.29 run on the owner's machine: `d-o-minor-execution-files` passed alone in 4569 s and `p-z-rest` in 3423 s, both past their 1800 s cap, so the caps, not test failures, are the likely cause on a Windows workstation.
+
+**Suggested next step**: Carry into v4.16; measure each shard alone on a quiet Windows machine and either split the slow shards in `scripts/ci/profiles.py` or raise their local caps with the measured times.
 
 #### DF-89: v4.15.8 unsent draft is not preserved by Refresh - MIGRATED to v4.16.0
 
@@ -5247,3 +5267,20 @@ The Phase 4 live paired pilot of v4.15.12 moved here by maintainer decision on 2
 ### Open Items
 
 None. The one deferral this plan names (git reached through a variable, an alias or a script) is owned by v4.22.21 and recorded as DF-179 in [the v4.22 ledger](../v4.22/known-gaps.md#v42221).
+
+## v4.15.30
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 0 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 0 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+None. The two deferrals of v4.15.30 (other languages, a model judge for undecided replies) are DF-182 and DF-183, and the load flake its full gate measured (a pre-existing 10-second host-call budget) is QG-27, all in [the v4.16 ledger](../v4.16/known-gaps.md), which the v4.16 run reconciles.

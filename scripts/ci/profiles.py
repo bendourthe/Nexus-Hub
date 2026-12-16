@@ -332,6 +332,8 @@ VERSION = Group(
 # Windows platform jobs further split the d-o quarter into test_d* to test_l*,
 # test_m* to test_o* except test_minor_e*, and test_minor_e* (the native
 # execution family).
+# Shard A collects tests/validators/test_a* to test_c* by glob, so a new file there (such as
+# test_approval_reply_classifier.py, v4.15.30) needs no list entry; the collection guards confirm it.
 VALIDATORS_SHARD_A_IGNORES = ("--ignore-glob=*/test_co*", "--ignore-glob=*/test_[d-z]*")
 VALIDATORS_SHARD_B_IGNORES = ("--ignore-glob=*/test_[!c]*", "--ignore-glob=*/test_c[!o]*")
 VALIDATORS_SHARD_C_IGNORES = ("--ignore-glob=*/test_[!d-o]*",)
