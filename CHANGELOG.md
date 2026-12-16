@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.0] - 2026-12-16
+
+This release adds one host surface, a Claude Code hook that is on by default with an opt-out switch:
+
+### pinned-rules
+
+- Activation: on by default in Claude Code after install; start a prompt with `#pin <rule>` to pin a rule for the session.
+- Validation: type `#pin use tabs` and look for the `[Nexus-Hub: pinned-rules]` confirmation line, then list `~/.nexus-hub/state/pins/` to see the session file.
+- Rollback: set `NEXUS_DISABLED_HOOKS=pinned-rules` (or `NEXUS_HOOK_PROFILE=minimal`) to turn it off, and delete `~/.nexus-hub/state/pins/` to remove stored pins.
+- Authority: does NOT make a pinned rule binding or verified, store secrets (a pin that matches a secret pattern is refused), or send pins anywhere; pins stay on this machine and older than 7 days are pruned.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.0/catalog/skills/orchestration/context-compression/SKILL.md
+
+### Added
+
+- `pinned-rules` hook (Claude Code): start a prompt with `#pin <rule>` to pin a rule for the session; pins are stored in `${NEXUS_HUB_HOME:-~/.nexus-hub}/state/pins/<session_id>.txt`, restored after every `/compact`, and never leave the machine. A pin that matches a secret pattern or is longer than 1000 characters is refused, and pins older than 7 days are pruned. Default on; turn off with `NEXUS_DISABLED_HOOKS=pinned-rules` (`NEXUS_HOOK_PROFILE=minimal` also turns it off).
+- `context-compression`: pin guidance, Approach D (tool-result pruning), an omission-ledger category with its probe and line format, and a prune `/compact` directive.
+- `context-compression/scripts/prune_transcript.py`: a read-only handoff digest of a Claude Code transcript that follows compaction boundaries, skips injected records and lists compaction summaries separately. Default output `~/.nexus-hub/state/handoffs/<name>-digest.md`; the digest is not redacted.
+- `browser-testing-with-devtools`: an Agent-driven browsing section with nine rules.
+- Enumerated choice sets in `tool-design`, a judge cascade in `ai-output-evaluation`, and speculative fan-out in `prompt-token-optimization`.
+- Decision record rejecting hosted and local decision models for compaction; a function-type hook is deferred.
+
+### Changed
+
+- `secret-scan` also refuses Anthropic `sk-ant-` keys, Google `AIza` keys and unquoted `KEY=`, `TOKEN=`, `SECRET=` and `PASSWORD=` values of 16 or more characters.
+
 ## [4.15.30] - 2026-12-16
 
 This release changes no opt-in capability, installer flag, or host surface. Approval replies judged by meaning change default behavior on existing surfaces.
