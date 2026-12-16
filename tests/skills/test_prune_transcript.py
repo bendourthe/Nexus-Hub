@@ -327,3 +327,51 @@ def test_default_output_goes_under_nexus_hub_home(tmp_path: Path) -> None:
             os.environ["NEXUS_HUB_HOME"] = env_before
     assert proc.returncode == 0, proc.stderr
     assert (home / "state" / "handoffs" / "long_session-digest.md").is_file()
+
+
+def _rec(uid: str, parent: str | None, role: str, content: Any, **extra: Any) -> dict:
+    rec: dict[str, Any] = {
+        "parentUuid": parent,
+        "isSidechain": False,
+        "type": role,
+        "uuid": uid,
+        "message": {"role": role, "content": content},
+    }
+    rec.update(extra)
+    return rec
+
+
+def test_compact_boundary_keeps_earlier_messages_and_labels_summary(
+    tmp_path: Path,
+) -> None:
+    boundary = {
+        "type": "system",
+        "subtype": "compact_boundary",
+        "uuid": "b1",
+        "parentUuid": None,
+        "logicalParentUuid": "a2",
+        "isSidechain": False,
+    }
+    records = [
+        _rec("a1", None, "user", "#pin keep tabs in Makefile"),
+        _rec("a2", "a1", "assistant", "ok"),
+        boundary,
+        _rec("c1", "b1", "user", "SUMMARY-OF-EARLIER-WORK", isCompactSummary=True),
+        _rec("c2", "c1", "user", "META-CAVEAT-TEXT", isMeta=True),
+        _rec("c3", "c2", "user", "message after the boundary"),
+        _rec("c4", "c3", "assistant", "done"),
+    ]
+    source = tmp_path / "in.jsonl"
+    source.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    proc, out = _digest(tmp_path, source)
+    assert proc.returncode == 0, proc.stderr
+    text = out.read_text(encoding="utf-8")
+    users = _section(text, "User messages")
+    assert "#pin keep tabs in Makefile" in users
+    assert "message after the boundary" in users
+    assert "SUMMARY-OF-EARLIER-WORK" not in users
+    assert "META-CAVEAT-TEXT" not in text
+    assert "keep tabs in Makefile" in _section(text, "Pinned rules")
+    summaries = _section(text, "Compaction summaries")
+    assert "SUMMARY-OF-EARLIER-WORK" in summaries
+    assert json.loads(proc.stdout)["user_messages_kept"] == 2

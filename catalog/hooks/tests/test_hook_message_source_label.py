@@ -49,7 +49,7 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # UserPromptSubmit context, or the require-* block text mirrored to stdout).
 _STDOUT_CONTEXT = frozenset({
     "session-start", "escalation-trigger", "require-description",
-    "require-powershell-description", "skill-activation-suggest",
+    "require-powershell-description", "skill-activation-suggest", "pinned-rules",
 })
 
 # Hooks that print no message of their own on any DoD 5 channel: thin adapters
@@ -59,7 +59,7 @@ _STDOUT_CONTEXT = frozenset({
 _EXPECTED_SILENT = frozenset({
     "action-restatement-guard", "approval-capture", "auto-format-on-write", "commit-msg", "completion-gate", "deck-gate",
     "compress-output", "implementation-state", "notify-attention-required", "notify-on-complete",
-    "pinned-rules", "rewrite-command", "session-summary", "stuck-turn-notice",
+    "rewrite-command", "session-summary", "stuck-turn-notice",
 })
 
 _JSON_FIELD = re.compile(
