@@ -233,6 +233,10 @@ Each subagent starts with a clean context window and returns only a compact summ
 
 **The 50% Rule**: Design each subtask to complete within 50% of the context window. This leaves room for tool outputs, errors, and iteration without triggering compaction.
 
+### Speculative fan-out
+
+When a second decision depends only on which option the first decision picks, request both in one call: the first choice, plus the second choice for each compatible first option. Keep the pair for the option the first decision selected and discard the rest. This saves a round trip. Use it only when the branches are few and cheap to state; with many or long branches the discarded output costs more than the round trip saves.
+
 ### Step 7: Measure and Iterate
 
 After applying optimizations, re-run the same representative tasks and compare.

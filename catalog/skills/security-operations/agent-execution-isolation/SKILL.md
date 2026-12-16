@@ -141,6 +141,7 @@ Write down what remains: kernel features the host lacks, destinations that had t
 
 - [[agentic-endpoint-hardening]] -- host config-write trust seam; pair with this skill so a confined agent still cannot plant host-executed config, and see its deterministic response class for architectural-assumption violations that this skill's layers are meant to make impossible.
 - [[egress-redaction]] -- agent-applied content policy; this skill's egress proxy is the network boundary that policy cannot replace.
+- [[browser-testing-with-devtools]] -- "Agent-driven browsing" applies profile isolation to a browser an agent drives.
 - [[prompt-injection-defense]] -- how a hostile instruction reaches the agent; isolation bounds the cost when it does.
 - [[network-microsegmentation-design]] -- the subnet tier of multi-layer egress enforcement behind the proxy in step 5.
 - [[zero-trust-architecture-design]] -- the perimeter tier and the identity-aware access model that step 2's control-plane restriction and step 6's credential scoping draw on.

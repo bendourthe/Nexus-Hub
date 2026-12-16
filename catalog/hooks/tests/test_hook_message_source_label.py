@@ -49,7 +49,7 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # UserPromptSubmit context, or the require-* block text mirrored to stdout).
 _STDOUT_CONTEXT = frozenset({
     "session-start", "escalation-trigger", "require-description",
-    "require-powershell-description", "skill-activation-suggest",
+    "require-powershell-description", "skill-activation-suggest", "pinned-rules",
 })
 
 # Hooks that print no message of their own on any DoD 5 channel: thin adapters

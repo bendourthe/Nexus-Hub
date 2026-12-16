@@ -117,7 +117,9 @@ $fileName = try { Split-Path $filePath -Leaf } catch { $filePath }
 $secretPatterns = @(
     @{ Pattern = 'AKIA[0-9A-Z]{16}';                     Desc = 'AWS Access Key ID' }
     @{ Pattern = 'sk-[a-zA-Z0-9]{20,}';                  Desc = 'API key (OpenAI/Stripe-style sk- prefix)' }
-    @{ Pattern = 'ghp_[a-zA-Z0-9]{36,}';                 Desc = 'GitHub Personal Access Token' }
+    @{ Pattern = 'sk-ant-[A-Za-z0-9_-]{20,}';            Desc = 'Anthropic API key' }
+    @{ Pattern = 'AIza[0-9A-Za-z_-]{35}';                Desc = 'Google API key' }
+    @{ Pattern = 'ghp_[a-zA-Z0-9]{36,}';                Desc = 'GitHub Personal Access Token' }
     @{ Pattern = 'gho_[a-zA-Z0-9]{36,}';                 Desc = 'GitHub OAuth Token' }
     @{ Pattern = 'ghs_[a-zA-Z0-9]{36,}';                 Desc = 'GitHub Server Token' }
     @{ Pattern = 'ghr_[a-zA-Z0-9]{36,}';                 Desc = 'GitHub Refresh Token' }
@@ -147,6 +149,15 @@ if ($content -imatch $assignRe) {
     $matchLine = ($content -split "`n" | Where-Object { $_ -imatch $assignRe } | Select-Object -First 1)
     if ($matchLine -and -not ($matchLine -imatch $fpRe)) {
         $found.Add('Hardcoded password/secret/token assignment')
+    }
+}
+
+# Unquoted dotenv-style form: API_KEY=abcdef1234567890xyz (no space after "=", 16+ value characters).
+$unquotedRe = '[A-Za-z0-9_]*(key|token|secret|password)[A-Za-z0-9_]*=[^\s"'']{16,}'
+if ($content -imatch $unquotedRe) {
+    $matchLine = ($content -split "`n" | Where-Object { $_ -imatch $unquotedRe } | Select-Object -First 1)
+    if ($matchLine -and -not ($matchLine -imatch $fpRe)) {
+        $found.Add('Hardcoded unquoted key/secret/token assignment')
     }
 }
 
