@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 256
+**Open items**: 263
 
 ## v4.16.0
 
@@ -11,11 +11,11 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 123 | 2 |
+| Deferred (DF) | 127 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
-| Warnings (WN) | 56 | 0 |
-| Missing tests / coverage gaps (MT) | 19 | 0 |
-| Quality-gate gaps (QG) | 18 | 0 |
+| Warnings (WN) | 57 | 0 |
+| Missing tests / coverage gaps (MT) | 20 | 0 |
+| Quality-gate gaps (QG) | 19 | 0 |
 
 ### Open Items
 
@@ -6230,3 +6230,73 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: `scripts/repo_host.py` gives each host call a 10-second budget (`DEFAULT_TIMEOUT_SECONDS`). Under parallel test load, the e2e harness's stand-in `gh` (a Python script) can take longer to start, and the checker then reports `release.tag`, `release.github`, `release.main`, `cleanup.*`, `gaps.carried` and `archive.*` as `cannot-verify`. Measured on 2026-12-15: `tests/e2e/implement_full/test_harness.py` passed 2 of 2 runs on an idle machine and failed 1 of 3 beside a running shard; the direct harness passed 8 of 8 idle runs on both the branch and `origin/develop`, and failed 1 of 3 under load with `runner_exit 0` and a final check of `INCOMPLETE ... cannot-verify`. `test_untracked_record_inside_a_home_git_tree_is_accepted` fails the same way under load and passes alone.
 
 **Suggested next step**: let the harness and these tests raise the host-call budget through an environment variable read by `repo_host.py`, or have the stand-in `gh` start without a new interpreter, then rerun the governance shards under the full gate.
+
+#### DF-184: Pinned rules not yet observed across a live /compact
+
+**Source phase**: v4.16.0 Phase 2
+
+**Plan reference**: [v4.16.0 plan](plans/v4.16.0-adoption-pinned-rules-and-prune-compaction.md), 2.4 (T010)
+
+**Reason**: a non-interactive worker cannot run a live Claude Code session, so the pin-then-/compact restore and Claude Code passing a prompt that starts with # to UserPromptSubmit unchanged are tested only through the hook harness.
+
+**Suggested next step**: follow docs/releases/v4/v4.16/development/v4.16.0-phase-2-live-check.md once for manual and once for automatic compaction.
+
+#### DF-185: Behavioral effect of the v4.16.0 compression prose is unmeasured
+
+**Source phase**: v4.16.0 Phase 3
+
+**Plan reference**: [v4.16.0 plan](plans/v4.16.0-adoption-pinned-rules-and-prune-compaction.md), Non-Goals
+
+**Reason**: measuring the pin guidance, Approach D and the omission ledger needs a paid evaluation, which is out of scope.
+
+**Suggested next step**: measure only if a later plan funds an evaluation.
+
+#### DF-186: Function-type compaction hook deferred
+
+**Source phase**: v4.16.0 Phase 1
+
+**Plan reference**: [v4.16.0 plan](plans/v4.16.0-adoption-pinned-rules-and-prune-compaction.md), T005
+
+**Reason**: the official Claude Code hooks reference lists no function hook type.
+
+**Suggested next step**: recheck through platform-contract-verification at each release.
+
+#### DF-187: v4.16.0 citations wait on v4.16.1 and v4.16.2
+
+**Source phase**: v4.16.0 Phases 5 and 6
+
+**Plan reference**: [v4.16.0 plan](plans/v4.16.0-adoption-pinned-rules-and-prune-compaction.md), 5.1 and 6.2
+
+**Reason**: the model-routing caution (v4.16.2) and the logged-in-session gap (v4.16.2) had not landed when v4.16.0 was written.
+
+**Suggested next step**: add the citations when v4.16.1 and v4.16.2 merge.
+
+#### WN-98: Hosts other than Claude Code get pinned rules as guidance only
+
+**Source phase**: v4.16.0 Phase 3
+
+**Plan reference**: [v4.16.0 plan](plans/v4.16.0-adoption-pinned-rules-and-prune-compaction.md), DoD 8
+
+**Reason**: only Claude Code runs the pinned-rules hook; other hosts with a Nexus-Hub instruction surface receive the prose, and hosts with neither receive nothing.
+
+**Suggested next step**: none planned; revisit if another host gains a compaction hook.
+
+#### MT-28: pinned-rules.sh jq branch untested
+
+**Source phase**: v4.16.0 review fixes
+
+**Plan reference**: [v4.16.0 plan](plans/v4.16.0-adoption-pinned-rules-and-prune-compaction.md), T008
+
+**Reason**: jq is not installed on the development host, so every local run used the Python fallback.
+
+**Suggested next step**: run catalog/hooks/tests/test_pinned_rules.py on a host with jq (the Linux CI legs have it) and confirm parity.
+
+#### QG-28: v4.16 members rely on the CI full profile instead of a local full run
+
+**Source phase**: v4.16 coordinator
+
+**Plan reference**: [v4.16.0 plan](plans/v4.16.0-adoption-pinned-rules-and-prune-compaction.md), T036
+
+**Reason**: one local full profile run takes over ten hours on the development host and flakes under load (QG-27); each member's local gate is the fast profile, tests/ci and its focused suites, and the full profile runs on its integration pull request.
+
+**Suggested next step**: after QG-27 is fixed, restore the local full run per member.
