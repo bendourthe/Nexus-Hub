@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `context-degradation` tries a targeted reactivation of one still-quotable constraint before it proposes a restart: a new Step 1 discriminator, a Step 3 ordering rule and a Bucket 1 single-item variant; the restart-first rationalization row and Best Practices bullet now apply to saturated sessions only.
+- `ai-agent-development` memory reference: the Episodic row covers avoiding repeated failed attempts, every memory-type row says what to choose it for, and a new Memory as Intervention section carries its evidence caveats; `agent-memory` points to it.
+
+### Added
+
+- `tests/skills/test_rule_ownership_and_distribution.py`: single rule ownership, the `AGENTS.md` distribution boundary, and no source point estimates in shipped prose.
+- Frozen eval fixtures for reactivate-before-restart in `catalog/skills/orchestration/context-degradation/evals/reactivate-before-restart.json`.
+- Proposed decision record for where an advisory-calibration clause belongs.
+
 ## [4.16.0] - 2026-12-16
 
 This release adds one host surface, a Claude Code hook that is on by default with an opt-out switch:
