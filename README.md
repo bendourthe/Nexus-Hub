@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.30 -->
+<!-- nexus-hub-version: 4.16.0 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,14 +11,14 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.30
+## What's New in v4.16.0
 
-- An approval round or a blocked git command now accepts any reply that means yes, in your own words: "I approve", "yes, go ahead", "sounds good, proceed" or "Approve" all count. There is no fixed word list.
-- A reply that declines, hesitates, asks a question or adds a condition ("not yet", "wait", "approve?", "yes, but first run the tests") never approves.
-- Text around an approval summary no longer stops your reply from counting: words such as "reply" or "type" inside a sentence are no longer read as a question.
-- Only a message you typed can approve, once, in the same session; an agent still cannot approve itself.
+- In Claude Code, start a prompt with `#pin <rule>` to keep that rule through compaction: Nexus-Hub restores your pinned rules after every `/compact`. Pins stay on your machine, secrets are refused, and `NEXUS_DISABLED_HOOKS=pinned-rules` turns it off.
+- `prune_transcript.py` writes a read-only handoff digest of a long Claude Code session, following it across compactions.
+- New guidance for pruning tool output before compaction, driving a browser as an agent, offering enumerated choices, cascading judges and fanning out speculative work.
+- `secret-scan` also catches Anthropic `sk-ant-` keys, Google API keys and unquoted `KEY=value` secrets.
 
-[Release details and earlier versions](CHANGELOG.md#41530---2026-12-16)
+[Release details and earlier versions](CHANGELOG.md#4160---2026-12-16)
 
 ## Installation
 

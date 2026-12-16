@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.0] - 2026-12-16
+
+This release adds one host surface, a Claude Code hook that is on by default with an opt-out switch:
+
+### pinned-rules
+
+- Activation: on by default in Claude Code after install; start a prompt with `#pin <rule>` to pin a rule for the session.
+- Validation: type `#pin use tabs` and look for the `[Nexus-Hub: pinned-rules]` confirmation line, then list `~/.nexus-hub/state/pins/` to see the session file.
+- Rollback: set `NEXUS_DISABLED_HOOKS=pinned-rules` (or `NEXUS_HOOK_PROFILE=minimal`) to turn it off, and delete `~/.nexus-hub/state/pins/` to remove stored pins.
+- Authority: does NOT make a pinned rule binding or verified, store secrets (a pin that matches a secret pattern is refused), or send pins anywhere; pins stay on this machine and older than 7 days are pruned.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.0/catalog/skills/orchestration/context-compression/SKILL.md
+
 ### Added
 
 - `pinned-rules` hook (Claude Code): start a prompt with `#pin <rule>` to pin a rule for the session; pins are stored in `${NEXUS_HUB_HOME:-~/.nexus-hub}/state/pins/<session_id>.txt`, restored after every `/compact`, and never leave the machine. A pin that matches a secret pattern or is longer than 1000 characters is refused, and pins older than 7 days are pruned. Default on; turn off with `NEXUS_DISABLED_HOOKS=pinned-rules` (`NEXUS_HOOK_PROFILE=minimal` also turns it off).
