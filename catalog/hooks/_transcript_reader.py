@@ -317,6 +317,49 @@ def skipped_counts(path: str | os.PathLike[str]) -> dict[str, int]:
     }
 
 
+def tail_records(path: str | os.PathLike[str], max_bytes: int) -> list[dict[str, Any]]:
+    """Parsed records from the last ``max_bytes`` of a transcript (CONTENT-BEARING).
+
+    This is the one function here that returns record content. Only a helper that
+    redacts everything before it prints or writes may call it; ``_context_report.py``
+    never does (a test pins that). Read-only; a partial first line is dropped.
+    """
+    target = Path(path)
+    try:
+        size = target.stat().st_size
+        fh = target.open("rb")
+    except OSError as exc:
+        raise MissingTranscript() from exc
+    out: list[dict[str, Any]] = []
+    with fh:
+        start = max(0, size - max_bytes)
+        if start:
+            fh.seek(start)
+            fh.readline(MAX_LINE_BYTES)
+        while True:
+            line = fh.readline(MAX_LINE_BYTES + 1)
+            if not line:
+                break
+            if len(line) > MAX_LINE_BYTES and not line.endswith(b"\n"):
+                while True:
+                    rest = fh.readline(MAX_LINE_BYTES)
+                    if not rest or rest.endswith(b"\n"):
+                        break
+                continue
+            try:
+                record = json.loads(line)
+            except (ValueError, UnicodeDecodeError):
+                continue
+            if isinstance(record, dict):
+                out.append(record)
+    return out
+
+
+def is_claude_transcript(records: list[dict[str, Any]]) -> bool:
+    """True when at least one record has the Claude Code conversation shape."""
+    return any(_is_claude_record(r) for r in records)
+
+
 def _encode_folder(directory: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", directory)
 

@@ -17,6 +17,8 @@
 #   - One plan line from ~/.nexus-hub/scripts/plan_status.py --digest
 #     (`Plan: unavailable` when the script or Python is missing)
 #   - Files touched during the session (git diff HEAD)
+#   - On PreCompact only (v4.16.3): the last request, open tasks and unresolved errors
+#     ahead of those lines, through _digest_tiers.py; see that file for the fail-closed rules
 #
 # Runtime controls:
 #   NEXUS_DISABLED_HOOKS=session-summary   skip both jobs
@@ -139,15 +141,8 @@ if [ -f "$PLAN_STATUS" ]; then
   done
 fi
 
-# Use a temp file + atomic rename so a partial write never leaves a corrupt digest.
-TMP_DIGEST="$(mktemp "${DIGEST_DIR}/.last-session.XXXXXX" 2>/dev/null || echo "${DIGEST_PATH}.tmp.$$")"
-{
-  echo "# Last session digest"
-  echo ""
-  echo "Generated: $TIMESTAMP"
-  echo "Project: $PROJECT_NAME"
-  echo "Duration: $DURATION"
-  echo ""
+# The existing sections (tier 4), unchanged.
+BODY="$(
   echo "## Git context"
   echo ""
   echo "$GIT_LINE"
@@ -163,6 +158,56 @@ TMP_DIGEST="$(mktemp "${DIGEST_DIR}/.last-session.XXXXXX" 2>/dev/null || echo "$
     echo "$CHANGED_FILES"
     echo '```'
   fi
+)"
+
+# --- Priority tiers on PreCompact only (v4.16.3) ---
+# _digest_tiers.py parses the transcript so no shell does. Every failure leaves BODY as
+# it is, which is today's digest. The last request is kept only when git confirms the
+# digest path is ignored; a missing git, a non-repository or any non-zero exit means
+# "not ignored" and the request line is omitted (fail closed).
+_nexus_digest_ignored() {
+  command -v git >/dev/null 2>&1 || return 1
+  git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
+  git -C "$PROJECT_ROOT" check-ignore -q -- "$1" >/dev/null 2>&1
+}
+_nexus_py=""
+_nexus_helper="$(dirname "${BASH_SOURCE[0]}")/_digest_tiers.py"
+if [ -n "$INPUT" ] && [ -f "$_nexus_helper" ]; then
+  for _c in python3 python; do
+    if command -v "$_c" >/dev/null 2>&1 && "$_c" -c "import sys" >/dev/null 2>&1; then _nexus_py="$_c"; break; fi
+  done
+fi
+if [ -n "$_nexus_py" ]; then
+  _meta=""
+  if _meta=$(printf '%s' "$INPUT" | PYTHONUTF8=1 PYTHONIOENCODING=utf-8 "$_nexus_py" "$_nexus_helper" --parse-payload 2>/dev/null); then
+    _event=$(printf '%s\n' "$_meta" | sed -n 1p | tr -d '\r')
+    _tpath=$(printf '%s\n' "$_meta" | sed -n 2p | tr -d '\r')
+    if [ "$_event" = "PreCompact" ] && [ -n "$_tpath" ]; then
+      _abs_digest="$(cd "$DIGEST_DIR" 2>/dev/null && pwd -P)/$(basename "$DIGEST_PATH")"
+      _notice=""
+      if ! _nexus_digest_ignored "$_abs_digest"; then _notice="last request omitted: .nexus/ is not git-ignored"; fi
+      _max="${NEXUS_SESSION_START_MAX_CHARS:-8000}"
+      case "$_max" in ''|*[!0-9]*) _max=8000 ;; esac
+      _args=(--transcript "$_tpath" --cap "$((_max > 400 ? _max - 300 : 200))")
+      if [ -n "$_notice" ]; then _args+=(--request-notice "$_notice"); fi
+      if _out=$(printf '%s' "$BODY" | PYTHONUTF8=1 PYTHONIOENCODING=utf-8 "$_nexus_py" "$_nexus_helper" "${_args[@]}" 2>/dev/null); then
+        if [ -n "$_out" ]; then BODY="$_out"; fi
+      fi
+    fi
+  fi
+fi
+
+# Use a temp file + atomic rename so a partial write never leaves a corrupt digest.
+# umask 077: the digest can hold redacted user text, so it is created owner-only.
+TMP_DIGEST="$(umask 077; mktemp "${DIGEST_DIR}/.last-session.XXXXXX" 2>/dev/null || echo "${DIGEST_PATH}.tmp.$$")"
+{
+  echo "# Last session digest"
+  echo ""
+  echo "Generated: $TIMESTAMP"
+  echo "Project: $PROJECT_NAME"
+  echo "Duration: $DURATION"
+  echo ""
+  printf '%s\n' "$BODY"
 } > "$TMP_DIGEST" 2>/dev/null || { rm -f "$TMP_DIGEST" 2>/dev/null; exit 0; }
 mv -f "$TMP_DIGEST" "$DIGEST_PATH" 2>/dev/null || true
 

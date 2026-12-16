@@ -8,6 +8,9 @@
       2. Write a compact, project-scoped context digest at
          `.nexus/context/last-session.md` so the next SessionStart can read it.
 
+    On PreCompact only (v4.16.3) the digest also leads with the last request, open tasks
+    and unresolved errors through _digest_tiers.py, with the .sh sibling's fail-closed rules.
+
     The digest is the local-only reverse-engineered subset of ECC's
     memory-persistence pattern (legacy migration source: docs/archive/v2/v2.3/plans/adoption-ecc-cybersec-skills.md
     T007). No network calls; reads/writes are local only.
@@ -228,13 +231,16 @@ if (Test-Path -LiteralPath $planStatus) {
     }
 }
 
+$headLines = @(
+    "# Last session digest",
+    "",
+    "Generated: $timestamp",
+    "Project: $projectName",
+    "Duration: $duration",
+    ""
+)
+# The existing sections (tier 4), unchanged.
 $lines = New-Object System.Collections.Generic.List[string]
-$lines.Add("# Last session digest")
-$lines.Add("")
-$lines.Add("Generated: $timestamp")
-$lines.Add("Project: $projectName")
-$lines.Add("Duration: $duration")
-$lines.Add("")
 $lines.Add("## Git context")
 $lines.Add("")
 $lines.Add($gitLine)
@@ -259,12 +265,97 @@ if ($changedFiles -and $changedFiles.Count -gt 0) {
     $lines.Add('```')
 }
 
-# Atomic write: temp file + Move-Item.
+$bodyText = $lines -join "`n"
+
+# --- Priority tiers on PreCompact only (v4.16.3) ---
+# _digest_tiers.py parses the transcript so no shell does (parity with the .sh). Every
+# failure leaves $bodyText as it is, which is today's digest. The last request is kept
+# only when git confirms the digest path is ignored; a missing git, a non-repository or
+# any non-zero exit means "not ignored" and the request line is omitted (fail closed).
+function ConvertTo-NexusArgLine {
+    param([string[]]$Arguments)
+    (@($Arguments) | ForEach-Object {
+        if ($_ -and $_ -notmatch '[\s"]') { $_ } else { '"' + (([string]$_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }
+    }) -join ' '
+}
+function Invoke-NexusPythonWithInput {
+    # Run python with text on standard input; UTF-8 both ways. ExitCode -1 when it cannot start.
+    param([string]$Exe, [string[]]$Arguments, [string]$InputText)
+    $result = [pscustomobject]@{ Text = ''; ExitCode = -1 }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $Exe
+        $psi.Arguments = ConvertTo-NexusArgLine $Arguments
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $psi.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        $psi.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
+        $psi.EnvironmentVariables['PYTHONUTF8'] = '1'; $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($InputText)
+        $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $proc.StandardInput.Close()
+        $proc.WaitForExit()
+        $result.Text = $outTask.Result
+        $result.ExitCode = $proc.ExitCode
+    } catch {}
+    return $result
+}
+function Test-NexusDigestIgnored {
+    param([string]$Root, [string]$AbsPath)
+    if (-not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue)) { return $false }
+    try {
+        $null = git -C $Root rev-parse --is-inside-work-tree 2>$null
+        if ($LASTEXITCODE -ne 0) { return $false }
+        $null = git -C $Root check-ignore -q -- $AbsPath 2>$null
+        return ($LASTEXITCODE -eq 0)
+    } catch { return $false }
+}
+try {
+    $helperPath = Join-Path $PSScriptRoot '_digest_tiers.py'
+    $tierPy = $null
+    if ($stdin -and (Test-Path -LiteralPath $helperPath -PathType Leaf)) {
+        foreach ($candidate in @("python3", "python")) {
+            $exe = Get-Command $candidate -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $exe) { continue }
+            & $exe.Source -c "import sys" *> $null
+            if ($LASTEXITCODE -eq 0) { $tierPy = $exe.Source; break }
+        }
+    }
+    if ($tierPy) {
+        $meta = Invoke-NexusPythonWithInput $tierPy @($helperPath, '--parse-payload') $stdin
+        if ($meta.ExitCode -eq 0) {
+            $metaLines = @($meta.Text -split "`r?`n")
+            $eventName = $metaLines[0]
+            $transcriptPath = if ($metaLines.Count -gt 1) { $metaLines[1] } else { '' }
+            if ($eventName -eq 'PreCompact' -and $transcriptPath) {
+                $absDigest = Join-Path ([System.IO.Path]::GetFullPath($digestDir)) (Split-Path $digestPath -Leaf)
+                $maxChars = 8000
+                if ($env:NEXUS_SESSION_START_MAX_CHARS -match '^\d+$') { $maxChars = [int]$env:NEXUS_SESSION_START_MAX_CHARS }
+                $cap = if ($maxChars -gt 400) { $maxChars - 300 } else { 200 }
+                $tierArgs = @($helperPath, '--transcript', $transcriptPath, '--cap', "$cap")
+                if (-not (Test-NexusDigestIgnored $projectRoot $absDigest)) {
+                    $tierArgs += @('--request-notice', 'last request omitted: .nexus/ is not git-ignored')
+                }
+                $tiered = Invoke-NexusPythonWithInput $tierPy $tierArgs $bodyText
+                if ($tiered.ExitCode -eq 0 -and $tiered.Text) { $bodyText = $tiered.Text.TrimEnd("`r", "`n") }
+            }
+        }
+    }
+} catch {}
+
+# Atomic write: exclusively created temp file in the same directory, then Move-Item.
+# The digest can hold redacted user text; on Windows it keeps the default ACL of the
+# user-profile folder it lives under (no extra ACL is applied).
 $tmp = "$digestPath.tmp.$PID"
 try {
     # BOM-free UTF-8 with the same trailing newline the .sh sibling writes;
     # Out-File -Encoding utf8 emits a BOM on Windows PowerShell 5.1.
-    [System.IO.File]::WriteAllText($tmp, ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    $payloadBytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes((($headLines -join "`n") + "`n" + $bodyText + "`n"))
+    $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    try { $stream.Write($payloadBytes, 0, $payloadBytes.Length) } finally { $stream.Dispose() }
     Move-Item -Path $tmp -Destination $digestPath -Force
 } catch {
     if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }

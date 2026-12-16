@@ -238,3 +238,18 @@ def test_report_helpers_land_on_every_platform_that_receives_the_probe(tmp_path)
         assert (copilot / ".github" / "hooks" / "nexus-hub-scripts" / name).is_file(), name
     _, scripts, _ = build_copilot_hooks(SETTINGS, SRC_HOOKS, "/c")
     assert set(REPORT_HELPERS) <= scripts
+
+
+DIGEST_HELPERS = ("_digest_tiers.py", "_redact.py", "_transcript_reader.py")
+
+
+def test_digest_helpers_travel_with_session_summary_on_derived_platforms(tmp_path):
+    for name in DIGEST_HELPERS:
+        assert (SRC_HOOKS / name).is_file()
+    _, scripts, _ = build_copilot_hooks(SETTINGS, SRC_HOOKS, "/c")
+    assert {"session-summary.sh", "session-summary.ps1", *DIGEST_HELPERS} <= scripts
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    get("codex").install(_ctx(codex))
+    for name in ("session-summary.sh", *DIGEST_HELPERS):
+        assert (codex / ".codex" / "hooks" / name).is_file(), name

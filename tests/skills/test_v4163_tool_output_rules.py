@@ -25,8 +25,17 @@ DISTRIBUTED = (
     DEGRADATION,
     HOOKS / "_transcript_reader.py",
     HOOKS / "_context_report.py",
+    HOOKS / "_redact.py",
+    HOOKS / "_digest_tiers.py",
+    HOOKS / "session-summary.sh",
     SK / "workflow" / "session-query" / "SKILL.md",
 )
+# Pre-existing files this plan edits in one place: held to the attribution rule as a whole,
+# and to the instruction-file-name rule on the added text only (they already name the file).
+EDITED_IN_PART = {
+    SK / "orchestration" / "context-compression" / "SKILL.md": ("### Digest tier order", "### Step 4"),
+    SK / "developer-experience" / "context-optimization" / "SKILL.md": ("- **Raw page fetches**", "\n"),
+}
 FORBIDDEN_NAMES = ("context-mode", "mksglu", "turn-inspector", "claude-code-templates")
 
 
@@ -34,7 +43,7 @@ def _text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("path", DISTRIBUTED, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", (*DISTRIBUTED, *EDITED_IN_PART), ids=lambda p: p.name)
 def test_v4163_distributed_files_name_neither_source_project(path: Path) -> None:
     body = _text(path).lower()
     assert not [name for name in FORBIDDEN_NAMES if name in body]
@@ -80,3 +89,30 @@ def test_v4163_moved_eval_parses_and_is_referenced_from_the_skill() -> None:
         assert case["id"] and case["query"] and isinstance(case["should_trigger"], bool)
         assert case["assertions"] and all(a["text"] for a in case["assertions"])
     assert "evals/evals.json" in _text(PTO)
+
+
+def test_v4163_digest_tier_order_has_one_owner() -> None:
+    owner = SK / "orchestration" / "context-compression" / "SKILL.md"
+    anchor = "### Digest tier order"
+    assert anchor in _text(owner)
+    others = [p.parent.name for p in SK.glob("*/*/SKILL.md") if p != owner and anchor in _text(p)]
+    assert not others, others
+
+
+def test_v4163_advisory_and_savings_rules_have_one_owner() -> None:
+    owner = SK / "developer-experience" / "context-optimization" / "SKILL.md"
+    assert "**Raw page fetches**" in _text(owner)
+    others = [
+        p.parent.name for p in SK.glob("*/*/SKILL.md")
+        if p != owner and "**Raw page fetches**" in _text(p)
+    ]
+    assert not others, others
+
+
+@pytest.mark.parametrize("path", sorted(EDITED_IN_PART), ids=lambda p: p.parent.name)
+def test_v4163_added_text_does_not_name_the_repository_instruction_file(path: Path) -> None:
+    start, end = EDITED_IN_PART[path]
+    body = _text(path)
+    tail = body[body.index(start) + len(start):]
+    added = tail[: tail.index(end)] if end in tail else tail
+    assert added.strip() and "AGENTS.md" not in added
