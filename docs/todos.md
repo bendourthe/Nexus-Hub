@@ -210,6 +210,18 @@ The earlier six-path source question (`97ab...`) is also still pending, independ
 
 - [ ] Obtain implementation authority and refresh admission before executing the v4.16.4 plan; retain the unused-tool obligation during final reconciliation.
 
+**Lean instruction surface comparison, 2026-12-15:** The maintainer confirmed adoption target v4.16.5. The [comparison](releases/v4/v4.16/comparisons/v4.16.5-comparison-context-longrun-prompting-simplification.md) covers context-mode, OpenAI's long-running work and GPT-6.3 prompting guides, and a pasted simplification prompt.
+
+- [x] Compare the four sources, record source screening and the security assessment, and confirm v4.16.5 placement.
+
+- [x] Draft and critique the [v4.16.5 adoption plan](releases/v4/v4.16/plans/v4.16.5-adoption-context-longrun-prompting-simplification.md): three phases plus the final phase, 27 tasks; five lenses raised 47 findings (12 P1), all applied or recorded, and one grill round settled four decisions.
+
+- [x] Confirm the reviewed phase breakdown and authorize planning publication.
+
+- [ ] Run the split-out items on their own: `/tune-prompting gpt-6.3-astra --profiles-only`, the release-review deletion default, and a queue-triage pass.
+
+- [ ] Obtain implementation authority and refresh admission before executing the v4.16.5 plan.
+
 **Portable status parity, 2026-11-16:** Authorized implementation in `fix/portable-status-contract` aligns compact/full content, spaced headings, cadence and installed resources across supported platforms.
 
 - [x] Implement and locally qualify the shared renderer, reporting owners, platform delivery and hook reminders: 63 focused tests, 204 broader adapter tests with one expected skip, 10 selected hook-parity tests, CLI smoke and affected validators pass. [Evidence](releases/v4/v4.15/development/portable-status-contract.md).
