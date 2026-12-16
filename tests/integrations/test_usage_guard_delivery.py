@@ -226,13 +226,16 @@ def test_report_helpers_exist_in_the_catalog_beside_the_probe():
 
 
 def test_report_helpers_land_on_every_platform_that_receives_the_probe(tmp_path):
+    claude = tmp_path / "claude"
     codex, cursor, copilot = tmp_path / "codex", tmp_path / "cursor", tmp_path / "copilot"
-    for target in (codex, cursor, copilot):
+    for target in (claude, codex, cursor, copilot):
         target.mkdir()
+    get("claude").install(_ctx(claude))
     get("codex").install(_ctx(codex))
     get("cursor").install(_ctx(cursor))
     get("copilot").install(_ctx(copilot))
     for name in REPORT_HELPERS:
+        assert (claude / ".claude" / "hooks" / name).is_file(), name
         assert (codex / ".codex" / "hooks" / name).is_file(), name
         assert (cursor / ".cursor" / "hooks" / name).is_file(), name
         assert (copilot / ".github" / "hooks" / "nexus-hub-scripts" / name).is_file(), name

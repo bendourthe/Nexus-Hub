@@ -1,12 +1,12 @@
 # Decision: Request Context Report
 
-Status: proposed - one shared transcript reader and one report in the hook helpers, grouped by request id, with a content-free output contract.
+Status: implemented - the shared reader and the per-request report ship in the hook helpers, grouped by request id, with a content-free output contract.
 
 ## Problem
 
 A developer whose Claude Code context filled up cannot tell which request or tool call consumed it. Claude Code writes one transcript record per content block and repeats the same `usage` on each, so a naive per-record sum multiplies totals. Transcripts also hold secrets, so any report over them is a leak risk. Three or four parsers of one format would drift.
 
-## Proposal
+## Decision
 
 1. **Location.** A shared reader `catalog/hooks/_transcript_reader.py` and the report `catalog/hooks/_context_report.py`, beside `_usage_probe.py`. Reason: skills cannot import each other's scripts after flattened installs, `/usage` already reaches `_usage_probe.py` from the per-platform hooks directory, and the Phase 6 digest helper needs the same reader.
 2. **Request grouping.** Key: `requestId` on assistant records, falling back to `message.id`. Verified on 2026-12-16 on one local transcript without copying content: 112 assistant records, 46 distinct `requestId` values (about 2.4 records per request), each group repeating one `usage`. `usage` is read once per key. Sidechain records (`isSidechain: true`) are excluded from rows and counted. Compaction: a `system` record with `subtype` `compact_boundary` is the primary signal; input shrinking by more than half between consecutive requests is the fallback.
@@ -25,10 +25,8 @@ Unblocks: T006 to T010, T021.
 - Force the unexplained remainder onto a tool result: rejected, it would blame the wrong call.
 - Print redacted command previews in rows: deferred, a known gap that becomes feasible once `_redact.py` exists.
 
-## Acceptance criteria
+## Consequences
 
-A split-request fixture counts `usage` once; a fixture with one large tool result puts it first in the top-N; canary strings in a tool result, a user message and an MCP tool name never appear on stdout or stderr on any exit path; malformed, empty and foreign transcripts exit 2 with a named error.
+Proven by tests: a split-request fixture counts `usage` once; a fixture with one large tool result puts it first in the top-N; canary strings in a tool result, a user message and an MCP tool name never appear on stdout or stderr on any exit path; malformed, empty and foreign transcripts exit 2 with a named error.
 
-## Risks
-
-Claude Code can change the record shape; the foreign-shape exit and the reader contract test against `prune_transcript.py` limit silent drift. Character-based growth is an estimate and is labeled as one. The newest-file resolver can pick a sibling session.
+Risks: claude Code can change the record shape; the foreign-shape exit and the reader contract test against `prune_transcript.py` limit silent drift. Character-based growth is an estimate and is labeled as one. The newest-file resolver can pick a sibling session.

@@ -26,7 +26,7 @@
       "docs/handbooks/_sources/distribution/verification-composition.html": "0c679ab8af04bab8d40146cb899e1768b795e904048ea4d95ab56fdcea986779",
       "scripts/nexus_git_attribution.py": "9fe46d95b27cbfc0208b07717e7bb474ac563f39e1e20a8080fced7aa76e0a32",
       "catalog/style-guides/git-attribution.md": "f4abb51bdbd97f19a115024c51ba0e9a414f4e377590c05efcbdc8693ede7b29",
-      "scripts/lib/integrations/cursor.py": "5208e2e33f86e43d83d966aaf47c4e5544026be11fd2d12cb4ac2090ff3276e7",
+      "scripts/lib/integrations/cursor.py": "f775a24747507a652124a61d07980ae98762e71bc39da025b2cb7e2a92b55942",
       "scripts/lib/integrations/aider.py": "821c49d0cf5207397b837ddccc827fe2ca25146d1c7051ced63da556e5a1fc33",
       "configs/platform-defaults.json": "453a8c2cf30bba598b6e3e25592fa6f041142928df7b2a9960ba95b88f42cf86",
       "scripts/nexus_process.py": "4f41e8a9a069a19e688f840eb1277a8d5b47d3d0a81367a55d36a2307d7aac8b"
@@ -36,8 +36,8 @@
   "checks": {
     "content": {
       "status": "pass",
-      "evidence": "docs/releases/v4/v4.15/development/evidence/v4.15.30-handbooks/distribution-claim-review-v41530-version.md",
-      "evidence_sha256": "c5b81b5fa12037f5277105a008d36be68bd12215c999b5fa308fb474ea7336e2"
+      "evidence": "docs/releases/v4/v4.16/development/evidence/v4.16.3-handbooks/distribution-claim-review-v4163-helpers.md",
+      "evidence_sha256": "040c0a8ed27760553da8e2e4dfc4d05b2218155f4c4ef8cd7cbdd44eed15ea54"
     },
     "build": {
       "status": "pass",

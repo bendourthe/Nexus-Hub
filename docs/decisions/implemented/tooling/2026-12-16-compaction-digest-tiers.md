@@ -1,12 +1,12 @@
 # Decision: Compaction Digest Tiers
 
-Status: proposed - the digest written on PreCompact leads with the last request, open tasks and unresolved errors, under the same cap, and fails closed on redaction and git-ignore.
+Status: implemented - the PreCompact digest leads with the last request, open tasks and unresolved errors under the same cap and fails closed on redaction and git-ignore.
 
 ## Problem
 
 After a compaction the agent re-reads `.nexus/context/last-session.md`. Today it holds a git line, a plan line and a file list, so the agent continues without knowing what the user last asked, which tasks are open or which command is still failing. Writing user text to disk and re-injecting it into a privileged position needs redaction and a git-ignore check that fail closed.
 
-## Proposal
+## Decision
 
 Gate check (recorded in `docs/releases/v4/v4.16/development/v4.16.3-phase-1-baseline.md`): open. v4.15.1 landed and its verdict (`UNEVALUATED`, no runtime recommended) concerns profile-claim injection of 1,086 to 2,512 tokens, not the digest. v4.16.0's pinned rules landed on the base branch. Condition: the digest cap does not grow. Tiers reorder and trim the existing `NEXUS_SESSION_START_MAX_CHARS` budget (default 8000); the new tiers together are capped at 2,000 characters.
 
@@ -36,10 +36,8 @@ Fail-closed rules:
 - Treat a missing `git` as ignored: rejected, it writes user text where it may be committed.
 - Keep tiers 2 and 3 when the redactor is missing: rejected, they carry user-derived text too.
 
-## Acceptance criteria
+## Consequences
 
-PreCompact writes the tiers in order and Stop does not; a planted secret never reaches the digest; the request line is omitted outside a repository, without the ignore entry, without `git` and without the redactor; an out-of-root or foreign transcript yields no tiers; the cap drops tier 4 lines first; both siblings agree.
+Proven by tests: preCompact writes the tiers in order and Stop does not; a planted secret never reaches the digest; the request line is omitted outside a repository, without the ignore entry, without `git` and without the redactor; an out-of-root or foreign transcript yields no tiers; the cap drops tier 4 lines first; both siblings agree.
 
-## Risks
-
-A last request can carry a secret shape the patterns do not know; the patterns are the same set `secret-scan` enforces plus assignments and bearer tokens, and the ignore check keeps the file out of commits. Task and error derivation depends on Claude Code tool names (`TodoWrite`, `TaskCreate`, `TaskUpdate`); an unknown name yields no tier, not a wrong one.
+Risks: a last request can carry a secret shape the patterns do not know; the patterns are the same set `secret-scan` enforces plus assignments and bearer tokens, and the ignore check keeps the file out of commits. Task and error derivation depends on Claude Code tool names (`TodoWrite`, `TaskCreate`, `TaskUpdate`); an unknown name yields no tier, not a wrong one.

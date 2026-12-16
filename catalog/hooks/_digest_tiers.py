@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -84,8 +85,12 @@ def _load_redactor() -> Callable[[str], str] | None:
     return redact
 
 
+_CONTROL = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
 def _one_line(text: str, limit: int) -> str:
-    return " ".join(text.split())[:limit]
+    """Strip control and ANSI sequences, collapse whitespace to one line, bound the length."""
+    return " ".join(_CONTROL.sub("", text).split())[:limit]
 
 
 def _text_of(content: Any) -> str:
