@@ -59,7 +59,7 @@ When invoked, read `.nexus/observations.jsonl` (Read tool, or Bash `wc -l` + `ta
 
 Report the top 3-5 candidate patterns to the user in one short paragraph each, with the supporting observation timestamps.
 
-Also scan for **repeated CLI mistakes**: the same failing command, flag, or path appearing in several observations (wrong pytest selector, `git` flags that always get rewritten, a noisy command that never goes through the compressor). For each cluster, propose either a `catalog/hooks` rule or a BYO compressor filter (`pattern` + `drop-line` / `keep-line` / `replace`) saved under `.nexus-hub/compressor-filters.json`, then `python -m nexus_context_compressor verify` and `trust`. Cross-check `~/.nexus-hub/compressor-passthrough.jsonl` for output that entered context uncompressed -- those are filter candidates, not instincts.
+Also scan for **repeated CLI mistakes**: the same failing command, flag, or path appearing in several observations (wrong pytest selector, `git` flags that always get rewritten, a noisy command that never goes through the compressor). For each cluster, propose either a `catalog/hooks` rule or a BYO compressor filter (`pattern` + `drop-line` / `keep-line` / `replace`) saved under `.nexus-hub/compressor-filters.json`, then `python -m nexus_context_compressor verify` and `trust`. Cross-check `~/.nexus-hub/compressor-passthrough.jsonl` for output that entered context uncompressed -- those are filter candidates, not instincts. Read only the `passthrough` lines (a line without `kind` counts as one); `realized` lines record output the compressor already shrank.
 
 ### 2.1 Label outcomes before distillation
 

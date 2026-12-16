@@ -249,3 +249,34 @@ def test_reader_agrees_with_prune_transcript_on_the_shared_record_shape() -> Non
     assert dig.messages_in - dig.main_count == t.sidechain_records
     assert len([c for c in dig.calls if not c.sidechain]) == t.tool_calls
     assert dig.unknown == 1  # the native compaction record is not a message to either reader
+
+
+def test_savings_line_reads_the_compressor_summary(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+
+    seen: list[tuple[str | None, str | None]] = []
+
+    def summarize(since: str | None, until: str | None) -> dict[str, object]:
+        seen.append((since, until))
+        return {"realized": 2, "bytes_in": 1000, "bytes_out": 250, "percent_saved": 75.0}
+
+    fake = types.ModuleType("nexus_context_compressor.savings")
+    fake.summarize = summarize  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "nexus_context_compressor", types.ModuleType("nexus_context_compressor"))
+    monkeypatch.setitem(sys.modules, "nexus_context_compressor.savings", fake)
+    _, out, _ = _run(capsys, str(FIX / "session.jsonl"))
+    assert "compressor savings: 2 realized, bytes 1000 -> 250 (75.0% saved)" in out
+    assert seen == [("2026-12-01T14:00:01Z", "2026-12-01T14:00:52Z")]
+
+
+def test_savings_line_says_not_installed_when_the_package_is_absent(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "nexus_context_compressor", None)
+    monkeypatch.setitem(sys.modules, "nexus_context_compressor.savings", None)
+    _, out, _ = _run(capsys, str(FIX / "session.jsonl"))
+    assert "compressor savings: not installed" in out
+    _, raw, _ = _run(capsys, str(FIX / "session.jsonl"), "--json")
+    assert json.loads(raw)["compressor_savings"] is None

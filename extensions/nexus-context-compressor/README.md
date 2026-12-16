@@ -105,7 +105,7 @@ Project file `.nexus-hub/compressor-filters.json`, then `~/.nexus-hub/compressor
 
 ### Passthrough log (session mining)
 
-When compression does not shrink the blob, one JSON line is appended to `~/.nexus-hub/compressor-passthrough.jsonl` (or a sibling of `NEXUS_CCR_STORE_PATH`). `session-query` and `continuous-learning` mine that log for unrealized savings and repeated CLI mistakes. Local, append-only, no outbound I/O.
+When compression does not shrink the blob, one JSON line is appended to `~/.nexus-hub/compressor-passthrough.jsonl` (or a sibling of `NEXUS_CCR_STORE_PATH`). `session-query` and `continuous-learning` mine that log for unrealized savings and repeated CLI mistakes. When compression shrinks a blob, one `kind: "realized"` line (`tokens_in`, `tokens_out`, `bytes_in`, `bytes_out`) is appended to the same file, counts only. `python -m nexus_context_compressor savings --since <ts> --until <ts> --json` summarizes both kinds for a time window, and `/usage context` prints it as one line. Local, append-only, no outbound I/O.
 
 ## Status
 

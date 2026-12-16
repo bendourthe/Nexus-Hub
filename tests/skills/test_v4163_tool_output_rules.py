@@ -25,6 +25,7 @@ DISTRIBUTED = (
     DEGRADATION,
     HOOKS / "_transcript_reader.py",
     HOOKS / "_context_report.py",
+    SK / "workflow" / "session-query" / "SKILL.md",
 )
 FORBIDDEN_NAMES = ("context-mode", "mksglu", "turn-inspector", "claude-code-templates")
 

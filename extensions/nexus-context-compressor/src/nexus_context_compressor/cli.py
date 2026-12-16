@@ -115,6 +115,24 @@ def run_retrieve(marker: str) -> tuple[bool, str]:
     return True, json.dumps(original, ensure_ascii=False, indent=2)
 
 
+def _cmd_savings(args: argparse.Namespace) -> int:
+    from .savings import summarize
+
+    try:
+        data = summarize(args.since, args.until)
+    except ValueError as exc:
+        sys.stderr.write("error: %s\n" % exc)
+        return 2
+    if args.json:
+        sys.stdout.write(json.dumps(data) + "\n")
+    else:
+        sys.stdout.write(
+            "realized %d, passthrough %d, bytes %d -> %d (%.1f%% saved)\n"
+            % (data["realized"], data["passthrough"], data["bytes_in"], data["bytes_out"], data["percent_saved"])
+        )
+    return 0
+
+
 def _cmd_compress(args: argparse.Namespace) -> int:
     result = compress_output_safe(
         sys.stdin.read(),
@@ -234,6 +252,15 @@ def main(argv: list[str] | None = None) -> int:
         help="tee the full blob and keep only this many UTF-8 bytes (recoverable)",
     )
     p_compress.set_defaults(func=_cmd_compress)
+
+    p_savings = sub.add_parser(
+        "savings",
+        help="summarize realized and passthrough ledger records in a time window",
+    )
+    p_savings.add_argument("--since", default=None, help="ISO timestamp, inclusive")
+    p_savings.add_argument("--until", default=None, help="ISO timestamp, inclusive")
+    p_savings.add_argument("--json", action="store_true", help="print one JSON object")
+    p_savings.set_defaults(func=_cmd_savings)
 
     p_retrieve = sub.add_parser(
         "retrieve", help="resolve a CCR marker (or hash) back to its originals"

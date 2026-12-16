@@ -92,6 +92,28 @@ def _top(rows: Sequence[Row], count: int) -> list[tuple[Row, Share]]:
     return calls[:count]
 
 
+def _savings(t: reader.Transcript) -> dict[str, Any] | None:
+    """Compressor savings in the transcript's time window, or None when not installed.
+
+    The compressor package owns the ledger path and its parsing; this only asks it.
+    """
+    try:
+        from nexus_context_compressor.savings import summarize
+
+        first, last = t.requests[0].timestamp, t.requests[-1].timestamp
+        return dict(summarize(first or None, last or None))
+    except Exception:  # noqa: BLE001 - absent or broken package means "not installed"
+        return None
+
+
+def _savings_line(data: dict[str, Any] | None) -> str:
+    if data is None:
+        return "compressor savings: not installed"
+    return "compressor savings: %d realized, bytes %d -> %d (%.1f%% saved)" % (
+        data["realized"], data["bytes_in"], data["bytes_out"], data["percent_saved"],
+    )
+
+
 def _footer(t: reader.Transcript, rows: Sequence[Row]) -> list[str]:
     skipped = t.unparseable + t.without_usage
     lines = []
@@ -102,6 +124,7 @@ def _footer(t: reader.Transcript, rows: Sequence[Row]) -> list[str]:
         )
     lines.append("%d sidechain records excluded" % t.sidechain_records)
     lines.append("~unattributed total: ~%d tokens" % sum(r.unattributed for r in rows))
+    lines.append(_savings_line(_savings(t)))
     return lines
 
 
@@ -163,6 +186,7 @@ def render_json(t: reader.Transcript, top: int, window: int | None) -> str:
         "skipped": {"unparseable": t.unparseable, "without_usage": t.without_usage},
         "sidechain_records": t.sidechain_records,
         "unattributed_total_est": sum(r.unattributed for r in rows),
+        "compressor_savings": _savings(t),
     }
     return json.dumps(data, indent=2) + "\n"
 
