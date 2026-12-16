@@ -109,11 +109,14 @@ head = [s("hook_event_name"), s("session_id"), s("source")]
 if any("\n" in item for item in head):
     sys.exit(0)
 sys.stdout.buffer.write("\n".join(head + [s("prompt")]).encode("utf-8"))'
+# jq.exe on Windows ends every output line with CRLF; carriage returns are
+# stripped so the jq and python paths yield the same text (only the first prompt
+# line is ever used, and _pin strips a trailing CR from it anyway).
 _parse() {
   if [ -z "$PY" ]; then
-    printf '%s' "$INPUT" | jq -r "$JQ_PROGRAM" 2>/dev/null # nexus: hook-msg-exempt parser input, not a message
+    printf '%s' "$INPUT" | jq -r "$JQ_PROGRAM" 2>/dev/null | tr -d '\r' # nexus: hook-msg-exempt parser input, not a message
   else
-    printf '%s' "$INPUT" | "$PY" -c "$PY_PROGRAM" 2>/dev/null # nexus: hook-msg-exempt parser input, not a message
+    printf '%s' "$INPUT" | "$PY" -c "$PY_PROGRAM" 2>/dev/null | tr -d '\r' # nexus: hook-msg-exempt parser input, not a message
   fi
 }
 

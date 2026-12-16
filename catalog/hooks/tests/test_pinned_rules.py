@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -32,11 +33,25 @@ _CONTEXT_CAP = 10_000
 _TAG = "[Nexus-Hub: pinned-rules]"
 
 
-@pytest.fixture(params=["sh", "ps1"])
+@pytest.fixture(params=["sh", "sh-nojq", "ps1"])
 def run(request, tmp_path: Path):
-    """Invoke either implementation with an isolated pin store."""
+    """Invoke either implementation with an isolated pin store.
+
+    `sh` uses jq when the host has it, otherwise the python fallback. `sh-nojq`
+    forces the python fallback on a host that has jq, so both parsers are covered
+    wherever jq is installed (it is skipped elsewhere, where `sh` already is it).
+    """
     if request.param == "sh":
         prefix = [request.getfixturevalue("bash_bin"), str(_HOOK_SH)]
+    elif request.param == "sh-nojq":
+        if shutil.which("jq") is None:
+            pytest.skip("no jq on this host: the sh case already runs the python path")
+        source = _HOOK_SH.read_text(encoding="utf-8")
+        probe = "command -v jq >/dev/null 2>&1"
+        assert source.count(probe) == 1, "jq probe moved; update the nojq fixture"
+        copy = tmp_path / "pinned-rules-nojq.sh"
+        copy.write_bytes(source.replace(probe, "false").encode("utf-8"))
+        prefix = [request.getfixturevalue("bash_bin"), str(copy)]
     else:
         prefix = [
             request.getfixturevalue("powershell_bin"),
