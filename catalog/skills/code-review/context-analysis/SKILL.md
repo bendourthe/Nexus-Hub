@@ -114,6 +114,11 @@ rg "function_name" --type-add 'src:*.{py,js,ts,java,go,cs,cpp}'
    - Data writes and mutations
    - Network boundaries and external API calls
 
+5. **Trace the Selected Critical Path**
+   - When the review scope names one critical path or business workflow, trace it with the workflow record owned by `analyze-codebase`: read `../../developer-experience/analyze-codebase/references/workflow-record.md` (installed skills sit side by side under `skills/`, so the same file is `../analyze-codebase/references/workflow-record.md` there) and write one record for the selected workflow in the Key Components section of the report. Do not restate its rules here.
+   - Keep the existing review scope. Do not expand one traced workflow into a repository-wide audit.
+   - Static dependency and call maps show that code could run, not that it ran, was authorized, or matches intent. Mark such edges as inferred and the rest as unknown.
+
 ### Step 3: Dependency Health Check
 
 ```bash
@@ -196,11 +201,13 @@ Create a report with:
 - [ ] Dependencies analyzed (count and outdated/vulnerable totals recorded)
 - [ ] Dependency vulnerability scan run (`pip-audit` / `npm audit` / equivalent) with output saved
 - [ ] Critical paths mapped (auth, payments, data writes, network boundaries)
+- [ ] When one workflow was selected, a workflow record with citations and unknowns is included and no edge is presented as proof of execution
 - [ ] Codebase metrics collected (lines of code, complexity)
 - [ ] Context report generated at the documented path with review-focus recommendations
 
 ## Related Skills
 
+- [[analyze-codebase]] -- Owns the workflow record this skill consumes for a selected critical path
 - [[code-quality]] -- Code quality + SOLID + dead code review (Phase 2), run after this context pass
 - [[security-review]] -- Security analysis across the 10-domain model (Phase 3)
 - [[performance-review]] -- Performance analysis (Phase 4)
