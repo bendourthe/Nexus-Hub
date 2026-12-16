@@ -59,7 +59,12 @@ def audit(text: str, today: date) -> list[str]:
             problems.append(f"{rid}: unknown lane or status ({lane}, {status})")
             continue
         if status == "open":
-            due = add_working_days(date.fromisoformat(observed), LANE_DAYS[lane])
+            try:
+                observed_on = date.fromisoformat(observed)
+            except ValueError:
+                problems.append(f"{rid}: unparseable date")
+                continue
+            due = add_working_days(observed_on, LANE_DAYS[lane])
             if today > due:
                 problems.append(
                     f"{rid}: open past its {lane} deadline ({due}) with no publication or recorded reason"

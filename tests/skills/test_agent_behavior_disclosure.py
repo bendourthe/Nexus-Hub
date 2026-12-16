@@ -106,3 +106,8 @@ def test_working_days_skip_weekends() -> None:
     assert audit.add_working_days(date(2026, 12, 11), 1) == date(
         2026, 12, 14
     )  # Friday -> Monday
+
+
+def test_unparseable_date_is_reported_not_a_crash() -> None:
+    row = _register("| DISC-9 | 2026-13-45 | ready | open | |")
+    assert audit.audit(row, date(2026, 12, 16)) == ["DISC-9: unparseable date"]

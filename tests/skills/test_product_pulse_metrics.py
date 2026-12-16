@@ -265,3 +265,58 @@ def test_automation_percent_states_why_authorship_cannot_be_separated() -> None:
         "forbids AI attribution" in section
         and "cannot separate agent work from human work" in section
     )
+
+
+# Independent-review regressions (v4.16.2).
+
+
+def test_non_ascii_merge_subject_does_not_crash(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "base.txt").write_text("x")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "base", when="2026-11-01T00:00:00+00:00")
+    accent = chr(0xE9) + chr(0x4E16) + chr(0x754C)
+    _git(tmp_path, "checkout", "-q", "-b", "feat/u", "main")
+    (tmp_path / "u.txt").write_text("u")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "work", when="2026-11-10T10:00:00+00:00")
+    _git(tmp_path, "checkout", "-q", "main")
+    _git(
+        tmp_path,
+        "merge",
+        "-q",
+        "--no-ff",
+        "feat/u",
+        "-m",
+        f"Merge pull request #7 from owner/feat-{accent}",
+        when="2026-11-10T12:00:00+00:00",
+    )
+    prs = pulse.merged_pull_requests(tmp_path, "2026-11-01", "2026-12-01")
+    assert [p["number"] for p in prs] == [7] and accent in prs[0]["subject"]
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "-1", "abc"])
+def test_spend_must_be_finite_and_not_negative(bad: str, repo: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        pulse.main(
+            ["--repo", str(repo), "--since", "a", "--until", "b", "--spend", bad]
+        )
+    assert exc.value.code == 2
+
+
+def test_bad_bot_pattern_is_an_argument_error(repo: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        pulse.main(
+            ["--repo", str(repo), "--since", "a", "--until", "b", "--bot-pattern", "("]
+        )
+    assert exc.value.code == 2
+
+
+def test_git_failure_exits_2_with_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = pulse.main(
+        ["--repo", str(tmp_path), "--since", "2026-11-01", "--until", "2026-12-01"]
+    )
+    err = capsys.readouterr().err.strip()
+    assert code == 2 and err.startswith("error: git failed") and "\n" not in err

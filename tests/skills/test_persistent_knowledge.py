@@ -251,3 +251,231 @@ def test_ownership_table_names_one_owner_per_concern_across_all_five() -> None:
     concerns = [c for c, _ in rows]
     assert len(concerns) == len(set(concerns)) and len(rows) >= 7
     assert {o for _, o in rows} == CLUSTER
+
+
+# Independent-review regressions (v4.16.2).
+
+
+def _ledger_dir(root: Path) -> Path:
+    return root / ".nexus" / "ledger"
+
+
+def _log_events(root: Path) -> list[dict]:
+    path = _ledger_dir(root) / "proposals.jsonl"
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x]
+
+
+def test_traversal_and_absolute_ids_are_refused_and_nothing_outside_is_touched(
+    project: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    victim = outside / "victim.json"
+    victim.write_text("keep")
+    rel = "../../../" + outside.name + "/victim"
+    for bad in (rel, str(outside / "victim"), "..", ".hidden", "a/b", ""):
+        for cmd in ("prune", "propose", "reject", "accept", "supersede"):
+            extra = {
+                "prune": ["--confirm"],
+                "propose": ["--approach", "x", "--target", str(_target(project))],
+                "reject": [
+                    "--reason-class",
+                    "validated-worse",
+                    "--reason",
+                    "r",
+                ],
+                "accept": [],
+                "supersede": ["--note", "n"],
+            }[cmd]
+            with pytest.raises(SystemExit) as exc:
+                run(project, cmd, "--id", bad, *extra)
+            assert exc.value.code == 2
+    assert victim.read_text() == "keep"
+    assert not (project / ".nexus" / "ledger").exists()
+
+
+def test_store_safe_refuses_a_path_outside_the_base(project: Path) -> None:
+    store = ledger.Store(project)
+    with pytest.raises(ValueError):
+        store.safe(project / "elsewhere.json")
+
+
+def test_reject_after_accept_or_reject_is_refused(project: Path) -> None:
+    _propose_and_edit(project)
+    assert run(project, "accept", "--id", "CAND-1") == 0
+    edited = _target(project).read_bytes()
+    assert _reject(project) == 2
+    assert _target(project).read_bytes() == edited  # accepted work not rolled back
+    _target(project).write_bytes(b"id: other\n")
+    _propose_and_edit_second = run(
+        project,
+        "propose",
+        "--id",
+        "CAND-2",
+        "--approach",
+        "other approach",
+        "--target",
+        str(_target(project)),
+    )
+    assert _propose_and_edit_second == 0
+    assert _reject(project, "CAND-2") == 0
+    assert _reject(project, "CAND-2") == 2  # second reject of the same id
+
+
+def test_overlapping_open_proposal_is_refused(project: Path) -> None:
+    _propose_and_edit(project)
+    code = run(
+        project,
+        "propose",
+        "--id",
+        "CAND-2",
+        "--approach",
+        "another approach",
+        "--target",
+        str(_target(project)),
+    )
+    assert code == 2
+    assert run(project, "accept", "--id", "CAND-1") == 0  # now it is no longer open
+    assert (
+        run(
+            project,
+            "propose",
+            "--id",
+            "CAND-2",
+            "--approach",
+            "another approach",
+            "--target",
+            str(_target(project)),
+        )
+        == 0
+    )
+
+
+def test_reject_keeps_a_pre_restore_copy_and_records_its_hash(project: Path) -> None:
+    _propose_and_edit(project)
+    edited = _target(project).read_bytes()
+    assert _reject(project) == 0
+    pre = (
+        _ledger_dir(project) / "rollback" / "CAND-1" / "batched-tests.yaml.pre-restore"
+    )
+    assert pre.read_bytes() == edited
+    rejected = next(e for e in _log_events(project) if e["event"] == "rejected")
+    assert rejected["pre_restore_sha256"] == ledger.hashlib.sha256(edited).hexdigest()
+
+
+def test_relative_target_resolves_against_root_not_cwd(
+    project: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    decoy = elsewhere / ".nexus" / "instincts"
+    decoy.mkdir(parents=True)
+    (decoy / "batched-tests.yaml").write_bytes(b"decoy")
+    monkeypatch.chdir(elsewhere)
+    rel = ".nexus/instincts/batched-tests.yaml"
+    before = _target(project).read_bytes()
+    code = run(
+        project, "propose", "--id", "CAND-1", "--approach", APPROACH, "--target", rel
+    )
+    assert code == 0
+    _target(project).write_bytes(before + b"edit\n")
+    assert _reject(project) == 0
+    assert _target(project).read_bytes() == before
+    assert (decoy / "batched-tests.yaml").read_bytes() == b"decoy"
+
+
+def test_target_outside_root_is_refused(
+    project: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    other = tmp_path_factory.mktemp("other") / "f.yaml"
+    other.write_bytes(b"x")
+    for target in (str(other), "../" + other.parent.name + "/f.yaml"):
+        code = run(
+            project, "propose", "--id", "CAND-1", "--approach", "x", "--target", target
+        )
+        assert code == 2
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        '{"schema": "nexus-ledger-index/2", "rejected": {}}',
+        '{"schema": "nexus-ledger-index/1", "rejected": {',
+        "[]",
+    ],
+)
+def test_damaged_index_is_rebuilt_from_the_ledger_not_replaced(
+    project: Path, damage: str
+) -> None:
+    _propose_and_edit(project)
+    assert _reject(project) == 0
+    idx = _ledger_dir(project) / "rejected-index.json"
+    idx.write_text(damage, encoding="utf-8")
+    _target(project).write_bytes(b"id: second\n")
+    assert (
+        run(
+            project,
+            "propose",
+            "--id",
+            "CAND-2",
+            "--approach",
+            "second approach",
+            "--target",
+            str(_target(project)),
+        )
+        == 0
+    )
+    assert _reject(project, "CAND-2") == 0
+    rebuilt = json.loads(idx.read_text(encoding="utf-8"))
+    assert rebuilt["schema"] == "nexus-ledger-index/1"
+    assert {v["id"] for v in rebuilt["rejected"].values()} == {"CAND-1", "CAND-2"}
+    assert (_ledger_dir(project) / "rejected-index.json.bak").read_text() == damage
+    assert run(project, "check", "--approach", APPROACH) == 3  # prior rejection kept
+
+
+def test_write_atomic_replaces_whole_file_and_cleans_up_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "d" / "f.json"
+    ledger.write_atomic(path, b"one")
+    ledger.write_atomic(path, b"two")
+    assert path.read_bytes() == b"two"
+
+    def boom(src: str, dst: object) -> None:
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(ledger.os, "replace", boom)
+    with pytest.raises(OSError):
+        ledger.write_atomic(path, b"three")
+    assert path.read_bytes() == b"two"
+    assert [p.name for p in path.parent.iterdir()] == ["f.json"]
+
+
+def test_lock_is_exclusive_between_holders(project: Path) -> None:
+    store = ledger.Store(project)
+    with store.lock(), pytest.raises(OSError), store.lock(timeout=0.2):
+        pass
+    with store.lock(timeout=0.2):  # released, so it can be taken again
+        pass
+
+
+def test_wrong_shape_and_non_utf8_state_is_reported_not_a_crash(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    led = _ledger_dir(project)
+    led.mkdir(parents=True)
+    bad = bytes([0xFF, 0xFE, 0x0A])
+    good = json.dumps({"schema": "nexus-ledger/1", "id": "A", "event": "accepted"})
+    (led / "proposals.jsonl").write_bytes(b"[1, 2]\n" + bad + good.encode() + b"\n")
+    (led / "rejected-index.json").write_text("[]", encoding="utf-8")
+    kdir = project / ".nexus" / "knowledge"
+    kdir.mkdir(parents=True)
+    (kdir / "a.json").write_text("[]", encoding="utf-8")
+    (kdir / "b.json").write_bytes(bad)
+    recs, notes = ledger.Store(project).records()
+    assert [r["id"] for r in recs] == ["A"] and len(notes) == 2
+    assert run(project, "check", "--approach", APPROACH) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "unverified"
+    assert run(project, "knowledge") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["entries"] == [] and len(out["skipped"]) == 2

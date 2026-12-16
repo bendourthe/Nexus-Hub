@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import statistics
 import subprocess
@@ -39,6 +40,8 @@ def git(repo: Path, *args: str) -> str:
         ["git", "-C", str(repo), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
         stdin=subprocess.DEVNULL,
         creationflags=_NO_WINDOW,
@@ -175,17 +178,41 @@ def compute(
     }
 
 
+def _spend(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {value!r}") from None
+    if not math.isfinite(number) or number < 0:
+        raise argparse.ArgumentTypeError("must be a finite number, zero or more")
+    return number
+
+
+def _pattern(value: str) -> str:
+    try:
+        re.compile(value)
+    except re.error as exc:
+        raise argparse.ArgumentTypeError(f"invalid regex: {exc}") from None
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", default=".")
     ap.add_argument("--since", required=True)
     ap.add_argument("--until", required=True)
-    ap.add_argument("--spend", type=float)
+    ap.add_argument("--spend", type=_spend)
     ap.add_argument("--spend-unit")
-    ap.add_argument("--bot-pattern", default=DEFAULT_BOT_PATTERN)
+    ap.add_argument("--bot-pattern", type=_pattern, default=DEFAULT_BOT_PATTERN)
     ap.add_argument("--attribution-forbidden", action="store_true")
     args = ap.parse_args(argv)
-    print(json.dumps(compute(Path(args.repo), args.since, args.until, args), indent=2))
+    try:
+        result = compute(Path(args.repo), args.since, args.until, args)
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        lines = str(getattr(exc, "stderr", "") or exc).strip().splitlines()
+        print(f"error: git failed: {lines[-1] if lines else exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2))
     return 0
 
 

@@ -85,6 +85,8 @@ $L supersede --id CAND-1 --note "gate flake, rerun passed"
 $L prune --id CAND-1 --confirm                # explicit, confirmed removal
 ```
 
+Refusals (exit 2): an `--id` that does not match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` (so no `..`, path separator, or absolute path); a `--target` that resolves outside `--root`; a `propose` while another open proposal targets the same file; a `reject` for an id that is already accepted or rejected. `--root` defaults to the git top-level, else the working directory, and a relative `--target` resolves against it, never the working directory. Before `reject` overwrites the target it saves the current bytes to `rollback/<id>/<name>.pre-restore` and records their SHA-256 in the `rejected` event. A damaged or future-schema index is kept as `rejected-index.json.bak` and rebuilt from the ledger. Mutating commands hold a lock file, and state files are written by temp file plus replace.
+
 After `reject`, the target file is byte-identical to its state before `propose` (the command verifies the SHA-256 and exits 4 on a mismatch), while the knowledge entry and the ledger line remain.
 
 ## Storage-model alternatives priced

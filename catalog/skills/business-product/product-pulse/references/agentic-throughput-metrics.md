@@ -47,6 +47,8 @@ Spend caps are a different job: [[ai-billing-safeguards]] enforces a cap, and th
 | Limit | It counts only work under a bot identity or branch name. Agent work committed under a human identity is not seen |
 | Unavailable path | Where a repository forbids AI attribution lines and footers, git cannot separate agent work from human work: the metric is `unavailable` for that reason, and the identity-visible count is shown beside it, labeled as such |
 
+The helper exits 2 with one line when `--spend` is negative or not finite, `--bot-pattern` is not a valid regular expression, or git fails (not a repository, or git missing). Git output is read as UTF-8, so a non-ASCII merge subject is safe.
+
 A proxy shown without its limit is worse than no metric. This repository forbids AI attribution, so its automation percent is `unavailable`; pass `--attribution-forbidden` to record that.
 
 ## Worked result

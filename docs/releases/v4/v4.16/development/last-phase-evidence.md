@@ -148,6 +148,22 @@ Focused tests run by this worker:
 
 CI impact: one test path added to `scripts/ci/profiles.py`; no workflow, dependency, secret, or permission change.
 
+## Independent review
+
+An independent review reproduced each finding below; each fix has a regression test.
+
+| Finding | Fix | Test |
+|---|---|---|
+| P0-1 ledger `--id` joined into paths unchecked (traversal, absolute id) | argparse id pattern `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`; `Store.safe` asserts the resolved path is inside `.nexus/` before write or unlink | `test_traversal_and_absolute_ids_are_refused_and_nothing_outside_is_touched`, `test_store_safe_refuses_a_path_outside_the_base` |
+| P0-2 `reject` restored regardless of later state | refuse reject after accepted or rejected; refuse propose while an open proposal targets the same file; pre-restore copy with recorded SHA-256 | `test_reject_after_accept_or_reject_is_refused`, `test_overlapping_open_proposal_is_refused`, `test_reject_keeps_a_pre_restore_copy_and_records_its_hash` |
+| P1-1 relative `--target` resolved against CWD | targets stored relative to `--root`, resolved against it, refused outside it; `--root` defaults to git top-level (matches SKILL.md) | `test_relative_target_resolves_against_root_not_cwd`, `test_target_outside_root_is_refused` |
+| P1-2 damaged index replaced, losing rejections | index rebuilt from ledger events; old file kept as `rejected-index.json.bak` | `test_damaged_index_is_rebuilt_from_the_ledger_not_replaced` (schema /2, truncated, wrong shape) |
+| P2-1 non-atomic writes, no lock | temp file plus `os.replace`; exclusive lock file (`msvcrt` or `fcntl`) around mutating commands | `test_write_atomic_replaces_whole_file_and_cleans_up_on_failure`, `test_lock_is_exclusive_between_holders` |
+| P2-2 wrong-shape JSON and non-UTF-8 crash | `isinstance(dict)` checks and `UnicodeDecodeError` handling; reported and skipped | `test_wrong_shape_and_non_utf8_state_is_reported_not_a_crash` |
+| P1-3 pulse git output decoded as cp1252 | `encoding="utf-8", errors="replace"` | `test_non_ascii_merge_subject_does_not_crash` |
+| P3-1 pulse `--spend`, `--bot-pattern`, git errors | argparse type functions; `CalledProcessError` and `FileNotFoundError` exit 2 with one line | `test_spend_must_be_finite_and_not_negative`, `test_bad_bot_pattern_is_an_argument_error`, `test_git_failure_exits_2_with_one_line` |
+| P3-2 disclosure audit crashed on a bad date | reports `<rid>: unparseable date` | `test_unparseable_date_is_reported_not_a_crash` |
+
 ## Publication
 
 PUBLICATION-PENDING: the coordinator publishes. No push, pull request, tag, or remote CI was started by this worker.
