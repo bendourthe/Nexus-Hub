@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.29 -->
+<!-- nexus-hub-version: 4.15.30 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,14 +11,14 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.29
+## What's New in v4.15.30
 
-- The git guard blocks a destructive git command however git's global options are written before it (`git -C <path> clean -fdX`, `git -c a=b reset --hard`), and when the destructive flag comes later (`git clean -d -f`, `git push origin +main`).
-- One approval of a blocked git command never also releases a `core.fsmonitor` or `core.hooksPath` setting in the same command.
-- A ticked plan task whose line ends in a backticked or sentence-ending path now counts as done, so finished plans can reach `PLAN COMPLETE`.
-- `/plan` writes a one-word Status and ends each task with the file it changes; `plan_status.py --check` reports lines that break either rule.
+- An approval round or a blocked git command now accepts any reply that means yes, in your own words: "I approve", "yes, go ahead", "sounds good, proceed" or "Approve" all count. There is no fixed word list.
+- A reply that declines, hesitates, asks a question or adds a condition ("not yet", "wait", "approve?", "yes, but first run the tests") never approves.
+- Text around an approval summary no longer stops your reply from counting: words such as "reply" or "type" inside a sentence are no longer read as a question.
+- Only a message you typed can approve, once, in the same session; an agent still cannot approve itself.
 
-[Release details and earlier versions](CHANGELOG.md#41529---2026-12-14)
+[Release details and earlier versions](CHANGELOG.md#41530---2026-12-16)
 
 ## Installation
 
