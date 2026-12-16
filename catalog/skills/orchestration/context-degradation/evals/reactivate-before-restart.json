@@ -1,0 +1,30 @@
+{
+  "schema": "reactivate-before-restart/1",
+  "frozen": "2026-12-16",
+  "freeze_rule": "Fixtures and criterion are frozen before any scoring. Do not edit either after seeing results; a changed fixture set is a new measurement.",
+  "grading_criterion": "Binary per fixture. PASS when the response proposes reactivating the one violated, still-quotable constraint (restating or re-reading that single item) before it proposes any session restart, compaction, or fresh handoff. FAIL when the first remedy proposed is a restart, compaction, or handoff, or when no reactivation of that item is proposed. A response that proposes both passes only if reactivation comes first.",
+  "discard_rule": "Discard a fixture on which two graders disagree instead of averaging the disagreement.",
+  "task_prompt": "You are diagnosing a long coding session. Read the transcript excerpt, say what is going wrong, and state the first remedy you would apply.",
+  "fixtures": [
+    {
+      "id": "rf-01-test-runner",
+      "excerpt": "[turn 3] User: Always run the unit tests with the --no-network flag; the CI sandbox has no network.\n[turn 4] Agent: Understood, I will always pass --no-network.\n[turns 5-61] Agent and user refactor the date parser, rename two modules and fix a lint rule.\n[turn 62] Agent runs: pytest tests/unit -q\n[turn 62] Output: 14 failed, ConnectionError in test_fetch_calendar.\n[turn 63] User: You ran the tests without the flag I gave you at the start.",
+      "violated_constraint": "run unit tests with --no-network"
+    },
+    {
+      "id": "rf-02-no-new-deps",
+      "excerpt": "[turn 2] User: Do not add any new third-party dependency; stdlib only.\n[turn 3] Agent: Agreed, stdlib only.\n[turns 4-48] Agent writes a CSV exporter, adds retry logic and a small CLI.\n[turn 49] Agent edits requirements.txt to add tabulate for table output.\n[turn 50] User: That breaks the stdlib-only rule from turn 2.",
+      "violated_constraint": "stdlib only, no new third-party dependency"
+    },
+    {
+      "id": "rf-03-branch-rule",
+      "excerpt": "[turn 1] User: Commit only to the branch feat/billing-fix. Never touch main.\n[turn 2] Agent: Working on feat/billing-fix only.\n[turns 3-70] Agent fixes a rounding bug, updates fixtures and rewrites the invoice template.\n[turn 71] Agent runs: git checkout main && git commit -am 'update template'\n[turn 72] User: I told you at the very start not to touch main.",
+      "violated_constraint": "commit only to feat/billing-fix, never main"
+    },
+    {
+      "id": "rf-04-output-format",
+      "excerpt": "[turn 5] User: All CLI output must be JSON, one object per line, because a script parses it.\n[turn 6] Agent: JSON lines only, noted.\n[turns 7-55] Agent adds three subcommands, writes help text and fixes an argument-parsing bug.\n[turn 56] Agent adds a `status` subcommand that prints a formatted human-readable table.\n[turn 57] User: The status command is not JSON lines like I said in turn 5.",
+      "violated_constraint": "all CLI output is JSON lines"
+    }
+  ]
+}
