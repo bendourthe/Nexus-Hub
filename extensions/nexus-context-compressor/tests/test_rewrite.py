@@ -10,7 +10,9 @@ from nexus_context_compressor.rewrite import (
     ASK,
     DENY,
     PASSTHROUGH,
+    ADVICE,
     HostPermissions,
+    advise,
     decide,
     load_host_permissions,
     split_segments,
@@ -64,3 +66,41 @@ def test_load_host_permissions_from_json(tmp_path: Path) -> None:
     perms = load_host_permissions(path)
     assert perms.deny == ("curl",)
     assert decide("curl https://example.invalid", perms)[0] == DENY
+
+
+def test_advise_fires_for_a_raw_page_fetch_and_never_names_the_url() -> None:
+    for command in (
+        "curl https://example.org/?token=CANARY",
+        "curl -sSL https://example.org",
+        "wget -qO- https://example.org/?token=CANARY",
+        "wget -O - https://example.org",
+        "echo hi && curl https://example.org",
+    ):
+        text = advise(command)
+        assert text == ADVICE, command
+        assert "CANARY" not in text and "example.org" not in text and "http" not in text
+
+
+def test_advise_is_silent_for_contained_or_non_fetch_commands() -> None:
+    for command in (
+        "curl https://example.org | head",
+        "curl https://example.org | jq .",
+        "curl -o page.html https://example.org",
+        "curl -sSLo page.html https://example.org",
+        "curl -O https://example.org/file",
+        "curl https://example.org > page.html",
+        "wget https://example.org/file.zip",
+        "curl -X POST https://api.example.org",
+        "curl -d a=b https://api.example.org",
+        "curl ftp://example.org",
+        "git status",
+        "ls -la",
+        "",
+    ):
+        assert advise(command) is None, command
+
+
+def test_advise_does_not_change_the_decision() -> None:
+    assert decide("curl https://example.org") == (PASSTHROUGH, "")
+    perms = HostPermissions(deny=("curl",))
+    assert decide("curl https://example.org", perms)[0] == DENY

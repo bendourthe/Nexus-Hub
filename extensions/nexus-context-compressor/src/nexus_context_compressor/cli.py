@@ -115,6 +115,16 @@ def run_retrieve(marker: str) -> tuple[bool, str]:
     return True, json.dumps(original, ensure_ascii=False, indent=2)
 
 
+def _cmd_advise(args: argparse.Namespace) -> int:
+    from .rewrite import advise
+
+    text = advise(args.cmd)
+    if text is None:
+        return 1
+    sys.stdout.write(text + "\n")
+    return 0
+
+
 def _cmd_savings(args: argparse.Namespace) -> int:
     from .savings import summarize
 
@@ -282,6 +292,13 @@ def main(argv: list[str] | None = None) -> int:
         help="optional JSON file with permissions.deny/ask/allow prefix lists",
     )
     p_rewrite.set_defaults(func=_cmd_rewrite)
+
+    p_advise = sub.add_parser(
+        "advise",
+        help="print a one-line advisory for a raw page fetch (exit 0), or nothing (exit 1)",
+    )
+    p_advise.add_argument("--cmd", required=True, help="the shell command under review")
+    p_advise.set_defaults(func=_cmd_advise)
 
     p_trust = sub.add_parser(
         "trust",

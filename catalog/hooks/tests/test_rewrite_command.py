@@ -110,3 +110,63 @@ def test_host_ask_is_forced_only_in_prompting_modes(run, tmp_path: Path, mode, e
     if proc.stdout.strip():
         decision = json.loads(proc.stdout)["hookSpecificOutput"].get("permissionDecision")
     assert decision == expected, proc.stdout
+
+
+_ADVICE_URL = "https://example.org/?token=CANARY-ADVISORY-URL"
+
+
+def _advice_of(stdout: str) -> dict:
+    return json.loads(stdout)["hookSpecificOutput"]
+
+
+def test_raw_fetch_passthrough_carries_advice_on_the_non_decision_channel(run) -> None:
+    proc = run(_payload(f"curl -s {_ADVICE_URL}"))
+    assert proc.returncode == 0
+    out = _advice_of(proc.stdout)
+    assert out["hookEventName"] == "PreToolUse"
+    assert out["additionalContext"].startswith("Raw curl or wget output enters context")
+    assert set(out) == {"hookEventName", "additionalContext"}
+    assert "permissionDecision" not in proc.stdout and "updatedInput" not in proc.stdout
+
+
+def test_advice_never_contains_the_url_or_its_canary(run) -> None:
+    proc = run(_payload(f"wget -qO- {_ADVICE_URL}"))
+    assert "CANARY" not in proc.stdout + proc.stderr
+    assert "example.org" not in proc.stdout
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl {_ADVICE_URL} | head",
+        f"curl -o page.html {_ADVICE_URL}",
+        f"curl {_ADVICE_URL} > page.html",
+        "git status",
+    ],
+)
+def test_silenced_commands_print_nothing(run, command: str) -> None:
+    proc = run(_payload(command))
+    assert proc.returncode == 0 and proc.stdout.strip() == ""
+
+
+def test_advice_never_travels_with_a_decision(run, tmp_path: Path) -> None:
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"permissions": {"deny": ["curl"]}}), encoding="utf-8")
+    proc = run(_payload(f"curl {_ADVICE_URL}"), {"CLAUDE_CONFIG_DIR": str(tmp_path)})
+    out = _advice_of(proc.stdout)
+    assert out["permissionDecision"] == "deny" and "additionalContext" not in out
+    settings.write_text(json.dumps({"permissions": {"ask": ["curl"]}}), encoding="utf-8")
+    proc = run(_payload(f"curl {_ADVICE_URL}"), {"CLAUDE_CONFIG_DIR": str(tmp_path)})
+    assert "additionalContext" not in proc.stdout
+
+
+def test_an_older_package_without_the_advise_subcommand_stays_silent(run, tmp_path: Path) -> None:
+    """A package that rejects `advise` (exit 2) must not turn into a deny or an error."""
+    stub = tmp_path / "stub" / "nexus_context_compressor"
+    stub.mkdir(parents=True)
+    (stub / "__init__.py").write_text("")
+    (stub / "__main__.py").write_text(
+        "import sys\nsys.exit(1 if sys.argv[1] == 'rewrite' else 2)\n", encoding="utf-8"
+    )
+    proc = run(_payload(f"curl {_ADVICE_URL}"), {"PYTHONPATH": str(tmp_path / "stub")})
+    assert proc.returncode == 0 and proc.stdout.strip() == ""

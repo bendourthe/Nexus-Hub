@@ -57,6 +57,7 @@ On Windows, hooks need a Unix shell, so Claude Code uses CLAUDE.md-injected inst
 - **JSON arrays** (record dumps, `--json` output): deduplicated, keeping informative records and collapsing low-variance runs. This is where the largest savings come from.
 - **Code**: function/method bodies are elided AST-aware, while imports, signatures, and structure are preserved.
 - **Logs and free-form prose**: passed through unchanged. Free-text token dropping is an optional, default-off ML module; the engine deliberately does not guess at prose.
+- **Raw page fetches**: the `rewrite-command` PreToolUse hook adds a one-line advisory, as extra context and never as a permission decision, when `curl` or `wget` fetches an `http(s)` page to standard output with no pipe or output file. The advisory never contains the URL and never approves, blocks or changes the command.
 
 It reaches parity with `rtk` on *structured* command output today and is conservative (never expands, never loses output) on everything else.
 
