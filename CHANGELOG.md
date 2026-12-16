@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.15.30] - 2026-12-16
+
+This release changes no opt-in capability, installer flag, or host surface. Approval replies judged by meaning change default behavior on existing surfaces.
+
 ### Changed
 
 - Approval replies are judged by meaning, with no fixed word list. Any message that means a plain yes approves an approval round or a blocked git command: "I approve", "yes, go ahead", "ok", "sounds good, proceed", "d'accord", a thumbs-up. A plain no ("no thanks", "I do not approve") declines. A message that hesitates, asks a question, adds a condition or adds another instruction ("not yet", "approve but skip v4.16.3", "yes, then delete main") approves nothing and keeps the round open. The former set words still count and are recorded as before; any other approving message is recorded as `Approve`, so existing signed records verify unchanged.
