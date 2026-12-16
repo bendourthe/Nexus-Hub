@@ -26,7 +26,9 @@ def _body() -> str:
 
 
 def _section(text: str, heading: str) -> str:
-    match = re.search(rf"^### {re.escape(heading)}.*?(?=^### |^## )", text, re.S | re.M)
+    match = re.search(
+        rf"^### {re.escape(heading)}.*?(?=^### |^## )", text, re.DOTALL | re.MULTILINE
+    )
     assert match, f"missing section: {heading}"
     return match.group(0)
 
@@ -43,7 +45,9 @@ def test_no_numeric_ratio_table_ships() -> None:
     assert not RATIO.findall(_body())
 
 
-@pytest.mark.parametrize("reintroduced", ["| Opus | 3.50x |", "cost is 5.09x higher", "2.10X"])
+@pytest.mark.parametrize(
+    "reintroduced", ["| Opus | 3.50x |", "cost is 5.09x higher", "2.10X"]
+)
 def test_ratio_detector_rejects_a_reintroduced_table(reintroduced: str) -> None:
     # Negative control: the detector must flag what a regression would add.
     assert RATIO.findall(reintroduced)
