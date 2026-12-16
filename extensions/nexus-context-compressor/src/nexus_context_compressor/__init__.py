@@ -48,11 +48,6 @@ def _finish_output(
     allow_truncate: bool = True,
     measured: str | None = None,
 ) -> RouteResult:
-    if persist and result.tokens_after >= result.tokens_before:
-        record_passthrough(
-            tokens=result.tokens_before,
-            bytes_in=len(result.text.encode("utf-8")),
-        )
     final = result
     if allow_truncate and (max_lines is not None or max_bytes is not None):
         trunc = truncate_text(result.text, max_lines=max_lines, max_bytes=max_bytes)
@@ -63,13 +58,20 @@ def _finish_output(
                 tokens_before=result.tokens_before,
                 tokens_after=count_tokens(trunc.text),
             )
-    if persist and measured is not None and final.tokens_after < final.tokens_before:
-        record_realized(
-            tokens_in=final.tokens_before,
-            tokens_out=final.tokens_after,
-            bytes_in=len(measured.encode("utf-8")),
-            bytes_out=len(final.text.encode("utf-8")),
-        )
+    if persist:
+        # Exactly one ledger record per call, decided on the final output.
+        if final.tokens_after >= final.tokens_before:
+            record_passthrough(
+                tokens=result.tokens_before,
+                bytes_in=len(result.text.encode("utf-8")),
+            )
+        elif measured is not None:
+            record_realized(
+                tokens_in=final.tokens_before,
+                tokens_out=final.tokens_after,
+                bytes_in=len(measured.encode("utf-8")),
+                bytes_out=len(final.text.encode("utf-8")),
+            )
     return final
 
 

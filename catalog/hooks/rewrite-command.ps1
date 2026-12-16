@@ -127,7 +127,11 @@ switch ($code) {
         # additionalContext channel and never with a permissionDecision. A separate
         # subcommand is used because an older installed package rejects an unknown flag
         # on `rewrite` with exit 2, which this hook would read as deny.
-        $adviceChild = Invoke-Utf8Child $pyBin @('-m', 'nexus_context_compressor', 'advise', '--cmd', $command)
+        # Only a command that mentions curl or wget can carry advice; skip the second Python start otherwise.
+        $adviceChild = [pscustomobject]@{ ExitCode = 1; Lines = @() }
+        if ($command -match 'curl|wget') {
+            $adviceChild = Invoke-Utf8Child $pyBin @('-m', 'nexus_context_compressor', 'advise', '--cmd', $command)
+        }
         if ($adviceChild.ExitCode -eq 0 -and $adviceChild.Lines.Count -gt 0) {
             $advice = (($adviceChild.Lines -join ' ')).Trim()
             if ($advice) {

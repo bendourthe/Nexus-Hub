@@ -133,10 +133,51 @@ def test_a_line_whose_redaction_raises_is_dropped(
     assert "parser" not in out and "write tests" not in out and "## Git context" in out
 
 
-def test_request_notice_replaces_the_request_line(transcript: Path, env: dict) -> None:
-    notice = "last request omitted: .nexus/ is not git-ignored"
+def test_request_notice_omits_every_transcript_tier(transcript: Path, env: dict) -> None:
+    notice = "session tiers omitted: .nexus/ is not git-ignored"
     out = dt.build(str(transcript), TIER4, 5000, env, request_notice=notice)
-    assert notice in out and "fix the parser" not in out and "## Open tasks" in out
+    assert notice in out and "## Git context" in out
+    assert "fix the parser" not in out and "## Open tasks" not in out and "write tests" not in out
+    assert "## Unresolved errors" not in out and "pytest -q tests/a" not in out
+
+
+def test_secret_shapes_in_failed_commands_never_reach_the_digest(tmp_path: Path, env: dict) -> None:
+    path = _write(tmp_path / "cfg", [
+        {"type": "user", "message": {"role": "user", "content": "go"}},
+        _use("b1", "Bash", {"command": "ANTHROPIC_API_KEY=sk-ant-api03-AbCdEfGhIjKlMnOp python deploy.py"}),
+        _res("b1", True),
+        _use("b2", "Bash", {"command": "curl https://api.x.io/v1?token=CANARYTOKEN123456"}),
+        _res("b2", True),
+    ])
+    out = dt.build(str(path), TIER4, 5000, env)
+    assert "## Unresolved errors" in out and "[REDACTED:" in out
+    for leak in ("AbCdEfGhIjKlMnOp", "CANARYTOKEN123456", "sk-ant"):
+        assert leak not in out
+
+
+def test_task_ids_are_not_trusted_when_the_tail_is_truncated(
+    tmp_path: Path, env: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filler = [{"type": "user", "message": {"role": "user", "content": "pad " * 200}} for _ in range(6)]
+    path = _write(tmp_path / "cfg", [
+        _use("c1", "TaskCreate", {"subject": "alpha"}), _res("c1", False), *filler,
+        _use("c2", "TaskCreate", {"subject": "beta"}),
+        _use("u1", "TaskUpdate", {"taskId": "2", "status": "completed"}),
+    ])
+    monkeypatch.setattr(dt, "TAIL_BYTES", 2500)
+    out = dt.build(str(path), TIER4, 5000, env)
+    assert "beta" not in out and "## Open tasks" not in out
+    monkeypatch.setattr(dt, "TAIL_BYTES", 4 * 1024 * 1024)
+    assert "## Open tasks" in dt.build(str(path), TIER4, 5000, env)
+
+
+def test_task_update_naming_an_unknown_id_omits_the_task_tier(tmp_path: Path, env: dict) -> None:
+    path = _write(tmp_path / "cfg", [
+        {"type": "user", "message": {"role": "user", "content": "go"}},
+        _use("c1", "TaskCreate", {"subject": "alpha"}),
+        _use("u1", "TaskUpdate", {"taskId": "abc123", "status": "completed"}),
+    ])
+    assert "alpha" not in dt.build(str(path), TIER4, 5000, env)
 
 
 def test_without_a_last_prompt_record_the_last_user_text_is_used(tmp_path: Path, env: dict) -> None:

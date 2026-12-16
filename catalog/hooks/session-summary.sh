@@ -185,7 +185,7 @@ if [ -n "$_nexus_py" ]; then
     if [ "$_event" = "PreCompact" ] && [ -n "$_tpath" ]; then
       _abs_digest="$(cd "$DIGEST_DIR" 2>/dev/null && pwd -P)/$(basename "$DIGEST_PATH")"
       _notice=""
-      if ! _nexus_digest_ignored "$_abs_digest"; then _notice="last request omitted: .nexus/ is not git-ignored"; fi
+      if ! _nexus_digest_ignored "$_abs_digest"; then _notice="session tiers omitted: .nexus/ is not git-ignored"; fi
       _max="${NEXUS_SESSION_START_MAX_CHARS:-8000}"
       case "$_max" in ''|*[!0-9]*) _max=8000 ;; esac
       _args=(--transcript "$_tpath" --cap "$((_max > 400 ? _max - 300 : 200))")

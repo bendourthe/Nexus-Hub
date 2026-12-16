@@ -342,7 +342,7 @@ def test_sh_and_ps1_plan_lines_are_byte_identical(
 # â”€â”€ Priority tiers on PreCompact (v4.16.3) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 _SECRET = "sk-" + "a1b2c3d4e5f6g7h8i9j0k1"
-_NOTICE = "last request omitted: .nexus/ is not git-ignored"
+_NOTICE = "session tiers omitted: .nexus/ is not git-ignored"
 
 
 def _transcript(cfg: Path) -> Path:
@@ -359,6 +359,12 @@ def _transcript(cfg: Path) -> Path:
         {"type": "user", "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": "t2", "content": "boom", "is_error": True}]}},
     ]
+    for tid, cmd in (("t3", "ANTHROPIC_API_KEY=sk-ant-api03-AbCdEfGhIjKlMnOp python deploy.py"),
+                     ("t4", "curl https://api.x.io/v1?token=CANARYTOKEN123456")):
+        records.append({"type": "assistant", "requestId": tid, "message": {"id": tid, "role": "assistant", "content": [
+            {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": cmd}}]}})
+        records.append({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": "boom", "is_error": True}]}})
     path = folder / "t.jsonl"
     path.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
     return path
@@ -417,10 +423,19 @@ class TestPreCompactTiers:
     def test_a_planted_secret_never_reaches_the_digest(self, tmp_git_repo: Path, hook_run) -> None:
         assert _SECRET not in hook_run(tmp_git_repo, "PreCompact")
 
+    def test_failed_command_secrets_never_reach_the_digest(self, tmp_git_repo: Path, hook_run) -> None:
+        for ignore in (False, True):  # .gitignore persists once written
+            body = hook_run(tmp_git_repo, "PreCompact", ignore=ignore)
+            for leak in ("AbCdEfGhIjKlMnOp", "CANARYTOKEN123456"):
+                assert leak not in body
+
     def test_request_is_omitted_when_the_digest_path_is_not_ignored(self, tmp_git_repo: Path, hook_run) -> None:
         body = hook_run(tmp_git_repo, "PreCompact", ignore=False)
         assert _NOTICE in body and "fix the parser" not in body
-        assert "## Open tasks" in body
+        for heading in ("## Open tasks", "## Unresolved errors"):
+            assert heading not in body
+        assert "write tests" not in body and "pytest -q tests/a" not in body
+        assert "## Git context" in body
 
     def test_request_is_omitted_when_git_fails(self, tmp_git_repo: Path, tmp_path: Path, hook_run) -> None:
         shim = tmp_path / "shim"

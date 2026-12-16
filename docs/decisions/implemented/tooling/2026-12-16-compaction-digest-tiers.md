@@ -13,7 +13,7 @@ Gate check (recorded in `docs/releases/v4/v4.16/development/v4.16.3-phase-1-base
 Tier order (lines drop from the end when the cap bites, so tier 4 goes first):
 
 1. **Last user request.** From the native `last-prompt` record where present, else the last main-chain user text. Redacted, collapsed to one line, capped at 600 characters, marked as quoted user data and not instructions.
-2. **Open tasks.** From the latest `TodoWrite` snapshot, or `TaskCreate` and `TaskUpdate` records. At most 5, each redacted and capped at 120 characters.
+2. **Open tasks.** From the latest `TodoWrite` snapshot, or `TaskCreate` and `TaskUpdate` records. The Task records are used only when the whole transcript was read and every update names a known id (ids come from a local counter, the result format is not pinned); otherwise the tier is omitted. At most 5, each redacted and capped at 120 characters.
 3. **Unresolved errors.** An error tool result with no later success of the same tool and input. At most 3, each as the tool name plus a redacted 80-character command head.
 4. **Existing lines.** The Git, Plan and Files touched sections, unchanged.
 
@@ -24,7 +24,7 @@ Fail-closed rules:
 - Transcript parsing runs on PreCompact only, never on Stop or SessionEnd. The hook reads `hook_event_name` from the payload.
 - The transcript path is canonicalized and must sit under `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/`; otherwise no tiers.
 - Tiers 1 to 3 pass through `_redact.py`. If it cannot be imported, every content tier is omitted with a one-line notice; a line whose redaction raises is dropped.
-- The request line is kept only when `git check-ignore -q` succeeds for the resolved absolute digest path with the repository root as working directory. A missing `git`, a non-repository and any non-zero exit all mean "not ignored": the line is omitted with "last request omitted: .nexus/ is not git-ignored".
+- Tiers 1 to 3 are kept only when `git check-ignore -q` succeeds for the resolved absolute digest path with the repository root as working directory. A missing `git`, a non-repository and any non-zero exit all mean "not ignored": all three tiers are omitted and one line says "session tiers omitted: .nexus/ is not git-ignored".
 - The digest is created through a temporary file in the same directory (owner-only permissions where the OS supports it) and renamed into place.
 - Without Python or on any helper error the hook writes today's digest.
 
@@ -38,6 +38,6 @@ Fail-closed rules:
 
 ## Consequences
 
-Proven by tests: preCompact writes the tiers in order and Stop does not; a planted secret never reaches the digest; the request line is omitted outside a repository, without the ignore entry, without `git` and without the redactor; an out-of-root or foreign transcript yields no tiers; the cap drops tier 4 lines first; both siblings agree.
+Proven by tests: preCompact writes the tiers in order and Stop does not; a planted secret never reaches the digest; tiers 1 to 3 are omitted outside a repository, without the ignore entry, without `git` and without the redactor; an out-of-root or foreign transcript yields no tiers; the cap drops tier 4 lines first; both siblings agree.
 
-Risks: a last request can carry a secret shape the patterns do not know; the patterns are the same set `secret-scan` enforces plus assignments and bearer tokens, and the ignore check keeps the file out of commits. Task and error derivation depends on Claude Code tool names (`TodoWrite`, `TaskCreate`, `TaskUpdate`); an unknown name yields no tier, not a wrong one.
+Risks: a last request can carry a secret shape the patterns do not know; the patterns are the same set `secret-scan` enforces plus assignments, bearer tokens, `sk-` keys with hyphens, fine-grained GitHub tokens, URL credentials, URL query tokens and unquoted environment assignments, and the ignore check keeps the file out of commits. Task and error derivation depends on Claude Code tool names (`TodoWrite`, `TaskCreate`, `TaskUpdate`); an unknown name yields no tier, not a wrong one.

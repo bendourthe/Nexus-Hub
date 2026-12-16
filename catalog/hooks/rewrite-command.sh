@@ -63,10 +63,18 @@ case "$CODE" in
     # additionalContext (a non-decision channel) and never with a permissionDecision.
     # A separate subcommand is used because an older installed package rejects an
     # unknown flag on `rewrite` with exit 2, which this hook would read as deny.
-    set +e
-    ADVICE="$("$PYBIN" -m nexus_context_compressor advise --cmd "$COMMAND" 2>/dev/null)"
-    ADVICE_CODE=$?
-    set -e
+    # Only a command that mentions curl or wget can carry advice, so every other
+    # passthrough skips the second Python start.
+    ADVICE=""
+    ADVICE_CODE=1
+    case "$COMMAND" in
+      *curl*|*wget*)
+        set +e
+        ADVICE="$("$PYBIN" -m nexus_context_compressor advise --cmd "$COMMAND" 2>/dev/null)"
+        ADVICE_CODE=$?
+        set -e
+        ;;
+    esac
     if [ "$ADVICE_CODE" -eq 0 ] && [ -n "$ADVICE" ]; then
       "$PYBIN" -c "import json,sys
 print(json.dumps({'hookSpecificOutput':{'hookEventName':'PreToolUse','additionalContext':sys.argv[1]}},separators=(',',':')))" "$ADVICE"

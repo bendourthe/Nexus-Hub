@@ -337,7 +337,7 @@ try {
                 $cap = if ($maxChars -gt 400) { $maxChars - 300 } else { 200 }
                 $tierArgs = @($helperPath, '--transcript', $transcriptPath, '--cap', "$cap")
                 if (-not (Test-NexusDigestIgnored $projectRoot $absDigest)) {
-                    $tierArgs += @('--request-notice', 'last request omitted: .nexus/ is not git-ignored')
+                    $tierArgs += @('--request-notice', 'session tiers omitted: .nexus/ is not git-ignored')
                 }
                 $tiered = Invoke-NexusPythonWithInput $tierPy $tierArgs $bodyText
                 if ($tiered.ExitCode -eq 0 -and $tiered.Text) { $bodyText = $tiered.Text.TrimEnd("`r", "`n") }

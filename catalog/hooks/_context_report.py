@@ -109,7 +109,7 @@ def _savings(t: reader.Transcript) -> dict[str, Any] | None:
 def _savings_line(data: dict[str, Any] | None) -> str:
     if data is None:
         return "compressor savings: not installed"
-    return "compressor savings: %d realized, bytes %d -> %d (%.1f%% saved)" % (
+    return "compressor savings (all sessions in this time window): %d realized, bytes %d -> %d (%.1f%% saved)" % (
         data["realized"], data["bytes_in"], data["bytes_out"], data["percent_saved"],
     )
 

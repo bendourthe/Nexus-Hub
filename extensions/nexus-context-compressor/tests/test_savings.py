@@ -125,3 +125,12 @@ def test_compress_output_writes_a_realized_record_with_counts_only(_ledger):
 def test_pure_compression_writes_no_ledger(_ledger):
     compress_output(json.dumps([{"a": 1} for _ in range(60)]), persist=False)
     assert not _ledger.exists()
+
+
+def test_truncated_non_compressing_call_writes_exactly_one_record(_ledger):
+    blob = "\n".join("line %d of plain log output with no structure" % i for i in range(200))
+    result = compress_output(blob, persist=True, max_lines=20)
+    kinds = [r["kind"] for r in _lines(_ledger)]
+    assert len(kinds) == 1
+    expected = "realized" if result.tokens_after < result.tokens_before else "passthrough"
+    assert kinds == [expected]

@@ -17,6 +17,8 @@ import _redact  # noqa: E402
 SAMPLES = {
     "AKIA[0-9A-Z]{16}": "AKIA" + "ABCDEFGHIJKLMNOP",
     "sk-[a-zA-Z0-9]{20,}": "sk-" + "a1b2c3d4e5f6g7h8i9j0k1",
+    "sk-ant-[A-Za-z0-9_-]{20,}": "sk-ant-" + "api03-AbCdEfGhIjKlMnOpQr",
+    "AIza[0-9A-Za-z_-]{35}": "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q",
     "ghp_[a-zA-Z0-9]{36,}": "ghp_" + "a" * 36,
     "gho_[a-zA-Z0-9]{36,}": "gho_" + "b" * 36,
     "ghs_[a-zA-Z0-9]{36,}": "ghs_" + "c" * 36,
@@ -73,3 +75,24 @@ def test_plain_text_is_untouched_and_empty_stays_empty() -> None:
 def test_non_text_input_raises(bad: object) -> None:
     with pytest.raises(TypeError):
         _redact.redact(bad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUv_12",
+        "sk-ant-api03-" + "AbCdEfGhIjKlMnOp",
+        "github_pat_" + "11ABCDEFG0abcdefghijkl_mnopqrstuv",
+        "https://user:hunter2pass@host.example/repo",
+        "https://api.x.io/v1?token=CANARYTOKEN123456",
+        "https://api.x.io/v1?a=1&signature=CANARYSIG987654",
+        "https://api.x.io/v1?x=1&api_key=CANARYKEY12345",
+        "ANTHROPIC_API_KEY=" + "abcd1234efgh5678",
+        "DB_PASSWORD=" + "s3cretvalue99",
+    ],
+)
+def test_common_secret_shapes_are_redacted(secret: str) -> None:
+    out = _redact.redact("run %s now" % secret)
+    assert "[REDACTED:" in out
+    for part in ("CANARY", "hunter2pass", "AbCdEfGh", "abcd1234efgh5678", "s3cretvalue99", "11ABCDEFG0"):
+        assert part not in out

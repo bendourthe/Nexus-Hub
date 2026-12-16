@@ -170,3 +170,23 @@ def test_an_older_package_without_the_advise_subcommand_stays_silent(run, tmp_pa
     )
     proc = run(_payload(f"curl {_ADVICE_URL}"), {"PYTHONPATH": str(tmp_path / "stub")})
     assert proc.returncode == 0 and proc.stdout.strip() == ""
+
+
+@pytest.mark.parametrize(("command", "advise_runs"), [("git status", False), ("curl -s https://example.org/", True)])
+def test_advise_starts_only_for_curl_or_wget_commands(run, tmp_path: Path, command: str, advise_runs: bool) -> None:
+    """A plain passthrough must not pay for a second Python process."""
+    stub = tmp_path / "stub" / "nexus_context_compressor"
+    stub.mkdir(parents=True)
+    (stub / "__init__.py").write_text("")
+    marker = tmp_path / "advise-called"
+    (stub / "__main__.py").write_text(
+        "import sys\n"
+        "if sys.argv[1] == 'advise':\n"
+        "    open(%r, 'w').close()\n"
+        "    sys.exit(1)\n"
+        "sys.exit(1)\n" % str(marker),
+        encoding="utf-8",
+    )
+    proc = run(_payload(command), {"PYTHONPATH": str(tmp_path / "stub")})
+    assert proc.returncode == 0
+    assert marker.exists() is advise_runs

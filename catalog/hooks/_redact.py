@@ -21,6 +21,8 @@ import re
 PATTERNS: tuple[tuple[str, str], ...] = (
     (r"AKIA[0-9A-Z]{16}", "AWS Access Key ID"),
     (r"sk-[a-zA-Z0-9]{20,}", "API key (OpenAI/Stripe-style sk- prefix)"),
+    (r"sk-ant-[A-Za-z0-9_-]{20,}", "Anthropic API key"),
+    (r"AIza[0-9A-Za-z_-]{35}", "Google API key"),
     (r"ghp_[a-zA-Z0-9]{36,}", "GitHub Personal Access Token"),
     (r"gho_[a-zA-Z0-9]{36,}", "GitHub OAuth Token"),
     (r"ghs_[a-zA-Z0-9]{36,}", "GitHub Server Token"),
@@ -40,6 +42,11 @@ ASSIGNMENT = (
 )
 EXTRA_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}", "Bearer token"),
+    (r"sk-[A-Za-z0-9_-]{20,}", "API key (sk- prefix, including sk-proj- and sk-ant-)"),
+    (r"github_pat_[A-Za-z0-9_]{22,}", "GitHub fine-grained token"),
+    (r"://[^/\s:@]+:[^/\s@]+@", "URL credentials"),
+    (r"(?i)(?<=[?&])(?:token|key|api_key|access_token|sig|signature|password)=[^&\s]+", "URL query token"),
+    (r"[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)=\S{8,}", "environment assignment"),
 )
 _KEY_BLOCK = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"

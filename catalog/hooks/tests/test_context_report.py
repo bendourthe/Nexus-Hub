@@ -267,7 +267,7 @@ def test_savings_line_reads_the_compressor_summary(
     monkeypatch.setitem(sys.modules, "nexus_context_compressor", types.ModuleType("nexus_context_compressor"))
     monkeypatch.setitem(sys.modules, "nexus_context_compressor.savings", fake)
     _, out, _ = _run(capsys, str(FIX / "session.jsonl"))
-    assert "compressor savings: 2 realized, bytes 1000 -> 250 (75.0% saved)" in out
+    assert "compressor savings (all sessions in this time window): 2 realized, bytes 1000 -> 250 (75.0% saved)" in out
     assert seen == [("2026-12-01T14:00:01Z", "2026-12-01T14:00:52Z")]
 
 

@@ -14,7 +14,7 @@ Tiers, highest priority first (lines drop from the end when the cap bites):
 Fail closed: the transcript path must sit under the Claude Code projects folder; a
 foreign or unreadable transcript yields no tiers; if ``_redact.py`` cannot be
 imported every content tier is omitted with a one-line notice, and a line whose
-redaction raises is dropped. The request line is also omitted when the hook passes
+redaction raises is dropped. Tiers 1 to 3 are all omitted when the hook passes
 ``--request-notice`` (it found the digest path not git-ignored).
 
 Usage:
@@ -133,8 +133,18 @@ def _blocks(records: list[dict[str, Any]]) -> list[tuple[str, Mapping[str, Any]]
     return out
 
 
-def _open_tasks(blocks: list[tuple[str, Mapping[str, Any]]]) -> list[str]:
+def _open_tasks(blocks: list[tuple[str, Mapping[str, Any]]], truncated: bool = False) -> list[str]:
+    """Open task lines, or [] when the TaskCreate/TaskUpdate history cannot be trusted.
+
+    ``TaskCreate`` ids here come from a local counter while ``TaskUpdate`` names the
+    session's real id, and the result format that would carry the real id is not
+    pinned by any fixture. So the Task tools are used only when the whole transcript
+    was read and every update names a known id; otherwise the tier is omitted rather
+    than showing a finished task as pending. ``TodoWrite`` snapshots are always safe.
+    """
     tasks: list[list[str]] = []  # [id, text, status]
+    task_tools = False
+    unreliable = False
     for kind, block in blocks:
         if kind != "assistant" or block.get("type") != "tool_use":
             continue
@@ -148,11 +158,17 @@ def _open_tasks(blocks: list[tuple[str, Mapping[str, Any]]]) -> list[str]:
                 if isinstance(t, Mapping)
             ]
         elif name == "TaskCreate" and isinstance(args.get("subject"), str):
+            task_tools = True
             tasks.append([str(len(tasks) + 1), args["subject"], "pending"])
         elif name == "TaskUpdate" and args.get("taskId") is not None:
-            for task in tasks:
-                if task[0] == str(args["taskId"]) and isinstance(args.get("status"), str):
+            task_tools = True
+            known = [t for t in tasks if t[0] == str(args["taskId"])]
+            unreliable = unreliable or not known
+            for task in known:
+                if isinstance(args.get("status"), str):
                     task[2] = args["status"]
+    if task_tools and (truncated or unreliable):
+        return []
     open_ = [t for t in tasks if t[2] not in ("completed", "deleted") and t[1].strip()]
     return ["[%s] %s" % (t[2], t[1]) for t in open_[:MAX_TASKS]]
 
@@ -186,22 +202,22 @@ def _safe(redact: Callable[[str], str], text: str, limit: int) -> str | None:
 
 
 def tier_units(
-    records: list[dict[str, Any]], request_notice: str | None
+    records: list[dict[str, Any]], request_notice: str | None, truncated: bool = False
 ) -> list[tuple[int, str, bool]]:
     """(tier, line, is_heading) units for tiers 1 to 3."""
     redact = _load_redactor()
     if redact is None:
         return [(1, REDACTION_NOTICE, False)]
-    units: list[tuple[int, str, bool]] = []
     if request_notice:
-        units.append((1, request_notice, False))
-    else:
-        text = _last_request(records)
-        safe = _safe(redact, text, REQUEST_CHARS) if text else None
-        if safe:
-            units += [(1, REQUEST_HEADING, True), (1, '"%s"' % safe, False)]
+        # The digest path is not git-ignored: write no transcript-derived tier at all.
+        return [(1, request_notice, False)]
+    units: list[tuple[int, str, bool]] = []
+    text = _last_request(records)
+    safe = _safe(redact, text, REQUEST_CHARS) if text else None
+    if safe:
+        units += [(1, REQUEST_HEADING, True), (1, '"%s"' % safe, False)]
     blocks = _blocks(records)
-    tasks = [s for s in (_safe(redact, t, TASK_CHARS) for t in _open_tasks(blocks)) if s]
+    tasks = [s for s in (_safe(redact, t, TASK_CHARS) for t in _open_tasks(blocks, truncated)) if s]
     if tasks:
         units += [(2, "## Open tasks", True)] + [(2, "- " + s, False) for s in tasks]
     errors = []
@@ -237,7 +253,11 @@ def build(
         return tier4
     if not reader.is_claude_transcript(records):
         return tier4
-    units = tier_units(records, request_notice)
+    try:
+        truncated = path.stat().st_size > TAIL_BYTES
+    except OSError:
+        truncated = True
+    units = tier_units(records, request_notice, truncated)
     return compose(units, tier4, cap) if units else tier4
 
 
