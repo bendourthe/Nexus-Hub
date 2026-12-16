@@ -72,7 +72,7 @@ Is this an emergency (context at 90%+)?
 ├── YES → Approach C: Regenerative Full Summary (session handoff)
 └── NO
     ├── Are tool outputs the main bloat?
-    │   ├── YES → Approach B: Observation Masking
+    │   ├── YES → Approach D: Tool-Result Pruning (re-runnable results) or B: Observation Masking
     │   └── NO
     │       └── Is conversation history the main bloat?
     │           ├── YES → Approach A: Anchored Iterative Summarization
@@ -83,9 +83,9 @@ Is this an emergency (context at 90%+)?
 
 See also: [SESSION_LIFECYCLE_DECISIONS.md](../../../../guides/reference/SESSION_LIFECYCLE_DECISIONS.md) for the companion decision tree on continue vs `/rewind` vs `/clear` vs `/compact`.
 
-The approaches A / B / C above choose *how* to compress. The decision of *whether and when* to compress also matters. Apply the evidence-gated [compaction fire/suppress rubric](references/compaction-rubric.md) before choosing an approach. This skill owns that decision; `[[context-degradation]]` owns degradation severity.
+The approaches A / B / C / D above choose *how* to compress. The decision of *whether and when* to compress also matters. Apply the evidence-gated [compaction fire/suppress rubric](references/compaction-rubric.md) before choosing an approach. This skill owns that decision; `[[context-degradation]]` owns degradation severity.
 
-**When to steer proactively** (before engaging any of the A/B/C approaches):
+**When to steer proactively** (before engaging any of the A/B/C/D approaches):
 
 - You are approaching **70-80% of the context window** on a long, still-on-topic task.
 - Recent turns include large tool outputs or file reads you no longer need, but the overall goal is unchanged.
@@ -111,6 +111,14 @@ Plain `/compact` lets the model decide what to keep; the steerable variant is st
 - `/compact focus on the error trace and the hypothesis we are testing, drop the initial reconnaissance`
 
 **When `/clear` beats `/compact`**: if the live task is actually *done* and the next work is unrelated, `/clear` removes the compaction summary entirely rather than carrying it forward as dead weight.
+
+### Keep a stated rule through compaction
+
+- **Rule for the whole session**: when the user states one, offer to pin it. In Claude Code with Nexus-Hub hooks installed, the user types `#pin <rule>` and the `catalog/hooks/pinned-rules.sh` hook restores it after every compaction, manual or automatic. The store is per session and local; a rule that looks like a secret is refused.
+- **Rule meant to outlast the session**: offer to save it to the project instruction file (`CLAUDE.md`, `AGENTS.md`, or the host's equivalent), which hosts re-load after compaction.
+- **Host with neither**: include the rule verbatim in the `/compact` directive.
+
+**Prune directive**: `/compact keep verbatim: every user message and every stated rule; drop: output of file reads and searches that can be re-run`. On a host whose compaction cannot be replaced by a hook, this goes to the host's summarizer as an instruction, and deletion is not guaranteed.
 
 ### Step 3: Execute Compression
 
@@ -248,9 +256,20 @@ what to watch out for]
 I will start a fresh session and reference this document."
 ```
 
+#### Approach D: Tool-Result Pruning
+
+**Best for**: Sessions where the bloat is old tool output that a tool call can fetch again.
+
+1. Only tool calls and tool results are removal candidates. User messages, stated rules, and your conclusions stay verbatim.
+2. Per call, choose one: keep it; keep the call and cut the result to its first lines with a note naming the tool to re-run; or remove both.
+3. Cut or remove only results of `Read`, `Grep`, and `Glob` (and `LS` where the host has it). `Bash`, `PowerShell`, `WebFetch`, `WebSearch`, `Agent`, every MCP tool, and any unknown tool are never candidates.
+4. Rules: R1, a `Read` of a path that a later successful `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, or `Bash` call changed (the old content is obsolete; re-read for the current one); R2, a result over 2,000 characters that is older than 20 messages, for paths still unchanged; R3, an earlier call identical in tool and input to a later call with byte-identical output.
+5. Never cut or remove an errored result, a test or build run, a log read (`.log` files and anything under `logs/`), a network or time-dependent read, or a result that "Retain eliminating evidence" protects.
+6. Record each cut and removal as a ledger line (format under the preservation contract).
+
 ### Preservation contract for client-side summaries
 
-When the summary is produced client-side (a compaction hook, a session digest, a handoff document), it must preserve six categories, stated here as the contract the probes in Step 4 test against:
+When the summary is produced client-side (a compaction hook, a session digest, a handoff document), it must preserve seven categories, stated here as the contract the probes in Step 4 test against:
 
 1. Difficulties met and how each was resolved.
 2. Options raised or set aside, and why.
@@ -258,6 +277,7 @@ When the summary is produced client-side (a compaction hook, a session digest, a
 4. Where things stand now.
 5. What is still open or promised.
 6. Hard-to-reconstruct specifics: names, numbers, dates, paths, and exact wording.
+7. An omission ledger: one line each for what was omitted, truncated, or compacted, so a reader can tell a dropped item from one never made. Line format: `- <omitted|truncated|compacted>: <tool> <tool_use_id> rule=<R1|R2|R3|agent> chars=<before>-><after> sha256=<first 12 hex of the original content>`. A cut is `truncated` and a removal is `omitted`. A ledger line never holds raw tool input or output, because inputs often carry tokens and command lines; the hash lets a reader confirm what was dropped without storing it.
 
 Weight the user's own words close to verbatim and condense the agent's own reasoning to what it concluded; a summary that paraphrases the user and preserves the agent's deliberation has the priorities inverted. Dropping a required category is a defect to report in the summary itself ("no record of open items survived compaction"), never an acceptable compression.
 
@@ -285,6 +305,9 @@ After compressing, verify no critical information was lost.
 ### Continuation Planning
 - [ ] "What should we do next?" → Correct next step
 - [ ] "Are there any known issues?" → All issues surfaced
+
+### Omission Ledger
+- [ ] "What was omitted, truncated, or compacted?" → A ledger exists and lists each item
 
 ### Quality Score
 - 5/5 probes pass: Excellent compression (proceed confidently)
@@ -320,8 +343,8 @@ After compressing, verify no critical information was lost.
 **Situation**: Session has read 10+ files; context is bloated with file contents already consumed.
 
 **Solution**:
-1. Use Approach B (Observation Masking)
-2. For each major file read, have the agent state what was learned in 3-5 bullets
+1. Use Approach D (Tool-Result Pruning)
+2. Cut or remove old `Read`, `Grep`, and `Glob` results under its rules, and record each as a ledger line
 3. For future reads, use line-range reads instead of full files
 4. Write large analysis outputs to files
 
@@ -341,6 +364,7 @@ After compressing, verify no critical information was lost.
 |---|---|
 | "I will just keep going; the context window is not full yet." | Quality degrades well before the hard limit -- around 70-80% capacity the agent starts dropping earlier decisions silently. Waiting for a hard truncation means you compress under duress, with no chance to validate what was lost. |
 | "Summarizing in my head is enough; I do not need to write a handoff file." | An in-context summary evaporates the moment the session compacts or ends. Only a summary written to a file survives a `/clear`, a crash, or a handoff to another session. |
+| "Removing old tool output is safe because the agent can re-run it." | Only a file read, search, or glob over an unchanged path can be re-run. An errored result, a test or build run, a log read, and a network or time-dependent read cannot be reproduced, so removing one destroys evidence. |
 | "I will compress aggressively and drop the tool outputs to save the most tokens." | Discard only superseded exploration. Dead ends and negative results can be eliminating evidence; dropping them makes the next turn retry paths already ruled out. |
 
 ## Verification
