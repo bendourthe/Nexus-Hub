@@ -429,3 +429,7 @@ This release does not change a seeded behavioral default. The [release platform 
 ### 2026-12-16 - v4.15.30 advisory release review
 
 This release does not change a seeded behavioral default. The [release platform review](../releases/v4/v4.15/development/v4.15.30-platform-verification.md) carries the v4.15.25 hook review; no discovery path or hook registration changed.
+
+### 2026-12-16 - v4.16.0 advisory release review
+
+This release does not change a seeded behavioral default. The [release platform review](../releases/v4/v4.16/development/v4.16.0-platform-verification.md) carries the v4.15.25 hook review; no discovery path changed; one Claude Code hook registration was added on documented events.

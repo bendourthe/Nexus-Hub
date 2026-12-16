@@ -9,14 +9,14 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.30 更新内容
+## v4.16.0 更新内容
 
-- 审批轮次或被拦截的 git 命令现在接受任何表示同意的回复，可以用您自己的话说："I approve"、"yes, go ahead"、"sounds good, proceed"或"Approve"都可以。不再有固定的词表。
-- 拒绝、犹豫、提问或附加条件的回复（"not yet"、"wait"、"approve?"、"yes, but first run the tests"）绝不会批准。
-- 审批摘要周围的文字不再导致您的回复无效：句子中的"reply"或"type"等词不再被当作提问。
-- 只有您本人在同一会话中输入的消息才能批准，且只生效一次；代理仍然无法自行批准。
+- 在 Claude Code 中，以 `#pin <规则>` 开头的提示会把该规则保留到压缩之后：每次 `/compact` 后 Nexus-Hub 都会恢复已固定的规则。固定内容只保存在本机，包含密钥的内容会被拒绝，设置 `NEXUS_DISABLED_HOOKS=pinned-rules` 即可关闭。
+- `prune_transcript.py` 为较长的 Claude Code 会话生成只读的交接摘要，并能跨越多次压缩。
+- 新增指导：压缩前精简工具输出、以代理身份操作浏览器、提供枚举选项、级联评审以及推测式并行。
+- `secret-scan` 现在还能识别 Anthropic `sk-ant-` 密钥、Google API 密钥以及未加引号的 `KEY=value` 密钥。
 
-[版本详情与早期版本](CHANGELOG.md#41530---2026-12-16)
+[版本详情与早期版本](CHANGELOG.md#4160---2026-12-16)
 
 ## 安装
 
