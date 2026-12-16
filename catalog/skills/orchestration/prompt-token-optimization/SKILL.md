@@ -47,6 +47,7 @@ Before optimizing, measure your baseline. You cannot improve what you do not mea
 1. Use `/cost` in Claude Code to see cumulative session cost
 2. Use `/usage` to check current context window utilization percentage
 3. For API-based workflows, log `usage.input_tokens` and `usage.output_tokens` from each response
+4. To find which request and which tool call filled the context window in Claude Code, run `/usage context`. It prints exact per-request totals and marks every estimate with `~`, located by time and tool ordinal.
 
 **Baseline Tracking Template**:
 

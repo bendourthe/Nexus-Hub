@@ -53,7 +53,7 @@ Context degradation manifests in 5 distinct patterns. Identifying the correct pa
 
 1. Which model is actually selected for this session, and whether it changed.
 2. The effort or reasoning setting in effect, which can differ from the one you expect after a switch.
-3. How full the context is (see the severity bands in Step 2).
+3. How full the context is (see the severity bands in Step 2). When it is filling, run `/usage context` to see which call caused it; measurement is owned by [[prompt-token-optimization]].
 4. How much of the context is standing load: memory files, instruction files, and tool definitions that load on every turn.
 5. Whether one bad turn is anchoring the turns after it. If so, prefer rewinding to the last good checkpoint over correcting it in the same thread, because every correction keeps the bad turn in context (see Context Poisoning above).
 

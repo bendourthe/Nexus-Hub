@@ -215,3 +215,26 @@ def test_copilot_wrapper_translates_the_guard_stop_shape():
     assert code == 0
     assert output["hookSpecificOutput"] == {"hookEventName": "Stop", "decision": "block", "reason": "go"}
     assert output["decision"] == "block" and output["reason"] == "go"
+
+
+REPORT_HELPERS = ("_transcript_reader.py", "_context_report.py")
+
+
+def test_report_helpers_exist_in_the_catalog_beside_the_probe():
+    for name in ("_usage_probe.py", *REPORT_HELPERS):
+        assert (SRC_HOOKS / name).is_file()
+
+
+def test_report_helpers_land_on_every_platform_that_receives_the_probe(tmp_path):
+    codex, cursor, copilot = tmp_path / "codex", tmp_path / "cursor", tmp_path / "copilot"
+    for target in (codex, cursor, copilot):
+        target.mkdir()
+    get("codex").install(_ctx(codex))
+    get("cursor").install(_ctx(cursor))
+    get("copilot").install(_ctx(copilot))
+    for name in REPORT_HELPERS:
+        assert (codex / ".codex" / "hooks" / name).is_file(), name
+        assert (cursor / ".cursor" / "hooks" / name).is_file(), name
+        assert (copilot / ".github" / "hooks" / "nexus-hub-scripts" / name).is_file(), name
+    _, scripts, _ = build_copilot_hooks(SETTINGS, SRC_HOOKS, "/c")
+    assert set(REPORT_HELPERS) <= scripts
