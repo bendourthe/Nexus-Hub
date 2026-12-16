@@ -153,6 +153,8 @@ FILENAME=$(basename "$FILE_PATH" 2>/dev/null || echo "$FILE_PATH")
 SECRET_PATTERNS=(
   'AKIA[0-9A-Z]{16}:::AWS Access Key ID'
   'sk-[a-zA-Z0-9]{20,}:::API key (OpenAI/Stripe-style sk- prefix)'
+  'sk-ant-[A-Za-z0-9_-]{20,}:::Anthropic API key'
+  'AIza[0-9A-Za-z_-]{35}:::Google API key'
   'ghp_[a-zA-Z0-9]{36,}:::GitHub Personal Access Token'
   'gho_[a-zA-Z0-9]{36,}:::GitHub OAuth Token'
   'ghs_[a-zA-Z0-9]{36,}:::GitHub Server Token'
@@ -187,6 +189,15 @@ if grep -qiE "(password|secret|token|api_key|apikey|auth_token|access_token)[[:s
   # Exclude common false positives (placeholder values, env var references)
   if ! grep -qiE '(your[-_]|example|placeholder|changeme|xxx|process\.env|os\.environ|\$\{|\$\()' <<<"$MATCH_LINE" 2>/dev/null; then
     FOUND_SECRETS+=("Hardcoded password/secret/token assignment")
+  fi
+fi
+
+# Unquoted dotenv-style form: API_KEY=abcdef1234567890xyz (no space after "=", 16+ value characters).
+UNQUOTED_ASSIGN_RE="[A-Za-z0-9_]*(key|token|secret|password)[A-Za-z0-9_]*=[^[:space:]\"']{16,}"
+if grep -qiE "$UNQUOTED_ASSIGN_RE" <<<"$CONTENT" 2>/dev/null; then
+  MATCH_LINE=$(grep -m1 -iE "$UNQUOTED_ASSIGN_RE" <<<"$CONTENT" 2>/dev/null || true)
+  if ! grep -qiE '(your[-_]|example|placeholder|changeme|xxx|process\.env|os\.environ|\$\{|\$\()' <<<"$MATCH_LINE" 2>/dev/null; then
+    FOUND_SECRETS+=("Hardcoded unquoted key/secret/token assignment")
   fi
 fi
 

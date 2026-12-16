@@ -1065,6 +1065,13 @@ WINDOWS_HOOKS_REST = Group(
             timeout=1200,
             env={"NEXUS_TEST_POWERSHELL": "powershell"},
         ),
+        _pytest(
+            "prune transcript digest (Windows)",
+            "tests/skills/test_prune_transcript.py",
+            platforms=("windows",),
+            timeout=600,
+            env={"NEXUS_TEST_POWERSHELL": "powershell"},
+        ),
     ),
 )
 
