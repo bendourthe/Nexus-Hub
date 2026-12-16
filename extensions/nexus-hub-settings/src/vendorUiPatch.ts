@@ -210,6 +210,22 @@ const CODEX_26_1209_21055: CodexProfile = {
     "head": "eBus(e,t,n){"
   }
 };
+// Proposed by scripts/vendor_qualify.py from the marketplace package for darwin-arm64; reviewed before merge.
+const CLAUDE_2_1_348: ClaudeProfile = {
+  "comms": "Ug",
+  "recovery": {
+    "comms": "Ug"
+  },
+  "host": {
+    "before": "if(r)Age(e,n,r,void 0,{take:(...s)=>Ug?.takeHostEvent(...s)??!1,telemetryRefused:()=>Ug?.cliRefusesTelemetry()??!1,hold:(s)=>void(Mbt=s)})",
+    "after": "}function lvr(e,t)"
+  },
+  "webview": {
+    "config": "a",
+    "applied": "i",
+    "next": "s"
+  }
+};
 // vendor-qualify:profiles
 
 /** A vendor can have several qualified builds. An unknown file hash is always refused (see `patchedUiSource`). */
@@ -221,6 +237,7 @@ export const UI_RECIPES: Readonly<Record<UiVendor, readonly UiRecipe[]>> = {
   claude: [
     { version: "2.1.318", files: { "extension.js": "62ba16d87adcd747d2112cb31e37eec753844d17455d6b410eb849e909128fa0", "webview/index.js": "82b65ed1b5537cee1d08016717e5cbd00cf8696dffa164e2cfadff77524dbfde" }, claude: CLAUDE_2_1_318 },
     { version: "2.1.332", files: { "extension.js": "29af37a51d50eb222d35ee7dd1485aec2508d30eb1dcd71b30c8cf488d4481d9", "webview/index.js": "1f9884c4943be26ff4c3ca16b6d46db6879df5d203111a8bf07fc64f51df9420" }, claude: CLAUDE_2_1_332 },
+    { version: "2.1.348", files: {"extension.js": "4e1ef01a97ba5b16209ee2cc90fc38dc1c383e9367117d3e7be73d4ecc5ac3db", "webview/index.js": "301b56d0882cb4fda5023e7f6eef533d98004e327a4bc5ff611a34adf6acdad0"}, claude: CLAUDE_2_1_348 },
     // vendor-qualify:claude-recipes
   ],
   codex: [
