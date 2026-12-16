@@ -59,6 +59,8 @@ Context degradation manifests in 5 distinct patterns. Identifying the correct pa
 
 Only when all five check out is a model regression the likely explanation. Compression and handoff options are in Step 3, Bucket 3; this list does not replace them.
 
+**Absent or present and inert?** Before choosing a mitigation, ask one question: can the violated constraint still be quoted from the session, and did the agent act against it anyway? If yes, the information is present and not controlling behavior, which is the **Lost-in-Middle** pattern when the constraint was stated early and the **Context Clash** pattern when a later decision displaced it. Treat it as inert, not absent, and use the single-item variant in Step 3, Bucket 1. If the constraint cannot be quoted, or the agent also fails across many unrelated topics, treat the context as saturated and continue with the buckets below. When you cannot tell which case you are in, treat it as inert and try reactivation first: reactivation costs one turn, and a restart discards working state.
+
 **Quick Diagnostic Questions** (ask the agent these to detect degradation):
 
 ```markdown
@@ -118,6 +120,8 @@ Only when all five check out is a model regression the likely explanation. Compr
 
 Apply the appropriate mitigation based on the identified pattern. Use the **4-Bucket Approach**: Writing, Selecting, Compressing, Isolating.
 
+**Ordering rule**: for the still-quotable case (the constraint is present and inert), try targeted reactivation of that one item BEFORE any restart, compaction, or handoff path, because a restart discards accumulated working state that was not the problem. If reactivation does not change behavior on the next turn, fall through to Bucket 3 and the restart path; do not loop on reminders. If a session shows both a still-quotable violation and genuine saturation, handle them separately: reactivate the item now, and plan the restart for the saturation.
+
 #### Bucket 1: Writing Better Context
 
 **When**: Context Distraction or Context Clash patterns detected.
@@ -125,6 +129,16 @@ Apply the appropriate mitigation based on the identified pattern. Use the **4-Bu
 - **Restate the objective**: Explicitly re-inject the task description into the conversation
 - **Clarify contradictions**: Identify and resolve conflicting instructions ("We previously decided X, but we also said Y. The correct approach is X because...")
 - **Remove noise**: Ask the agent to ignore specific earlier messages or tool outputs that are no longer relevant
+
+**When (single-item variant)**: one named constraint is still quotable from the session and has just been violated, and nothing else has degraded. This differs from restating the objective by scope: one item at risk, not the whole task.
+
+- **Reactivate one item**: quote the constraint, name where it was stated, and say it governs the next action; then ask the agent to redo the violating step
+
+**Template (single item)**:
+```
+"Constraint from [turn or place it was stated]: [exact constraint].
+It applies to the next step. Redo [the violating step] under it."
+```
 
 **Template**:
 ```
@@ -214,7 +228,7 @@ After applying mitigation, verify that context quality has been restored.
 - **Compression timing and practice are handed off**: when to compress, writing large outputs to files, and re-reading rather than recalling are owned by `[[context-compression]]`; this skill supplies the severity signal
 - **One concern at a time**: Context confusion almost always comes from juggling too many concerns simultaneously
 - **Explicit over implicit**: Restate important constraints rather than assuming the agent remembers them
-- **Session boundaries are features**: Starting a fresh session with a good handoff document often produces better results than fighting degradation
+- **Session boundaries are features for saturated sessions**: when degradation spans many topics, starting a fresh session with a good handoff document often produces better results than fighting it; for one quotable, violated constraint, reactivate that item first
 
 ## Common Patterns
 
@@ -253,7 +267,7 @@ After applying mitigation, verify that context quality has been restored.
 | Rationalization | Reality |
 |---|---|
 | "The agent is fine; one wrong file reference is just a slip." | A single file confusion is the first of the five degradation signals, not a slip. Ignoring it means the next edit lands in `UserController.ts` when it should have hit `UserService.ts`. Run the probe questions the moment the first signal appears. |
-| "Re-explaining the constraint will fix it; I do not need to restart the session." | Restating helps the contradiction pattern, but instruction amnesia and quality regression usually mean the context is saturated. Re-explaining into a degraded context often just adds noise; a fresh session with a handoff document recovers faster. |
+| "Re-explaining the constraint will fix it; I do not need to restart the session." | When the constraint is still quotable and the rest of the session is healthy, this is right: reactivate that one item first (Step 3, Bucket 1) and restart only if behavior does not change. When instruction amnesia and quality regression appear across many topics, the context is saturated; re-explaining into it often just adds noise, and a fresh session with a handoff document recovers faster. |
 | "Starting a new session loses all my progress." | Progress lives in the files and the handoff document, not in the conversation. A clean session that re-reads the handoff is consistently higher quality than fighting a degraded one turn after turn. |
 
 ## Verification
