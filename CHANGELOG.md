@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.3] - 2026-12-17
+
+This release changes no opt-in capability, installer flag, or host surface. The raw-fetch advisory and the tiered digest change default behavior of the existing `rewrite-command` and `session-summary` hooks.
+
 ### Added
 
 - `/usage context` and `catalog/hooks/_context_report.py`: a per-request context report for Claude Code transcripts, grouped by request id, with exact totals, estimates and an unattributed line; it prints counts, names, timestamps and ordinals only.
