@@ -64,6 +64,10 @@ When the findings include items carrying the [security evidence extension](../mu
 - Show each item's source severity, source confidence, release-blocking flag and evidence receipt ids as the source gave them. Fields the source cannot supply (proof class, reproducer, environment, duplicate links) are written as unavailable, never filled in.
 - Never apply a candidate fix. Pending items carry a request for a safe live validation, not a patch.
 
+## Workflow Risk View
+
+When the context analysis supplied workflow and path IDs and the report has admitted findings on that workflow, add an optional text view that links each such finding to its workflow and path, trigger, code evidence, business consequence and acceptance check. Follow [references/workflow-risk-view.md](references/workflow-risk-view.md). The view only navigates findings the existing reviewers already admitted: severity, confidence, proof strength, source coverage and dispositions stay as above and are not repeated or changed, a healthy workflow may show no findings, and the JSON export keys are unchanged. With no workflow evidence, omit the view and say why in one line.
+
 ## Inline Comment Format
 
 For file-specific findings throughout the report, use this format:
@@ -364,10 +368,11 @@ After presenting the report, always end with the Next Steps menu. Wait for the u
 - [ ] Next Steps menu presented with all 5 options (including export)
 - [ ] No changes implemented before explicit user confirmation
 - [ ] Security evidence items keep source coverage, proof strength and dispositions, with confirmed, pending and rejected listed separately
+- [ ] When workflow and path IDs exist, the optional risk view links admitted findings to evidence and an acceptance check, forces no finding on a healthy workflow, and leaves export keys unchanged
 
 ## Related Skills
 
-- [[context-analysis]] -- Context understanding (Phase 1), source of Section 1
+- [[context-analysis]] -- Context understanding (Phase 1), source of Section 1 and of the workflow and path IDs the risk view uses
 - [[code-quality]] -- Code quality + SOLID + dead code review (Phase 2)
 - [[security-review]] -- Security analysis, 10-domain model (Phase 3)
 - [[performance-review]] -- Performance analysis (Phase 4)

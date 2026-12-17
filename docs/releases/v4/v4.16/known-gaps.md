@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 283
+**Open items**: 288
 
 ## v4.16.0
 
@@ -11,11 +11,11 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 140 | 2 |
+| Deferred (DF) | 141 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
-| Warnings (WN) | 62 | 0 |
-| Missing tests / coverage gaps (MT) | 22 | 0 |
-| Quality-gate gaps (QG) | 19 | 0 |
+| Warnings (WN) | 63 | 0 |
+| Missing tests / coverage gaps (MT) | 24 | 0 |
+| Quality-gate gaps (QG) | 20 | 0 |
 
 ### Open Items
 
@@ -6500,3 +6500,53 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the plan text was frozen for the minor run, so four ticked task lines end in a path that no longer exists.
 
 **Suggested next step**: amend the four task lines after the run.
+
+#### QG-29: Workflow analysis not captured on a real host stream
+
+**Source phase**: v4.16.4 Phase 3
+
+**Plan reference**: [v4.16.4 plan](plans/v4.16.4-adoption-business-workflow-analysis.md), T011 (criterion 5)
+
+**Reason**: the three installed-skill cases ran as fresh subagent investigators with self-reported file reads; a headless `claude -p` capture may bill, which was out of the worker's authority. The outputs agree with the oracle, but criterion 5 is recorded as not met.
+
+**Suggested next step**: rerun the three installed cases with `claude -p --output-format stream-json` in a session the maintainer approves.
+
+#### WN-104: Healthy-control case drew P2 findings in one run
+
+**Source phase**: v4.16.4 Phase 3
+
+**Plan reference**: [v4.16.4 plan](plans/v4.16.4-adoption-business-workflow-analysis.md), T011 (criterion 4)
+
+**Reason**: case b (a healthy checkout) produced six findings, three of them P2, from a single run.
+
+**Suggested next step**: tune only if a repeated run shows the same over-admission.
+
+#### MT-31: Workflow-analysis cases ran once each
+
+**Source phase**: v4.16.4 Phase 3
+
+**Plan reference**: [v4.16.4 plan](plans/v4.16.4-adoption-business-workflow-analysis.md), T011
+
+**Reason**: each case ran once, and baseline cases a and c ran on an earlier fixture hash.
+
+**Suggested next step**: repeat only under a separately approved evaluation.
+
+#### MT-32: Bash installer not run into a throwaway home for v4.16.4
+
+**Source phase**: v4.16.4 Phase 2
+
+**Plan reference**: [v4.16.4 plan](plans/v4.16.4-adoption-business-workflow-analysis.md), T007
+
+**Reason**: only the PowerShell installer was run into a throwaway home on the Windows host.
+
+**Suggested next step**: run `installer.sh` on a POSIX host, or rely on the integration matrix.
+
+#### DF-201: Unused-tool report (DF-59) not covered by the workflow slice
+
+**Source phase**: v4.16.4 Phase 4
+
+**Plan reference**: [v4.16.4 plan](plans/v4.16.4-adoption-business-workflow-analysis.md), Scope
+
+**Reason**: the v4.16.4 slot named the unused-tool report from DF-59, which the workflow-analysis slice does not implement.
+
+**Suggested next step**: keep DF-59 open and schedule it with the next analysis plan.
