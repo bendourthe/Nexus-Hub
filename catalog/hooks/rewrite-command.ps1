@@ -10,6 +10,17 @@
 
 $ErrorActionPreference = "Continue"
 
+# The advisory is the only text this hook prints. It reaches the agent as
+# PreToolUse additionalContext, so it starts with the tag like every other hook
+# message. Decision record:
+# docs/decisions/implemented/tooling/2026-10-30-hook-messages-name-nexus-hub.md
+$script:NexusTag = "[Nexus-Hub: rewrite-command]"
+# Prefix the advisory text with the tag (the one emitter; the caller prints the JSON).
+function Write-NexusMessage {
+    param([string]$Message)
+    $script:TaggedAdvice = "$script:NexusTag $Message"
+}
+
 if (-not [Console]::IsInputRedirected) { exit 0 }
 # Hook payloads are UTF-8 whatever the console code page is (WN-37): decode the raw
 # handle and reply through UTF-8 writers rather than calling SetConsoleCP.
@@ -122,6 +133,26 @@ switch ($code) {
     0 { $decision = 'allow' }
     2 { $decision = 'deny' }
     3 { $decision = 'ask' }
+    1 {
+        # Passthrough: the only case that may carry an advisory, on the non-decision
+        # additionalContext channel and never with a permissionDecision. A separate
+        # subcommand is used because an older installed package rejects an unknown flag
+        # on `rewrite` with exit 2, which this hook would read as deny.
+        # Only a command that mentions curl or wget can carry advice; skip the second Python start otherwise.
+        $adviceChild = [pscustomobject]@{ ExitCode = 1; Lines = @() }
+        if ($command -match 'curl|wget') {
+            $adviceChild = Invoke-Utf8Child $pyBin @('-m', 'nexus_context_compressor', 'advise', '--cmd', $command)
+        }
+        if ($adviceChild.ExitCode -eq 0 -and $adviceChild.Lines.Count -gt 0) {
+            $advice = (($adviceChild.Lines -join ' ')).Trim()
+            if ($advice) {
+                Write-NexusMessage $advice
+                $adviceOut = [ordered]@{ hookSpecificOutput = [ordered]@{ hookEventName = 'PreToolUse'; additionalContext = $script:TaggedAdvice } }
+                Write-Output ($adviceOut | ConvertTo-Json -Depth 5 -Compress)
+            }
+        }
+        exit 0
+    }
     default { exit 0 }
 }
 

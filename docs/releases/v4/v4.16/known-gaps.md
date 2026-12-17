@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 273
+**Open items**: 283
 
 ## v4.16.0
 
@@ -11,10 +11,10 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 135 | 2 |
+| Deferred (DF) | 140 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
-| Warnings (WN) | 58 | 0 |
-| Missing tests / coverage gaps (MT) | 21 | 0 |
+| Warnings (WN) | 62 | 0 |
+| Missing tests / coverage gaps (MT) | 22 | 0 |
 | Quality-gate gaps (QG) | 19 | 0 |
 
 ### Open Items
@@ -6400,3 +6400,103 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the inter-session lock uses `msvcrt.locking` on Windows and `fcntl.flock` elsewhere; only the Windows path ran locally.
 
 **Suggested next step**: run `tests/skills/test_persistent_knowledge.py` on a POSIX host (the Linux CI legs cover it once collected).
+
+#### DF-196: Intent-filtered retrieval over stored tool output
+
+**Source phase**: v4.16.3 Phase 7
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T025
+
+**Reason**: needs an index and a query surface, outside this plan (candidate F of the seeding comparison).
+
+**Suggested next step**: scope it in v4.19.0.
+
+#### DF-197: Context report supports Claude Code transcripts only
+
+**Source phase**: v4.16.3 Phase 2
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T002 decision (5)
+
+**Reason**: Codex, Cursor, Copilot and other hosts write different transcript shapes and no verified shape was available; `/usage context` exits 2 there.
+
+**Suggested next step**: one reader adapter per platform, each with a fixture and the same canary tests.
+
+#### DF-198: Context report rows carry no command preview
+
+**Source phase**: v4.16.3 Phase 7
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T025
+
+**Reason**: rows are traced by timestamp and ordinal; `_redact.py` now makes a redacted preview feasible.
+
+**Suggested next step**: an opt-in `--preview` using `_redact.redact` with a length cap and its own leak test.
+
+#### DF-199: Compute-don't-read eval not run
+
+**Source phase**: v4.16.3 Phase 3
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T012
+
+**Reason**: no proven isolation backend and no provider-enforced spend limit; six fixtures are frozen in the skill's `evals/evals.json`, so there is no measurement rather than a null delta.
+
+**Suggested next step**: run the staged fixtures through `scripts/evaluate_harness_pairings.py` in metered-live mode once a backend and a spend limit exist.
+
+#### DF-200: PreToolUse additionalContext without a permission decision not observed live
+
+**Source phase**: v4.16.3 Phase 5
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T003 and T017
+
+**Reason**: the Claude Code hooks page does not state outright that the field works alone, so the raw-fetch advisory is unobserved in a real session.
+
+**Suggested next step**: run `curl https://example.com` in a real Claude Code session and confirm the one-line advisory appears.
+
+#### WN-100: Raw-fetch advisory silent for curl -o - output
+
+**Source phase**: v4.16.3 Phase 5
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T017
+
+**Reason**: `curl -o -` and `--output=-` are classed as file output, so the advisory stays silent (the safe direction).
+
+**Suggested next step**: treat a literal `-` operand as stdout if the miss matters.
+
+#### WN-101: Compressor ledger can lose a line on simultaneous Windows appends
+
+**Source phase**: v4.16.3 Phase 4
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T014
+
+**Reason**: the Windows C runtime emulates append by seeking, so two processes appending at the same instant can lose one line (never interleave one).
+
+**Suggested next step**: add a lock file or `msvcrt.locking` if a loss is observed.
+
+#### MT-30: Digest without git tested only through a shim
+
+**Source phase**: v4.16.3 Phase 6
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T023
+
+**Reason**: Git for Windows bash cannot run without git, so the no-git case uses a shim that exits 128.
+
+**Suggested next step**: add a Linux-only test leg that removes git from PATH.
+
+#### WN-102: Dogfooded mirrors lack the /usage context scope until reinstall
+
+**Source phase**: v4.16.3 Phase 2
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T009
+
+**Reason**: `.agents/` and `.cursor/commands/usage.md` are installer-written copies, not hand-edited.
+
+**Suggested next step**: reinstall from develop after the merge.
+
+#### WN-103: Ticked v4.16.3 tasks name placeholder or moved paths
+
+**Source phase**: v4.16.3 Phase 7
+
+**Plan reference**: [v4.16.3 plan](plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md), T002, T003, T004 and T019
+
+**Reason**: the plan text was frozen for the minor run, so four ticked task lines end in a path that no longer exists.
+
+**Suggested next step**: amend the four task lines after the run.

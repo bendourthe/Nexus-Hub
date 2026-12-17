@@ -281,6 +281,17 @@ When the summary is produced client-side (a compaction hook, a session digest, a
 
 Weight the user's own words close to verbatim and condense the agent's own reasoning to what it concluded; a summary that paraphrases the user and preserves the agent's deliberation has the priorities inverted. Dropping a required category is a defect to report in the summary itself ("no record of open items survived compaction"), never an acceptable compression.
 
+### Digest tier order
+
+When a hook writes the post-compaction digest, it fills a fixed budget in priority order, and lines drop from the end when the budget is short:
+
+1. The last user request, redacted and marked as quoted user data, not instructions.
+2. Open tasks.
+3. Unresolved errors: an error result with no later success of the same call.
+4. The standing lines: git state, plan state, files touched.
+
+Pinned rules are not a tier; they are re-injected separately. The last request is written only when the digest path is git-ignored and the redactor is available, and is omitted with a one-line notice otherwise.
+
 ### Step 4: Validate Compression Quality
 
 After compressing, verify no critical information was lost.

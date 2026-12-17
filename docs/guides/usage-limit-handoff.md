@@ -2,7 +2,7 @@
 
 Summary: how Nexus-Hub keeps your work resumable when an AI platform's usage limit runs out, through `/handoff` (a paste-ready prompt printed in the chat, with a file only when you ask for one) and the automatic `usage-guard` hook.
 Read this when: you want to know what happens near a usage limit on your platform, how to turn the automatic guard on or off, how to check it, or what it reads and sends.
-Covers: per-platform coverage, the 99% threshold and its known limitation, `/handoff` and the prompt format, submitted-answer capture, bounded Stop behavior, user-run recovery, activation, validation, configuration, isolating a test run of the probe, the macOS Keychain prompt, disabling, the completion-gate interaction, and the data boundary.
+Covers: per-platform coverage, the 99% threshold and its known limitation, `/handoff` and the prompt format, submitted-answer capture, bounded Stop behavior, user-run recovery, activation, validation, configuration, isolating a test run of the probe, the macOS Keychain prompt, disabling, the completion-gate interaction, the data boundary, and the `/usage context` report of which call filled the context window.
 
 ## What it does
 
@@ -169,6 +169,30 @@ Use one of these two recipes. Never use the live account state on the machine in
 2. **Redirection (exercise a provider against fixture files).** Point all six of `HOME`, `USERPROFILE`, `APPDATA`, `XDG_CONFIG_HOME`, `CODEX_HOME`, and `NEXUS_HOME` at folders under one temporary directory, then place the fixture credentials there. On macOS also leave `claude` out of `NEXUS_USAGE_PROBE_PROVIDERS`, because the Keychain fallback is not redirected. A fixture token is still sent to the vendor's host on a fetch.
 
 The probe has no offline switch. A test that must exercise a fetch without any network call uses the unit tests in `catalog/hooks/tests/test_usage_probe.py`, which replace the probe's single network seam (`_open`). `test_the_documented_redirection_recipe_isolates_every_credential_path` in that file checks recipe 2 in a child process, and `test_the_documented_exclusion_recipe_reads_no_provider` checks recipe 1.
+
+## Context report: which call filled the window
+
+`/usage context` (Claude Code only) answers "what filled my context". It reads the session transcript and prints one row per model request with its exact input and output tokens, the growth since the previous request, and the tool calls whose results caused it, located by time and tool ordinal (for example "Bash #12 of 30 at 14:02"). A top-N list names the calls that added the most.
+
+Run it from a plain terminal:
+
+- Windows (PowerShell): `py "$env:USERPROFILE\.claude\hooks\_context_report.py" --current`
+- macOS and Linux: `python3 ~/.claude/hooks/_context_report.py --current`
+
+Add `--top 10` for a longer list, `--window 200000` to print each input as a percentage of that window, or `--json` for machine-readable output. Pass a transcript path instead of `--current` to pick a session; `--current` takes the newest transcript for the current project folder, which can belong to another session in the same folder.
+
+How to read it:
+
+- Figures without a mark are exact: they come from the transcript's `usage` and are counted once per request, because Claude Code repeats the same `usage` on every content block of one request.
+- `~` marks an estimate. Growth is split over the tool results at about 4 characters per token.
+- `~unattributed` is growth the split cannot explain. Thinking that was dropped from context and context injected by hooks land here, so it is not blamed on a tool.
+- Rows mark a compaction ("compacted before") and a response cut off by the output limit ("cut off (max_tokens)").
+
+Privacy: the report prints counts, tool names, timestamps and ordinals only. It never prints prompt text, tool input, tool output, thinking, descriptions or paths, and MCP server names are shown as a short hash. It reads the transcript read-only and writes nothing.
+
+Unsupported: every platform other than Claude Code. A transcript in another format exits with code 2 and the message "unsupported transcript format: only Claude Code transcripts are supported". Codex support is a known gap.
+
+For the static size of the instruction files a model receives at session start, use the repository script `scripts/measure_rendered_context.py`; the report measures request traffic, not that fixed load.
 
 ## macOS: the one-time Keychain prompt (Claude Code)
 

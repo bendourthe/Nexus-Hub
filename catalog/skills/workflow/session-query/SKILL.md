@@ -121,7 +121,7 @@ If the recovered context resolves a recurring problem, offer to capture it durab
 
 When the user asks what command output is still bloating context, read the local passthrough log rather than loading raw transcripts.
 
-The compressor appends one JSON line to `~/.nexus-hub/compressor-passthrough.jsonl` (or `$NEXUS_CCR_STORE_PATH`'s sibling `passthrough.jsonl`, or `$NEXUS_COMPRESSOR_PASSTHROUGH_LOG`) whenever `compress` kept the original blob. Each line is `ts`, `kind=passthrough`, `tokens`, `bytes`.
+The compressor appends one JSON line to `~/.nexus-hub/compressor-passthrough.jsonl` (or `$NEXUS_CCR_STORE_PATH`'s sibling `passthrough.jsonl`, or `$NEXUS_COMPRESSOR_PASSTHROUGH_LOG`) whenever `compress` kept the original blob. Each line is `ts`, `kind=passthrough`, `tokens`, `bytes`. The same file also holds `kind=realized` lines (`tokens_in`, `tokens_out`, `bytes_in`, `bytes_out`) for output the compressor shrank; count only `passthrough` lines as unrealized savings, and a line without `kind` is a passthrough line.
 
 Count recent passthroughs, sum `tokens`, and report the largest blobs. For each cluster, propose either a named reformatter (if it is git/pytest/ruff-class output) or a BYO filter file plus `python -m nexus_context_compressor trust <file>`. Do not invent savings numbers that are not in the log. The log is local and read-only for this skill.
 

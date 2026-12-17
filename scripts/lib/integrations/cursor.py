@@ -112,6 +112,9 @@ class CursorIntegration(MarkdownIntegration, YamlIntegration, SkillsIntegration)
         # v4.13.7: the usage-limit hand-off guard and the probe it imports.
         "usage-guard.py",
         "_usage_probe.py",
+        # v4.16.3: the `/usage context` report and the transcript reader it uses.
+        "_transcript_reader.py",
+        "_context_report.py",
     )
 
     def _hook_registration(self, command_for) -> dict:

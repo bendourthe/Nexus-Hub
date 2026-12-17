@@ -180,6 +180,9 @@ def _helpers_needed(name: str, body: str, helpers: dict[str, Path]) -> set[str]:
     return needed
 
 
+_PROBE_COMPANIONS = ("_transcript_reader.py", "_context_report.py")
+
+
 def sourced_modules(scripts: set[str], src_hooks_dir: Path) -> set[str]:
     """Return underscore-prefixed sibling modules delivered hooks depend on.
 
@@ -209,6 +212,14 @@ def sourced_modules(scripts: set[str], src_hooks_dir: Path) -> set[str]:
             if helper not in scripts:
                 found.add(helper)
             pending.append(helper)
+    if "_usage_probe.py" in found or "_usage_probe.py" in scripts:
+        # v4.16.3: the `/usage context` report helpers travel with the usage probe,
+        # because no hook imports them and they would otherwise never be delivered.
+        found |= {
+            name
+            for name in _PROBE_COMPANIONS
+            if name not in scripts and (src_hooks_dir / name).is_file()
+        }
     return found
 
 
