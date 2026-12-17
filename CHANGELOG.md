@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.2] - 2026-12-16
+
+This release changes no opt-in capability, installer flag, or host surface.
+
 ### Changed
 
 - `model-routing`: an advisory, companion or reminder role is not routed to a cheap tier by default.
