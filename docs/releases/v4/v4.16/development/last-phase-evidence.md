@@ -127,7 +127,7 @@ Checks only a human can judge:
 
 ## Full-suite testing
 
-FULL-GATE-PENDING: the coordinator runs `python scripts/ci/run.py --profile full` at one revision and quotes the exact command, exit code, and skips here.
+Local gate after merging `origin/develop` into the branch: `python scripts/ci/run.py --profile fast` passed (20 of 20); `python -m pytest tests/ci -q` 362 passed; after the review fixes `tests/skills/test_persistent_knowledge.py` 25 passed, `tests/skills/test_product_pulse_metrics.py` 27 passed, `tests/skills/test_agent_behavior_disclosure.py` 13 passed, and `tests/validators/test_plan_queue_status.py` passed. The full profile runs on the integration pull request (QG-28).
 
 Local gate run by this worker at the Phase 6 revision:
 
@@ -166,4 +166,6 @@ An independent review reproduced each finding below; each fix has a regression t
 
 ## Publication
 
-PUBLICATION-PENDING: the coordinator publishes. No push, pull request, tag, or remote CI was started by this worker.
+Publication: one push of `feat/v4162-agent-experience` and one pull request to `develop`, merged on green required checks.
+
+Known gaps recorded in the v4.16 ledger: DF-191 (Logged-in-session verification gap in browser testing), DF-192 (Third-party skill-directory precedence undecided), DF-193 (Advisory-role routing finding stated inline until the report contract exists), DF-194 (DISC-0001 release-note line still owed), WN-99 (Queue holds stale status contradictions and legacy free-text statuses), DF-195 (Cost per merged pull request has no local spend source), MT-29 (Learning ledger lock untested on POSIX).
