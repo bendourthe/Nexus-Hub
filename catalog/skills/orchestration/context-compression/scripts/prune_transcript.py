@@ -414,8 +414,8 @@ def render(dig: Digest, ledger: list[str], notes: list[str]) -> str:
     if pins:
         out += ["## Pinned rules", ""] + [f"- {p}" for p in dict.fromkeys(pins)] + [""]
     if dig.compact_summaries:
-        out += ["## Compaction summaries", "", "Written by Claude Code at a compact "
-                "boundary. These are not user messages.", ""]
+        note = "Written by Claude Code at a compact boundary. These are not user messages."
+        out += ["## Compaction summaries", "", note, ""]
         for number, text in enumerate(dig.compact_summaries, 1):
             out += [f"### Compaction summary {number}", "", text, ""]
     out += ["## Files touched", ""] + (files_touched(dig) or ["- none"]) + [""]

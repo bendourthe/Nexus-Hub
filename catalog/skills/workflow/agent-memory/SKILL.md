@@ -10,7 +10,7 @@ owasp_agentic: [ASI06]
 
 Use the local `nexus-memory` store as the always-on chronological substrate for facts, decisions, and events that should survive this session. Read it at the start of every session. Record lasting items as you work. When a merge is due, you (the agent) write the summary; the store never calls a model.
 
-This skill is not a second copy of session logs, topic packs, instincts, or solved-problem write-ups. Those stay with the skills named in the SKIP clause.
+This skill is not a second copy of session logs, topic packs, instincts, or solved-problem write-ups. Those stay with the skills named in the SKIP clause. Designing an agent's own intra-task memory and reminder policy belongs to `[[ai-agent-development]]`.
 
 ## When to Use This Skill
 

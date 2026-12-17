@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.1] - 2026-12-16
+
+This release changes no opt-in capability, installer flag, or host surface.
+
+### Fixed
+
+- Claude Usage Monitor 0.10.3: Refresh Now always reports its outcome (refreshed, the service asked to wait with the time of the data shown, already running, or the error), and a stalled fetch can no longer block later refreshes (the body read keeps its timeout and a watchdog frees the in-flight flag). A new Claude Usage output panel logs one line per fetch without tokens, headers or bodies.
+- Claude Usage Monitor: VS Code windows of one profile share a single usage fetch through a shared result file and fetch lock in the extension's global storage, so open windows no longer poll the service separately; a rate-limit back-off applies to every window.
+
+### Changed
+
+- `context-degradation` tries a targeted reactivation of one still-quotable constraint before it proposes a restart: a new Step 1 discriminator, a Step 3 ordering rule and a Bucket 1 single-item variant; the restart-first rationalization row and Best Practices bullet now apply to saturated sessions only.
+- `ai-agent-development` memory reference: the Episodic row covers avoiding repeated failed attempts, every memory-type row says what to choose it for, and a new Memory as Intervention section carries its evidence caveats; `agent-memory` points to it.
+
+### Added
+
+- `tests/skills/test_rule_ownership_and_distribution.py`: single rule ownership, the `AGENTS.md` distribution boundary, and no source point estimates in shipped prose.
+- Frozen eval fixtures for reactivate-before-restart in `catalog/skills/orchestration/context-degradation/evals/reactivate-before-restart.json`.
+- Proposed decision record for where an advisory-calibration clause belongs.
+
+## [4.16.0] - 2026-12-16
+
+This release adds one host surface, a Claude Code hook that is on by default with an opt-out switch:
+
+### pinned-rules
+
+- Activation: on by default in Claude Code after install; start a prompt with `#pin <rule>` to pin a rule for the session.
+- Validation: type `#pin use tabs` and look for the `[Nexus-Hub: pinned-rules]` confirmation line, then list `~/.nexus-hub/state/pins/` to see the session file.
+- Rollback: set `NEXUS_DISABLED_HOOKS=pinned-rules` (or `NEXUS_HOOK_PROFILE=minimal`) to turn it off, and delete `~/.nexus-hub/state/pins/` to remove stored pins.
+- Authority: does NOT make a pinned rule binding or verified, store secrets (a pin that matches a secret pattern is refused), or send pins anywhere; pins stay on this machine and older than 7 days are pruned.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.0/catalog/skills/orchestration/context-compression/SKILL.md
+
 ### Added
 
 - `pinned-rules` hook (Claude Code): start a prompt with `#pin <rule>` to pin a rule for the session; pins are stored in `${NEXUS_HUB_HOME:-~/.nexus-hub}/state/pins/<session_id>.txt`, restored after every `/compact`, and never leave the machine. A pin that matches a secret pattern or is longer than 1000 characters is refused, and pins older than 7 days are pruned. Default on; turn off with `NEXUS_DISABLED_HOOKS=pinned-rules` (`NEXUS_HOOK_PROFILE=minimal` also turns it off).

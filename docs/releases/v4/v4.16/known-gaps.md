@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 263
+**Open items**: 266
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 127 | 2 |
+| Deferred (DF) | 130 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
 | Warnings (WN) | 57 | 0 |
 | Missing tests / coverage gaps (MT) | 20 | 0 |
@@ -69,7 +69,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phases 1 to 4
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md); [`v4.15.2-claude-agents-evaluation.md`](development/v4.15.2-claude-agents-evaluation.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md); [`v4.15.2-claude-agents-evaluation.md`](../v4.15/development/v4.15.2-claude-agents-evaluation.md)
 
 **Reason**: the spend cap for the run was USD 0, so the pairing evaluator ran only against synthetic fixtures and no real Claude Code session read a shared project `AGENTS.md`.
 
@@ -87,7 +87,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phase 1
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
 
 **Reason**: live modes stop with `isolation-backend-unavailable` because no backend proves filesystem, process-tree, network, credential-injection and cleanup containment.
 
@@ -105,7 +105,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phase 1
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
 
 **Reason**: `killpg` and the path checks in the runner were run on a Windows host only.
 
@@ -123,7 +123,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phase 3
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md); [`v4.15.2-shared-agents-inventory.md`](development/v4.15.2-shared-agents-inventory.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md); [`v4.15.2-shared-agents-inventory.md`](../v4.15/development/v4.15.2-shared-agents-inventory.md)
 
 **Reason**: Antigravity 2.0, OpenClaw and the Windsurf root file write platform-specific text into the shared block, so they cannot yet join the shared-owner migration.
 
@@ -141,7 +141,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phase 3
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
 
 **Reason**: each installer gained one checklist row and passed `bash -n` and the Windows PowerShell 5.1 parser with 0 errors, but the run rules did not allow executing them. The registry runner that both call was exercised end to end.
 
@@ -159,7 +159,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phase 3
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md); [platform-read-contracts.md](../../../policy/platform-read-contracts.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md); [platform-read-contracts.md](../../../policy/platform-read-contracts.md)
 
 **Reason**: managed-settings file locations, provider-surface environment variables and the `enabledPlugins` shape for a disabled built-in reader are unverified and fail toward `CLAUDE.md`. The vendor memory page lists three residual differences, not the eight the plan recorded, so only sourced ones are published.
 
@@ -177,7 +177,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phase 2
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
 
 **Reason**: the `v4.16.2` harness-cost guidance and the `v4.19.0` evidence vocabulary were recorded as dependencies and are not yet shipped.
 
@@ -195,7 +195,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phase 3 (noticed, not fixed, outside scope)
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
 
 **Reason**: `scripts/harness_audit.py::_has_marker` searches for `<!-- nexus-hub:start -->`, but the real markers are `<!-- NEXUS_HUB_START -->`, so the per-integration `marker_integrity` axis always reads 0 of N for a real install.
 
@@ -213,7 +213,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: v4.15.2 Phase 3
 
-**Plan reference**: [v4.15.2 plan](plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
+**Plan reference**: [v4.15.2 plan](../v4.15/plans/v4.15.2-adoption-harness-economics-and-portable-engineering-system.md)
 
 **Reason**: before `NEXUS_HUB_HOME` isolation fixtures were added to the new installer tests, the worker's runs created five empty lock files under `~/.nexus-hub/state/locks/`. They are harmless markers.
 
@@ -305,7 +305,7 @@ The injection experiment labels model benefit and live prompt-cache behavior UNE
 
 **Source phase**: Settings 0.8.8 repair, 2026-11-16
 
-**Plan reference**: [settings-portability-repair.md](development/settings-portability-repair.md)
+**Plan reference**: [settings-portability-repair.md](../v4.15/development/settings-portability-repair.md)
 
 **Reason**: 0.8.8 has no second-machine verification, no packaged-host restart against an active authenticated provider session, and no observed native-pane hover rendering.
 
@@ -5991,7 +5991,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.4 plan, consumer handoff 1
 
-**Plan reference**: [v4.15.4 plan](plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions; [last-phase evidence](development/v4.15.4-last-phase-evidence.md)
+**Plan reference**: [v4.15.4 plan](../v4.15/plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions; [last-phase evidence](../v4.15/development/v4.15.4-last-phase-evidence.md)
 
 **Reason**: changing how older ledgers are parsed is a policy change. This plan allowed no cutoff date and no exemption for finalized ledgers.
 
@@ -6003,7 +6003,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.4 plan, consumer handoff 2
 
-**Plan reference**: [v4.15.4 plan](plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
+**Plan reference**: [v4.15.4 plan](../v4.15/plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
 
 **Reason**: accepting a prose record of known failures changes evidence policy. The `tests.evidence` predicate stays unchanged in this plan.
 
@@ -6015,7 +6015,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.4 plan, consumer handoff 4
 
-**Plan reference**: [v4.15.4 plan](plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
+**Plan reference**: [v4.15.4 plan](../v4.15/plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
 
 **Reason**: the plan allowed no `start_head` inheritance and no re-signing of an existing record.
 
@@ -6027,7 +6027,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.4 plan, consumer handoff 5
 
-**Plan reference**: [v4.15.4 plan](plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
+**Plan reference**: [v4.15.4 plan](../v4.15/plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
 
 **Reason**: the cleanup idle thresholds and the protection for detached worktrees were kept as they are.
 
@@ -6039,7 +6039,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.4 plan, consumer handoff 7
 
-**Plan reference**: [v4.15.4 plan](plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
+**Plan reference**: [v4.15.4 plan](../v4.15/plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
 
 **Reason**: not confirmed. The cited prompt line began with `Continue`, not with a slash command.
 
@@ -6051,7 +6051,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.4 plan, consumer handoff 9
 
-**Plan reference**: [v4.15.4 plan](plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
+**Plan reference**: [v4.15.4 plan](../v4.15/plans/v4.15.4-checker-evidence-and-diagnostics.md), Scope and Dispositions
 
 **Reason**: only the diagnostic shipped in this plan.
 
@@ -6063,7 +6063,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.4 Phase 5, git-tree hygiene
 
-**Plan reference**: [last-phase evidence](development/v4.15.4-last-phase-evidence.md), Git-tree hygiene
+**Plan reference**: [last-phase evidence](../v4.15/development/v4.15.4-last-phase-evidence.md), Git-tree hygiene
 
 **Reason**: `check_release_preconditions.py --repo-settings` reports the mismatch. The GitHub repository description is a repository setting outside the files this plan can change.
 
@@ -6075,7 +6075,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 plan grill (T005)
 
-**Plan reference**: [v4.15.5 plan](plans/v4.15.5-adoption-token-economizer-and-agent-scripts.md), comparison item B
+**Plan reference**: [v4.15.5 plan](../v4.15/plans/v4.15.5-adoption-token-economizer-and-agent-scripts.md), comparison item B
 
 **Reason**: Claude Code's MCP documentation (https://code.claude.com/docs/en/mcp, "Scale with MCP tool search") states that tool search is on by default and that "Only tool names and server instructions load at session start", so an unused-tool report saves little on current Claude Code.
 
@@ -6087,7 +6087,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Phase 2 (T007)
 
-**Plan reference**: [implementation decisions](development/v4.15.5-implementation-decisions.md), T007
+**Plan reference**: [implementation decisions](../v4.15/development/v4.15.5-implementation-decisions.md), T007
 
 **Reason**: a live `claude -p` capture is a paid call and the lane's spend cap was USD 0. The maintainer accepted the documented payload format on 2026-11-18.
 
@@ -6099,7 +6099,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Phase 2 (T018)
 
-**Plan reference**: [implementation decisions](development/v4.15.5-implementation-decisions.md), T018
+**Plan reference**: [implementation decisions](../v4.15/development/v4.15.5-implementation-decisions.md), T018
 
 **Reason**: deciding a default needs consent to read at least 30 real sessions across 3 projects and a maintainer spot-check of 5 labels. The maintainer chose to ship opt-in on 2026-11-18.
 
@@ -6111,7 +6111,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Tier 3 deep pass (adversarial review, 2026-11-18)
 
-**Plan reference**: [last-phase evidence](development/v4.15.5-last-phase-evidence.md), Tier 3 deep pass
+**Plan reference**: [last-phase evidence](../v4.15/development/v4.15.5-last-phase-evidence.md), Tier 3 deep pass
 
 **Reason**: the 30-day filter runs only when the ledger exceeds 256 KiB, a long single session never rotates, and `env-facts.json` has no entry cap or expiry.
 
@@ -6123,7 +6123,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Phase 2 (T013)
 
-**Plan reference**: [implementation decisions](development/v4.15.5-implementation-decisions.md), T013
+**Plan reference**: [implementation decisions](../v4.15/development/v4.15.5-implementation-decisions.md), T013
 
 **Reason**: on a loaded host the `ps1` wrapper p95 was 856 ms to 1082 ms against a 500 ms budget, mostly PowerShell's own start-up. Accepted while the notice is opt-in (maintainer decision, 2026-11-18).
 
@@ -6135,7 +6135,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Phase 2 (predates this plan)
 
-**Plan reference**: [last-phase evidence](development/v4.15.5-last-phase-evidence.md)
+**Plan reference**: [last-phase evidence](../v4.15/development/v4.15.5-last-phase-evidence.md)
 
 **Reason**: the derived Kimi matcher is `^(Bash|Edit|Write)$`, while Kimi's tools are named `Shell`, `WriteFile` and `StrReplaceFile`, so no Kimi tool hook fires.
 
@@ -6147,7 +6147,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 T015 (derivation fix, pull request #705)
 
-**Plan reference**: [last-phase evidence](development/v4.15.5-last-phase-evidence.md)
+**Plan reference**: [last-phase evidence](../v4.15/development/v4.15.5-last-phase-evidence.md)
 
 **Reason**: Qwen now receives `PostToolUseFailure` on a POSIX install, but the settings.json derivation registers only the installing host's shell flavor, and the catalog failure matcher is `Bash` alone, so a Windows Qwen install drops it. The Copilot derivation still drops `postToolUseFailure`.
 
@@ -6159,7 +6159,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Phase 4
 
-**Plan reference**: [last-phase evidence](development/v4.15.5-last-phase-evidence.md), Architecture refactor
+**Plan reference**: [last-phase evidence](../v4.15/development/v4.15.5-last-phase-evidence.md), Architecture refactor
 
 **Reason**: `audit-docs.py lifespan-contradictions` reports 48 findings, 5 of them on this plan's files, because it compares member edits with the first tag of the minor.
 
@@ -6171,7 +6171,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Tier 3 deep pass
 
-**Plan reference**: [last-phase evidence](development/v4.15.5-last-phase-evidence.md), Tier 3 deep pass
+**Plan reference**: [last-phase evidence](../v4.15/development/v4.15.5-last-phase-evidence.md), Tier 3 deep pass
 
 **Reason**: the C runtime implements append as seek-then-write, so parallel tool calls can overwrite a ledger line, and a parallel call can name the wrong command in a notice. Both stay within the documented worst case of a missed or duplicate notice.
 
@@ -6183,7 +6183,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Tier 3 deep pass
 
-**Plan reference**: [last-phase evidence](development/v4.15.5-last-phase-evidence.md), Tier 3 deep pass
+**Plan reference**: [last-phase evidence](../v4.15/development/v4.15.5-last-phase-evidence.md), Tier 3 deep pass
 
 **Reason**: the helper does not check the owner or mode of `~/.nexus-hub/state/`, opens files by name after a symlink check, and an interrupted key creation leaves an empty `ledger.key` that silently disables the feature. Exploiting the first two needs another local principal with write access to the state directory.
 
@@ -6195,7 +6195,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Source phase**: v4.15.5 Tier 3 deep pass
 
-**Plan reference**: [last-phase evidence](development/v4.15.5-last-phase-evidence.md), Tier 3 deep pass
+**Plan reference**: [last-phase evidence](../v4.15/development/v4.15.5-last-phase-evidence.md), Tier 3 deep pass
 
 **Reason**: `stuck-turn-notice.sh` reads stdin one byte at a time (about 2 s for a 900 KB payload on Git Bash), and payloads over 1 MiB are dropped silently, so large writes never count toward edit churn.
 
@@ -6300,3 +6300,33 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: one local full profile run takes over ten hours on the development host and flakes under load (QG-27); each member's local gate is the fast profile, tests/ci and its focused suites, and the full profile runs on its integration pull request.
 
 **Suggested next step**: after QG-27 is fixed, restore the local full run per member.
+
+#### DF-188: Memory reminder hook deferred to the v4.15.1 context-injection decision
+
+**Source phase**: v4.16.1 Phase 5
+
+**Plan reference**: [v4.16.1 plan](plans/v4.16.1-adoption-proactive-memory-intervention.md), T015
+
+**Reason**: a deterministic, model-free reminder hook is feasible, but it injects context, and v4.15.1 owns that decision; feasibility is not authority.
+
+**Suggested next step**: revisit after v4.15.1 reports.
+
+#### DF-189: Memory-intervention eval delta unmeasured
+
+**Source phase**: v4.16.1 Phases 1 and 2
+
+**Plan reference**: [v4.16.1 plan](plans/v4.16.1-adoption-proactive-memory-intervention.md), T003 and T006
+
+**Reason**: the shared evaluator ships no isolation backend and a live run needs paid model calls; the four fixtures and the grading criterion are frozen in `catalog/skills/orchestration/context-degradation/evals/reactivate-before-restart.json`, with no score invented.
+
+**Suggested next step**: run the frozen fixtures live before and after the change once an isolation backend and spend authorization exist (Definition of Done item 2).
+
+#### DF-190: Advisory-calibration clause not started
+
+**Source phase**: v4.16.1 Phase 4
+
+**Plan reference**: [v4.16.1 plan](plans/v4.16.1-adoption-proactive-memory-intervention.md), T012 and T013
+
+**Reason**: `catalog/style-guides/report-output-contract.md`, the clause's named location, does not exist yet; the T002 placement record stays in `proposed/`.
+
+**Suggested next step**: run Phase 4 once v4.20.1 lands the report output contract.

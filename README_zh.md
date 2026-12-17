@@ -9,14 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.15.30 更新内容
+## v4.16.1 更新内容
 
-- 审批轮次或被拦截的 git 命令现在接受任何表示同意的回复，可以用您自己的话说："I approve"、"yes, go ahead"、"sounds good, proceed"或"Approve"都可以。不再有固定的词表。
-- 拒绝、犹豫、提问或附加条件的回复（"not yet"、"wait"、"approve?"、"yes, but first run the tests"）绝不会批准。
-- 审批摘要周围的文字不再导致您的回复无效：句子中的"reply"或"type"等词不再被当作提问。
-- 只有您本人在同一会话中输入的消息才能批准，且只生效一次；代理仍然无法自行批准。
+- `context-degradation` 在建议重启长会话之前，会先尝试恢复一条仍可引用的约束。
+- `ai-agent-development` 的记忆参考说明了每种记忆类型的用途，以及记忆如何帮助代理避免重复失败的尝试。
+- Claude Usage Monitor：点击 Refresh Now 后总会显示结果，并且多个 VS Code 窗口共享一次用量获取，不再各自轮询服务。
 
-[版本详情与早期版本](CHANGELOG.md#41530---2026-12-16)
+[版本详情与早期版本](CHANGELOG.md#4161---2026-12-16)
 
 ## 安装
 
