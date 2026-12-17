@@ -10,6 +10,17 @@
 
 $ErrorActionPreference = "Continue"
 
+# The advisory is the only text this hook prints. It reaches the agent as
+# PreToolUse additionalContext, so it starts with the tag like every other hook
+# message. Decision record:
+# docs/decisions/implemented/tooling/2026-10-30-hook-messages-name-nexus-hub.md
+$script:NexusTag = "[Nexus-Hub: rewrite-command]"
+# Prefix the advisory text with the tag (the one emitter; the caller prints the JSON).
+function Write-NexusMessage {
+    param([string]$Message)
+    $script:TaggedAdvice = "$script:NexusTag $Message"
+}
+
 if (-not [Console]::IsInputRedirected) { exit 0 }
 # Hook payloads are UTF-8 whatever the console code page is (WN-37): decode the raw
 # handle and reply through UTF-8 writers rather than calling SetConsoleCP.
@@ -135,7 +146,8 @@ switch ($code) {
         if ($adviceChild.ExitCode -eq 0 -and $adviceChild.Lines.Count -gt 0) {
             $advice = (($adviceChild.Lines -join ' ')).Trim()
             if ($advice) {
-                $adviceOut = [ordered]@{ hookSpecificOutput = [ordered]@{ hookEventName = 'PreToolUse'; additionalContext = $advice } }
+                Write-NexusMessage $advice
+                $adviceOut = [ordered]@{ hookSpecificOutput = [ordered]@{ hookEventName = 'PreToolUse'; additionalContext = $script:TaggedAdvice } }
                 Write-Output ($adviceOut | ConvertTo-Json -Depth 5 -Compress)
             }
         }

@@ -13,6 +13,16 @@ if ! command -v python3 >/dev/null 2>&1 && ! command -v python >/dev/null 2>&1; 
 fi
 PYBIN="$(command -v python3 || command -v python)"
 
+# The advisory is the only text this hook prints. It reaches the agent as
+# PreToolUse additionalContext, so it starts with the tag like every other hook
+# message. Decision record:
+# docs/decisions/implemented/tooling/2026-10-30-hook-messages-name-nexus-hub.md
+readonly _NEXUS_TAG="[Nexus-Hub: rewrite-command]"
+# Prefix the advisory text with the tag (the one emitter; the caller prints the JSON).
+_nexus_msg() {
+  ADVICE="$_NEXUS_TAG $1"
+}
+
 INPUT="$(cat || true)"
 if [ -z "${INPUT}" ]; then
   exit 0
@@ -76,8 +86,9 @@ case "$CODE" in
         ;;
     esac
     if [ "$ADVICE_CODE" -eq 0 ] && [ -n "$ADVICE" ]; then
+      _nexus_msg "$ADVICE"
       "$PYBIN" -c "import json,sys
-print(json.dumps({'hookSpecificOutput':{'hookEventName':'PreToolUse','additionalContext':sys.argv[1]}},separators=(',',':')))" "$ADVICE"
+print(json.dumps({'hookSpecificOutput':{'hookEventName':'PreToolUse','additionalContext':sys.argv[1]}},separators=(',',':')))" "$ADVICE" # nexus: hook-msg-exempt JSON payload; the text is already tagged by _nexus_msg
     fi
     exit 0
     ;;

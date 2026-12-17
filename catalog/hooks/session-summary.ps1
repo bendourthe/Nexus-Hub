@@ -348,14 +348,26 @@ try {
 
 # Atomic write: exclusively created temp file in the same directory, then Move-Item.
 # The digest can hold redacted user text; on Windows it keeps the default ACL of the
-# user-profile folder it lives under (no extra ACL is applied).
+# user-profile folder it lives under (no extra ACL is applied). On POSIX hosts the temp
+# file is made owner-only (0600) before the text is written.
 $tmp = "$digestPath.tmp.$PID"
 try {
     # BOM-free UTF-8 with the same trailing newline the .sh sibling writes;
     # Out-File -Encoding utf8 emits a BOM on Windows PowerShell 5.1.
     $payloadBytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes((($headLines -join "`n") + "`n" + $bodyText + "`n"))
     $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
-    try { $stream.Write($payloadBytes, 0, $payloadBytes.Length) } finally { $stream.Dispose() }
+    try {
+        # POSIX hosts: owner-only before any text is written, like the .sh sibling's umask 077.
+        # Windows PowerShell 5.1 is always Windows, so this branch never runs there.
+        if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Unix) {
+            try {
+                [System.IO.File]::SetUnixFileMode($tmp, [System.IO.UnixFileMode]'UserRead, UserWrite')
+            } catch {
+                & chmod 600 $tmp 2>$null
+            }
+        }
+        $stream.Write($payloadBytes, 0, $payloadBytes.Length)
+    } finally { $stream.Dispose() }
     Move-Item -Path $tmp -Destination $digestPath -Force
 } catch {
     if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }

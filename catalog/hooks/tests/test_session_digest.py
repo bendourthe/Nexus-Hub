@@ -445,8 +445,14 @@ class TestPreCompactTiers:
         try:
             (shim / "git").chmod(0o755)
         except OSError:
+            # chmod is a no-op on Windows file systems; the git.cmd shim covers that host.
             pass
-        body = hook_run(tmp_git_repo, "PreCompact", path_prefix=str(shim))
+        # GIT_DIR at a missing folder makes every git call exit 128 on any host, including a
+        # Windows Git Bash that resolves git.exe ahead of the extensionless shim above.
+        body = hook_run(
+            tmp_git_repo, "PreCompact", path_prefix=str(shim),
+            extra_env={"GIT_DIR": str(tmp_path / "no-such-git-dir")},
+        )
         assert "fix the parser" not in body and _SECRET not in body
 
     def test_request_is_omitted_outside_a_repository(self, tmp_path: Path, hook_run) -> None:

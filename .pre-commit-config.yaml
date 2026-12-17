@@ -56,13 +56,17 @@ repos:
         # Authored Markdown under the same trees is NOT excluded: prose still
         # gets the hygiene, only captured artifacts keep their bytes.
         #
+        # tests/fixtures/context_report/malformed.jsonl ends in a record cut off
+        # mid-line on purpose (a torn transcript tail); a final newline would turn it
+        # into a complete malformed line and change what the fixture exercises.
+        #
         # The frozen qualification corpus is the same kind of thing and learned
         # it the hard way: every file is pinned in its own frozen-manifest.json,
         # because QG-2's benchmark is only meaningful if all three families are
         # rebuilt from byte-identical inputs. Appending newlines to eight of its
         # files to satisfy this hook silently invalidated the manifest, and the
         # test that guards it caught the regression in CI.
-        exclude: '^docs/(releases|archives)/.*/assets/|^docs/(releases|archives)/.*/development/.*\.(json|html|txt|csv|log)$|^tests/fixtures/interactive-handbooks-qualification/|^docs/(releases|archives)/v4/v4\.14/development/v4\.14\.0-phase-7-receipts/.*\.(diff|patch)$'
+        exclude: '^docs/(releases|archives)/.*/assets/|^docs/(releases|archives)/.*/development/.*\.(json|html|txt|csv|log)$|^tests/fixtures/interactive-handbooks-qualification/|^tests/fixtures/context_report/malformed\.jsonl$|^docs/(releases|archives)/v4/v4\.14/development/v4\.14\.0-phase-7-receipts/.*\.(diff|patch)$'
       - id: check-yaml
         exclude: 'templates.json|skills.json'
       - id: check-json

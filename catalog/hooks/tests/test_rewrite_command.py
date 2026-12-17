@@ -124,7 +124,7 @@ def test_raw_fetch_passthrough_carries_advice_on_the_non_decision_channel(run) -
     assert proc.returncode == 0
     out = _advice_of(proc.stdout)
     assert out["hookEventName"] == "PreToolUse"
-    assert out["additionalContext"].startswith("Raw curl or wget output enters context")
+    assert out["additionalContext"].startswith("[Nexus-Hub: rewrite-command] Raw curl or wget output enters context")
     assert set(out) == {"hookEventName", "additionalContext"}
     assert "permissionDecision" not in proc.stdout and "updatedInput" not in proc.stdout
 
