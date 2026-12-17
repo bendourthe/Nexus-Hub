@@ -108,7 +108,7 @@ Three refinement-loop disciplines wrap every mint, bump, and prune:
 
 1. **Smallest relevant edit.** When a session trajectory suggests an improvement, mint the smallest instinct (or the smallest patch to one existing instinct) that moves outcomes. Never rewrite a cluster, a skill draft, or the instinct file wholesale because the trajectory "looks like a theme." Large refinements are unauditable and unrevertable; chain small ids instead.
 2. **Plan/apply phase split.** Propose candidate instincts asynchronously during the session (the survey in step 2 is a proposal). Apply them only at a safe boundary: end of turn, or end of session after the user confirms. A half-applied improvement must never land while other work is still in flight.
-3. **Immutable base + rollback by id.** Never edit the project's base instructions (`AGENTS.md`, `CLAUDE.md`, installed `templates/ai-instructions/`) from this skill. The learned layer is `.nexus/instincts/` only. Every minted instinct has a stable `id` so a bad learning reverts by id (`archived: true` on that file, or delete that file) without touching anything else.
+3. **Immutable base + rollback by id.** Never edit the project's base instructions (`AGENTS.md`, `CLAUDE.md`, installed `templates/ai-instructions/`) from this skill. The learned layer is `.nexus/instincts/` only. Every minted instinct has a stable `id` so a bad learning reverts by id (`archived: true` plus `outcome: rejected` and a one-line reason on that file) without touching anything else. A rollback archives and never deletes.
 
 Existing instincts minted before `id` existed treat `slug` as the id. When touching such a file, add `id: <slug>` as the smallest edit; do not rename the file unless the user asks.
 
@@ -126,7 +126,13 @@ After minting any instinct, regenerate `.nexus/instincts/_index.md` with one row
 
 ### 6. Prune
 
-The user prunes manually. This skill offers to mark an instinct `archived: true` (keep the file for history) when the user says "drop that one" or when an instinct contradicts a newer, higher-confidence one.
+The user prunes manually. This skill offers to mark an instinct `archived: true` (keep the file for history) when the user says "drop that one" or when an instinct contradicts a newer, higher-confidence one. Removing a durable knowledge entry is a separate, confirmed action; see the next section.
+
+## Durable knowledge and the rejection ledger
+
+A rejected candidate is restored byte for byte, which also removes anything it wrote into the touched file. The lesson therefore lives in a separate layer that a rollback never reaches: `.nexus/knowledge/` for the lesson and `.nexus/ledger/` for an append-only proposal log with a compact rejected-approaches index. Before proposing, run the ledger check; do not re-propose an approach recorded as `validated-worse`. A rejection caused by the environment does not block, a human can file a supersede entry, and a stale rejection is advisory. A knowledge entry is removed only by a user-confirmed prune, never as a side effect of a rollback.
+
+The helper is `scripts/learning_ledger.py` (stdlib, local only). The ownership table, schema rules, redaction rule, taxonomy, and worked sequence are in [references/durable-knowledge-and-ledger.md](references/durable-knowledge-and-ledger.md). Add `.nexus/` to `.gitignore` in the consuming project.
 
 ## Common Rationalizations
 
@@ -138,6 +144,7 @@ The user prunes manually. This skill offers to mark an instinct `archived: true`
 | "I can promote an instinct to a skill myself without showing the maintainer" | No. The skill's step 4 explicitly says surface the draft and ask. Skills are user-facing artifacts; an instinct that became a skill silently would bypass the curation bar that AGENTS.md defines. Drafts land in the working directory inline, never committed by the agent. |
 | "Observations and instincts should sync across projects so I learn faster" | Cross-project sync is exactly the egress trap. Each project's `.nexus/` is its own. If the maintainer wants to promote a pattern globally, they do it explicitly by editing a real Nexus-Hub skill. |
 | "This trajectory suggests a big rewrite would be better" | Large refinements are unauditable and unrevertable. Mint or patch the smallest id that moves the outcome; chain more ids later. A wholesale rewrite of instincts or of the base instructions hides which change caused the next failure, so rollback by id is impossible. |
+| "This approach was rejected last time, but my version is different" | Run the ledger check first. A fresh `validated-worse` rejection blocks until a human files a supersede entry with a reason; filing it is the legitimate path, and quietly re-proposing is not. An `environment-failure` rejection never blocks. |
 | "The correction obviously failed, so I can label it without asking" | Tone is not an outcome oracle. If no failing gate, revert, follow-up correction, or user confirmation proves the label, the item stays unlabeled and cannot be distilled. Unlabeled mixed traces have been measured to collapse later success. |
 
 ## Carrying a confirmed observation through to proof
@@ -157,6 +164,8 @@ That loop connects existing owners rather than adding an optimizer: it links the
 - [ ] No `.nexus/` file is written outside the project root.
 - [ ] When a draft skill is produced, it is shown to the maintainer for review, not committed automatically.
 - [ ] `.nexus/instincts/_index.md` matches the YAML files in the same directory (no drift).
+- [ ] Before a proposal, the ledger check ran; a fresh `validated-worse` match was not re-proposed without a supersede entry, and an `unverified` result was reported as unverified rather than as "no prior rejection".
+- [ ] After a rejection, the target's hash equals its pre-edit hash and the knowledge entry plus a ledger line remain; no knowledge entry was removed without a confirmed prune.
 - [ ] Repeated CLI mistakes, when present, were proposed as a local filter or hook rule, not as an outbound observer.
 
 ## Related Skills
@@ -167,4 +176,6 @@ That loop connects existing owners rather than adding an optimizer: it links the
 - `/memory` - cleanup of the agent's memory store; separate from project-scoped instincts but related in intent.
 - [[known-gaps-tracker]] - records explicit known gaps per version; observations capture unconscious patterns the agent should learn from.
 - [[solution-knowledge-base]] - the durable, bodied sibling of an instinct. This skill mints lightweight, confidence-scored runtime instincts in `.nexus/instincts/<slug>.yaml` (in-session behavioral nudges); `solution-knowledge-base` writes full solved-problem docs in `docs/solutions/<category>/<slug>.md` (durable, retrievable by planning grounding). When a high-confidence instinct describes a concrete solved problem rather than a behavior, graduate it into a solution doc.
+- [[agent-memory]] - owns cross-session fact recall; this skill owns the learned layer and the ledger (ownership table in the durable-knowledge reference).
+- [[solution-refresh]] - owns the prune and retention verdicts for `docs/solutions/`; this skill applies the same confirmation guard to its own `.nexus/` layer.
 - [[context-pack-builder]] - distills cross-session context into a committed `docs/context/` pack; this skill distills the agent's own corrections into `.nexus/` instincts - the in-session, behavioral counterpart.

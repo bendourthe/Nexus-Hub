@@ -1,6 +1,6 @@
 # AGENTS.md
 
-<!-- nexus-hub-version: 4.16.1 -->
+<!-- nexus-hub-version: 4.16.2 -->
 
 This file provides guidance to AI coding agents (Claude Code, Cursor, Copilot, Gemini CLI, etc.) when working with code in this repository.
 
@@ -162,7 +162,7 @@ These fields exist so a downstream generator (e.g. `scripts/build_framework_cove
 
 #### agentskills.io conformance
 
-Nexus-Hub SKILL.md files target the [agentskills.io](https://agentskills.io) open standard: `name` and `description` are required and non-empty, `name` is 1-64 characters matching `^[a-z0-9]+(-[a-z0-9]+)*$`, and `description` is 1-1024 characters. `scripts/check_agentskills_conformance.py` proves that contract in `make validate` and CI; it is a repo-internal guard (listed in `DEV_ONLY_SCRIPTS`) and is not installer-copied. Extra top-level keys Nexus-Hub adds (`summary_l0`, `overview_l1`, framework-mapping fields, invocation-policy booleans) are permitted by the standard and reported as information, not failures. Every over-long description is a hard error; no skill is grandfathered. The guard does not re-check name-equals-directory (already a hard rule in `scripts/validate_skills.py`) and does not ban `<`/`>` in frontmatter (the v3.15.2 placeholder lint is the more precise check).
+Nexus-Hub SKILL.md files target the [agentskills.io](https://agentskills.io) open standard: `name` and `description` are required and non-empty, with `name` 1-64 characters and `description` 1-1024. `scripts/check_agentskills_conformance.py` proves that contract in `make validate` and CI; it is a repo-internal guard, not installer-copied. Extra top-level keys are permitted and reported as information. Every over-long description is a hard error; no skill is grandfathered. The guard's deliberate non-goals are in its docstring.
 
 Required body sections (in order):
 
@@ -205,6 +205,10 @@ Binary checklist. Each item must describe an observable artifact or state.
 ```
 
 **SKILL.md size norm.** Target ≤500 lines for the SKILL.md body. Hard cap 800 lines, enforced by `scripts/validate_skills.py` in `--bundles-only` (so `make validate` and CI fail a body over 800). Beyond 500 lines, add a `references/` subdirectory with a table of contents and link to it from SKILL.md rather than expanding the body. Beyond 800 lines, the skill MUST be split or refactored before merge. Existing skills that exceed 500 lines are grandfathered at the warning tier only -- a new or grown body over 800 is a hard error.
+
+#### Cross-harness authoring
+
+A skill shipped to every harness encodes general procedure, never one model's workaround. Author test: would this still be correct on a model without that problem? If not, move it to a reference file marked model-specific. Details: `guides/reference/CROSS_HARNESS_AUTHORING.md`.
 
 #### Rule ownership for overlapping skills
 

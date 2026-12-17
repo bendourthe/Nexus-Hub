@@ -9,13 +9,14 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.1 更新内容
+## v4.16.2 更新内容
 
-- `context-degradation` 在建议重启长会话之前，会先尝试恢复一条仍可引用的约束。
-- `ai-agent-development` 的记忆参考说明了每种记忆类型的用途，以及记忆如何帮助代理避免重复失败的尝试。
-- Claude Usage Monitor：点击 Refresh Now 后总会显示结果，并且多个 VS Code 窗口共享一次用量获取，不再各自轮询服务。
+- `continuous-learning` 在项目的 `.nexus/` 文件夹中保存持久的知识层以及提案与拒绝记录；只有在之后没有任何改动时才会恢复被拒绝的更改，其中的经验会被保留。
+- `ai-agent-governance` 新增代理行为披露流程，包含登记表和响应时限。
+- `model-routing` 默认不再把顾问或提醒类角色分配到低成本层级，`product-pulse` 可报告每个合并拉取请求的成本、周期时间和自动化比例。
+- `enumerate_plan_queue.py` 会按固定词表检查每个计划的 Status，并标出矛盾之处。
 
-[版本详情与早期版本](CHANGELOG.md#4161---2026-12-16)
+[版本详情与早期版本](CHANGELOG.md#4162---2026-12-16)
 
 ## 安装
 
