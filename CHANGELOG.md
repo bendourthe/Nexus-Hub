@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.1] - 2026-12-16
+
+This release changes no opt-in capability, installer flag, or host surface.
+
+### Fixed
+
+- Claude Usage Monitor 0.10.3: Refresh Now always reports its outcome (refreshed, the service asked to wait with the time of the data shown, already running, or the error), and a stalled fetch can no longer block later refreshes (the body read keeps its timeout and a watchdog frees the in-flight flag). A new Claude Usage output panel logs one line per fetch without tokens, headers or bodies.
+- Claude Usage Monitor: VS Code windows of one profile share a single usage fetch through a shared result file and fetch lock in the extension's global storage, so open windows no longer poll the service separately; a rate-limit back-off applies to every window.
+
 ### Changed
 
 - `context-degradation` tries a targeted reactivation of one still-quotable constraint before it proposes a restart: a new Step 1 discriminator, a Step 3 ordering rule and a Bucket 1 single-item variant; the restart-first rationalization row and Best Practices bullet now apply to saturated sessions only.
