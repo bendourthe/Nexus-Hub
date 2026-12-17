@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.3] - 2026-12-17
+
+This release changes no opt-in capability, installer flag, or host surface. The raw-fetch advisory and the tiered digest change default behavior of the existing `rewrite-command` and `session-summary` hooks.
+
+### Added
+
+- `/usage context` and `catalog/hooks/_context_report.py`: a per-request context report for Claude Code transcripts, grouped by request id, with exact totals, estimates and an unattributed line; it prints counts, names, timestamps and ordinals only.
+- `catalog/hooks/_transcript_reader.py` (shared transcript reader) and `catalog/hooks/_redact.py` (executable redactor covering the `secret-scan` patterns plus `sk-proj-`, `github_pat_`, URL credentials, query tokens and unquoted secret assignments).
+- Tiered compaction digest (`catalog/hooks/_digest_tiers.py`): on PreCompact the session digest leads with the last request, open tasks and unresolved errors under the same size cap; the tiers are written only when `.nexus/` is git-ignored and redaction is available, otherwise a one-line notice replaces them.
+- The context compressor records realized savings (counts only, one ledger record per call) and gains `python -m nexus_context_compressor savings`.
+- A raw `curl` or `wget` page fetch in Claude Code draws a one-line advisory on passthrough only, never with a permission decision and never naming the URL; the extra process starts only when the command mentions curl or wget.
+- "Compute, don't read" rule in `prompt-token-optimization`, "Digest tier order" in `context-compression`, and a raw-fetch bullet in `context-optimization`.
+
+### Changed
+
+- The context report helpers are delivered to Cursor (curated list) and to every platform that receives the usage probe.
+
 ## [4.16.2] - 2026-12-16
 
 This release changes no opt-in capability, installer flag, or host surface.

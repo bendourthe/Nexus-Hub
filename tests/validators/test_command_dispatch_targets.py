@@ -75,7 +75,7 @@ def _dangling() -> set[tuple[str, str]]:
 def test_usage_dispatches_to_the_shipped_probe() -> None:
     text = (COMMANDS / "usage.md").read_text(encoding="utf-8")
     targets = _targets(text)
-    assert targets == ["_usage_probe.py"], targets
+    assert targets == ["_usage_probe.py", "_context_report.py"], targets
     assert (REPO / "catalog" / "hooks" / "_usage_probe.py").is_file()
     assert "-> check-usage" not in text
 

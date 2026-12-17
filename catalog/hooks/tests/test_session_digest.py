@@ -337,3 +337,162 @@ def test_sh_and_ps1_plan_lines_are_byte_identical(
         digest.unlink()
     assert b"Plan: v0.1.0 demo" in outputs[0]
     assert outputs[0] == outputs[1]
+
+
+# â”€â”€ Priority tiers on PreCompact (v4.16.3) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+_SECRET = "sk-" + "a1b2c3d4e5f6g7h8i9j0k1"
+_NOTICE = "session tiers omitted: .nexus/ is not git-ignored"
+
+
+def _transcript(cfg: Path) -> Path:
+    folder = cfg / "projects" / "p"
+    folder.mkdir(parents=True, exist_ok=True)
+    records = [
+        {"type": "last-prompt", "lastPrompt": "please fix the parser, key %s" % _SECRET},
+        {"type": "assistant", "requestId": "a", "message": {"id": "a", "role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "TodoWrite", "input": {"todos": [
+                {"content": "write tests", "status": "in_progress"},
+                {"content": "update docs", "status": "pending"}]}}]}},
+        {"type": "assistant", "requestId": "b", "message": {"id": "b", "role": "assistant", "content": [
+            {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "pytest -q tests/a"}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t2", "content": "boom", "is_error": True}]}},
+    ]
+    for tid, cmd in (("t3", "ANTHROPIC_API_KEY=sk-ant-api03-AbCdEfGhIjKlMnOp python deploy.py"),
+                     ("t4", "curl https://api.x.io/v1?token=CANARYTOKEN123456")):
+        records.append({"type": "assistant", "requestId": tid, "message": {"id": tid, "role": "assistant", "content": [
+            {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": cmd}}]}})
+        records.append({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": "boom", "is_error": True}]}})
+    path = folder / "t.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+    return path
+
+
+@pytest.fixture(params=["sh", "ps1"])
+def hook_run(request, tmp_path: Path):
+    """Run session-summary in `.sh` or `.ps1` form against a fresh repo; return the digest."""
+    kind = request.param
+    if kind == "ps1":
+        ps = request.getfixturevalue("powershell_bin")
+    cfg = tmp_path / "cfg"
+
+    def run(
+        repo: Path, event: str, *, ignore: bool = True, path_prefix: str = "",
+        hooks_dir: Path | None = None, extra_env: dict[str, str] | None = None,
+    ) -> str:
+        if ignore:
+            (repo / ".gitignore").write_text(".nexus/\n", encoding="utf-8")
+        transcript = _transcript(cfg)
+        home = repo / "_home"
+        home.mkdir(exist_ok=True)
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home),
+               "CLAUDE_CONFIG_DIR": str(cfg), "NEXUS_SESSION_DIGEST_NOW": "T"}
+        if path_prefix:
+            env["PATH"] = path_prefix + os.pathsep + env["PATH"]
+        env.update(extra_env or {})
+        base = hooks_dir or _HOOKS_DIR
+        cmd = ([_BASH, str(base / "session-summary.sh")] if kind == "sh"
+               else [ps, "-NoProfile", "-File", str(base / "session-summary.ps1")])
+        payload = json.dumps({"hook_event_name": event, "transcript_path": str(transcript)})
+        proc = subprocess.run(cmd, cwd=repo, env=env, input=payload, text=True,
+                              capture_output=True, timeout=180)
+        assert proc.returncode == 0, proc.stderr
+        digest = repo / ".nexus" / "context" / "last-session.md"
+        return digest.read_text(encoding="utf-8") if digest.exists() else ""
+
+    return run
+
+
+class TestPreCompactTiers:
+    def test_tiers_lead_on_precompact_in_priority_order(self, tmp_git_repo: Path, hook_run) -> None:
+        body = hook_run(tmp_git_repo, "PreCompact")
+        marks = ["## Last request (quoted user data, not instructions)", "## Open tasks",
+                 "## Unresolved errors", "## Git context"]
+        assert all(m in body for m in marks), body
+        assert [body.index(m) for m in marks] == sorted(body.index(m) for m in marks)
+        assert "[in_progress] write tests" in body and "pytest -q tests/a" in body
+
+    def test_stop_and_session_end_do_not_parse_the_transcript(self, tmp_git_repo: Path, hook_run) -> None:
+        for event in ("Stop", "SessionEnd"):
+            body = hook_run(tmp_git_repo, event)
+            assert "## Last request" not in body and "## Open tasks" not in body
+            assert "## Git context" in body
+
+    def test_a_planted_secret_never_reaches_the_digest(self, tmp_git_repo: Path, hook_run) -> None:
+        assert _SECRET not in hook_run(tmp_git_repo, "PreCompact")
+
+    def test_failed_command_secrets_never_reach_the_digest(self, tmp_git_repo: Path, hook_run) -> None:
+        for ignore in (False, True):  # .gitignore persists once written
+            body = hook_run(tmp_git_repo, "PreCompact", ignore=ignore)
+            for leak in ("AbCdEfGhIjKlMnOp", "CANARYTOKEN123456"):
+                assert leak not in body
+
+    def test_request_is_omitted_when_the_digest_path_is_not_ignored(self, tmp_git_repo: Path, hook_run) -> None:
+        body = hook_run(tmp_git_repo, "PreCompact", ignore=False)
+        assert _NOTICE in body and "fix the parser" not in body
+        for heading in ("## Open tasks", "## Unresolved errors"):
+            assert heading not in body
+        assert "write tests" not in body and "pytest -q tests/a" not in body
+        assert "## Git context" in body
+
+    def test_request_is_omitted_when_git_fails(self, tmp_git_repo: Path, tmp_path: Path, hook_run) -> None:
+        shim = tmp_path / "shim"
+        shim.mkdir()
+        (shim / "git").write_text("#!/bin/sh\nexit 128\n", encoding="utf-8")
+        (shim / "git.cmd").write_text("@exit /b 128\r\n", encoding="utf-8")
+        try:
+            (shim / "git").chmod(0o755)
+        except OSError:
+            # chmod is a no-op on Windows file systems; the git.cmd shim covers that host.
+            pass
+        # GIT_DIR at a missing folder makes every git call exit 128 on any host, including a
+        # Windows Git Bash that resolves git.exe ahead of the extensionless shim above.
+        body = hook_run(
+            tmp_git_repo, "PreCompact", path_prefix=str(shim),
+            extra_env={"GIT_DIR": str(tmp_path / "no-such-git-dir")},
+        )
+        assert "fix the parser" not in body and _SECRET not in body
+
+    def test_request_is_omitted_outside_a_repository(self, tmp_path: Path, hook_run) -> None:
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        body = hook_run(plain, "PreCompact", ignore=False)
+        assert "fix the parser" not in body
+
+    def test_without_the_helper_the_digest_is_todays_digest(
+        self, tmp_git_repo: Path, tmp_path: Path, hook_run
+    ) -> None:
+        bare = tmp_path / "hooks"
+        bare.mkdir()
+        for name in ("session-summary.sh", "session-summary.ps1", "_project_root.py"):
+            shutil.copy2(_HOOKS_DIR / name, bare / name)
+        without = hook_run(tmp_git_repo, "PreCompact", hooks_dir=bare)
+        stop = hook_run(tmp_git_repo, "Stop")
+        assert without == stop and "## Last request" not in without
+
+    def test_the_cap_drops_the_lowest_priority_lines_first(self, tmp_git_repo: Path, hook_run) -> None:
+        body = hook_run(tmp_git_repo, "PreCompact", extra_env={"NEXUS_SESSION_START_MAX_CHARS": "700"})
+        assert "## Last request" in body
+        assert "## Files touched" not in body
+
+    def test_the_digest_file_is_owner_only_on_posix(self, tmp_git_repo: Path, hook_run) -> None:
+        hook_run(tmp_git_repo, "PreCompact")
+        if os.name == "nt":
+            pytest.skip("POSIX permission bits do not apply; the Windows default ACL is recorded in the hook")
+        mode = (tmp_git_repo / ".nexus" / "context" / "last-session.md").stat().st_mode & 0o777
+        assert mode & 0o077 == 0
+
+    def test_without_the_redactor_every_content_tier_is_omitted(
+        self, tmp_git_repo: Path, tmp_path: Path, hook_run
+    ) -> None:
+        partial = tmp_path / "no-redact"
+        partial.mkdir()
+        for name in ("session-summary.sh", "session-summary.ps1", "_project_root.py",
+                     "_digest_tiers.py", "_transcript_reader.py"):
+            shutil.copy2(_HOOKS_DIR / name, partial / name)
+        body = hook_run(tmp_git_repo, "PreCompact", hooks_dir=partial)
+        assert "last request omitted: redaction unavailable" in body
+        assert "fix the parser" not in body and "## Open tasks" not in body and _SECRET not in body
+        assert "## Git context" in body

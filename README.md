@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.2 -->
+<!-- nexus-hub-version: 4.16.3 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,14 +11,14 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.2
+## What's New in v4.16.3
 
-- `continuous-learning` keeps a durable knowledge layer and a proposal and rejection ledger in your project's `.nexus/` folder; a rejected change is restored only when nothing changed since, and its lesson is kept.
-- `ai-agent-governance` adds an agent-behavior disclosure process with a register and response lanes.
-- `model-routing` no longer sends advisory or reminder roles to a cheap tier by default, and `product-pulse` reports cost per merged pull request, cycle time and automation share.
-- `enumerate_plan_queue.py` checks each plan's Status against a fixed vocabulary and flags contradictions.
+- `/usage context` shows how much of a Claude Code session's context each request used, with counts, names and times only.
+- Before compaction, the session digest now leads with your last request, open tasks and unresolved errors, and writes them only when `.nexus/` is git-ignored and secrets can be redacted.
+- A raw `curl` or `wget` page fetch in Claude Code gets a one-line tip to use a lighter fetch; the tip never names the URL.
+- The context compressor records the savings it actually delivered; `python -m nexus_context_compressor savings` sums them.
 
-[Release details and earlier versions](CHANGELOG.md#4162---2026-12-16)
+[Release details and earlier versions](CHANGELOG.md#4163---2026-12-17)
 
 ## Installation
 

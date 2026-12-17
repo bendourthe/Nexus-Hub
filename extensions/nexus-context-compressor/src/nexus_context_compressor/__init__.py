@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from .filters import apply_trusted_filters
 from .reformatters import try_reformat
-from .savings import record_passthrough
+from .savings import record_passthrough, record_realized
 from .tokens import count_tokens
 from .transforms.content_router import RouterConfig, RouteResult, route
 from .truncate import truncate_text
@@ -46,23 +46,33 @@ def _finish_output(
     max_lines: int | None,
     max_bytes: int | None,
     allow_truncate: bool = True,
+    measured: str | None = None,
 ) -> RouteResult:
-    if persist and result.tokens_after >= result.tokens_before:
-        record_passthrough(
-            tokens=result.tokens_before,
-            bytes_in=len(result.text.encode("utf-8")),
-        )
-    if not allow_truncate or (max_lines is None and max_bytes is None):
-        return result
-    trunc = truncate_text(result.text, max_lines=max_lines, max_bytes=max_bytes)
-    if not trunc.truncated:
-        return result
-    return RouteResult(
-        text=trunc.text,
-        segments=result.segments,
-        tokens_before=result.tokens_before,
-        tokens_after=count_tokens(trunc.text),
-    )
+    final = result
+    if allow_truncate and (max_lines is not None or max_bytes is not None):
+        trunc = truncate_text(result.text, max_lines=max_lines, max_bytes=max_bytes)
+        if trunc.truncated:
+            final = RouteResult(
+                text=trunc.text,
+                segments=result.segments,
+                tokens_before=result.tokens_before,
+                tokens_after=count_tokens(trunc.text),
+            )
+    if persist:
+        # Exactly one ledger record per call, decided on the final output.
+        if final.tokens_after >= final.tokens_before:
+            record_passthrough(
+                tokens=result.tokens_before,
+                bytes_in=len(result.text.encode("utf-8")),
+            )
+        elif measured is not None:
+            record_realized(
+                tokens_in=final.tokens_before,
+                tokens_out=final.tokens_after,
+                bytes_in=len(measured.encode("utf-8")),
+                bytes_out=len(final.text.encode("utf-8")),
+            )
+    return final
 
 
 if TYPE_CHECKING:
@@ -201,6 +211,7 @@ def compress_output(
                 persist=persist,
                 max_lines=max_lines,
                 max_bytes=max_bytes,
+                measured=text,
             )
 
     own_store = None
@@ -232,6 +243,7 @@ def compress_output(
         persist=persist,
         max_lines=max_lines,
         max_bytes=max_bytes,
+        measured=text,
     )
 
 

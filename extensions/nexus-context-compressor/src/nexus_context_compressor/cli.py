@@ -115,6 +115,34 @@ def run_retrieve(marker: str) -> tuple[bool, str]:
     return True, json.dumps(original, ensure_ascii=False, indent=2)
 
 
+def _cmd_advise(args: argparse.Namespace) -> int:
+    from .rewrite import advise
+
+    text = advise(args.cmd)
+    if text is None:
+        return 1
+    sys.stdout.write(text + "\n")
+    return 0
+
+
+def _cmd_savings(args: argparse.Namespace) -> int:
+    from .savings import summarize
+
+    try:
+        data = summarize(args.since, args.until)
+    except ValueError as exc:
+        sys.stderr.write("error: %s\n" % exc)
+        return 2
+    if args.json:
+        sys.stdout.write(json.dumps(data) + "\n")
+    else:
+        sys.stdout.write(
+            "realized %d, passthrough %d, bytes %d -> %d (%.1f%% saved)\n"
+            % (data["realized"], data["passthrough"], data["bytes_in"], data["bytes_out"], data["percent_saved"])
+        )
+    return 0
+
+
 def _cmd_compress(args: argparse.Namespace) -> int:
     result = compress_output_safe(
         sys.stdin.read(),
@@ -235,6 +263,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_compress.set_defaults(func=_cmd_compress)
 
+    p_savings = sub.add_parser(
+        "savings",
+        help="summarize realized and passthrough ledger records in a time window",
+    )
+    p_savings.add_argument("--since", default=None, help="ISO timestamp, inclusive")
+    p_savings.add_argument("--until", default=None, help="ISO timestamp, inclusive")
+    p_savings.add_argument("--json", action="store_true", help="print one JSON object")
+    p_savings.set_defaults(func=_cmd_savings)
+
     p_retrieve = sub.add_parser(
         "retrieve", help="resolve a CCR marker (or hash) back to its originals"
     )
@@ -255,6 +292,13 @@ def main(argv: list[str] | None = None) -> int:
         help="optional JSON file with permissions.deny/ask/allow prefix lists",
     )
     p_rewrite.set_defaults(func=_cmd_rewrite)
+
+    p_advise = sub.add_parser(
+        "advise",
+        help="print a one-line advisory for a raw page fetch (exit 0), or nothing (exit 1)",
+    )
+    p_advise.add_argument("--cmd", required=True, help="the shell command under review")
+    p_advise.set_defaults(func=_cmd_advise)
 
     p_trust = sub.add_parser(
         "trust",
