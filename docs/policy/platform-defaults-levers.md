@@ -445,3 +445,7 @@ This release does not change a seeded behavioral default. The [release platform 
 ### 2026-12-17 - v4.16.3 advisory release review
 
 This release does not change a seeded behavioral default. The [release platform review](../releases/v4/v4.16/development/v4.16.3-platform-verification.md) carries the v4.15.25 hook review; no discovery path or hook registration changed; two adapters deliver new hook helper modules.
+
+### 2026-12-17 - v4.16.4 advisory release review
+
+This release does not change a seeded behavioral default. The [release platform review](../releases/v4/v4.16/development/v4.16.4-platform-verification.md) carries the v4.15.25 hook review; no discovery path or hook registration changed.
