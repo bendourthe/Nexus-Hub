@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 266
+**Open items**: 273
 
 ## v4.16.0
 
@@ -11,10 +11,10 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 130 | 2 |
+| Deferred (DF) | 135 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
-| Warnings (WN) | 57 | 0 |
-| Missing tests / coverage gaps (MT) | 20 | 0 |
+| Warnings (WN) | 58 | 0 |
+| Missing tests / coverage gaps (MT) | 21 | 0 |
 | Quality-gate gaps (QG) | 19 | 0 |
 
 ### Open Items
@@ -6330,3 +6330,73 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: `catalog/style-guides/report-output-contract.md`, the clause's named location, does not exist yet; the T002 placement record stays in `proposed/`.
 
 **Suggested next step**: run Phase 4 once v4.20.1 lands the report output contract.
+
+#### DF-191: Logged-in-session verification gap in browser testing
+
+**Source phase**: v4.16.2 Phase 5
+
+**Plan reference**: [v4.16.2 plan](plans/v4.16.2-adoption-agent-experience-and-harness-economics.md), T020 (5.1)
+
+**Reason**: verifying flows behind a login is only partly covered by `browser-testing-with-devtools`; a safe design needs its own pass.
+
+**Suggested next step**: a separate design pass; the local start is a separate browser profile driven by an existing automation library.
+
+#### DF-192: Third-party skill-directory precedence undecided
+
+**Source phase**: v4.16.2 Phase 5
+
+**Plan reference**: [v4.16.2 plan](plans/v4.16.2-adoption-agent-experience-and-harness-economics.md), T020 (5.1)
+
+**Reason**: the plan raised which skill directory wins when a third-party directory and Nexus-Hub ship the same skill, but deciding it was out of scope.
+
+**Suggested next step**: decide in a later plan.
+
+#### DF-193: Advisory-role routing finding stated inline until the report contract exists
+
+**Source phase**: v4.16.2 Phase 1
+
+**Plan reference**: [v4.16.2 plan](plans/v4.16.2-adoption-agent-experience-and-harness-economics.md), T033
+
+**Reason**: `catalog/style-guides/report-output-contract.md` does not exist, so `model-routing` states the advisory finding itself.
+
+**Suggested next step**: convert it to a citation when the report output contract lands (v4.20.1).
+
+#### DF-194: DISC-0001 release-note line still owed
+
+**Source phase**: v4.16.2 Phase 3
+
+**Plan reference**: [v4.16.2 plan](plans/v4.16.2-adoption-agent-experience-and-harness-economics.md), T011 and T013
+
+**Reason**: the v4.15.1 changelog entry does not name the profile claim that DISC-0001 contradicts.
+
+**Suggested next step**: add the release-note line in the next release that touches the v4.15.1 profile layer.
+
+#### WN-99: Queue holds stale status contradictions and legacy free-text statuses
+
+**Source phase**: v4.16.2 Phase 4
+
+**Plan reference**: [v4.16.2 plan](plans/v4.16.2-adoption-agent-experience-and-harness-economics.md), T015
+
+**Reason**: `enumerate_plan_queue.py` now flags 18 older plans with a CONTRADICTION finding (measured at publication on 2026-12-16), most of them carrying legacy free-text Status values; none was changed.
+
+**Suggested next step**: normalize them in a later plan.
+
+#### DF-195: Cost per merged pull request has no local spend source
+
+**Source phase**: v4.16.2 Phase 5
+
+**Plan reference**: [v4.16.2 plan](plans/v4.16.2-adoption-agent-experience-and-harness-economics.md), T021
+
+**Reason**: `pulse_throughput.py` reports cost per merged pull request only when spend is supplied; this repository has no local spend record.
+
+**Suggested next step**: not scheduled; supply `--spend` when a spend source exists.
+
+#### MT-29: Learning ledger lock untested on POSIX
+
+**Source phase**: v4.16.2 review fixes
+
+**Plan reference**: [v4.16.2 plan](plans/v4.16.2-adoption-agent-experience-and-harness-economics.md), T005 to T010
+
+**Reason**: the inter-session lock uses `msvcrt.locking` on Windows and `fcntl.flock` elsewhere; only the Windows path ran locally.
+
+**Suggested next step**: run `tests/skills/test_persistent_knowledge.py` on a POSIX host (the Linux CI legs cover it once collected).

@@ -96,6 +96,10 @@ Write `docs/pulse-reports/<window>.md` as a browseable timeline-style page. Reco
 
 Follow the Markdown style guide (blank line around lists/tables/code/headings, ASCII-only English Markdown, single continuous lines).
 
+### 5.1 Optional throughput metrics
+
+When the user wants to know how much merged work the window produced, add three metrics from local git history: cost per merged pull request, cycle time, and automation percent. Definitions, local sources, computation, and each metric's unavailable path are in [references/agentic-throughput-metrics.md](references/agentic-throughput-metrics.md), and `scripts/pulse_throughput.py` computes them. An uncomputable metric reports `unavailable` with the missing input, an empty window reports `no-data`, and automation percent states that it cannot separate agent work from human work where a repository forbids AI attribution. Spend caps belong to [[ai-billing-safeguards]]; this skill measures throughput.
+
 ### 6. Summarize in chat
 
 Report the output path, the window, the headline numbers, and the top followup. Do not paste the whole report into chat - point the user at the file.
@@ -120,6 +124,7 @@ Binary checklist - each item must describe an observable artifact or state.
 - [ ] All four dimension sections (Usage, Performance, Errors, Followups) are present; any dimension without data is explicitly marked `No data in supplied sources` rather than populated with invented numbers.
 - [ ] When a prior report was supplied, each headline number shows a delta versus the previous window; when none was supplied, the window is labeled the baseline.
 - [ ] The Followups section is a prioritized list with a why and a suggested next step per item.
+- [ ] When throughput metrics are included, each states its local source and unavailable path, an empty window is `no-data` rather than zero, and automation percent states its limit.
 - [ ] No network call was made: the skill read only the paths the user supplied and wrote only the report file (and nothing under any cache or temp dir that implies an upload).
 - [ ] The report passes the Markdown style guide (blank line around lists/tables/code/headings, ASCII-only, single continuous lines per paragraph/bullet).
 
@@ -131,5 +136,6 @@ Binary checklist - each item must describe an observable artifact or state.
 - [[product-manager]] -- consumes the pulse: the Followups and usage trends feed prioritization and now/next/later sequencing.
 - [[internal-comms]] -- turn a pulse window into a leadership update or weekly status; the pulse is the data, internal-comms is the audience-shaped message.
 - [[analysis-logic]] -- structured analytical presentation (decision matrices, data framing) for the deeper analysis a single pulse window may surface.
+- [[ai-billing-safeguards]] -- enforces spend caps; this skill only measures throughput and never blocks spend.
 - [[known-gaps-tracker]] -- record recurring followups that span multiple windows as tracked gaps rather than re-deriving them each pulse.
 - [references/maintenance-outcomes.md](references/maintenance-outcomes.md) -- how to report automated maintenance results from local records with separate job and pull request populations.

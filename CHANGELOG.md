@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.2] - 2026-12-16
+
+This release changes no opt-in capability, installer flag, or host surface.
+
+### Changed
+
+- `model-routing`: an advisory, companion or reminder role is not routed to a cheap tier by default.
+- `enumerate_plan_queue.py` validates the plan Status vocabulary and reports a CONTRADICTION without changing queue membership; the v4.17.0 to v4.20.2 plans gain `Status: queued`.
+
+### Added
+
+- `continuous-learning`: a durable knowledge layer and a proposal and rejection ledger under `.nexus/knowledge/` and `.nexus/ledger/`, kept by the stdlib helper `learning_ledger.py`. A rejected candidate is restored byte for byte only when nothing changed since, its lesson survives, and only a confirmed prune removes it; ids and targets are confined to the project.
+- `ai-agent-governance`: an agent-behavior disclosure process with qualification criteria, three lanes (6, 12 and 30 working days), a register at `docs/disclosures/register.md`, and a release-note rule for already-distributed content; DISC-0001 records the v4.15.1 profile claim.
+- `AGENTS.md`: a cross-harness authoring rule, with its evidence in `guides/reference/CROSS_HARNESS_AUTHORING.md`.
+- `agentic-endpoint-hardening`: a defanged remote-install case study.
+- `product-pulse`: cost per merged pull request, cycle time and automation percent, computed by `pulse_throughput.py` from local git history.
+
 ## [4.16.1] - 2026-12-16
 
 This release changes no opt-in capability, installer flag, or host surface.
