@@ -271,6 +271,11 @@ def test_savings_line_reads_the_compressor_summary(
     assert seen == [("2026-12-01T14:00:01Z", "2026-12-01T14:00:52Z")]
 
 
+def test_savings_line_has_no_percentage_when_nothing_was_realized() -> None:
+    line = rep._savings_line({"realized": 0, "bytes_in": 0, "bytes_out": 0, "percent_saved": 0.0})
+    assert line == "compressor savings (all sessions in this time window): none recorded" and "%" not in line
+
+
 def test_savings_line_says_not_installed_when_the_package_is_absent(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
