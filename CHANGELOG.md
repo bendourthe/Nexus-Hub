@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A global instruction render on a platform that lists skills natively omits default-only sections, the template heading and the skill-index category and path columns, about 28.8 KB less for Claude Code in a real install; the slim index states where each skill is installed; project renders and platforms without native listing are unchanged.
+- All fourteen instruction templates, the Communication Contract line and the communication style guide require the Completed / Verified / Open / Next closing summary only after multi-step work.
+- `skill-description-authoring` forbids five escalator phrasings in skill descriptions while keeping trigger phrases and the SKIP clause.
+
+### Added
+
+- `detect_prose_cliches.py --descriptions DIR` with an advisory `escalator-phrasing` rule.
+- Decision record for calm skill descriptions (2026-12-15).
+
 ## [4.16.4] - 2026-12-17
 
 This release changes no opt-in capability, installer flag, or host surface.
