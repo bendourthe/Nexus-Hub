@@ -273,6 +273,7 @@ export class ClaudeUsageProvider implements UsageProvider {
         return this.fail("rate-limited", {
           statusCode: response.status,
           statusText: response.statusText,
+          retryAfterSeconds: parseRetryAfter(response.headers?.get?.("retry-after")),
         });
       }
       return this.fail("api-error", {
@@ -439,4 +440,17 @@ export function mapClaudeUsageResponse(
         }
       : undefined,
   };
+}
+
+/** Retry-After as whole seconds: a number of seconds or an HTTP date; undefined otherwise. */
+export function parseRetryAfter(value: string | null | undefined): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.ceil(seconds);
+  }
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }

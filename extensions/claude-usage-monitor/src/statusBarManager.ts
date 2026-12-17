@@ -26,6 +26,8 @@ export class StatusBarManager {
   private onAutoRefresh: (() => void | Promise<void>) | undefined;
   private onResetExpired: (() => void) | undefined;
   private backoffMultiplier = 1;
+  /** No automatic fetch before this time (ms), set when another window saw a rate limit. */
+  private deferUntil = 0;
 
   constructor(
     private readonly store: UsageStore,
@@ -83,6 +85,19 @@ export class StatusBarManager {
   /** Whole minutes until the next automatic fetch, never below 1; includes the rate-limit backoff. */
   nextRefreshMinutes(): number {
     return Math.max(1, Math.round(this.computeRefreshDelayMs() / 60_000));
+  }
+
+  /** Keeps automatic fetches quiet until `epochMs` and re-arms the timer. */
+  deferAutoRefreshUntil(epochMs: number): void {
+    this.deferUntil = Math.max(this.deferUntil, epochMs);
+    if (this.autoRefreshEnabled) {
+      this.scheduleAutoRefresh();
+    }
+  }
+
+  /** How long a fetch by any window stays fresh: the poll interval, less a small margin. */
+  freshnessWindowMs(): number {
+    return Math.max(5_000, this.computeBaseDelayMs(1) - 5_000);
   }
 
   resetBackoff(): void {
@@ -280,8 +295,12 @@ export class StatusBarManager {
    * still scales both paths.
    */
   private computeRefreshDelayMs(): number {
+    return Math.max(this.computeBaseDelayMs(this.backoffMultiplier), this.deferUntil - Date.now());
+  }
+
+  private computeBaseDelayMs(multiplier: number): number {
     const intervalMinutes = getRefreshIntervalMinutes();
-    const baseMs = intervalMinutes * 60_000 * this.backoffMultiplier;
+    const baseMs = intervalMinutes * 60_000 * multiplier;
 
     const data = this.store.getWithFreshCountdowns();
     if (!data) {
@@ -291,7 +310,7 @@ export class StatusBarManager {
     const percent = pickTriggerMetric(data)?.percent;
     const moderate = getThresholdConfig().moderate;
     if (percent !== undefined && percent >= moderate - NEAR_MODERATE_BAND) {
-      return Math.min(baseMs, NEAR_THRESHOLD_INTERVAL_MS * this.backoffMultiplier);
+      return Math.min(baseMs, NEAR_THRESHOLD_INTERVAL_MS * multiplier);
     }
     return baseMs;
   }

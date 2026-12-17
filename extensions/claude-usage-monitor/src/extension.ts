@@ -15,6 +15,7 @@ import { WarningViewProvider, WARNING_VIEW_ID, WARNING_ACTIVE_CONTEXT } from "./
 import { getRecommendation, getActiveUrgency, pickTriggerMetric, buildUsageSuggestion, classifyUrgency } from "./recommendations";
 import { UrgencyLevel, UsageData, ThresholdMetric, formatModelName, getThresholdConfig, getThresholdMetric, getNotificationTimeoutMs, syncColorsToWorkbench, getColorConfig } from "./types";
 import { RefreshRunner, formatLogLine, type FetchTrigger } from "./refreshRunner";
+import { SharedUsage } from "./sharedUsage";
 import { registerUpdateWatcher } from "./updateWatcher";
 import { normalizeCreditReminders, writeCreditReminders } from "./creditReminders";
 
@@ -125,6 +126,8 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   const channel = vscode.window.createOutputChannel("Claude Usage");
+  // One folder per VS Code profile, shared by all its windows.
+  const shared = new SharedUsage(context.globalStorageUri.fsPath);
   const runner = new RefreshRunner({
     provider,
     store,
@@ -134,7 +137,10 @@ export function activate(context: vscode.ExtensionContext): void {
     notify: showAutoDismissNotification,
     log: (entry) => channel.appendLine(formatLogLine(entry)),
     onSuccess: (data) => handleFetchSuccess(data, store),
+    shared,
   });
+  // Another window's fetch updates this window without a request of its own.
+  context.subscriptions.push({ dispose: shared.watch(() => void runner.syncFromShared()) });
   const refresh = (trigger: FetchTrigger): Promise<void> => runner.run(trigger);
 
   // Wire up auto-refresh: when the timer fires, trigger a fetch

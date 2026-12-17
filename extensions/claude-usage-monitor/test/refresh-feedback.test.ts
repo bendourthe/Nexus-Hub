@@ -47,6 +47,8 @@ function harness(fetchUsage: () => Promise<ProviderFetchResult>) {
       applyBackoff() {},
       resetBackoff() {},
       nextRefreshMinutes: () => 20,
+      deferAutoRefreshUntil() {},
+      freshnessWindowMs: () => 595_000,
     },
     updateDashboard: (_d, _t, view) => void calls.dashboard.push(view),
     notify: (m, s) => void calls.notifications.push([m, s]),
