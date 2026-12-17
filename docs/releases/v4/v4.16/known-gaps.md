@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 263
+**Open items**: 266
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 127 | 2 |
+| Deferred (DF) | 130 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
 | Warnings (WN) | 57 | 0 |
 | Missing tests / coverage gaps (MT) | 20 | 0 |
@@ -6300,3 +6300,33 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: one local full profile run takes over ten hours on the development host and flakes under load (QG-27); each member's local gate is the fast profile, tests/ci and its focused suites, and the full profile runs on its integration pull request.
 
 **Suggested next step**: after QG-27 is fixed, restore the local full run per member.
+
+#### DF-188: Memory reminder hook deferred to the v4.15.1 context-injection decision
+
+**Source phase**: v4.16.1 Phase 5
+
+**Plan reference**: [v4.16.1 plan](plans/v4.16.1-adoption-proactive-memory-intervention.md), T015
+
+**Reason**: a deterministic, model-free reminder hook is feasible, but it injects context, and v4.15.1 owns that decision; feasibility is not authority.
+
+**Suggested next step**: revisit after v4.15.1 reports.
+
+#### DF-189: Memory-intervention eval delta unmeasured
+
+**Source phase**: v4.16.1 Phases 1 and 2
+
+**Plan reference**: [v4.16.1 plan](plans/v4.16.1-adoption-proactive-memory-intervention.md), T003 and T006
+
+**Reason**: the shared evaluator ships no isolation backend and a live run needs paid model calls; the four fixtures and the grading criterion are frozen in `catalog/skills/orchestration/context-degradation/evals/reactivate-before-restart.json`, with no score invented.
+
+**Suggested next step**: run the frozen fixtures live before and after the change once an isolation backend and spend authorization exist (Definition of Done item 2).
+
+#### DF-190: Advisory-calibration clause not started
+
+**Source phase**: v4.16.1 Phase 4
+
+**Plan reference**: [v4.16.1 plan](plans/v4.16.1-adoption-proactive-memory-intervention.md), T012 and T013
+
+**Reason**: `catalog/style-guides/report-output-contract.md`, the clause's named location, does not exist yet; the T002 placement record stays in `proposed/`.
+
+**Suggested next step**: run Phase 4 once v4.20.1 lands the report output contract.

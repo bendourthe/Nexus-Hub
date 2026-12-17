@@ -12,6 +12,8 @@ A VS Code extension that monitors your Claude Code (Anthropic) usage limits, dis
 - **Dashboard panel**: Click for a full usage dashboard with model recommendations and optimization tips
 - **Fail-soft**: When credentials are missing or the endpoint is unavailable, shows cached data rather than erroring
 - **Auto-refresh**: Configurable interval (default 10 min) to keep data current
+- **Refresh feedback**: A manual refresh (dashboard button or the Refresh command) always reports its outcome, including "the usage service asked to wait" when rate limited. Each fetch outcome (time, manual or auto, status, duration; never tokens or response bodies) is logged to the "Claude Usage" output channel (0.10.2)
+- **One fetch for all windows**: Windows of the same VS Code profile share one usage fetch through a small file in the extension's global storage (usage numbers only, never the token). A window that finds a fresh result uses it instead of calling the service, a rate limit seen by one window pauses the others, and the other windows update when the shared file changes. The output channel logs `shared` and `skipped: backoff` (0.10.3)
 
 ## Setup
 

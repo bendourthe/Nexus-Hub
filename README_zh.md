@@ -9,14 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.0 更新内容
+## v4.16.1 更新内容
 
-- 在 Claude Code 中，以 `#pin <规则>` 开头的提示会把该规则保留到压缩之后：每次 `/compact` 后 Nexus-Hub 都会恢复已固定的规则。固定内容只保存在本机，包含密钥的内容会被拒绝，设置 `NEXUS_DISABLED_HOOKS=pinned-rules` 即可关闭。
-- `prune_transcript.py` 为较长的 Claude Code 会话生成只读的交接摘要，并能跨越多次压缩。
-- 新增指导：压缩前精简工具输出、以代理身份操作浏览器、提供枚举选项、级联评审以及推测式并行。
-- `secret-scan` 现在还能识别 Anthropic `sk-ant-` 密钥、Google API 密钥以及未加引号的 `KEY=value` 密钥。
+- `context-degradation` 在建议重启长会话之前，会先尝试恢复一条仍可引用的约束。
+- `ai-agent-development` 的记忆参考说明了每种记忆类型的用途，以及记忆如何帮助代理避免重复失败的尝试。
+- Claude Usage Monitor：点击 Refresh Now 后总会显示结果，并且多个 VS Code 窗口共享一次用量获取，不再各自轮询服务。
 
-[版本详情与早期版本](CHANGELOG.md#4160---2026-12-16)
+[版本详情与早期版本](CHANGELOG.md#4161---2026-12-16)
 
 ## 安装
 

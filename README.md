@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.0 -->
+<!-- nexus-hub-version: 4.16.1 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,14 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.0
+## What's New in v4.16.1
 
-- In Claude Code, start a prompt with `#pin <rule>` to keep that rule through compaction: Nexus-Hub restores your pinned rules after every `/compact`. Pins stay on your machine, secrets are refused, and `NEXUS_DISABLED_HOOKS=pinned-rules` turns it off.
-- `prune_transcript.py` writes a read-only handoff digest of a long Claude Code session, following it across compactions.
-- New guidance for pruning tool output before compaction, driving a browser as an agent, offering enumerated choices, cascading judges and fanning out speculative work.
-- `secret-scan` also catches Anthropic `sk-ant-` keys, Google API keys and unquoted `KEY=value` secrets.
+- `context-degradation` tries to bring back one still-quotable constraint before it suggests restarting a long session.
+- The `ai-agent-development` memory reference says what each memory type is for and how memory can steer an agent away from repeating a failed attempt.
+- Claude Usage Monitor: Refresh Now always tells you what happened, and your VS Code windows share one usage fetch instead of each polling the service.
 
-[Release details and earlier versions](CHANGELOG.md#4160---2026-12-16)
+[Release details and earlier versions](CHANGELOG.md#4161---2026-12-16)
 
 ## Installation
 
