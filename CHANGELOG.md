@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `analyze-codebase`: a workflow record reference, loaded only on an explicit workflow-tracing request or a declared bounded selection, and consumed by `context-analysis`.
+- `context-analysis`: a workflow path-coverage reference with seven path categories that keeps inspected, test-present, test-executed and runtime-observed apart; `final-report` gains an optional workflow risk view. Export keys and command scopes are unchanged.
+- A first-party workflow-analysis fixture and private oracle under `tests/fixtures/workflow-analysis/`, with stdlib self-checks.
+
 ## [4.16.3] - 2026-12-17
 
 This release changes no opt-in capability, installer flag, or host surface. The raw-fetch advisory and the tiered digest change default behavior of the existing `rewrite-command` and `session-summary` hooks.
