@@ -182,6 +182,8 @@ export interface ViewModel {
   editorCapabilities?: EditorCapabilities;
   /** What each control can do on each host on the running build, from run-time probes. */
   features?: FeatureStates;
+  /** Plain lines under the tab feature, built from which Nexus tab buttons show. */
+  tabNotes?: string[];
   applicationIssues?: string[];
   /** The shared attention report, attached when the model is sent to the panel. */
   attention?: AttentionReport;
@@ -297,6 +299,14 @@ export function editorStateFor(inspect: (key: string) => EditorLayers): Record<s
     state[INITIAL_MODE_KEY] = typeof initial.globalValue === "string" ? initial.globalValue : null;
   }
   return state;
+}
+
+/** The two sentences that go with the Nexus tab buttons; empty when no Nexus button shows. */
+export function tabNotesFor(buttons: { codex: boolean; antigravity: boolean }): string[] {
+  const notes: string[] = [];
+  if (buttons.codex) { notes.push("Codex's own title-bar button still opens the side bar. The editor lets you hide it from the title bar's right-click menu where it offers Hide. The Nexus button opens Codex in a tab."); }
+  if (buttons.antigravity) { notes.push("The Antigravity tab is not restored after a window reload."); }
+  return notes;
 }
 
 /** One plain line for the editors whose own agent has no vendor setting; empty for every other editor. */

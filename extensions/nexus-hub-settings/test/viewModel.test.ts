@@ -5,6 +5,7 @@ import {
   SOURCE_HOSTS,
   badgeFor,
   buildModel,
+  tabNotesFor,
   emptyModel,
   errorModel,
   isAllowedSource,
@@ -271,5 +272,13 @@ describe("source links", () => {
     expect(isAllowedSource("javascript:alert(1)")).toBe(false);
     expect(isAllowedSource("not a url")).toBe(false);
     expect(isAllowedSource(undefined)).toBe(false);
+  });
+});
+
+describe("tab notes", () => {
+  it("adds the vendor-button line only when the Nexus Codex button shows, and the reload line for Antigravity", () => {
+    expect(tabNotesFor({ codex: false, antigravity: false })).toEqual([]);
+    expect(tabNotesFor({ codex: true, antigravity: false })[0]).toMatch(/still opens the side bar.*right-click menu/);
+    expect(tabNotesFor({ codex: false, antigravity: true })).toEqual(["The Antigravity tab is not restored after a window reload."]);
   });
 });

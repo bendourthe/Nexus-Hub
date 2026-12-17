@@ -1,6 +1,7 @@
 import { alertProvidersForEditor, ALERT_PROVIDERS, type AlertProvider, USAGE_ALERTS_FILE, readUsageAlerts, writeUsageAlert } from "./usageAlerts";
 import { editorCapabilities } from "./editorCapabilities";
 import { FeatureProbe, loadHostDescriptors } from "./featureProbe";
+import { ANTIGRAVITY_RETURN_COMMAND, ANTIGRAVITY_TAB_COMMAND, CODEX_TAB_COMMAND, moveAntigravityTab, openCodexPanel as openCodexTabPanel, updateButtonKeys } from "./tabButtons";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -284,12 +285,8 @@ export function promptReloadWindow(): void {
   });
 }
 
-/** Open the provider's native new-session route beside the current editor. */
-export async function openCodexPanel(sessionFile: string): Promise<unknown> {
-  if (!vscode.workspace.isTrusted) { return; }
-  if (!readSessionDefaults(sessionFile).codexTabs) { return vscode.commands.executeCommand("chatgpt.openSidebar"); }
-  return vscode.commands.executeCommand("vscode.openWith", vscode.Uri.parse("openai-codex://route/extension/panel/new"), "chatgpt.conversationEditor", {viewColumn: vscode.ViewColumn.Beside, preserveFocus: false, preview: false});
-}
+/** Open Codex in an editor tab, confirmed through the tab API (see `tabButtons.ts`). */
+export const openCodexPanel = openCodexTabPanel;
 
 /** Plain-language feedback for initialization that preserved or could not read existing choices. */
 export function initializationNotices(result: InitializationResult): string[] {
@@ -327,10 +324,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     vscode.commands.registerCommand("nexusHubSettings.codexHistory", openCodexHistory),
     vscode.commands.registerCommand("nexusHubSettings.refreshCodexTab", refreshCodexTab),
     vscode.commands.registerCommand("nexusHubSettings.openCodex", () => openCodexPanel(sessionFile)),
+    vscode.commands.registerCommand(CODEX_TAB_COMMAND, () => openCodexPanel(sessionFile)),
+    vscode.commands.registerCommand(ANTIGRAVITY_TAB_COMMAND, () => moveAntigravityTab()),
+    vscode.commands.registerCommand(ANTIGRAVITY_RETURN_COMMAND, () => moveAntigravityTab()),
   );
   context.subscriptions.push(installAgentSplit(vscodeSplitHost(context.workspaceState)));
   const bridge = new CliBridge({ pythonPath: userPythonPath, providerDirectories });
   let settingsView: SettingsViewProvider | undefined;
+  let lastButtons = { codex: false, antigravity: false };
   const featureProbe = new FeatureProbe(loadHostDescriptors(context.extensionPath), (line) => report([line]));
   const controller = new SettingsController({
     panelConfirm: () => settingsView?.visible() === true,
@@ -359,7 +360,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     },
     bridge,
     liveEffort: async () => liveEffort?.summary(),
-    features: (probeContext) => featureProbe.refresh(probeContext),
+    tabButtons: () => lastButtons,
+    features: async (probeContext) => {
+      const states = await featureProbe.refresh(probeContext);
+      lastButtons = await updateButtonKeys(states, sessionFile);
+      return states;
+    },
     uiEffort: () => nativeUi?.summary(),
     ui: vscodeUi(),
     isTrusted: () => vscode.workspace.isTrusted,

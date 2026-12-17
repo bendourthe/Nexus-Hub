@@ -62,13 +62,14 @@ export class FeatureProbe {
   }
 
   private async run(seq: number, context: ProbeContext): Promise<FeatureStates> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const inputs = await Promise.race([this.collect(context), new Promise<never>((_, reject) => { const timer = setTimeout(() => reject(new Error("the editor did not answer in time")), this.timeoutMs); timer.unref?.(); })]);
+      const inputs = await Promise.race([this.collect(context), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("the editor did not answer in time")), this.timeoutMs); timer.unref?.(); })]);
       if (seq > this.applied) { this.applied = seq; this.states = resolveFeatureStates(inputs); this.everGood = true; }
     } catch (error) {
       this.log(`Feature probe kept the last result: ${error instanceof Error ? error.message : "unknown error"}`);
       if (this.everGood) { this.states = markStale(this.states); }
-    }
+    } finally { clearTimeout(timer); }
     return this.states;
   }
 

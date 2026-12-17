@@ -121,6 +121,15 @@ Claude Code and Codex restart controls and the Codex tabs preference appear only
 
 The split route can be qualified in an isolated VS Code extension host with `scripts/codex-split-live.js` as the extension test entry point. It requires the real Codex extension in the private extensions directory and explicit `NEXUS_SPLIT_SOURCE` and `NEXUS_SPLIT_WORK` fixture paths; it opens no conversation prompt and never replaces the live user profile.
 
+## Tab Buttons
+
+Nexus Hub adds its own title-bar buttons, so opening Codex or Antigravity in an editor tab does not depend on a change to a vendor file.
+
+- **Open Codex in a Tab (Nexus Hub):** shows wherever the loaded Codex manifest declares `chatgpt.newCodexPanel` (or the `chatgpt.conversationEditor` editor), the "Open Codex in a new tab" preference is on, and Codex's own title-bar button is not already routed to a tab. The result is confirmed through the editor tab API; a route that shows no conversation editor within three seconds falls back to the next route, then to the Codex side bar with one notice. On a listed build the existing manifest edit stays and only one button shows.
+- **Open Antigravity in a Tab (Nexus Hub) and Return Antigravity to the Side Bar (Nexus Hub):** show only when the Antigravity extension registers `antigravity.moveBetweenEditorAndSidebar`. The vendor does not document that command, so it is used only behind a run-time check. When it is absent the panel says Manual and tells you to move the view to the secondary side bar. The tab is not restored after a window reload.
+
+Codex's own button still opens the side bar. The editor lets you hide it from the title bar's right-click menu where it offers Hide.
+
 ## Restore Agent Split
 
 Off by default. Turn on `nexusHubSettings.restoreAgentSplit` ("Restore Agent Split" in VS Code Settings) if your Claude Code tab and Codex tab sit side by side and a restart brings them back in one editor group.

@@ -7,6 +7,7 @@ import { readEffortPreference } from "./liveEffortProxy";
 import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, restoreVendorChanges, restoreVendorChangesUnlocked, vendorBuildStatus, withNativeUiPass, type EditorScope, type VendorBuildStatus, type VendorRestoreResult } from "./vendorUiInstall";
 import { applyNativeEffort } from "./nativeEffort";
 import type { UiVendor } from "./vendorUiPatch";
+import { codexTabRouteDeclared } from "./tabButtons";
 import { inScope, listReceipts, readEditorState, samePath, updateEditorState } from "./vendorReceipts";
 import { CURSOR_EFFORT_COMMAND, CURSOR_FAST_COMMAND } from "./cursorEffort";
 import { readSessionDefaults, SESSION_DEFAULTS_FILE } from "./sessionDefaults";
@@ -60,7 +61,8 @@ export interface NativeUiHandle {
 interface Target { item: { vendor: Exclude<UiVendor, "cursor">; id: string; label: string; extension: { extensionPath: string; isActive: boolean; exports?: unknown } }; root: string }
 
 /** What is not active on a build the qualified list does not cover. Undefined when everything is qualified. */
-export function pendingLine(label: string, vendor: UiVendor, status: VendorBuildStatus): string | undefined {
+/** `nexusTabButton` is true when the Nexus-owned Codex tab button is available, so the vendor-menu edit is not what the tab depends on. */
+export function pendingLine(label: string, vendor: UiVendor, status: VendorBuildStatus, nexusTabButton = false): string | undefined {
   const parts: string[] = [];
   if (vendor === "cursor") { if (!status.exact) { parts.push("effort and Fast mode sync in Cursor's Agent"); } }
   else {
@@ -68,7 +70,7 @@ export function pendingLine(label: string, vendor: UiVendor, status: VendorBuild
     if (!status.exact) { parts.push("Fast mode sync in open conversations"); }
     if (!status.exact && vendor === "codex") { parts.push("single-tab Refresh"); }
     if (!status.exact && !status.recovery) { parts.push(`${label}-only Restart`); }
-    if (vendor === "codex" && !status.menu) { parts.push("the Open Codex tab button"); }
+    if (vendor === "codex" && !status.menu && !nexusTabButton) { parts.push("the Open Codex tab button"); }
   }
   if (!parts.length) { return undefined; }
   // Codex and Claude Code builds are proposed by the daily qualification job; a Cursor build is qualified by the maintainer's local script.
@@ -270,7 +272,7 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
       try {
         const status = await vendorBuildStatus(item.vendor, root);
         builds[item.vendor] = status;
-        setPending(item.id, pendingLine(item.label, item.vendor, status));
+        setPending(item.id, pendingLine(item.label, item.vendor, status, item.vendor === "codex" && codexTabRouteDeclared()));
         const result = await installVendorUi(item.vendor, root, storage);
         if (!result.pending || status.recovery || status.effort) { managed.add(root); }
         // A menu-only build has no effort bridge, so it must not be polled as an outdated adapter.

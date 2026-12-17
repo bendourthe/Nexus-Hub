@@ -233,6 +233,9 @@ describe("qualified-only patching", () => {
     expect(pendingLine("Codex", "codex", { ...PENDING, exact: true, menu: true })).toBeUndefined();
     expect(pendingLine("Claude Code", "claude", { ...PENDING, recovery: true, effort: true })).toBe("Claude Code: pending for 26.9999.1, usually within a day of the vendor release. Not active on this build: Fast mode sync in open conversations. No Claude Code file was changed.");
     expect(pendingLine("Codex update", "codex", { ...PENDING, menu: true })).toContain("No Codex file was changed.");
+    // The Nexus-owned tab button replaces the vendor-menu edit, so the tab button is not listed as inactive.
+    expect(pendingLine("Codex", "codex", { ...PENDING }, false)).toContain("the Open Codex tab button");
+    expect(pendingLine("Codex", "codex", { ...PENDING }, true)).not.toContain("the Open Codex tab button");
     expect(pendingLine("Cursor", "cursor", { ...PENDING, exact: true })).toBeUndefined();
   });
 

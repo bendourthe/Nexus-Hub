@@ -35,6 +35,7 @@ import {
   editorStateFor,
   appliedLine,
   hostNoteFor,
+  tabNotesFor,
   type ApprovalValue,
 } from "./viewModel";
 
@@ -89,6 +90,8 @@ export interface ControllerDeps {
   usageAlertProviders?: () => AlertProvider[];
   editorCapabilities?: () => EditorCapabilities;
   /** The feature states for the running build; called after the relay and adapter summaries are read. */
+  /** Which Nexus tab buttons show right now (the context keys the last probe set). */
+  tabButtons?: () => { codex: boolean; antigravity: boolean };
   features?: (context: { show: ShowRecord[]; liveEffort?: LiveEffortSummary; uiEffort?: UiEffortSummary }) => Promise<FeatureStates>;
   /** The editor product name (`vscode.env.appName`), for the one line about editors without a vendor setting. */
   editorAppName?: () => string;
@@ -326,6 +329,7 @@ export class SettingsController {
       this.model.liveEffort = await this.deps.liveEffort?.();
       this.model.uiEffort = this.deps.uiEffort?.();
       this.model.features = await this.deps.features?.({ show: report.records, liveEffort: this.model.liveEffort, uiEffort: this.model.uiEffort });
+      this.model.tabNotes = tabNotesFor(this.deps.tabButtons?.() ?? { codex: false, antigravity: false });
         this.model.applicationIssues = effortApplicationIssues(this.model);
       this.model.hubVersion = this.deps.hubVersion?.();
       this.model.sessionDefaults = this.deps.sessionDefaults?.();
@@ -338,6 +342,11 @@ export class SettingsController {
     } catch (error) {
       this.report = null;
       this.model = errorModel(profile, this.deps.platform, bridgeCard(error, this.deps.bridge.describe()), notice);
+      // What the editor offers does not depend on the engine: the tab buttons and the feature states stay correct without it.
+      try {
+        this.model.features = await this.deps.features?.({ show: [] });
+        this.model.tabNotes = tabNotesFor(this.deps.tabButtons?.() ?? { codex: false, antigravity: false });
+      } catch { /* The states stay absent; the panel then reads "could not check". */ }
     }
     return this.model;
   }
