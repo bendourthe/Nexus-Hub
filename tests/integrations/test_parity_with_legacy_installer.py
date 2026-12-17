@@ -332,12 +332,11 @@ def _naive_lean_oracle(text: str) -> str:
     """Hand-written expectation for a native-listing global render with PARITY_VARS.
 
     Not the production helper: it slices the four sections whose tokens are never
-    supplied, drops the template heading, and rewrites the index rows with string
+    supplied and rewrites the index rows with string
     splitting, so a bug in `elide_default_sections` or `slim_skill_index` diverges.
     """
     lines = text.split("\n")
-    assert lines[0] == "# parity-test"
-    lines = lines[1:]
+    assert lines[0] == "# parity-test"  # a supplied project name keeps its heading
     out: list[str] = []
     skipping = False
     for line in lines:
@@ -361,7 +360,11 @@ def _naive_lean_oracle(text: str) -> str:
     marker = "**Total: "
     at = joined.index(marker)
     end = joined.index("\n", at)
-    pointer = "\n\nThe full index, with each skill's file path, is at `~/.nexus-hub/data/SKILL_INDEX.md`."
+    where = f"{(Path.home() / '.claude' / 'skills').as_posix()}/<name>/SKILL.md"
+    pointer = (
+        f"\n\nEach skill below is installed at `{where}`."
+        "\n\nThe full index, with each skill's file path, is at `~/.nexus-hub/data/SKILL_INDEX.md`."
+    )
     return joined[:end] + pointer + joined[end:]
 
 

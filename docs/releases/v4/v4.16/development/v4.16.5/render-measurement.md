@@ -22,6 +22,18 @@ After case a, observed in the rendered body:
 
 `scripts/measure_rendered_context.py` reports 340 skill-index rows and 1 Total line for the after body (it now recognizes two-column rows).
 
+## Real-install measurement after the independent review
+
+The table above used bare `print-config`, which the installers never call: both installers pass the global placeholder defaults as `--var`, so in a real install the default-only sections survived and the measured saving came almost entirely from the slim index. After the review fixes, `print-config claude --scope global` with the installers' exact global `--var` set measures:
+
+| State | Bytes |
+|---|---:|
+| Plan base (`782aa3e8a`) | 84325 |
+| Before the review fixes | 55759 |
+| After the review fixes | 55512 |
+
+The real-install saving is 28813 B against the plan base. The fixes themselves save 247 B: the default-only sections are small, and the new install-path line for the slim index adds bytes back. The after-render has no `{{` token and no default-only heading.
+
 ## Scope of the lean render
 
 The plan's task text says to elide at "global scope only" and to slim the index "when `native_skill_enumeration()` is true". Its Goal and Stability Gate say the global render on a platform without native listing (case d) and every project-scope render stay byte-identical. Both hold only when the lean render requires global scope AND native listing, so `_lean_render` in `scripts/lib/integrations/base.py` uses both conditions. A global install before a skills tree exists (an instruction-only install with no skills) is therefore also unchanged, which fails closed to the full block.

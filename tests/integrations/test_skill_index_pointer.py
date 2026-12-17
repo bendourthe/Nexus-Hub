@@ -293,6 +293,8 @@ def test_native_listing_platform_gets_two_column_rows_and_a_pointer_line(home: P
     assert "catalog/skills/" not in text[text.index("# Nexus-Hub Skill Index"):text.index("**Total:")]
     assert text.count("**Total:") == 1
     assert "`~/.nexus-hub/data/SKILL_INDEX.md`" in text
+    skills = (home / ".claude" / "skills").as_posix()
+    assert f"Each skill below is installed at `{skills}/<name>/SKILL.md`." in text
 
 
 def test_platform_without_native_listing_keeps_four_columns(home: Path) -> None:
@@ -325,3 +327,11 @@ def test_slim_transform_passes_short_rows_through_and_leaves_plain_text_alone() 
     short = "| a | b |\n| x | c | \"s\" | p |\n"
     out = slim_skill_index(short)
     assert out.startswith("| a | b |\n| x | \"s\" |\n")
+
+
+def test_slim_transform_names_the_install_dir_only_when_given_one() -> None:
+    from scripts.lib.integrations.base import slim_skill_index
+
+    table = "| a | b | \"s\" | p |\n"
+    assert "Each skill below" not in slim_skill_index(table)
+    assert "`/x/skills/<name>/SKILL.md`" in slim_skill_index(table, Path("/x/skills"))

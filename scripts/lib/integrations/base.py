@@ -44,21 +44,66 @@ _INDEX_RULE = re.compile(r"^\|(-+\|){4}$")
 SLIM_INDEX_POINTER_LINE = "The full index, with each skill's file path, is at `~/.nexus-hub/data/SKILL_INDEX.md`."
 # The skill index is real content, never a placeholder.
 _ALWAYS_FILLED_TOKENS = frozenset({"SKILL_INDEX"})
+# Only these sections may be elided by a lean render (heading with runs of spaces
+# collapsed). Every other section stays whatever its tokens are, so a prose section
+# that happens to carry one token is never dropped. A test pins that each listed
+# section holds nothing but tokens, labels, fences, and comments.
+_ELIDABLE_HEADINGS = frozenset({
+    "## Tech Stack",
+    "## Project Layout",
+    "## Key Commands",
+    "## Non-Obvious Tooling",
+    "## {{PRIMARY_LANGUAGE}} Conventions",
+    "## Agent Registry",
+    "## Spending Controls",
+    "## Environment Variables",
+    "## MCP Integration",
+})
+# The fixed global placeholder values both installers pass as --project-name/--var
+# (scripts/installer.sh and scripts/installer.ps1; a test asserts both still pass
+# exactly these). OS_CONTEXT is not listed: its value is host-specific content.
+GLOBAL_INSTALLER_DEFAULTS: Dict[str, str] = {
+    "PROJECT_NAME": "Global",
+    "PRIMARY_LANGUAGE": "",
+    "PACKAGE_MANAGER": "",
+    "BUILD_TOOL": "",
+    "TEST_FRAMEWORK": "",
+    "LINT_TOOL": "",
+    "BUILD_CMD": "# specify build command",
+    "TEST_CMD": "# specify test command",
+    "LINT_CMD": "# specify lint command",
+    "NON_OBVIOUS_TOOLING": "- (configure per project with /setup project)",
+}
+
+
+def filled_template_keys(template_vars: Dict[str, str]) -> frozenset:
+    """Keys of `template_vars` that carry real content in a lean global render.
+
+    A supplied value equal to the installers' fixed global default for that key is
+    the installer restating the placeholder, not a user choice, so it is unfilled.
+    Any other supplied value, including a default-equal value for a key the
+    installers do not set, counts as filled.
+    """
+    return frozenset(
+        key for key, value in template_vars.items()
+        if GLOBAL_INSTALLER_DEFAULTS.get(key) != value
+    )
 
 
 def elide_default_sections(text: str, supplied: frozenset) -> str:
     """Drop template sections whose every token is unfilled (lean global renders).
 
-    A token is unfilled when the caller did not supply it (`supplied` is the key set
-    of `ctx.template_vars`), so it renders as a built-in default or stays literal.
-    A caller-supplied value always counts as filled, even when its text equals the
-    default: the decision is made on token provenance, never on rendered text.
+    `supplied` is the set of filled keys (see `filled_template_keys`): a token is
+    unfilled when it is absent from it, so it renders as a built-in default or stays
+    literal. The decision is made on token provenance, never on rendered text,
+    except that the installers' fixed global defaults count as unfilled.
 
     A `##` section (heading through the line before the next `#` or `##` heading;
-    headings inside fenced blocks are ignored) is dropped when it has at least one
-    token and every token is unfilled. The first-line `# {{PROJECT_NAME}}` heading
-    and an unfilled `{{PROJECT_DESCRIPTION}}` line are dropped too. A text with no
-    `##` sections comes back unchanged.
+    headings inside fenced blocks are ignored) is dropped when its heading is in
+    `_ELIDABLE_HEADINGS`, it has at least one token, and every token is unfilled.
+    The first-line `# {{PROJECT_NAME}}` heading is dropped only when PROJECT_NAME is
+    unfilled, and an unfilled `{{PROJECT_DESCRIPTION}}` line is dropped too. A text
+    with no `##` sections comes back unchanged.
     """
     def unfilled(key: str) -> bool:
         return key not in supplied and key not in _ALWAYS_FILLED_TOKENS
@@ -73,14 +118,14 @@ def elide_default_sections(text: str, supplied: frozenset) -> str:
         blocks[-1].append(line)
     kept: List[str] = []
     for block in blocks:
-        if block and block[0].startswith("## "):
+        if block and re.sub(r"\s+", " ", block[0].strip()) in _ELIDABLE_HEADINGS:
             keys = _TOKEN_IN_TEXT.findall("".join(block))
             if keys and all(unfilled(k) for k in keys):
                 continue
         kept.extend(block)
     out = [
         line for index, line in enumerate(kept)
-        if not (index == 0 and line.strip() == "# {{PROJECT_NAME}}")
+        if not (index == 0 and line.strip() == "# {{PROJECT_NAME}}" and unfilled("PROJECT_NAME"))
         and not (line.strip() == "{{PROJECT_DESCRIPTION}}" and unfilled("PROJECT_DESCRIPTION"))
     ]
     while out and not out[0].strip():
@@ -88,8 +133,12 @@ def elide_default_sections(text: str, supplied: frozenset) -> str:
     return "".join(out)
 
 
-def slim_skill_index(index: str) -> str:
+def slim_skill_index(index: str, skill_dir: Optional[Path] = None) -> str:
     """Render the skill table as `| Skill | Summary |` plus a pointer to the full index.
+
+    With `skill_dir`, a line before the full-index pointer says where each skill is
+    installed (`<skill_dir>/<name>/SKILL.md`), because the dropped File column was
+    the path the templates tell the agent to read.
 
     A row that does not split into four cells passes through unchanged, and a text
     with no such row comes back unchanged. Only the table is transformed; the
@@ -112,7 +161,10 @@ def slim_skill_index(index: str) -> str:
         return index
     text = "".join(out)
     core = text.rstrip()
-    return f"{core}\n\n{SLIM_INDEX_POINTER_LINE}{text[len(core):] or chr(10)}"
+    where = ""
+    if skill_dir is not None:
+        where = f"Each skill below is installed at `{skill_dir.as_posix()}/<name>/SKILL.md`.\n\n"
+    return f"{core}\n\n{where}{SLIM_INDEX_POINTER_LINE}{text[len(core):] or chr(10)}"
 
 
 def _safe_resolve(root: Path, candidate: str) -> Path:
@@ -680,7 +732,9 @@ class MarkdownIntegration(IntegrationBase):
         pointer = self._skill_index_pointer(ctx)
         skill_index = pointer if pointer is not None else self._load_skill_index(ctx)
         if skill_index is not None and pointer is None and self._lean_render(ctx):
-            skill_index = slim_skill_index(skill_index)
+            from scripts.lib.integrations.skill_read_paths import enumerated_skill_dir
+
+            skill_index = slim_skill_index(skill_index, enumerated_skill_dir(self.key, ctx))
         if skill_index is not None:
             merged["SKILL_INDEX"] = skill_index
         merged.update(ctx.template_vars)
@@ -733,7 +787,7 @@ class MarkdownIntegration(IntegrationBase):
     def _render(self, template_path: Path, ctx: InstallContext) -> str:
         text = self._resolve_includes(template_path)
         if self._lean_render(ctx):
-            text = elide_default_sections(text, frozenset(ctx.template_vars))
+            text = elide_default_sections(text, filled_template_keys(ctx.template_vars))
         merged = self._effective_template_vars(ctx)
 
         def repl(match: re.Match[str]) -> str:

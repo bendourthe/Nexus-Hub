@@ -593,8 +593,16 @@ ESCALATOR = re.compile(
 _BLOCK_SCALARS = (">", "|", ">-", "|-", ">+", "|+")
 
 
-def extract_description(text: str) -> tuple[int, str] | None:
-    """The frontmatter ``description`` as (line number, value), outer quotes removed."""
+Segment = tuple[int, int, int]  # (start offset in the value, 1-based file line, 0-based file column)
+
+
+def extract_description(text: str) -> tuple[int, str, list[Segment]] | None:
+    """The frontmatter ``description`` as (line number, value, segments), outer quotes removed.
+
+    ``segments`` maps a position in ``value`` back to the file: each entry is where one
+    source line's text starts in ``value`` and where that text starts in the file, so
+    ``locate`` gives an exact ``line:col`` for a match, also inside a block scalar.
+    """
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         return None
@@ -603,18 +611,38 @@ def extract_description(text: str) -> tuple[int, str] | None:
             return None
         if not line.startswith("description:"):
             continue
-        value = line[len("description:") :].strip()
+        after = line[len("description:") :]
+        value = after.strip()
+        segments: list[Segment] = []
         if value in _BLOCK_SCALARS:
-            parts = []
-            for follow in lines[index + 1 :]:
+            parts: list[str] = []
+            joined = 0
+            for number, follow in enumerate(lines[index + 1 :], start=index + 2):
                 if follow.strip() == "---" or (follow and not follow[0].isspace()):
                     break
-                parts.append(follow.strip())
-            value = " ".join(p for p in parts if p)
+                stripped = follow.strip()
+                if not stripped:
+                    continue
+                segments.append((joined, number, len(follow) - len(follow.lstrip())))
+                parts.append(stripped)
+                joined += len(stripped) + 1
+            value = " ".join(parts)
+        else:
+            segments.append((0, index + 1, len("description:") + len(after) - len(after.lstrip())))
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
-        return (index + 1, value) if value else None
+            segments = [
+                (start - (1 if n else 0), ln, col + (1 if n == 0 else 0))
+                for n, (start, ln, col) in enumerate(segments)
+            ]
+        return (index + 1, value, segments) if value else None
     return None
+
+
+def locate(segments: list[Segment], offset: int) -> tuple[int, int]:
+    """The 1-based (line, column) in the file for ``offset`` into the description value."""
+    start, line, col = [s for s in segments if s[0] <= offset][-1]
+    return line, col + (offset - start) + 1
 
 
 def detect_descriptions(root: Path) -> tuple[list[tuple[str, Finding]], list[tuple[str, str]]]:
@@ -632,9 +660,10 @@ def detect_descriptions(root: Path) -> tuple[list[tuple[str, Finding]], list[tup
         if found is None:
             skipped.append((shown, "no frontmatter description"))
             continue
-        line, value = found
+        _, value, segments = found
         match = ESCALATOR.search(value)
         if match:
+            line, col = locate(segments, match.start())
             findings.append(
                 (
                     shown,
@@ -642,7 +671,7 @@ def detect_descriptions(root: Path) -> tuple[list[tuple[str, Finding]], list[tup
                         "escalator-phrasing",
                         ADVISORY,
                         line,
-                        match.start() + 1,
+                        col,
                         match.group(0),
                         "description",
                     ),

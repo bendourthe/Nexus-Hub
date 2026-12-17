@@ -176,12 +176,19 @@ def test_global_native_render_is_lean(fake_home: Path) -> None:
     assert "## Communication Contract" in body
 
 
-def test_supplied_value_equal_to_its_default_is_kept(fake_home: Path) -> None:
-    body = _claude_body(
-        fake_home, "global", {"PROJECT_NAME": "Global", "BUILD_CMD": "# specify build command"}
-    )
+def test_supplied_real_value_is_kept(fake_home: Path) -> None:
+    body = _claude_body(fake_home, "global", {"PROJECT_NAME": "Global", "BUILD_CMD": "make build"})
     assert "## Key Commands" in body
     assert "## Tech Stack" not in body
+
+
+def test_default_equal_value_for_a_key_the_installers_do_not_set_is_kept(fake_home: Path) -> None:
+    body = _claude_body(
+        fake_home,
+        "global",
+        {"PROJECT_NAME": "Global", "PROJECT_STRUCTURE_BRIEF": "(Run /setup project to generate project layout)"},
+    )
+    assert "## Project Layout" in body
 
 
 def test_project_scope_render_is_unchanged(fake_home: Path) -> None:
@@ -212,13 +219,20 @@ def test_elision_ignores_headings_inside_fences_and_stops_at_h1() -> None:
 
     text = (
         "## Keep\n```\n## {{BUILD_CMD}}\n```\n\n"
-        "## Drop\n{{AGENT_REGISTRY}}\n\n"
-        "# Top\nnot folded into Drop {{AGENT_REGISTRY}}\n"
+        "## Agent Registry\n{{AGENT_REGISTRY}}\n\n"
+        "# Top\nnot folded into Agent Registry {{AGENT_REGISTRY}}\n"
     )
     out = elide_default_sections(text, frozenset({"BUILD_CMD"}))
     assert "## Keep" in out
-    assert "## Drop" not in out
-    assert "# Top\nnot folded into Drop" in out
+    assert "## Agent Registry" not in out
+    assert "# Top\nnot folded into Agent Registry" in out
+
+
+def test_elision_keeps_a_section_outside_the_allowlist_even_when_its_tokens_are_unfilled() -> None:
+    from scripts.lib.integrations.base import elide_default_sections
+
+    text = "## Rules\nSome prose that mentions {{AGENT_REGISTRY}} once.\n"
+    assert elide_default_sections(text, frozenset()) == text
 
 
 def test_elision_never_drops_the_skill_index_section() -> None:
@@ -226,3 +240,111 @@ def test_elision_never_drops_the_skill_index_section() -> None:
 
     text = "## Skill Discovery\n{{SKILL_INDEX}}\n"
     assert elide_default_sections(text, frozenset()) == text
+
+
+# --- review fixes: real-install variables, project heading, elision allowlist ---
+
+INSTALLER_GLOBAL_VARS = {
+    "PROJECT_NAME": "Global",
+    "PRIMARY_LANGUAGE": "",
+    "PACKAGE_MANAGER": "",
+    "BUILD_TOOL": "",
+    "TEST_FRAMEWORK": "",
+    "LINT_TOOL": "",
+    "BUILD_CMD": "# specify build command",
+    "TEST_CMD": "# specify test command",
+    "LINT_CMD": "# specify lint command",
+    "NON_OBVIOUS_TOOLING": "- (configure per project with /setup project)",
+    "OS_CONTEXT": "I am a Windows user. Ensure shell commands are PowerShell-compatible.",
+}
+
+
+def test_global_render_with_the_installers_exact_vars_is_lean(fake_home: Path) -> None:
+    body = _claude_body(fake_home, "global", dict(INSTALLER_GLOBAL_VARS))
+    for heading in DEFAULT_ONLY_HEADINGS + ("##  Conventions", "## Conventions"):
+        assert heading not in body
+    assert "{{" not in body
+    assert "# Global\n" not in body
+    assert "| Skill | Summary |" in body
+
+
+def test_a_real_value_for_an_installer_default_key_is_kept(fake_home: Path) -> None:
+    body = _claude_body(
+        fake_home, "global", {**INSTALLER_GLOBAL_VARS, "BUILD_CMD": "make build"}
+    )
+    assert "## Key Commands" in body
+    assert "make build" in body
+    assert "## Tech Stack" not in body
+
+
+def test_global_render_keeps_a_real_project_heading(fake_home: Path) -> None:
+    body = _claude_body(fake_home, "global", {**INSTALLER_GLOBAL_VARS, "PROJECT_NAME": "Demo"})
+    assert body.count("# Demo\n") == 1
+
+
+def _installer_values(text: str, pattern: str, key: str) -> list[str]:
+    import re
+
+    return re.findall(pattern.format(key=re.escape(key)), text, flags=re.MULTILINE)
+
+
+def test_both_installers_pass_exactly_the_global_defaults() -> None:
+    from scripts.lib.integrations.base import GLOBAL_INSTALLER_DEFAULTS
+
+    sh = (REPO_ROOT / "scripts" / "installer.sh").read_text(encoding="utf-8")
+    ps1 = (REPO_ROOT / "scripts" / "installer.ps1").read_text(encoding="utf-8-sig")
+    ps1_names = {
+        "PROJECT_NAME": "ProjectName", "PRIMARY_LANGUAGE": "PrimaryLanguage",
+        "PACKAGE_MANAGER": "PackageManager", "BUILD_TOOL": "BuildTool",
+        "TEST_FRAMEWORK": "TestFramework", "LINT_TOOL": "LintTool", "BUILD_CMD": "BuildCmd",
+        "TEST_CMD": "TestCmd", "LINT_CMD": "LintCmd", "NON_OBVIOUS_TOOLING": "NonObviousTooling",
+    }
+    assert set(ps1_names) == set(GLOBAL_INSTALLER_DEFAULTS)
+    for key, value in GLOBAL_INSTALLER_DEFAULTS.items():
+        assert value in _installer_values(sh, r'^\s*{key}="(.*)"\s*$', key), key
+        assert value in _installer_values(
+            ps1, r'^\s*\$script:{key}\s*=\s*"(.*)"\s*$', ps1_names[key]
+        ), key
+
+
+def _template_files() -> list[Path]:
+    return sorted((REPO_ROOT / "templates" / "ai-instructions").glob("*.md"))
+
+
+def _removed_lines(text: str, supplied: frozenset) -> list[str]:
+    from scripts.lib.integrations.base import elide_default_sections
+
+    kept = elide_default_sections(text, supplied).splitlines()
+    removed: list[str] = []
+    pool = list(kept)
+    for line in text.splitlines():
+        if line in pool:
+            pool.remove(line)
+        else:
+            removed.append(line)
+    return removed
+
+
+@pytest.mark.parametrize("template", _template_files(), ids=lambda p: p.name)
+@pytest.mark.parametrize("variables", [{}, INSTALLER_GLOBAL_VARS], ids=["nothing", "installer"])
+def test_elision_removes_only_tokens_labels_headings_fences_and_comments(
+    template: Path, variables: dict[str, str]
+) -> None:
+    import re
+
+    from scripts.lib.integrations.base import filled_template_keys
+
+    text = template.read_text(encoding="utf-8")
+    in_comment = False
+    for line in _removed_lines(text, filled_template_keys(variables)):
+        starts, ends = "<!--" in line, "-->" in line
+        was_in = in_comment
+        if starts and not ends:
+            in_comment = True
+        elif ends:
+            in_comment = False
+        if was_in or starts or not line.strip():
+            continue
+        assert re.search(r"\{\{[A-Z0-9_]+\}\}", line) or re.match(r"^(##? |\s*(```|~~~))", line), (
+            f"{template.name}: elision removed prose: {line!r}"
+        )

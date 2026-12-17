@@ -438,3 +438,23 @@ def test_catalog_scan_reports_the_recorded_baseline() -> None:
     assert report["skipped"] == []
     assert all(f["id"] == "escalator-phrasing" for f in report["findings"])
     assert "skill-description-authoring" not in " ".join(f["file"] for f in report["findings"])
+
+
+@pytest.mark.parametrize(
+    "frontmatter",
+    [
+        '"Does a thing. Make sure to use it."',
+        "'Does a thing. Make sure to use it.'",
+        "Does a thing. Make sure to use it.",
+        ">\n  Does a thing across\n  two lines. Make sure to use it.",
+        ">-\n  Make sure to use it.",
+    ],
+    ids=["double", "single", "bare", "block-second-line", "block-first-line"],
+)
+def test_description_finding_column_is_exact_within_the_file_line(tmp_path: Path, frontmatter: str) -> None:
+    _skill(tmp_path, "demo", frontmatter)
+    finding = json.loads(_descriptions(tmp_path, "--json").stdout)["findings"][0]
+    file_lines = (tmp_path / "category" / "demo" / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    at = file_lines[finding["line"] - 1][finding["col"] - 1 :]
+    assert at.lower().startswith(finding["span"].lower())
+    assert at.startswith(finding["span"])
