@@ -13,6 +13,16 @@ if ! command -v python3 >/dev/null 2>&1 && ! command -v python >/dev/null 2>&1; 
 fi
 PYBIN="$(command -v python3 || command -v python)"
 
+# The advisory is the only text this hook prints. It reaches the agent as
+# PreToolUse additionalContext, so it starts with the tag like every other hook
+# message. Decision record:
+# docs/decisions/implemented/tooling/2026-10-30-hook-messages-name-nexus-hub.md
+readonly _NEXUS_TAG="[Nexus-Hub: rewrite-command]"
+# Prefix the advisory text with the tag (the one emitter; the caller prints the JSON).
+_nexus_msg() {
+  ADVICE="$_NEXUS_TAG $1"
+}
+
 INPUT="$(cat || true)"
 if [ -z "${INPUT}" ]; then
   exit 0
@@ -57,6 +67,30 @@ case "$CODE" in
     ;;
   3)
     DECISION="ask"
+    ;;
+  1)
+    # Passthrough: the only case that may carry an advisory. It travels as
+    # additionalContext (a non-decision channel) and never with a permissionDecision.
+    # A separate subcommand is used because an older installed package rejects an
+    # unknown flag on `rewrite` with exit 2, which this hook would read as deny.
+    # Only a command that mentions curl or wget can carry advice, so every other
+    # passthrough skips the second Python start.
+    ADVICE=""
+    ADVICE_CODE=1
+    case "$COMMAND" in
+      *curl*|*wget*)
+        set +e
+        ADVICE="$("$PYBIN" -m nexus_context_compressor advise --cmd "$COMMAND" 2>/dev/null)"
+        ADVICE_CODE=$?
+        set -e
+        ;;
+    esac
+    if [ "$ADVICE_CODE" -eq 0 ] && [ -n "$ADVICE" ]; then
+      _nexus_msg "$ADVICE"
+      "$PYBIN" -c "import json,sys
+print(json.dumps({'hookSpecificOutput':{'hookEventName':'PreToolUse','additionalContext':sys.argv[1]}},separators=(',',':')))" "$ADVICE" # nexus: hook-msg-exempt JSON payload; the text is already tagged by _nexus_msg
+    fi
+    exit 0
     ;;
   *)
     exit 0

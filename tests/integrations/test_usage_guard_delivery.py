@@ -215,3 +215,44 @@ def test_copilot_wrapper_translates_the_guard_stop_shape():
     assert code == 0
     assert output["hookSpecificOutput"] == {"hookEventName": "Stop", "decision": "block", "reason": "go"}
     assert output["decision"] == "block" and output["reason"] == "go"
+
+
+REPORT_HELPERS = ("_transcript_reader.py", "_context_report.py")
+
+
+def test_report_helpers_exist_in_the_catalog_beside_the_probe():
+    for name in ("_usage_probe.py", *REPORT_HELPERS):
+        assert (SRC_HOOKS / name).is_file()
+
+
+def test_report_helpers_land_on_every_platform_that_receives_the_probe(tmp_path):
+    claude = tmp_path / "claude"
+    codex, cursor, copilot = tmp_path / "codex", tmp_path / "cursor", tmp_path / "copilot"
+    for target in (claude, codex, cursor, copilot):
+        target.mkdir()
+    get("claude").install(_ctx(claude))
+    get("codex").install(_ctx(codex))
+    get("cursor").install(_ctx(cursor))
+    get("copilot").install(_ctx(copilot))
+    for name in REPORT_HELPERS:
+        assert (claude / ".claude" / "hooks" / name).is_file(), name
+        assert (codex / ".codex" / "hooks" / name).is_file(), name
+        assert (cursor / ".cursor" / "hooks" / name).is_file(), name
+        assert (copilot / ".github" / "hooks" / "nexus-hub-scripts" / name).is_file(), name
+    _, scripts, _ = build_copilot_hooks(SETTINGS, SRC_HOOKS, "/c")
+    assert set(REPORT_HELPERS) <= scripts
+
+
+DIGEST_HELPERS = ("_digest_tiers.py", "_redact.py", "_transcript_reader.py")
+
+
+def test_digest_helpers_travel_with_session_summary_on_derived_platforms(tmp_path):
+    for name in DIGEST_HELPERS:
+        assert (SRC_HOOKS / name).is_file()
+    _, scripts, _ = build_copilot_hooks(SETTINGS, SRC_HOOKS, "/c")
+    assert {"session-summary.sh", "session-summary.ps1", *DIGEST_HELPERS} <= scripts
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    get("codex").install(_ctx(codex))
+    for name in ("session-summary.sh", *DIGEST_HELPERS):
+        assert (codex / ".codex" / "hooks" / name).is_file(), name
