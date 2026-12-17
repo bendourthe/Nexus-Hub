@@ -222,6 +222,24 @@ The earlier six-path source question (`97ab...`) is also still pending, independ
 
 - [ ] Obtain implementation authority and refresh admission before executing the v4.16.5 plan.
 
+**Control hub review and plans, 2026-12-17:** Two independent reviews of Nexus-Hub Settings 0.8.22 found that no installed vendor build was on the qualified list, so the Codex tab button, the effort label, Fast mode and every Cursor control were inactive while the panel reported success. The [planning evidence](releases/v4/v4.16/development/v4.16.6/planning-evidence.md) records the measurements. Two plans follow: [v4.16.6](releases/v4/v4.16/plans/v4.16.6-control-hub-truthful-state-and-tab-buttons.md) covers truthful state, Nexus-owned tab buttons, effective values and independent recipes (four work phases, 28 tasks); [v4.16.7](releases/v4/v4.16/plans/v4.16.7-control-hub-fast-mode-gemini-monitor-and-approval-rows.md) covers Fast mode keys, the Gemini monitor in VS Code and approval rows (three work phases, 23 tasks).
+
+- [x] Review the extension against the installed vendor builds, the vendors' session records and official documentation.
+
+- [x] Draft and critique the plans: seven lenses raised 55 findings, 16 of them P1 after merging, all applied, excluded with a reason, moot or parked in the [planning review](releases/v4/v4.16/development/v4.16.6-planning-review.md). The draft was split in two, and a hook that answers a vendor permission request with allow was rejected.
+
+- [x] Release order kept as v4.16.5, v4.16.6, v4.16.7: the v4.16.5 implementation started on 2026-12-17, so the earlier recommendation to swap is withdrawn and no plan is renumbered. Taken without asking under the "Fully automated" approval mode; the owner can reverse it.
+
+- [ ] Owner decision, not blocking: the Cursor program-file adapter is unchanged by both plans and works on Cursor 3.29.9 only. Say whether a new adapter for the current Cursor build should be planned.
+
+- [ ] Classify `CONTEXT.md` as documentation in `scripts/ci/change_scope.py`: it is an unrecognized path today, so a glossary-only change runs every CI group (seen on pull request 915).
+
+- [ ] Make `edit_guard.py log` skip unreadable lines: it stops at the first one with `json.decoder.JSONDecodeError` (seen on 2026-12-17 with two non-JSON lines in a rotated log).
+
+- [ ] Owner: delete the leftover remote branch `publish/v4.14.7-installer-detection-plan`; its tip `69b83eee8` is already in `develop` and pull request 553 was closed unmerged.
+
+- [ ] Obtain implementation authority and refresh admission before executing the v4.16.6 plan; v4.16.7 follows it.
+
 **Portable status parity, 2026-11-16:** Authorized implementation in `fix/portable-status-contract` aligns compact/full content, spaced headings, cadence and installed resources across supported platforms.
 
 - [x] Implement and locally qualify the shared renderer, reporting owners, platform delivery and hook reminders: 63 focused tests, 204 broader adapter tests with one expected skip, 10 selected hook-parity tests, CLI smoke and affected validators pass. [Evidence](releases/v4/v4.15/development/portable-status-contract.md).
