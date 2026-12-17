@@ -272,3 +272,56 @@ def test_installers_pass_the_environment_through_to_the_runner(installer: str) -
 
 # The Codex-before-Copilot order pin moved to test_skill_path_provider_order.py,
 # which derives every provider/consumer pair from the contract facts (DF-6-v4133).
+
+
+# --- v4.16.5 slim index rows ---------------------------------------------------
+
+
+def _index_rows(text: str) -> list[str]:
+    start = text.index("# Nexus-Hub Skill Index")
+    end = text.index("**Total:", start)
+    return [line for line in text[start:end].splitlines() if line.startswith("| ") and "---" not in line]
+
+
+def test_native_listing_platform_gets_two_column_rows_and_a_pointer_line(home: Path) -> None:
+    _seed(home / ".claude" / "skills")
+    text = _claude_file(home, "full")
+    rows = _index_rows(text)
+    assert rows[0] == "| Skill | Summary |"
+    assert len(rows) == 341  # header plus every skill
+    assert all(row.count(" | ") == 1 for row in rows)
+    assert "catalog/skills/" not in text[text.index("# Nexus-Hub Skill Index"):text.index("**Total:")]
+    assert text.count("**Total:") == 1
+    assert "`~/.nexus-hub/data/SKILL_INDEX.md`" in text
+
+
+def test_platform_without_native_listing_keeps_four_columns(home: Path) -> None:
+    ctx = _ctx(home)
+    get("gemini").install(ctx)
+    text = (home / ".gemini" / "GEMINI.md").read_text(encoding="utf-8")
+    assert "| Skill | Category | Summary | File |" in text
+    assert "The full index, with each skill's file path" not in text
+
+
+def test_project_scope_keeps_four_columns_even_with_an_installed_tree(home: Path) -> None:
+    ctx = _ctx(home, "full", "workspace")
+    _seed(home / "project" / ".claude" / "skills")
+    get("claude").install(ctx)
+    text = (home / "project" / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "| Skill | Category | Summary | File |" in text
+
+
+def test_pointer_mode_still_renders_the_pointer_not_the_slim_table(home: Path) -> None:
+    _seed(home / ".claude" / "skills")
+    text = _claude_file(home, "pointer")
+    assert "| Skill | Summary |" not in text
+    assert "**Total:" not in text
+
+
+def test_slim_transform_passes_short_rows_through_and_leaves_plain_text_alone() -> None:
+    from scripts.lib.integrations.base import slim_skill_index
+
+    assert slim_skill_index("no table here\n") == "no table here\n"
+    short = "| a | b |\n| x | c | \"s\" | p |\n"
+    out = slim_skill_index(short)
+    assert out.startswith("| a | b |\n| x | \"s\" |\n")

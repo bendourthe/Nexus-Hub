@@ -323,3 +323,69 @@ def test_instruction_body_parity_with_legacy_render(
         "{{SKILL_INDEX}}",
     ):
         assert token not in body, f"{key}/{scope}: literal {token} left in instruction body"
+
+
+# --- v4.16.5: the one intended global-scope difference (lean render) ---------
+
+
+def _naive_lean_oracle(text: str) -> str:
+    """Hand-written expectation for a native-listing global render with PARITY_VARS.
+
+    Not the production helper: it slices the four sections whose tokens are never
+    supplied, drops the template heading, and rewrites the index rows with string
+    splitting, so a bug in `elide_default_sections` or `slim_skill_index` diverges.
+    """
+    lines = text.split("\n")
+    assert lines[0] == "# parity-test"
+    lines = lines[1:]
+    out: list[str] = []
+    skipping = False
+    for line in lines:
+        if line.startswith("## "):
+            skipping = line in {"## Agent Registry", "## Spending Controls", "## Environment Variables",
+                                "## MCP Integration"}
+        if not skipping:
+            out.append(line)
+    joined = "\n".join(out).lstrip("\n")
+    rows = []
+    for line in joined.split("\n"):
+        cells = line.split(" | ")
+        if line.startswith("| ") and line.endswith("SKILL.md |") and len(cells) >= 4:
+            line = f"{cells[0]} | {' | '.join(cells[2:-1])} |"
+        elif line == "| Skill | Category | Summary | File |":
+            line = "| Skill | Summary |"
+        elif line == "|-------|----------|---------|------|":
+            line = "|-------|---------|"
+        rows.append(line)
+    joined = "\n".join(rows)
+    marker = "**Total: "
+    at = joined.index(marker)
+    end = joined.index("\n", at)
+    pointer = "\n\nThe full index, with each skill's file path, is at `~/.nexus-hub/data/SKILL_INDEX.md`."
+    return joined[:end] + pointer + joined[end:]
+
+
+def test_global_native_render_matches_the_naive_lean_oracle(fake_home: Path, tmp_path: Path) -> None:
+    from scripts.lib.integrations.skill_read_paths import catalog_skill_names
+
+    integ = get("claude")
+    name = sorted(catalog_skill_names(REPO_ROOT))[0]
+    skills = Path.home() / ".claude" / "skills" / name
+    skills.mkdir(parents=True)
+    (skills / "SKILL.md").write_text("---\nname: x\ndescription: d\n---\n", encoding="utf-8")
+    ctx = InstallContext(
+        repo_root=REPO_ROOT,
+        target_root=tmp_path / "ws",
+        scope="global",
+        overwrite=False,
+        dry_run=False,
+        manifest=InstallManifest(),
+        template_vars=dict(PARITY_VARS),
+        languages=list(PARITY_LANGUAGES),
+        instruction_only=True,
+    )
+    integ.install(ctx)
+    body = _extract_marker_body((Path.home() / ".claude" / "CLAUDE.md").read_text(encoding="utf-8"))
+    template = (REPO_ROOT / integ.config["instruction_template"]).read_text(encoding="utf-8")
+    full = _reference_render(template, PARITY_VARS, REPO_ROOT, PARITY_LANGUAGES).strip()
+    assert body == _naive_lean_oracle(full).strip()

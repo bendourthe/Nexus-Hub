@@ -35,6 +35,86 @@ from .manifest import InstallManifest
 from .result import FileAction, WriteResult
 
 
+_TOKEN_IN_TEXT = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
+_SECTION_HEADING = re.compile(r"^#{1,2} ")
+_FENCE_LINE = re.compile(r"^\s*(```|~~~)")
+_INDEX_CELLS = re.compile(r"^\| (?P<name>[^|]+?) \| (?P<category>[^|]+?) \| (?P<summary>.*) \| (?P<path>[^|]+?) \|$")
+_INDEX_RULE = re.compile(r"^\|(-+\|){4}$")
+# Appended after the slim table so a reader can still reach every skill's file path.
+SLIM_INDEX_POINTER_LINE = "The full index, with each skill's file path, is at `~/.nexus-hub/data/SKILL_INDEX.md`."
+# The skill index is real content, never a placeholder.
+_ALWAYS_FILLED_TOKENS = frozenset({"SKILL_INDEX"})
+
+
+def elide_default_sections(text: str, supplied: frozenset) -> str:
+    """Drop template sections whose every token is unfilled (lean global renders).
+
+    A token is unfilled when the caller did not supply it (`supplied` is the key set
+    of `ctx.template_vars`), so it renders as a built-in default or stays literal.
+    A caller-supplied value always counts as filled, even when its text equals the
+    default: the decision is made on token provenance, never on rendered text.
+
+    A `##` section (heading through the line before the next `#` or `##` heading;
+    headings inside fenced blocks are ignored) is dropped when it has at least one
+    token and every token is unfilled. The first-line `# {{PROJECT_NAME}}` heading
+    and an unfilled `{{PROJECT_DESCRIPTION}}` line are dropped too. A text with no
+    `##` sections comes back unchanged.
+    """
+    def unfilled(key: str) -> bool:
+        return key not in supplied and key not in _ALWAYS_FILLED_TOKENS
+
+    blocks: List[List[str]] = [[]]
+    fenced = False
+    for line in text.splitlines(keepends=True):
+        if _FENCE_LINE.match(line):
+            fenced = not fenced
+        elif not fenced and _SECTION_HEADING.match(line):
+            blocks.append([])
+        blocks[-1].append(line)
+    kept: List[str] = []
+    for block in blocks:
+        if block and block[0].startswith("## "):
+            keys = _TOKEN_IN_TEXT.findall("".join(block))
+            if keys and all(unfilled(k) for k in keys):
+                continue
+        kept.extend(block)
+    out = [
+        line for index, line in enumerate(kept)
+        if not (index == 0 and line.strip() == "# {{PROJECT_NAME}}")
+        and not (line.strip() == "{{PROJECT_DESCRIPTION}}" and unfilled("PROJECT_DESCRIPTION"))
+    ]
+    while out and not out[0].strip():
+        out.pop(0)
+    return "".join(out)
+
+
+def slim_skill_index(index: str) -> str:
+    """Render the skill table as `| Skill | Summary |` plus a pointer to the full index.
+
+    A row that does not split into four cells passes through unchanged, and a text
+    with no such row comes back unchanged. Only the table is transformed; the
+    heading, the intro, and the `**Total:` line stay as they are.
+    """
+    out: List[str] = []
+    changed = False
+    for line in index.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        eol = line[len(body):]
+        match = _INDEX_CELLS.match(body)
+        if match:
+            out.append(f"| {match['name']} | {match['summary']} |{eol}")
+            changed = True
+        elif _INDEX_RULE.match(body):
+            out.append(f"|-------|---------|{eol}")
+        else:
+            out.append(line)
+    if not changed:
+        return index
+    text = "".join(out)
+    core = text.rstrip()
+    return f"{core}\n\n{SLIM_INDEX_POINTER_LINE}{text[len(core):] or chr(10)}"
+
+
 def _safe_resolve(root: Path, candidate: str) -> Path:
     """Resolve `candidate` against `root`, rejecting any path that escapes root.
 
@@ -558,7 +638,10 @@ class MarkdownIntegration(IntegrationBase):
     # ...) the same way the bash path fills them. `{{SKILL_INDEX}}` is loaded
     # from data/SKILL_INDEX.md on demand (see `_render`). Tokens absent from
     # both this map and `ctx.template_vars` (e.g. `{{AGENT_REGISTRY}}`) are left
-    # literal, exactly as the bash `sed` list leaves them.
+    # literal, exactly as the bash `sed` list leaves them, EXCEPT in a lean render
+    # (global scope on a platform with native skill listing): there a section
+    # whose every token is a default or absent is dropped before substitution,
+    # so no literal `{{...}}` token and no default-only section is installed.
     _DEFAULT_TEMPLATE_VARS: Dict[str, str] = {
         "PROJECT_DESCRIPTION": "(Add a 2-3 sentence project description here, or run /setup project)",
         "PRIMARY_LANGUAGE": "",
@@ -596,10 +679,21 @@ class MarkdownIntegration(IntegrationBase):
         merged: Dict[str, str] = dict(self._DEFAULT_TEMPLATE_VARS)
         pointer = self._skill_index_pointer(ctx)
         skill_index = pointer if pointer is not None else self._load_skill_index(ctx)
+        if skill_index is not None and pointer is None and self._lean_render(ctx):
+            skill_index = slim_skill_index(skill_index)
         if skill_index is not None:
             merged["SKILL_INDEX"] = skill_index
         merged.update(ctx.template_vars)
         return merged
+
+    def _lean_render(self, ctx: InstallContext) -> bool:
+        """Global scope on a platform that lists installed skills itself.
+
+        Project-scope renders and platforms without native listing keep the full
+        template and the four-column index (twelve templates tell the agent to
+        read the path column).
+        """
+        return ctx.scope == "global" and self.native_skill_enumeration(ctx)
 
     def _skill_index_pointer(self, ctx: InstallContext) -> Optional[str]:
         """The pointer text when pointer mode is on and this platform is eligible."""
@@ -638,6 +732,8 @@ class MarkdownIntegration(IntegrationBase):
 
     def _render(self, template_path: Path, ctx: InstallContext) -> str:
         text = self._resolve_includes(template_path)
+        if self._lean_render(ctx):
+            text = elide_default_sections(text, frozenset(ctx.template_vars))
         merged = self._effective_template_vars(ctx)
 
         def repl(match: re.Match[str]) -> str:
