@@ -496,7 +496,8 @@ def default_root() -> Path:
         if top:
             return Path(top)
     except (subprocess.CalledProcessError, OSError):
-        pass
+        # git is missing or this is not a repository: fall back to the working directory.
+        return Path.cwd()
     return Path.cwd()
 
 
