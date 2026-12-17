@@ -94,6 +94,110 @@
         "codex-ui-exact",
         "codex-tab-menu"
       ]
+    },
+    {
+      "vendor": "claude",
+      "version": "2.1.351",
+      "source": "marketplace",
+      "target": "darwin-arm64",
+      "files": {
+        "extension.js": "128a39ed7073ad882cc8c9da35ce1d7291187534dc9367dd4779e4bc7db87e08",
+        "webview/index.js": "cb7e24df8a05eb25406a3831aa3ced028316032a2a6cb8156a438de7a9ecafea"
+      },
+      "recipes": [
+        "claude-ui-exact"
+      ]
+    },
+    {
+      "vendor": "claude",
+      "version": "2.1.351",
+      "source": "marketplace",
+      "target": "darwin-x64",
+      "files": {
+        "extension.js": "128a39ed7073ad882cc8c9da35ce1d7291187534dc9367dd4779e4bc7db87e08",
+        "webview/index.js": "cb7e24df8a05eb25406a3831aa3ced028316032a2a6cb8156a438de7a9ecafea"
+      },
+      "recipes": [
+        "claude-ui-exact"
+      ]
+    },
+    {
+      "vendor": "claude",
+      "version": "2.1.351",
+      "source": "marketplace",
+      "target": "linux-x64",
+      "files": {
+        "extension.js": "128a39ed7073ad882cc8c9da35ce1d7291187534dc9367dd4779e4bc7db87e08",
+        "webview/index.js": "cb7e24df8a05eb25406a3831aa3ced028316032a2a6cb8156a438de7a9ecafea"
+      },
+      "recipes": [
+        "claude-ui-exact"
+      ]
+    },
+    {
+      "vendor": "claude",
+      "version": "2.1.351",
+      "source": "marketplace",
+      "target": "win32-x64",
+      "files": {
+        "extension.js": "128a39ed7073ad882cc8c9da35ce1d7291187534dc9367dd4779e4bc7db87e08",
+        "webview/index.js": "cb7e24df8a05eb25406a3831aa3ced028316032a2a6cb8156a438de7a9ecafea"
+      },
+      "recipes": [
+        "claude-ui-exact"
+      ]
+    },
+    {
+      "vendor": "claude",
+      "version": "2.1.351",
+      "source": "open-vsx",
+      "target": "darwin-arm64",
+      "files": {
+        "extension.js": "128a39ed7073ad882cc8c9da35ce1d7291187534dc9367dd4779e4bc7db87e08",
+        "webview/index.js": "cb7e24df8a05eb25406a3831aa3ced028316032a2a6cb8156a438de7a9ecafea"
+      },
+      "recipes": [
+        "claude-ui-exact"
+      ]
+    },
+    {
+      "vendor": "claude",
+      "version": "2.1.351",
+      "source": "open-vsx",
+      "target": "darwin-x64",
+      "files": {
+        "extension.js": "128a39ed7073ad882cc8c9da35ce1d7291187534dc9367dd4779e4bc7db87e08",
+        "webview/index.js": "cb7e24df8a05eb25406a3831aa3ced028316032a2a6cb8156a438de7a9ecafea"
+      },
+      "recipes": [
+        "claude-ui-exact"
+      ]
+    },
+    {
+      "vendor": "claude",
+      "version": "2.1.351",
+      "source": "open-vsx",
+      "target": "linux-x64",
+      "files": {
+        "extension.js": "128a39ed7073ad882cc8c9da35ce1d7291187534dc9367dd4779e4bc7db87e08",
+        "webview/index.js": "cb7e24df8a05eb25406a3831aa3ced028316032a2a6cb8156a438de7a9ecafea"
+      },
+      "recipes": [
+        "claude-ui-exact"
+      ]
+    },
+    {
+      "vendor": "claude",
+      "version": "2.1.351",
+      "source": "open-vsx",
+      "target": "win32-x64",
+      "files": {
+        "extension.js": "128a39ed7073ad882cc8c9da35ce1d7291187534dc9367dd4779e4bc7db87e08",
+        "webview/index.js": "cb7e24df8a05eb25406a3831aa3ced028316032a2a6cb8156a438de7a9ecafea"
+      },
+      "recipes": [
+        "claude-ui-exact"
+      ]
     }
   ]
 }
