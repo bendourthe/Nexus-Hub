@@ -2,6 +2,7 @@ import type { EditorCapabilities } from "./editorCapabilities";
 import type { AlertProvider, UsageAlerts } from "./usageAlerts";
 import type { LiveEffortSummary } from "./liveEffort";
 import type { UiEffortSummary } from "./vendorUi";
+import type { FeatureStates } from "./featureState";
 import type { SessionDefaults } from "./sessionDefaults";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorLayers } from "./editorWrites";
@@ -179,6 +180,8 @@ export interface ViewModel {
   usageAlerts?: UsageAlerts;
   usageAlertProviders?: AlertProvider[];
   editorCapabilities?: EditorCapabilities;
+  /** What each control can do on each host on the running build, from run-time probes. */
+  features?: FeatureStates;
   applicationIssues?: string[];
   /** The shared attention report, attached when the model is sent to the panel. */
   attention?: AttentionReport;

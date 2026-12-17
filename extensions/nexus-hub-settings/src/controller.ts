@@ -13,6 +13,7 @@ import {
 } from "./editorWrites";
 import type { LiveEffortSummary } from "./liveEffort";
 import type { UiEffortSummary } from "./vendorUi";
+import type { FeatureStates } from "./featureState";
 import type { SessionDefaults } from "./sessionDefaults";
 import { Incoming } from "./messages";
 import { ActionDoc, ActionResult, EditorRestore, EditorWrite, ExplainData, ShowRecord, ShowReport } from "./types";
@@ -87,6 +88,8 @@ export interface ControllerDeps {
   usageAlerts?: () => UsageAlerts;
   usageAlertProviders?: () => AlertProvider[];
   editorCapabilities?: () => EditorCapabilities;
+  /** The feature states for the running build; called after the relay and adapter summaries are read. */
+  features?: (context: { show: ShowRecord[]; liveEffort?: LiveEffortSummary; uiEffort?: UiEffortSummary }) => Promise<FeatureStates>;
   /** The editor product name (`vscode.env.appName`), for the one line about editors without a vendor setting. */
   editorAppName?: () => string;
   setUsageAlert?: (provider: AlertProvider | "all", enabled: boolean) => Promise<void>;
@@ -322,6 +325,7 @@ export class SettingsController {
       this.model.codexAvailable = this.deps.codexAvailable?.() ?? false;
       this.model.liveEffort = await this.deps.liveEffort?.();
       this.model.uiEffort = this.deps.uiEffort?.();
+      this.model.features = await this.deps.features?.({ show: report.records, liveEffort: this.model.liveEffort, uiEffort: this.model.uiEffort });
         this.model.applicationIssues = effortApplicationIssues(this.model);
       this.model.hubVersion = this.deps.hubVersion?.();
       this.model.sessionDefaults = this.deps.sessionDefaults?.();

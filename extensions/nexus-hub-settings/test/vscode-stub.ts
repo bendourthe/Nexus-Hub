@@ -124,7 +124,7 @@ export const stub = {
   executed: [] as string[],
   executedCalls: [] as {id: string; args: unknown[]}[],
   statusItems: [] as StatusItem[],
-  vendorExtensions: new Map<string, { extensionPath: string; isActive: boolean; exports?: unknown }>(),
+  vendorExtensions: new Map<string, { extensionPath: string; isActive: boolean; exports?: unknown; packageJSON?: unknown; activate?: () => Promise<unknown> }>(),
   tabGroups: [] as StubTabGroup[],
   fireTabs(): void { tabEvents.fire(undefined); },
   fireConfig(...sections: string[]): void {

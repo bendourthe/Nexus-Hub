@@ -1,5 +1,6 @@
 import { alertProvidersForEditor, ALERT_PROVIDERS, type AlertProvider, USAGE_ALERTS_FILE, readUsageAlerts, writeUsageAlert } from "./usageAlerts";
 import { editorCapabilities } from "./editorCapabilities";
+import { FeatureProbe, loadHostDescriptors } from "./featureProbe";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -330,6 +331,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   context.subscriptions.push(installAgentSplit(vscodeSplitHost(context.workspaceState)));
   const bridge = new CliBridge({ pythonPath: userPythonPath, providerDirectories });
   let settingsView: SettingsViewProvider | undefined;
+  const featureProbe = new FeatureProbe(loadHostDescriptors(context.extensionPath), (line) => report([line]));
   const controller = new SettingsController({
     panelConfirm: () => settingsView?.visible() === true,
     restartExtension: restartProvider,
@@ -357,6 +359,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     },
     bridge,
     liveEffort: async () => liveEffort?.summary(),
+    features: (probeContext) => featureProbe.refresh(probeContext),
     uiEffort: () => nativeUi?.summary(),
     ui: vscodeUi(),
     isTrusted: () => vscode.workspace.isTrusted,
@@ -382,6 +385,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   };
   context.subscriptions.push({ dispose: () => timer && clearTimeout(timer) });
   refreshPanel = schedule;
+  context.subscriptions.push(...featureProbe.watch(schedule));
 
   const watch = (pattern: vscode.GlobPattern): void => {
     const watcher = vscode.workspace.createFileSystemWatcher(pattern);

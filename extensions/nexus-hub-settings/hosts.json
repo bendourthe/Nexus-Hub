@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "hosts": {
+    "claude": {
+      "extension": "anthropic.claude-code",
+      "commands": [],
+      "keys": ["claudeCode.initialPermissionMode", "claudeCode.claudeProcessWrapper", "claudeCode.preferredLocation"],
+      "customEditor": null
+    },
+    "codex": {
+      "extension": "openai.chatgpt",
+      "commands": ["chatgpt.newCodexPanel", "chatgpt.openSidebar"],
+      "keys": ["chatgpt.cliExecutable"],
+      "customEditor": "chatgpt.conversationEditor"
+    },
+    "cursor": {
+      "extension": null,
+      "commands": [],
+      "keys": [],
+      "customEditor": null
+    },
+    "antigravity": {
+      "extension": "google.google-antigravity",
+      "commands": ["antigravity.moveBetweenEditorAndSidebar"],
+      "keys": [],
+      "customEditor": null,
+      "webviewTypeSuffix": "jetski-web.editor"
+    }
+  }
+}

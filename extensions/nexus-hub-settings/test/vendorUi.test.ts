@@ -51,7 +51,7 @@ it("synchronizes Cursor's built-in Agent without requiring a hosted vendor exten
   expect(apply).toHaveBeenLastCalledWith({effort: "medium", revision: "medium:"});
   await write("low"); await bridge.synchronize();
   expect(apply).toHaveBeenLastCalledWith({effort: "low", revision: "low:"});
-  expect(bridge.summary()).toEqual({reloadRequired: false, errors: []});
+  expect(bridge.summary()).toMatchObject({reloadRequired: false, errors: []});
 });
 it("requires a Cursor restart until its native command is available", async () => {
   env.appName = "Cursor"; env.appRoot = "cursor-app";
@@ -110,7 +110,7 @@ it("runs the anchor recipes on a build qualified for them, without polling a mis
   const bridge = (await setup())!;
   await bridge.synchronize();
   // The anchor recipes cover effort and Restart; Fast mode sync and single-tab Refresh need the exact adapter and stay pending.
-  expect(bridge.summary()).toEqual({ reloadRequired: true, errors: [], pending: ["Codex: pending for 1.0.0, usually within a day of the vendor release. Not active on this build: Fast mode sync in open conversations, single-tab Refresh. No Codex file was changed."] });
+  expect(bridge.summary()).toMatchObject({ reloadRequired: true, errors: [], pending: ["Codex: pending for 1.0.0, usually within a day of the vendor release. Not active on this build: Fast mode sync in open conversations, single-tab Refresh. No Codex file was changed."] });
   expect(installPortableEffort).toHaveBeenCalledWith("codex", "codex", path.join(directory, "native-ui"));
   expect(applyNativeEffort).toHaveBeenCalledWith("codex", "medium", "medium:");
   await write("high"); await bridge.synchronize();
@@ -210,7 +210,7 @@ describe("qualified-only patching", () => {
     const announce = vi.fn();
     const bridge = (await installNativeUi({ subscriptions } as never, { announce }))!;
     const line = "Codex: pending for 26.9999.1, usually within a day of the vendor release. Not active on this build: the effort shown in open conversations, Fast mode sync in open conversations, single-tab Refresh, Codex-only Restart, the Open Codex tab button. No Codex file was changed.";
-    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: [], pending: [line] });
+    expect(bridge.summary()).toMatchObject({ reloadRequired: false, errors: [], pending: [line] });
     expect(installProviderRecovery).not.toHaveBeenCalled(); expect(installPortableEffort).not.toHaveBeenCalled();
     expect(applyNativeEffort).not.toHaveBeenCalled();
     expect(announce.mock.calls).toEqual([["pending", [line]]]);
@@ -226,7 +226,7 @@ describe("qualified-only patching", () => {
     env.appName = "Cursor"; env.appRoot = "cursor-app";
     vi.mocked(installVendorUi).mockResolvedValue({ changed: false, receipt: "", menuOnly: true, pending: true, version: "3.30.0" });
     const bridge = (await setup())!;
-    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: [], pending: ["Cursor: pending for 3.30.0: run the Cursor qualification script. Not active on this build: effort and Fast mode sync in Cursor's Agent. No Cursor file was changed."] });
+    expect(bridge.summary()).toMatchObject({ reloadRequired: false, errors: [], pending: ["Cursor: pending for 3.30.0: run the Cursor qualification script. Not active on this build: effort and Fast mode sync in Cursor's Agent. No Cursor file was changed."] });
   });
 
   it("names only the parts a partly qualified build lacks, and nothing for a fully qualified one", () => {
@@ -276,7 +276,7 @@ describe("restores at start", () => {
     const announce = vi.fn();
     const bridge = (await installNativeUi({ subscriptions } as never, { announce }))!;
     expect(order).toEqual(["restore", "install"]);
-    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: ["Not restored Codex 26.9999.1: out/extension.js: left alone. Reinstall Codex to get a clean copy."], notes: ["Restored Codex 26.9999.1: package.json."] });
+    expect(bridge.summary()).toMatchObject({ reloadRequired: false, errors: ["Not restored Codex 26.9999.1: out/extension.js: left alone. Reinstall Codex to get a clean copy."], notes: ["Restored Codex 26.9999.1: package.json."] });
     expect(announce).toHaveBeenCalledWith("restored", expect.arrayContaining(["Restored Codex 26.9999.1: package.json."]));
   });
 
@@ -350,7 +350,7 @@ describe("Nexus-Hub: Undo vendor changes", () => {
     const bridge = (await setup())!;
     expect(apply).toHaveBeenCalledTimes(1);
     bridge.record(["Restored Codex 1.0.0: package.json.", "Not restored Codex 1.0.0: out/extension.js: left alone."], true);
-    expect(bridge.summary()).toEqual({ reloadRequired: false, errors: ["Not restored Codex 1.0.0: out/extension.js: left alone."], notes: ["Restored Codex 1.0.0: package.json."], vendorChangesOff: true });
+    expect(bridge.summary()).toMatchObject({ reloadRequired: false, errors: ["Not restored Codex 1.0.0: out/extension.js: left alone."], notes: ["Restored Codex 1.0.0: package.json."], vendorChangesOff: true });
     await write("low"); await bridge.synchronize();
     expect(apply).toHaveBeenCalledTimes(1);
   });

@@ -48,7 +48,7 @@ describe("manifest", () => {
     }
     expect([...reached]).toEqual(expect.arrayContaining(["vendorReceipts", "vendorUiInstall", "vendorUiPatch", "nativeRecovery", "nativeEffort", "cursorEffort"]));
     // Exactly one script ships, because the uninstall hook runs it from the installed copy; every other script stays forbidden.
-    expect(verify.STATIC_REQUIRED).toEqual(expect.arrayContaining(["scripts/uninstall-restore.js", "qualified-builds.json"]));
+    expect(verify.STATIC_REQUIRED).toEqual(expect.arrayContaining(["scripts/uninstall-restore.js", "qualified-builds.json", "hosts.json"]));
     expect(verify.collectErrors([...verify.STATIC_REQUIRED], verify.STATIC_REQUIRED)).toEqual([]);
     expect(verify.collectErrors([...verify.STATIC_REQUIRED, "scripts/live-check.js", "scripts/uninstall-restore.js.map"], verify.STATIC_REQUIRED)).toHaveLength(2);
     expect(verify.collectErrors(verify.STATIC_REQUIRED.filter((file) => file !== "scripts/uninstall-restore.js"), verify.STATIC_REQUIRED)).toEqual(["missing required packaged file: scripts/uninstall-restore.js"]);
