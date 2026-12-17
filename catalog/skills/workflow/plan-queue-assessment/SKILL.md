@@ -74,6 +74,8 @@ Determine membership from, in order of authority:
 
 A plan whose status is undeclared is reported as **undeclared**, not assumed queued and not assumed finished. Ask, or carry it as unknown. Do not infer membership from counts.
 
+The enumerator validates the declared value against the closed vocabulary owned by `[[implementation-plan]]` (`queued`, `in-progress`, `complete`, `superseded`, `shipped`, `blocked`) and warns on an unrecognized value without coercing it. It also prints a **CONTRADICTION**, with both sides, when a declared status disagrees with the observed task counts, for example `complete` with open tasks or `queued` with every task checked. A CONTRADICTION is evidence to put to the maintainer. It never decides membership and never replaces the declared status as the authority above.
+
 ### Step 3 - Classify each queued plan against the subject
 
 For each queued plan other than the subject, assign exactly one verdict with named evidence:

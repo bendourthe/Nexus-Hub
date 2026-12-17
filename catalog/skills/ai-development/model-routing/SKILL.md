@@ -92,6 +92,8 @@ bash ~/.nexus-hub/skills/ai-development/model-routing/scripts/model-map.sh score
 
 Without either flag, `verification_effort` equals `effort`.
 
+**Advisory roles are not cheap-tier by default.** Do not route an advisory, companion, or reminder role to a cheap tier because its output is short or auxiliary. One unreplicated study (a single harness and model pairing, reported as a macro-average) found that a poorly calibrated advisor lowered outcomes below having no advisor, so the usual length-and-auxiliary heuristic inverts here: brevity of output is not evidence of low required capability. Score such a role on the five signals like any other. For Claude Code subagents, the pin that makes this concrete is `CLAUDE_CODE_SUBAGENT_MODEL`, described under [Subagent model costs](#subagent-model-costs). Source: Wu, Zhang, Zhou, Wang, Peng, Li, Fan, Zhao, "Remember When It Matters: Proactive Memory Agent for Long-Horizon Agents", arXiv:2607.08716, 2026.
+
 ### Harness cost concern
 
 Consider harness cost separately from the five complexity signals. A harness determines initial instructions and tool schemas, context handling, caching, retries, and later calls, so the same model can incur different costs even when observed success rates are close. One historical coding-task study found a larger harness effect on cost than on measured success. The effect was strongly model-conditional; a ratio does not transfer across model generations or establish a cheaper default for another workload.
