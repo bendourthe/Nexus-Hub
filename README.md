@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.3 -->
+<!-- nexus-hub-version: 4.16.4 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,14 +11,12 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.3
+## What's New in v4.16.4
 
-- `/usage context` shows how much of a Claude Code session's context each request used, with counts, names and times only.
-- Before compaction, the session digest now leads with your last request, open tasks and unresolved errors, and writes them only when `.nexus/` is git-ignored and secrets can be redacted.
-- A raw `curl` or `wget` page fetch in Claude Code gets a one-line tip to use a lighter fetch; the tip never names the URL.
-- The context compressor records the savings it actually delivered; `python -m nexus_context_compressor savings` sums them.
+- `analyze-codebase` can trace a business workflow when you ask for it, and `context-analysis` reports which paths of that workflow were inspected, tested, run in tests or observed at runtime.
+- `final-report` can add a workflow risk view; existing exports and command scopes are unchanged.
 
-[Release details and earlier versions](CHANGELOG.md#4163---2026-12-17)
+[Release details and earlier versions](CHANGELOG.md#4164---2026-12-17)
 
 ## Installation
 

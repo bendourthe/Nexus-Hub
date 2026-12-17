@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.4] - 2026-12-17
+
+This release changes no opt-in capability, installer flag, or host surface.
+
 ### Added
 
 - `analyze-codebase`: a workflow record reference, loaded only on an explicit workflow-tracing request or a declared bounded selection, and consumed by `context-analysis`.
