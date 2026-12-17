@@ -79,7 +79,7 @@ A skill-match decision is not a boolean. Write the description so an honest matc
 | Low | Tangential; load only if nothing stronger matches | Mention the adjacent intent once, then point away |
 | Reject | Do not load | Put the look-alike request in a `SKIP:` / `Do NOT use for:` clause |
 
-Under-triggering happens when the description is narrow, clean, or implicit: the user said "show internal metrics" and the dashboard skill never loaded because it only said "dashboard". Over-triggering happens when the description is a grab-bag with no SKIP fence. Pushy trigger lists plus an explicit SKIP clause are how both failure modes get fixed.
+Under-triggering happens when the description is narrow, clean, or implicit: the user said "show internal metrics" and the dashboard skill never loaded because it only said "dashboard". Over-triggering happens when the description is a grab-bag with no SKIP fence, or when it shouts. Complete trigger lists (verbatim phrases and synonyms) plus an explicit SKIP clause fix both failure modes. Escalator phrasing does not: do not write "make sure to use", "even if they/the user don't/do not ...", "if in doubt", "when in doubt/uncertain/unsure", or "default to using". Current models follow a plain "Use when ..." and overtrigger on emphasis; see `docs/decisions/implemented/policy/2026-12-15-skill-description-escalators.md`. The detector's description-only mode finds them: `python catalog/skills/developer-experience/anti-slop-editing/scripts/detect_prose_cliches.py --descriptions catalog/skills`.
 
 ### Rule 5: A clarification-rate ceiling is a quality signal, not a personality trait
 
@@ -94,7 +94,7 @@ description: Help with dashboards. Ask the user which metrics they want before d
 After (High-band default, Medium-band synonyms, Reject fence; one clarification only when the request names no data source at all):
 
 ```yaml
-description: Build an internal metrics dashboard with filters and drill-down. Use whenever the user mentions dashboards, data visualization, internal metrics, or displaying company data, even if they never say dashboard. SKIP: standalone chart generation, one-off CSV exports, or a read-only status page with no filters. If the request names no data source, ask once; do not block on a metrics laundry list.
+description: Build an internal metrics dashboard with filters and drill-down. Use when the user mentions dashboards, data visualization, internal metrics, or displaying company data. SKIP: standalone chart generation, one-off CSV exports, or a read-only status page with no filters. If the request names no data source, ask once; do not block on a metrics laundry list.
 ```
 
 The after form is longer on purpose. Those extra words are the difference between a skill that fires and a skill that interviews the user until the session dies.
@@ -104,7 +104,7 @@ The after form is longer on purpose. Those extra words are the difference betwee
 The description is a context pointer: its wording, not the body sitting on disk, decides whether the agent ever loads this skill. The six concepts below apply here; the full treatment with worked examples is in `references/agent-writing-theory.md`.
 
 - **Context pointers**: sharpen the always-loaded wording before inlining more body. One trigger family per genuinely distinct branch. Name the file the agent should open (`references/agent-writing-theory.md`), not "see the bundled reference".
-- **Two loads**: the description spends context load (always-loaded tokens) on every session across the catalog. Keep it pushy and short. Cognitive load is what the author must remember; a strong pointer (path plus why) converts that into an on-demand read.
+- **Two loads**: the description spends context load (always-loaded tokens) on every session across the catalog. Keep it complete and short. Cognitive load is what the author must remember; a strong pointer (path plus why) converts that into an on-demand read.
 - **Leading words**: prefer compact pretraining-anchored tokens (`SKIP`, `Verification`, `frontmatter`) over spelled-out triads. Collapse a triad into one catalog word. Delete an instruction the model already obeys (the no-op test); do not trim it.
 - **Negation avoidance**: state the positive target ("write one physical line") first. Reserve "do not" for hard guardrails and pair each with the allowed alternative.
 - **Sediment and relevance pruning**: every line must still change behavior. If removing a clause would not change the agent's action, it is sediment; cut it. Prune on every substantial edit, not only at the 500-line size-norm.
@@ -193,6 +193,7 @@ Now the description carries **product** (`dead code`), **tool** (`code`), **acti
 | "I will inline the whole writing theory so the agent cannot miss it." | The description is the pointer. Inlining spends context load on every session. Sharpen the pointer; keep the six concepts in `references/agent-writing-theory.md`. |
 | "A prohibition is clearer than a positive instruction." | Models overweight the forbidden object. State the target behavior. Reserve "do not" for hard guardrails and pair each with the allowed alternative. |
 | "This extra sentence does not hurt, and the model already knows it anyway." | If removing it would not change behavior, it is sediment or a no-op. Delete it. Restating a default dilutes the lines that actually change matching or rendering. |
+| "Emphatic wording ('make sure to use', 'even if they do not ask') will make the agent trigger more." | It over-triggers current models and the emphasis is sediment once trigger phrases and a SKIP fence are present. State the phrases plainly; the decision record `2026-12-15-skill-description-escalators` has the evidence. |
 | "Pushy synonyms are enough; a strict observable would over-constrain matching." | Synonyms establish the category but do not separate neighbors inside a 300-plus-skill index. Add an error string, file type, command, schema field, hook event, or AST smell while keeping the synonyms and `SKIP` fence. |
 | "The exact intended skill must win every route, so body overlap is waste." | Exact invocation is neither sufficient nor necessary. A near-match still needs a competent partial runbook and an ownership handoff; routing precision cannot rescue a weak body. |
 
@@ -202,7 +203,7 @@ Now the description carries **product** (`dead code`), **tool** (`code`), **acti
 - [ ] The description is ASCII-only: no curly quotes, no em/en-dashes, no ellipsis character, no trailing whitespace.
 - [ ] The description names a **product**, a **tool**, an **action**, and an **object** (or a deliberate subset when one genuinely does not apply).
 - [ ] The description is at most ~250 characters (the limit Phase 6's validate_skills.py check will enforce).
-- [ ] The description names High-band trigger phrases and a SKIP / Reject fence for look-alike requests.
+- [ ] The description names High-band trigger phrases and a SKIP / Reject fence for look-alike requests, and carries no escalator phrasing (`detect_prose_cliches.py --descriptions` reports nothing for it).
 - [ ] The description has a Level 1 category/domain and at least one Level 2 strict observable (error string, file type, command, schema field, hook event, or AST smell).
 - [ ] The body remains a competent partial runbook for a nearby same-category match and does not over-fit one unique trigger phrase at the expense of procedure quality.
 - [ ] The description does not instruct the agent to ask a clarifying question on every invocation.

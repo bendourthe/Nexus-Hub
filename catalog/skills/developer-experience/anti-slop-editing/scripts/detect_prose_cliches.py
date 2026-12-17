@@ -51,6 +51,14 @@ Usage:
     python detect_prose_cliches.py FILE --json
     python detect_prose_cliches.py FILE --fail-on defect
 
+Description-only mode (skill descriptions, not prose):
+    python detect_prose_cliches.py --descriptions catalog/skills [--json]
+walks ``*/*/SKILL.md`` under the directory, extracts each frontmatter ``description``
+(outer quotes removed) and applies only the advisory ``escalator-phrasing`` rule: it
+reports one finding per description, never per match. A file with no frontmatter or
+no description is listed as skipped, not passed. The exit code stays 0 unless
+``--fail-on advisory`` or ``any`` is given.
+
 Exit codes:
     0  Ran to completion. The default regardless of findings.
     1  A finding of the class named by ``--fail-on`` was present.
@@ -572,6 +580,102 @@ def _inline_enumeration_findings(lines: list[tuple[int, str]]) -> list[Finding]:
     return findings
 
 
+# --- description-only mode ----------------------------------------------------------
+# Escalator phrasing: emphatic trigger wording that over-triggers current models.
+ESCALATOR = re.compile(
+    r"\bmake sure to use\b"
+    r"|\beven if (?:they|the user) (?:don't|do not)\b"
+    r"|\bif in doubt\b"
+    r"|\bwhen (?:in doubt|uncertain|unsure)\b"
+    r"|\bdefault to using\b",
+    _FLAGS,
+)
+_BLOCK_SCALARS = (">", "|", ">-", "|-", ">+", "|+")
+
+
+def extract_description(text: str) -> tuple[int, str] | None:
+    """The frontmatter ``description`` as (line number, value), outer quotes removed."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for index, line in enumerate(lines[1:], start=1):
+        if line.strip() == "---":
+            return None
+        if not line.startswith("description:"):
+            continue
+        value = line[len("description:") :].strip()
+        if value in _BLOCK_SCALARS:
+            parts = []
+            for follow in lines[index + 1 :]:
+                if follow.strip() == "---" or (follow and not follow[0].isspace()):
+                    break
+                parts.append(follow.strip())
+            value = " ".join(p for p in parts if p)
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        return (index + 1, value) if value else None
+    return None
+
+
+def detect_descriptions(root: Path) -> tuple[list[tuple[str, Finding]], list[tuple[str, str]]]:
+    """Scan ``root/*/*/SKILL.md``; return (path, finding) pairs and (path, reason) skips."""
+    findings: list[tuple[str, Finding]] = []
+    skipped: list[tuple[str, str]] = []
+    for path in sorted(root.glob("*/*/SKILL.md")):
+        shown = path.as_posix()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            skipped.append((shown, f"unreadable: {e.__class__.__name__}"))
+            continue
+        found = extract_description(text)
+        if found is None:
+            skipped.append((shown, "no frontmatter description"))
+            continue
+        line, value = found
+        match = ESCALATOR.search(value)
+        if match:
+            findings.append(
+                (
+                    shown,
+                    Finding(
+                        "escalator-phrasing",
+                        ADVISORY,
+                        line,
+                        match.start() + 1,
+                        match.group(0),
+                        "description",
+                    ),
+                )
+            )
+    return findings, skipped
+
+
+def _run_descriptions(root: Path, as_json: bool) -> tuple[int, int]:
+    """Print the description-only report; return (advisory findings, skipped files)."""
+    findings, skipped = detect_descriptions(root)
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "source": root.as_posix(),
+                    "counts": {DEFECT: 0, ADVISORY: len(findings)},
+                    "findings": [{"file": p, **f.as_dict()} for p, f in findings],
+                    "skipped": [{"file": p, "reason": r} for p, r in skipped],
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+    else:
+        for path, f in findings:
+            print(f"{path}:{f.line}:{f.col}: [{f.cls}] {f.id}: {f.span}")
+        for path, reason in skipped:
+            print(f"{path}: skipped ({reason})")
+        print(f"{root.as_posix()}: 0 defect, {len(findings)} advisory, {len(skipped)} skipped")
+    return len(findings), len(skipped)
+
+
 def detect(text: str) -> list[Finding]:
     """Return every finding in reading order (line, then column)."""
     lines = _prose_lines(text)
@@ -624,7 +728,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Detect prose cliche patterns offline (stdlib only, advisory by default)."
     )
-    parser.add_argument("source", help="file to scan, or - for stdin")
+    parser.add_argument("source", nargs="?", help="file to scan, or - for stdin")
+    parser.add_argument(
+        "--descriptions",
+        metavar="DIR",
+        help="description-only mode: scan DIR/*/*/SKILL.md frontmatter descriptions "
+        "for escalator phrasing (advisory)",
+    )
     parser.add_argument(
         "--json",
         action="store_true",
@@ -637,6 +747,18 @@ def main(argv: list[str] | None = None) -> int:
         help="exit 1 when a finding of this class is present (default: never)",
     )
     args = parser.parse_args(argv)
+    if args.descriptions is not None:
+        root = Path(args.descriptions)
+        if args.source is not None or not root.is_dir():
+            print(
+                "detect_prose_cliches: --descriptions takes one directory and no file",
+                file=sys.stderr,
+            )
+            return 2
+        advisory, _ = _run_descriptions(root, args.json)
+        return 1 if advisory and args.fail_on in (ADVISORY, "any") else 0
+    if args.source is None:
+        parser.error("a file (or -) or --descriptions DIR is required")
     try:
         source, text = _read_input(args.source)
     except FileNotFoundError as e:
