@@ -9,14 +9,12 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.3 更新内容
+## v4.16.4 更新内容
 
-- `/usage context` 显示 Claude Code 会话中每个请求占用了多少上下文，只包含计数、名称和时间。
-- 压缩之前，会话摘要现在会先列出您的最后一个请求、未完成的任务和未解决的错误，并且只在 `.nexus/` 被 git 忽略且可以对密钥进行脱敏时才写入。
-- 在 Claude Code 中直接用 `curl` 或 `wget` 抓取网页时，会收到一行提示，建议使用更轻量的方式；提示中从不包含网址。
-- 上下文压缩器会记录实际节省的内容；`python -m nexus_context_compressor savings` 可以汇总这些数据。
+- 当您提出要求时，`analyze-codebase` 可以追踪业务流程，`context-analysis` 会报告该流程中哪些路径已被检查、已有测试、在测试中运行过或在运行时观察到。
+- `final-report` 可以加入流程风险视图；现有导出内容和命令范围保持不变。
 
-[版本详情与早期版本](CHANGELOG.md#4163---2026-12-17)
+[版本详情与早期版本](CHANGELOG.md#4164---2026-12-17)
 
 ## 安装
 
