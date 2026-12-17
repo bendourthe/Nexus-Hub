@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 288
+**Open items**: 290
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 141 | 2 |
+| Deferred (DF) | 143 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
 | Warnings (WN) | 63 | 0 |
 | Missing tests / coverage gaps (MT) | 24 | 0 |
@@ -6550,3 +6550,23 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the v4.16.4 slot named the unused-tool report from DF-59, which the workflow-analysis slice does not implement.
 
 **Suggested next step**: keep DF-59 open and schedule it with the next analysis plan.
+
+#### DF-202: 55 skill descriptions still carry escalator phrasing
+
+**Source phase**: v4.16.5 Phase 3
+
+**Plan reference**: [v4.16.5 plan](plans/v4.16.5-adoption-context-longrun-prompting-simplification.md), Phase 3
+
+**Reason**: the maintainer declined editing existing descriptions on 2026-12-15 because no routing measurement exists; `detect_prose_cliches.py --descriptions catalog/skills` lists the 55 (`docs/releases/v4/v4.16/development/v4.16.5/escalators.md`).
+
+**Suggested next step**: the next plan that adds a routing check edits them under the calm description rule with before and after routing evidence.
+
+#### DF-203: AGENTS.md trim below 48,272 bytes not done
+
+**Source phase**: v4.16.5 Phase 1
+
+**Plan reference**: [v4.16.5 plan](plans/v4.16.5-adoption-context-longrun-prompting-simplification.md), Overview item 5
+
+**Reason**: the plan records the AGENTS.md trim target (at least 30% below 68,960 bytes) as a coordinator delta; the proposed lines are in `docs/releases/v4/v4.16/development/v4.16.5/agents-md-delta.md`.
+
+**Suggested next step**: a dedicated plan trims AGENTS.md with the delta and its own review.
