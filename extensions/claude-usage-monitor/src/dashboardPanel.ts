@@ -19,7 +19,7 @@ import {
 } from "./settingsPanel";
 
 export interface DashboardCallbacks {
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
   onOpenUsagePage: () => void;
 }
 
@@ -27,6 +27,8 @@ export class DashboardPanel {
   private static currentPanel: DashboardPanel | undefined;
   private readonly panel: vscode.WebviewPanel;
   private disposables: vscode.Disposable[] = [];
+  /** A one-line calm notice from the last manual refresh; cleared by the next redraw without one. */
+  private notice: string | undefined;
 
   private constructor(
     panel: vscode.WebviewPanel,
@@ -50,7 +52,12 @@ export class DashboardPanel {
         switch (message.command) {
           case "refresh":
             this.panel.webview.postMessage({ command: "setLoading" });
-            this.callbacks.onRefresh();
+            try {
+              await this.callbacks.onRefresh();
+            } catch {
+              // The runner reports its own outcome; make sure the button never stays disabled.
+              this.panel.webview.html = this.getHtml();
+            }
             break;
           case "openUsagePage":
             this.callbacks.onOpenUsagePage();
@@ -92,6 +99,7 @@ export class DashboardPanel {
       DashboardPanel.currentPanel.data = data;
       DashboardPanel.currentPanel.timeSince = timeSince;
       DashboardPanel.currentPanel.fetchError = fetchError;
+      DashboardPanel.currentPanel.notice = undefined;
       DashboardPanel.currentPanel.callbacks = callbacks;
       DashboardPanel.currentPanel.panel.webview.html =
         DashboardPanel.currentPanel.getHtml();
@@ -136,10 +144,12 @@ export class DashboardPanel {
     data: UsageData | undefined,
     timeSince: string,
     fetchError: ProviderFetchError | undefined,
+    notice?: string,
   ): void {
     if (!DashboardPanel.currentPanel) {
       return;
     }
+    DashboardPanel.currentPanel.notice = notice;
     DashboardPanel.currentPanel.data = data;
     DashboardPanel.currentPanel.timeSince = timeSince;
     DashboardPanel.currentPanel.fetchError = fetchError;
@@ -160,13 +170,17 @@ export class DashboardPanel {
     const showErrorBanner = this.fetchError &&
       (this.fetchError.code !== "rate-limited" || !data);
 
-    const errorBanner = showErrorBanner
+    const noticeBanner = this.notice
+      ? `<div class="error-banner notice-banner" role="status"><span>${escapeHtml(this.notice)}</span></div>`
+      : "";
+
+    const errorBanner = noticeBanner + (showErrorBanner
       ? `<div class="error-banner">
           <span class="error-icon">&#9888;</span>
           <span>${escapeHtml(describeProviderError(this.fetchError!))}</span>
           <button data-command="refresh" class="retry-btn">Retry</button>
         </div>`
-      : "";
+      : "");
 
     if (!data) {
       const emptyMessage = this.fetchError?.code === "rate-limited"

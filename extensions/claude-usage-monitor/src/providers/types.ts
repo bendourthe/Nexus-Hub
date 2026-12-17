@@ -22,13 +22,16 @@ export type ProviderFetchErrorCode =
   | "rate-limited"
   | "network-error"
   | "api-error"
-  | "parse-error";
+  | "parse-error"
+  | "timeout";
 
 /** A fetch error, rendered into a human-readable message by {@link describeProviderError}. */
 export interface ProviderFetchError {
   code: ProviderFetchErrorCode;
   statusCode?: number;
   statusText?: string;
+  /** Seconds the service asked us to wait (Retry-After), when it sent one. */
+  retryAfterSeconds?: number;
 }
 
 /** The result of a usage fetch: either normalized data or a typed error. Never thrown. */
