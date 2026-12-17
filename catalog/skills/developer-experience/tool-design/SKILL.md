@@ -223,6 +223,17 @@ When you add a user-facing feature, ask both questions: *Can an agent invoke thi
 
 This principle is enforced at review time by the **agent-native-reviewer** persona ([catalog/agents/agent-native-reviewer.md](../../../agents/agent-native-reviewer.md)), a conditional lens in the [[multi-agent-code-review]] pipeline that fires when a diff adds a user-facing capability and checks it for action + context parity. Designing for parity here is what lets that review pass.
 
+## Enumerated Choice Sets
+
+Any enumerated verdict or choice set a tool or model must emit has two properties:
+
+1. **Exhaustive**, including an explicit escape value (`other`, `none`, or `abstain`) whose selection is recorded rather than coerced into the nearest option.
+2. **Mutually exclusive**, so each input has exactly one correct option.
+
+Review question: "what input has no correct option here?" A set that cannot answer it forces a wrong answer for that input, and the wrong answer looks the same as a right one.
+
+**Rule ownership**: `tool-design` owns this rule. Skills that define verdict sets (for example the judge rubrics in `[[ai-output-evaluation]]`) apply it by linking here and never restate it.
+
 ## Best Practices
 
 - **Write descriptions first, implement second**: If you cannot write a clear description, the tool's scope is unclear

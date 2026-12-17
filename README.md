@@ -2,23 +2,23 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.15.30 -->
+<!-- nexus-hub-version: 4.16.2 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
 <!-- promise:catalog-counts -->
-**Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 43 registered hooks, and 24 agents.
+**Catalog:** 340 skills across 23 categories, 22 commands plus 3 permanent aliases, 44 registered hooks, and 24 agents.
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.15.30
+## What's New in v4.16.2
 
-- An approval round or a blocked git command now accepts any reply that means yes, in your own words: "I approve", "yes, go ahead", "sounds good, proceed" or "Approve" all count. There is no fixed word list.
-- A reply that declines, hesitates, asks a question or adds a condition ("not yet", "wait", "approve?", "yes, but first run the tests") never approves.
-- Text around an approval summary no longer stops your reply from counting: words such as "reply" or "type" inside a sentence are no longer read as a question.
-- Only a message you typed can approve, once, in the same session; an agent still cannot approve itself.
+- `continuous-learning` keeps a durable knowledge layer and a proposal and rejection ledger in your project's `.nexus/` folder; a rejected change is restored only when nothing changed since, and its lesson is kept.
+- `ai-agent-governance` adds an agent-behavior disclosure process with a register and response lanes.
+- `model-routing` no longer sends advisory or reminder roles to a cheap tier by default, and `product-pulse` reports cost per merged pull request, cycle time and automation share.
+- `enumerate_plan_queue.py` checks each plan's Status against a fixed vocabulary and flags contradictions.
 
-[Release details and earlier versions](CHANGELOG.md#41530---2026-12-16)
+[Release details and earlier versions](CHANGELOG.md#4162---2026-12-16)
 
 ## Installation
 

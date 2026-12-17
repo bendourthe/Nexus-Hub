@@ -14,6 +14,8 @@ import { DashboardPanel } from "./dashboardPanel";
 import { WarningViewProvider, WARNING_VIEW_ID, WARNING_ACTIVE_CONTEXT } from "./warningView";
 import { getRecommendation, getActiveUrgency, pickTriggerMetric, buildUsageSuggestion, classifyUrgency } from "./recommendations";
 import { UrgencyLevel, UsageData, ThresholdMetric, formatModelName, getThresholdConfig, getThresholdMetric, getNotificationTimeoutMs, syncColorsToWorkbench, getColorConfig } from "./types";
+import { RefreshRunner, formatLogLine, type FetchTrigger } from "./refreshRunner";
+import { SharedUsage } from "./sharedUsage";
 import { registerUpdateWatcher } from "./updateWatcher";
 import { normalizeCreditReminders, writeCreditReminders } from "./creditReminders";
 
@@ -83,10 +85,6 @@ const REFRESH_COMMAND = "claude-usage.refresh";
 const SETTINGS_COMMAND = "claude-usage.settings";
 const SAVE_RAW_COMMAND = "claude-usage.saveRawResponse";
 
-let consecutiveFailures = 0;
-let lastFetchError: ProviderFetchError | undefined;
-let failureNotificationShown = false;
-let fetchInFlight = false;
 // The warning WebviewView provider, created in activate() so evaluateAndNotify
 // (module-level) can reveal the sidebar warning when a threshold is crossed.
 let warningView: WarningViewProvider | undefined;
@@ -127,18 +125,36 @@ export function activate(context: vscode.ExtensionContext): void {
     statusBar.show();
   }
 
+  const channel = vscode.window.createOutputChannel("Claude Usage");
+  // One folder per VS Code profile, shared by all its windows.
+  const shared = new SharedUsage(context.globalStorageUri.fsPath);
+  const runner = new RefreshRunner({
+    provider,
+    store,
+    statusBar,
+    updateDashboard: (data, timeSince, view) =>
+      DashboardPanel.updateIfOpen(data, timeSince, view.error, view.notice),
+    notify: showAutoDismissNotification,
+    log: (entry) => channel.appendLine(formatLogLine(entry)),
+    onSuccess: (data) => handleFetchSuccess(data, store),
+    shared,
+  });
+  // Another window's fetch updates this window without a request of its own.
+  context.subscriptions.push({ dispose: shared.watch(() => void runner.syncFromShared()) });
+  const refresh = (trigger: FetchTrigger): Promise<void> => runner.run(trigger);
+
   // Wire up auto-refresh: when the timer fires, trigger a fetch
-  statusBar.setAutoRefreshCallback(() => autoFetchAndUpdate(provider, store, statusBar));
+  statusBar.setAutoRefreshCallback(() => refresh("auto"));
 
   // Wire up reset-expiry detection: when a cached reset timestamp passes, refetch
-  statusBar.setResetExpiredCallback(() => autoFetchAndUpdate(provider, store, statusBar));
+  statusBar.setResetExpiredCallback(() => void refresh("auto"));
 
   // Apply user color settings to workbench.colorCustomizations on startup
   syncColorsToWorkbench(getColorConfig());
 
   // Auto-fetch on activation (silent)
   if (config.get<boolean>("autoFetch", true)) {
-    autoFetchAndUpdate(provider, store, statusBar);
+    void refresh("auto");
   }
 
   // Command: Show dashboard panel
@@ -146,11 +162,8 @@ export function activate(context: vscode.ExtensionContext): void {
     const data = store.getWithFreshCountdowns();
     const timeSince = store.getTimeSinceUpdate();
 
-    DashboardPanel.show(data, timeSince, lastFetchError, {
-      onRefresh: async () => {
-        statusBar.showLoading();
-        await autoFetchAndUpdate(provider, store, statusBar);
-      },
+    DashboardPanel.show(data, timeSince, runner.lastFetchError, {
+      onRefresh: () => refresh("manual"),
       onOpenUsagePage: () =>
         vscode.env.openExternal(
           vscode.Uri.parse("https://claude.ai/settings/usage"),
@@ -159,29 +172,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   // Command: Refresh
-  const refreshCommand = vscode.commands.registerCommand(REFRESH_COMMAND, async () => {
-    statusBar.showLoading();
-    const result = await provider.fetchUsage(store.getCurrentModel());
-    if (result.success) {
-      consecutiveFailures = 0;
-      lastFetchError = undefined;
-      failureNotificationShown = false;
-      statusBar.resetBackoff();
-      await store.save(result.data);
-      await evaluateAndNotify(result.data);
-      statusBar.refresh();
-      DashboardPanel.updateIfOpen(store.getWithFreshCountdowns(), store.getTimeSinceUpdate(), lastFetchError);
-      showAutoDismissNotification("Claude Usage: usage data refreshed.", "info");
-    } else {
-      statusBar.refresh();
-      if (result.error.code !== "rate-limited") {
-        showAutoDismissNotification(
-          `Claude Usage: fetch failed - ${describeProviderError(result.error)}`,
-          "warning"
-        );
-      }
-    }
-  });
+  const refreshCommand = vscode.commands.registerCommand(REFRESH_COMMAND, () => refresh("manual"));
 
   // Command: Show model recommendation
   const recommendCommand = vscode.commands.registerCommand(RECOMMEND_COMMAND, () => {
@@ -310,7 +301,7 @@ export function activate(context: vscode.ExtensionContext): void {
       DashboardPanel.updateIfOpen(
         store.getWithFreshCountdowns(),
         store.getTimeSinceUpdate(),
-        lastFetchError,
+        runner.lastFetchError,
       );
     }
 
@@ -325,7 +316,7 @@ export function activate(context: vscode.ExtensionContext): void {
       DashboardPanel.updateIfOpen(
         store.getWithFreshCountdowns(),
         store.getTimeSinceUpdate(),
-        lastFetchError,
+        runner.lastFetchError,
       );
     }
   });
@@ -338,6 +329,7 @@ export function activate(context: vscode.ExtensionContext): void {
     settingsCommand,
     saveRawCommand,
     configWatcher,
+    channel,
     { dispose: () => statusBar.dispose() },
   );
 }
@@ -346,65 +338,22 @@ export function deactivate(): void {
   // Cleanup handled by subscriptions
 }
 
-async function autoFetchAndUpdate(
-  provider: UsageProvider,
-  store: UsageStore,
-  statusBar: StatusBarManager,
-): Promise<void> {
-  if (fetchInFlight) {
-    // A fetch is already running; clear any loading states that the caller may have set
-    statusBar.refresh();
-    DashboardPanel.updateIfOpen(store.getWithFreshCountdowns(), store.getTimeSinceUpdate(), lastFetchError);
-    return;
-  }
-  fetchInFlight = true;
-  try {
-    const result = await provider.fetchUsage(store.getCurrentModel());
-    if (result.success) {
-      consecutiveFailures = 0;
-      lastFetchError = undefined;
-      failureNotificationShown = false;
-      statusBar.resetBackoff();
+/** Save a successful fetch, then run urgency tracking and one-time threshold popups. */
+async function handleFetchSuccess(data: UsageData, store: UsageStore): Promise<void> {
+  const previousUrgency = store.getLastUrgency();
+  await store.save(data);
 
-      const previousUrgency = store.getLastUrgency();
-      await store.save(result.data);
+  const newUrgency = getActiveUrgency(data);
+  await store.saveLastUrgency(newUrgency);
 
-      const newUrgency = getActiveUrgency(result.data);
-      await store.saveLastUrgency(newUrgency);
+  // Evaluate suggestion thresholds and show one-time notifications.
+  // If a suggestion notification fired, skip the urgency-escalation notification
+  // - both describe the same event and would produce a duplicate popup.
+  const suggestionFired = await evaluateAndNotify(data);
 
-      // Evaluate suggestion thresholds and show one-time notifications.
-      // If a suggestion notification fired, skip the urgency-escalation notification
-      // — both describe the same event and would produce a duplicate popup.
-      const suggestionFired = await evaluateAndNotify(result.data);
-
-      if (usageAlertEnabled("claude") && !suggestionFired && previousUrgency && urgencyEscalated(previousUrgency, newUrgency)) {
-        const recommendation = getRecommendation(result.data);
-        showAutoDismissNotification(`Claude Usage: ${recommendation.message}`, "warning");
-      }
-
-      statusBar.refresh();
-      DashboardPanel.updateIfOpen(store.getWithFreshCountdowns(), store.getTimeSinceUpdate(), lastFetchError);
-    } else {
-      consecutiveFailures++;
-      lastFetchError = result.error;
-
-      if (result.error.code === "rate-limited") {
-        statusBar.applyBackoff();
-        // Don't show popup for rate-limiting (known upstream Anthropic issue)
-      } else if (consecutiveFailures >= 2 && !failureNotificationShown) {
-        // Only show popup for actionable errors
-        failureNotificationShown = true;
-        showAutoDismissNotification(
-          `Claude Usage: auto-fetch failed - ${describeProviderError(result.error)}`,
-          "warning"
-        );
-      }
-
-      statusBar.refresh();
-      DashboardPanel.updateIfOpen(store.getWithFreshCountdowns(), store.getTimeSinceUpdate(), lastFetchError);
-    }
-  } finally {
-    fetchInFlight = false;
+  if (usageAlertEnabled("claude") && !suggestionFired && previousUrgency && urgencyEscalated(previousUrgency, newUrgency)) {
+    const recommendation = getRecommendation(data);
+    showAutoDismissNotification(`Claude Usage: ${recommendation.message}`, "warning");
   }
 }
 

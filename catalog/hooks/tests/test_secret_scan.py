@@ -34,6 +34,8 @@ _AWS = "AK" + "IA" + "1234567890ABCDEF"
 _KEY_HEADER = "-----BEGIN " + "OPENSSH PRIVATE" + " KEY-----"
 _GH_TOKEN = "gh" + "p_" + "a" * 36
 _PW = "pass" + "word"
+_ANT = "sk-" + "ant-api03-" + "A1b2C3d4" * 4
+_GOOGLE = "AI" + "za" + "A" * 35
 
 # Build one wrapper per tool the hook calls, resolved by the bash under test,
 # so the wrapper directory can stand in for PATH on POSIX and on Git Bash.
@@ -106,8 +108,14 @@ def run(request, tmp_path: Path, env: dict[str, str]):
         f"line one\n{_KEY_HEADER}\nabc\n",
         f'value = "{_GH_TOKEN}"\n',
         f'{_PW} = "correcthorsebattery"\n',
+        f"key = '{_ANT}'\n",
+        f"key = '{_GOOGLE}'\n",
+        "API_" + "KEY=abcdef1234567890xyz\n",
     ],
-    ids=["aws-key", "private-key-on-a-later-line", "github-token", "password-assignment"],
+    ids=[
+        "aws-key", "private-key-on-a-later-line", "github-token", "password-assignment",
+        "anthropic-key", "google-key", "unquoted-assignment",
+    ],
 )
 def test_a_secret_is_blocked(run, content: str) -> None:
     proc = run(_payload(content))
@@ -126,8 +134,10 @@ def test_a_secret_in_an_edit_new_string_is_blocked(run) -> None:
         f'{_PW} = "your-{_PW}-here"\n',
         "api_key = os.environ['API_KEY']\n",
         "café = 'naïve text with no secret'\n",
+        "monkey = some_long_identifier_name\n",
+        "API_" + "KEY=${API_KEY_FROM_VAULT_LONG}\n",
     ],
-    ids=["plain-code", "placeholder", "env-reference", "non-ascii"],
+    ids=["plain-code", "placeholder", "env-reference", "non-ascii", "spaced-assignment", "unquoted-reference"],
 )
 def test_clean_content_is_allowed(run, content: str) -> None:
     proc = run(_payload(content))

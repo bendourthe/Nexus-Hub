@@ -132,6 +132,7 @@ Safe-response rule:
 
 - [[ai-attack-patterns]] - the offensive counterpart; its attack families (direct / indirect injection, tool abuse, RAG poisoning) are the threats this posture resists
 - [[agent-access-policy]] - default-deny host execution and sandbox tiers that bound an obeyed injection's blast radius
+- [[browser-testing-with-devtools]] - "Agent-driven browsing" treats page and element text as untrusted input
 - [[egress-redaction]] - limits what an injected instruction could exfiltrate across a trust boundary
 - [[advanced-attack-patterns]] - broader web-application and protocol attack surfaces an injection may try to reach through an agent's tools
 - [[security-framework-mapping]] - maps this posture to the ATLAS technique it defends against; see `references/standards.md`

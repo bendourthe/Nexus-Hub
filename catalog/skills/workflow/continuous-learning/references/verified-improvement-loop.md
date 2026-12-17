@@ -78,7 +78,7 @@ The user approves or rejects. Silence is not approval.
 - **Approved.** The minimized case graduates into the permanent regression set, within the pool it already belonged to. The instinct records `regression_id` and `replay_id` as its supporting evidence.
 - **Rejected.** Restore `rollback_ref` exactly. Byte-exact restoration is the requirement, not "revert the intent": a rejected candidate that leaves reformatted whitespace behind has changed the file, and the next diff attributes that change to whoever touches it next.
 
-Record the rejection. A rejected candidate is a result about the hypothesis, and a loop that only records its successes reads as though every idea worked.
+Record the rejection. A rejected candidate is a result about the hypothesis, and a loop that only records its successes reads as though every idea worked. Record it in the ledger described in [durable-knowledge-and-ledger.md](durable-knowledge-and-ledger.md), which keeps the lesson after the file is restored and lets a later proposal read it first.
 
 ## Step 7: Fail closed on conflicts
 

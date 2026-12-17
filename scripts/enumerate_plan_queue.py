@@ -18,6 +18,17 @@ queue. Shipped and abandoned plans retain unchecked task lines, several of them
 larger than any genuinely queued plan. The declared status is reported
 alongside the counts so a caller never treats "has open tasks" as membership.
 
+Status vocabulary and contradictions. A declared status is a self-asserted
+string nothing keeps in sync, so it is checked two ways. Its leading word is
+validated against the closed vocabulary ``STATUS_VOCABULARY``; an unrecognized
+value is reported verbatim with a warning and never coerced. Separately, a
+declared status that disagrees with observed task counts is reported as a
+CONTRADICTION with both sides shown. A CONTRADICTION is evidence for a human,
+never a ranking input and never a membership fallback: the plan-queue-assessment
+skill keeps sole authority over membership. Sunset: the undeclared-status branch
+exists for archived plans only and is retired when no unshipped plan lacks a
+declared status.
+
 Exit codes: 0 clean scan, 1 at least one plan could not be parsed (it is still
 listed, with the reason), 2 usage or environment error.
 """
@@ -55,6 +66,47 @@ PLAN_VERSION = re.compile(
 
 UNKNOWN_STATUS = "unknown (no parseable Status line)"
 
+# The closed set a plan's leading status word must belong to. It is the same
+# one-token vocabulary the implementation-plan skill's plan contract and
+# plan_status.py already enforce for new plans; the enumerator checks the leading
+# word so a legacy free-text status is reported rather than rejected.
+STATUS_VOCABULARY = (
+    "queued",
+    "in-progress",
+    "complete",
+    "superseded",
+    "shipped",
+    "blocked",
+)
+_LEADING_WORD = re.compile(r"[A-Za-z][A-Za-z-]*")
+_FINISHED = ("complete", "shipped")
+_NOT_STARTED = ("queued",)
+_NOT_DONE = ("queued", "in-progress")
+
+
+def declared_status(status: str) -> str | None:
+    """Return the vocabulary word a status line starts with, or None.
+
+    Only a leading word that is exactly a vocabulary member counts. Nothing is
+    coerced: ``in progress`` (two words) and ``Authored ...`` return None.
+    """
+    match = _LEADING_WORD.match(status.strip().strip("`*_ "))
+    if match is None:
+        return None
+    word = match.group(0).lower()
+    return word if word in STATUS_VOCABULARY else None
+
+
+def contradiction(declared: str | None, open_tasks: int, done_tasks: int) -> str | None:
+    """Describe a disagreement between a declared status and task counts."""
+    if declared in _FINISHED and open_tasks > 0:
+        return f"declared {declared} but {open_tasks} task line(s) are still open"
+    if declared in _NOT_DONE and open_tasks == 0 and done_tasks > 0:
+        return f"declared {declared} but all {done_tasks} task line(s) are checked"
+    if declared in _NOT_STARTED and done_tasks > 0 and open_tasks > 0:
+        return f"declared {declared} but {done_tasks} task line(s) are already checked"
+    return None
+
 
 @dataclass
 class Plan:
@@ -71,6 +123,8 @@ class Plan:
     touched: list[str] = field(default_factory=list)
     error: str | None = None
     note: str | None = None
+    warning: str | None = None
+    contradiction: str | None = None
 
     @property
     def version(self) -> str:
@@ -100,6 +154,8 @@ class Plan:
             "touched": self.touched,
             "error": self.error,
             "note": self.note,
+            "warning": self.warning,
+            "contradiction": self.contradiction,
         }
 
 
@@ -171,6 +227,10 @@ def _read_plan(path: Path, root: Path, version: tuple[int, int]) -> Plan:
     # Treating it as one would make every run exit 1 and the exit code useless.
     # It is reported as a note so a caller knows membership is undeclared.
     note = None if status_match else "no Status line; membership is undeclared"
+    declared = declared_status(status) if status_match else None
+    warning = None
+    if status_match and declared is None:
+        warning = f"unrecognized status value {status!r}; expected one of {', '.join(STATUS_VOCABULARY)}"
 
     return Plan(
         path=rel,
@@ -183,6 +243,8 @@ def _read_plan(path: Path, root: Path, version: tuple[int, int]) -> Plan:
         done_tasks=done_tasks,
         touched=touched,
         note=note,
+        warning=warning,
+        contradiction=contradiction(declared, open_tasks, done_tasks),
     )
 
 
@@ -219,6 +281,10 @@ def render_table(plans: Sequence[Plan]) -> str:
     lines = [f"{'VERSION'.ljust(width)}  OPEN  DONE  SLUG"]
     for plan in plans:
         flag = "  ERROR" if plan.error else ("  ?" if plan.note else "")
+        if plan.contradiction:
+            flag += "  CONTRADICTION"
+        elif plan.warning:
+            flag += "  !"
         lines.append(
             f"{plan.version.ljust(width)}  {plan.open_tasks:>4}  {plan.done_tasks:>4}  {plan.slug}{flag}"
         )
@@ -228,6 +294,16 @@ def render_table(plans: Sequence[Plan]) -> str:
         lines.append("Errors (reported, never omitted):")
         for plan in errored:
             lines.append(f"  {plan.version} {plan.slug}: {plan.error}")
+    for plan in plans:
+        if plan.contradiction:
+            lines.append("")
+            lines.append(f"CONTRADICTION {plan.version} {plan.slug}: {plan.contradiction}")
+    warned = [p for p in plans if p.warning]
+    if warned:
+        lines.append("")
+        lines.append(
+            f"Unrecognized status vocabulary: {len(warned)} plan(s); values are reported verbatim, never coerced."
+        )
     undeclared = [p for p in plans if p.note and not p.error]
     if undeclared:
         lines.append("")

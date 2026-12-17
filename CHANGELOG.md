@@ -9,6 +9,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.2] - 2026-12-16
+
+This release changes no opt-in capability, installer flag, or host surface.
+
+### Changed
+
+- `model-routing`: an advisory, companion or reminder role is not routed to a cheap tier by default.
+- `enumerate_plan_queue.py` validates the plan Status vocabulary and reports a CONTRADICTION without changing queue membership; the v4.17.0 to v4.20.2 plans gain `Status: queued`.
+
+### Added
+
+- `continuous-learning`: a durable knowledge layer and a proposal and rejection ledger under `.nexus/knowledge/` and `.nexus/ledger/`, kept by the stdlib helper `learning_ledger.py`. A rejected candidate is restored byte for byte only when nothing changed since, its lesson survives, and only a confirmed prune removes it; ids and targets are confined to the project.
+- `ai-agent-governance`: an agent-behavior disclosure process with qualification criteria, three lanes (6, 12 and 30 working days), a register at `docs/disclosures/register.md`, and a release-note rule for already-distributed content; DISC-0001 records the v4.15.1 profile claim.
+- `AGENTS.md`: a cross-harness authoring rule, with its evidence in `guides/reference/CROSS_HARNESS_AUTHORING.md`.
+- `agentic-endpoint-hardening`: a defanged remote-install case study.
+- `product-pulse`: cost per merged pull request, cycle time and automation percent, computed by `pulse_throughput.py` from local git history.
+
+## [4.16.1] - 2026-12-16
+
+This release changes no opt-in capability, installer flag, or host surface.
+
+### Fixed
+
+- Claude Usage Monitor 0.10.3: Refresh Now always reports its outcome (refreshed, the service asked to wait with the time of the data shown, already running, or the error), and a stalled fetch can no longer block later refreshes (the body read keeps its timeout and a watchdog frees the in-flight flag). A new Claude Usage output panel logs one line per fetch without tokens, headers or bodies.
+- Claude Usage Monitor: VS Code windows of one profile share a single usage fetch through a shared result file and fetch lock in the extension's global storage, so open windows no longer poll the service separately; a rate-limit back-off applies to every window.
+
+### Changed
+
+- `context-degradation` tries a targeted reactivation of one still-quotable constraint before it proposes a restart: a new Step 1 discriminator, a Step 3 ordering rule and a Bucket 1 single-item variant; the restart-first rationalization row and Best Practices bullet now apply to saturated sessions only.
+- `ai-agent-development` memory reference: the Episodic row covers avoiding repeated failed attempts, every memory-type row says what to choose it for, and a new Memory as Intervention section carries its evidence caveats; `agent-memory` points to it.
+
+### Added
+
+- `tests/skills/test_rule_ownership_and_distribution.py`: single rule ownership, the `AGENTS.md` distribution boundary, and no source point estimates in shipped prose.
+- Frozen eval fixtures for reactivate-before-restart in `catalog/skills/orchestration/context-degradation/evals/reactivate-before-restart.json`.
+- Proposed decision record for where an advisory-calibration clause belongs.
+
+## [4.16.0] - 2026-12-16
+
+This release adds one host surface, a Claude Code hook that is on by default with an opt-out switch:
+
+### pinned-rules
+
+- Activation: on by default in Claude Code after install; start a prompt with `#pin <rule>` to pin a rule for the session.
+- Validation: type `#pin use tabs` and look for the `[Nexus-Hub: pinned-rules]` confirmation line, then list `~/.nexus-hub/state/pins/` to see the session file.
+- Rollback: set `NEXUS_DISABLED_HOOKS=pinned-rules` (or `NEXUS_HOOK_PROFILE=minimal`) to turn it off, and delete `~/.nexus-hub/state/pins/` to remove stored pins.
+- Authority: does NOT make a pinned rule binding or verified, store secrets (a pin that matches a secret pattern is refused), or send pins anywhere; pins stay on this machine and older than 7 days are pruned.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.0/catalog/skills/orchestration/context-compression/SKILL.md
+
+### Added
+
+- `pinned-rules` hook (Claude Code): start a prompt with `#pin <rule>` to pin a rule for the session; pins are stored in `${NEXUS_HUB_HOME:-~/.nexus-hub}/state/pins/<session_id>.txt`, restored after every `/compact`, and never leave the machine. A pin that matches a secret pattern or is longer than 1000 characters is refused, and pins older than 7 days are pruned. Default on; turn off with `NEXUS_DISABLED_HOOKS=pinned-rules` (`NEXUS_HOOK_PROFILE=minimal` also turns it off).
+- `context-compression`: pin guidance, Approach D (tool-result pruning), an omission-ledger category with its probe and line format, and a prune `/compact` directive.
+- `context-compression/scripts/prune_transcript.py`: a read-only handoff digest of a Claude Code transcript that follows compaction boundaries, skips injected records and lists compaction summaries separately. Default output `~/.nexus-hub/state/handoffs/<name>-digest.md`; the digest is not redacted.
+- `browser-testing-with-devtools`: an Agent-driven browsing section with nine rules.
+- Enumerated choice sets in `tool-design`, a judge cascade in `ai-output-evaluation`, and speculative fan-out in `prompt-token-optimization`.
+- Decision record rejecting hosted and local decision models for compaction; a function-type hook is deferred.
+
+### Changed
+
+- `secret-scan` also refuses Anthropic `sk-ant-` keys, Google `AIza` keys and unquoted `KEY=`, `TOKEN=`, `SECRET=` and `PASSWORD=` values of 16 or more characters.
+
 ## [4.15.30] - 2026-12-16
 
 This release changes no opt-in capability, installer flag, or host surface. Approval replies judged by meaning change default behavior on existing surfaces.
