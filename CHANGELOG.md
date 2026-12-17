@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.5] - 2026-12-17
+
+This release changes no opt-in capability, installer flag, or host surface. The leaner global instruction block changes what every global install renders on platforms that list skills natively.
+
 ### Changed
 
 - A global instruction render on a platform that lists skills natively omits default-only sections, the template heading and the skill-index category and path columns, about 28.8 KB less for Claude Code in a real install; the slim index states where each skill is installed; project renders and platforms without native listing are unchanged.
