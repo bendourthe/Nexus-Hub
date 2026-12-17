@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "verified_as_of": "2026-12-17",
+  "tiers": {
+    "frontier": {
+      "Anthropic": "claude-fable-5-2",
+      "OpenAI": "gpt-6.3-astra",
+      "Google": "gemini-4-carbon",
+      "Cursor": "grok-4.7"
+    },
+    "strong": {
+      "Anthropic": "claude-opus-5-5",
+      "OpenAI": "gpt-6.2-sol",
+      "Google": "gemini-3.8-flash",
+      "Cursor": "grok-4.6"
+    },
+    "standard": {
+      "Anthropic": "claude-sonnet-5-5",
+      "OpenAI": "gpt-6.1-terra",
+      "Google": "gemini-3.6-flash",
+      "Cursor": "composer-2.5"
+    },
+    "fast": {
+      "Anthropic": "claude-haiku-5-5",
+      "OpenAI": "gpt-6-luna",
+      "Google": "gemini-3.5-flash-lite",
+      "Cursor": "composer-2.5"
+    }
+  },
+  "notes": [
+    "2026-12-17 (v4.16.6 planning): all four columns were re-read from official pages this day. Anthropic: the models overview lists claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5 as the latest models; claude-fable-5-1 is still active but no longer in that table, so frontier names claude-fable-5-2. OpenAI: the API models page describes gpt-6.3-astra as the most capable flagship, gpt-6.2-sol as balanced, gpt-6.1-terra as fast and efficient and gpt-6-luna as most efficient; gpt-6-astra and gpt-6.1-sol are listed only as earlier models. Google: gemini-4-argon is deprecated and its requests route to gemini-4-carbon since 2026-12-15; gemini-4-carbon is described as the strongest reasoning model; gemini-3.8-flash, gemini-3.6-flash and gemini-3.5-flash-lite are stable. Cursor: cursor.com/docs/models-and-pricing redirects to docs.grok.com (the product is now named Grok Build); Grok 4.7, Grok 4.6 and Composer 2.5 are still offered.",
+    "2026-12-17 JUDGMENT, OpenAI standard = gpt-6.1-terra: the earlier rule kept gpt-5.6-sol only while a host model picker still offered it. Codex removed it from its picker on 2026-12-02 and the Grok Build model list no longer offers any GPT-5.x model, so the cell is released. The 2026-10-29 note recorded gpt-6.1-terra as new and left its placement to this refresh. It is placed at standard because the vendor describes it as fast and efficient, between the balanced Sol line and the most efficient Luna. This is a project placement judgment, not a measured comparison.",
+    "2026-12-17 JUDGMENT, OpenAI strong = gpt-6.2-sol: the Sol line moves forward one release because gpt-6.1-sol is listed only as an earlier model. Neither id is deprecated.",
+    "2026-12-17 LIMITS: the Grok Build page gives display names and no model-id strings, so the Cursor cells keep the slug form recorded on 2026-09-22 and 2026-10-18, and standard and fast still share composer-2.5. No effort sweep, account roster or live model switch was qualified for this plan."
+  ],
+  "sources": {
+    "Anthropic": [
+      "https://platform.claude.com/docs/en/models/overview",
+      "https://platform.claude.com/docs/en/about-claude/model-deprecations"
+    ],
+    "OpenAI": [
+      "https://developers.openai.com/api/docs/models",
+      "https://developers.openai.com/api/docs/deprecations",
+      "https://learn.chatgpt.com/docs/models"
+    ],
+    "Google": [
+      "https://aistudio.google.com/docs/models"
+    ],
+    "Cursor": [
+      "https://docs.grok.com/build/agents-window/models-and-pricing"
+    ]
+  }
+}
