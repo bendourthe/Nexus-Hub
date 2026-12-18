@@ -199,6 +199,35 @@ export function mapQuotaSummary(summary: unknown, userStatus?: unknown, now = Da
   };
 }
 
+type RawUsageResult =
+  | { success: true; raw: { summary: unknown; userStatus: unknown } }
+  | { success: false; error: ProviderFetchError };
+
+/** How long to wait for the Antigravity extension to activate before reading its exports. */
+export const ACTIVATE_WAIT_MS = 8_000;
+
+/**
+ * The exports of `google.google-antigravity`, or undefined when it is not installed, does not activate in time or
+ * throws. The exports hold the loopback port and CSRF token of its own backend; they stay in memory only.
+ */
+export async function antigravityExports(wait: number = ACTIVATE_WAIT_MS): Promise<unknown> {
+  const ext = vscode.extensions.getExtension(ANTIGRAVITY_EXTENSION_ID);
+  if (!ext) {
+    return undefined;
+  }
+  if (!ext.isActive) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([ext.activate(), new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("timeout")), wait); })]);
+    } catch {
+      return undefined;
+    } finally {
+      if (timer) { clearTimeout(timer); }
+    }
+  }
+  return ext.isActive ? ext.exports : undefined;
+}
+
 /**
  * The Antigravity usage provider: asks the running Antigravity language server,
  * over loopback, for the same quota summary its Models & Usage panel shows. The
@@ -209,15 +238,19 @@ export class AntigravityUsageProvider implements UsageProvider {
   readonly id = "antigravity" as const;
   readonly displayName = "Antigravity";
   private endpoint: ServerEndpoint | undefined;
+  /** The one request in flight: two overlapping refreshes share it instead of sending two. */
+  private pending: Promise<RawUsageResult> | undefined;
 
   constructor(
     private readonly appRoot: string = vscode.env.appRoot,
-    /** The built-in Antigravity extension's exports, once it is active; read on every discovery. */
-    private readonly hostApi: () => unknown = () => {
-      const ext = vscode.extensions.getExtension(ANTIGRAVITY_EXTENSION_ID);
-      return ext?.isActive ? ext.exports : undefined;
-    },
+    /** The Antigravity extension's exports, activating it first when needed; read on every discovery. */
+    private readonly hostApi: () => unknown = antigravityExports,
   ) {}
+
+  /** Forget the cached endpoint so the next fetch discovers it again (an extension was installed, removed or restarted). */
+  resetEndpoint(): void {
+    this.endpoint = undefined;
+  }
 
   private fail(code: ProviderFetchErrorCode, extra?: Partial<ProviderFetchError>): { success: false; error: ProviderFetchError } {
     return { success: false, error: { code, ...extra } };
@@ -238,12 +271,17 @@ export class AntigravityUsageProvider implements UsageProvider {
    * `forceRefresh` asks the server to re-read Google's quota service, exactly as
    * the refresh arrow in Antigravity's own panel does.
    */
-  async fetchRawUsage(
-    forceRefresh = false,
-  ): Promise<{ success: true; raw: { summary: unknown; userStatus: unknown } } | { success: false; error: ProviderFetchError }> {
+  fetchRawUsage(forceRefresh = false): Promise<RawUsageResult> {
+    this.pending ??= this.fetchOnce(forceRefresh).finally(() => {
+      this.pending = undefined;
+    });
+    return this.pending;
+  }
+
+  private async fetchOnce(forceRefresh: boolean): Promise<RawUsageResult> {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (!this.endpoint) {
-        const found = await discoverEndpoint(this.appRoot, this.hostApi());
+        const found = await discoverEndpoint(this.appRoot, await this.hostApi());
         if (!found.ok) {
           return this.fail(found.reason);
         }

@@ -97,6 +97,16 @@ export function activate(context: vscode.ExtensionContext): void {
     statusBar.show();
   }
 
+  // The Antigravity extension may be installed, updated or removed while the editor runs: forget the cached endpoint and read again.
+  context.subscriptions.push(
+    vscode.extensions.onDidChange(() => {
+      provider.resetEndpoint();
+      if (vscode.workspace.getConfiguration("geminiUsage").get<boolean>("autoFetch", true)) {
+        autoFetchAndUpdate(provider, store, statusBar);
+      }
+    }),
+  );
+
   // Wire up auto-refresh: when the timer fires, trigger a fetch
   statusBar.setAutoRefreshCallback(() => autoFetchAndUpdate(provider, store, statusBar));
 

@@ -13,7 +13,7 @@ export function describeProviderError(error: ProviderFetchError): string {
 
   switch (error.code) {
     case "not-antigravity":
-      return "This monitor reads usage from the Antigravity IDE and only works inside Antigravity.";
+      return "This monitor reads usage from Antigravity. Use the Antigravity IDE, or install the Google Antigravity extension (google.google-antigravity) in this editor and sign in.";
     case "server-not-found":
       return "Antigravity's language server is not running yet. Sign in to Antigravity and wait for the agent panel to load, then press Retry.";
     case "server-unreachable":

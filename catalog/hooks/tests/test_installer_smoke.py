@@ -440,11 +440,11 @@ def test_installers_isolate_vscode_and_cursor_hosts():
         ), f"{path.name} must present the Cursor monitor under an ANYSPHERE vendor header"
 
 
-def test_installers_route_the_gemini_monitor_to_antigravity_only():
-    """The Gemini monitor reads Antigravity's local language server, so it is
-    useless anywhere else: it must install through the Antigravity IDE launcher
-    alone, never through the VS Code or Cursor CLI. Detection must also never
-    pick ``agy``, the Antigravity agent CLI, which cannot install a VSIX.
+def test_installers_route_the_gemini_monitor_to_antigravity_and_vscode_with_its_extension():
+    """The Gemini monitor reads Antigravity's local server, so it installs through the
+    Antigravity IDE launcher, and into VS Code only when that profile lists
+    ``google.google-antigravity`` (v4.16.7). It never goes to Cursor. Detection must
+    also never pick ``agy``, the Antigravity agent CLI, which cannot install a VSIX.
     """
     for path in (INSTALLER_SH, INSTALLER_PS1):
         body = path.read_text(encoding="utf-8")
@@ -463,14 +463,21 @@ def test_installers_route_the_gemini_monitor_to_antigravity_only():
         _, gemini_id, _ = ANTIGRAVITY_USAGE_MONITOR
         idx = body.index(gemini_id)
         window = body[idx : body.index("\n", idx)]
-        assert cli in window, f"{path.name} must pass the Antigravity launcher into {gemini_id} install"
-        for other in ("vscode_cli", "vscodeCli", "cursor_cli", "cursorCli", "AlsoCodeCli"):
-            assert other not in window, f"{path.name} must not pass {other} into {gemini_id} install"
+        # The launcher flows into the install call through the primary host, which starts as the
+        # Antigravity IDE launcher; VS Code joins only behind the extension check.
+        primary = "gemini_primary_cli" if path is INSTALLER_SH else "geminiPrimaryCli"
+        also = "gemini_also_cli" if path is INSTALLER_SH else "geminiAlsoCli"
+        assert primary in window and also in window, f"{path.name} must pass the Gemini hosts into {gemini_id} install"
+        block = body[body.index(f'{primary}="${cli}"' if path is INSTALLER_SH else f"${primary} = ${cli}") : idx]
+        assert "google.google-antigravity" in block, f"{path.name} must gate the VS Code install on the Google Antigravity extension"
+        for other in ("cursor_cli", "cursorCli", "cursor_label", "cursorLabel"):
+            assert other not in block and other not in window, f"{path.name} must not pass {other} into {gemini_id} install"
+        assert "ThirdCodeCli" not in window, f"{path.name} must not pass a third host into {gemini_id} install"
         assert 'write_header "GOOGLE"' in body or 'Write-Header -Provider "GOOGLE"' in body, (
             f"{path.name} must present the Gemini monitor under a GOOGLE vendor header"
         )
-        assert "Gemini Usage Monitor installs into the Antigravity IDE only." in body, (
-            f"{path.name} banner must state that the Gemini monitor is Antigravity only"
+        assert "Gemini Usage Monitor installs into the Antigravity IDE, and into VS Code when it has the Google Antigravity extension." in body, (
+            f"{path.name} banner must state where the Gemini monitor installs"
         )
 
 

@@ -180,4 +180,7 @@ export const extensions = {
   getExtension(): undefined {
     return undefined;
   },
+  onDidChange(): { dispose(): void } {
+    return { dispose() {} };
+  },
 };

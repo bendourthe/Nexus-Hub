@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { describeProviderError, AntigravityUsageProvider } from "../src/providers";
 
 describe("describeProviderError", () => {
-  it("explains that the monitor only works inside Antigravity", () => {
+  it("explains that the monitor needs Antigravity or its VS Code extension", () => {
     expect(describeProviderError({ code: "not-antigravity" })).toBe(
-      "This monitor reads usage from the Antigravity IDE and only works inside Antigravity.",
+      "This monitor reads usage from Antigravity. Use the Antigravity IDE, or install the Google Antigravity extension (google.google-antigravity) in this editor and sign in.",
     );
   });
 

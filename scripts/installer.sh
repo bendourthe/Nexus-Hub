@@ -2584,7 +2584,7 @@ install_vscode_extensions() {
     write_item "Usage Monitor extensions show Claude Code, Codex (ChatGPT), GitHub Copilot," "$RESET"
     write_item "Cursor, and Antigravity usage in the status bar. Claude, Codex, and Copilot install into VS Code" "$RESET"
     write_item "only; Cursor Usage Monitor into Cursor only." "$RESET"
-    write_item "Gemini Usage Monitor installs into the Antigravity IDE only." "$RESET"
+    write_item "Gemini Usage Monitor installs into the Antigravity IDE, and into VS Code when it has the Google Antigravity extension." "$RESET"
     write_item "Nexus-Hub Settings (one place for Claude Code, Codex, and Copilot defaults) installs into every detected editor: VS Code, Cursor, and Antigravity." "$RESET"
     echo ""
 
@@ -2745,7 +2745,27 @@ install_vscode_extensions() {
     # ${arr[@]+...} keeps an empty candidate list safe on bash 3.2 if `set -u` is ever enabled.
     select_antigravity_launcher "$antigravity_label" 30 ${antigravity_candidates[@]+"${antigravity_candidates[@]}"}
     antigravity_cli="$selected_launcher"
-    build_and_install_one_extension "$repo_root/extensions/gemini-usage-monitor" "nexus-hub.gemini-usage-monitor" "Gemini Usage Monitor" "Gemini Usage: --" "$antigravity_cli" "$antigravity_label"
+    # The Gemini monitor also installs into VS Code when that profile has the Google
+    # Antigravity extension; the monitor reads usage through that extension. Without the
+    # Antigravity IDE, VS Code becomes the only host. Cursor never receives it.
+    local gemini_primary_cli="$antigravity_cli" gemini_primary_label="$antigravity_label"
+    local gemini_also_cli="" gemini_also_label="$vscode_label"
+    if [ -n "$vscode_cli" ]; then
+        local gemini_listing=0
+        editor_extension_state "$vscode_cli" "google.google-antigravity" || gemini_listing=$?
+        case "$gemini_listing" in
+            0)
+                if [ -n "$antigravity_cli" ]; then
+                    gemini_also_cli="$vscode_cli"
+                else
+                    gemini_primary_cli="$vscode_cli"
+                    gemini_primary_label="$vscode_label"
+                fi
+                ;;
+            2) write_item "Skipping the Gemini Usage Monitor install in $vscode_label: its extensions could not be listed." "$YELLOW" ;;
+        esac
+    fi
+    build_and_install_one_extension "$repo_root/extensions/gemini-usage-monitor" "nexus-hub.gemini-usage-monitor" "Gemini Usage Monitor" "Gemini Usage: --" "$gemini_primary_cli" "$gemini_primary_label" "$gemini_also_cli" "$gemini_also_label"
 
     # Nexus-Hub Settings shares preferences across editors. Build once and install
     # the same package into every detected host, independently of vendor monitors.
@@ -2829,6 +2849,25 @@ select_antigravity_launcher() {
         selected_launcher="$1"
     fi
     return 0
+}
+
+# Report whether the editor CLI $1 lists extension $2: exit 0 when it does, 1 when it
+# does not, 2 when the editor could not list its extensions. --list-extensions only
+# prints, so no window opens.
+editor_extension_state() {
+    local cli="$1" extension_id="$2" log rc=0
+    log="$(mktemp)"
+    run_with_timeout 30 "$log" "$cli" --list-extensions || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        rm -f "$log"
+        return 2
+    fi
+    if tr -d '\r' <"$log" | grep -qix -- "$extension_id"; then
+        rm -f "$log"
+        return 0
+    fi
+    rm -f "$log"
+    return 1
 }
 
 # Install one VSIX into one editor. The install itself decides; a failure leaves

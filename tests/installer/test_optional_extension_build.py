@@ -60,7 +60,7 @@ def test_optional_extension_build_failure_continues_install(tmp_path: Path, fail
 
 
 @pytest.mark.parametrize("shell_name", ["bash", "powershell"])
-@pytest.mark.parametrize("scenario", ["all_hosts", "without_vscode", "failed_cursor"])
+@pytest.mark.parametrize("scenario", ["all_hosts", "without_vscode", "failed_cursor", "gemini_in_vscode", "gemini_vscode_only"])
 def test_settings_builds_once_for_all_detected_hosts(
     tmp_path: Path, shell_name: str, scenario: str
 ) -> None:
@@ -84,6 +84,9 @@ def test_settings_builds_once_for_all_detected_hosts(
     env["TEST_REPO"] = str(tmp_path / "repo")
     env["FAIL_HOST"] = "cursor" if scenario == "failed_cursor" else ""
     env["NO_VSCODE"] = "1" if scenario == "without_vscode" else ""
+    # v4.16.7: the Gemini monitor also goes to VS Code when its profile lists the Google Antigravity extension.
+    env["GEMINI_EXTENSION"] = "present" if scenario.startswith("gemini_") else "absent"
+    env["NO_ANTIGRAVITY"] = "1" if scenario == "gemini_vscode_only" else ""
     if shell_name == "bash":
         source = (REPO_ROOT / "scripts" / "installer.sh").read_text(encoding="utf-8")
         body = source.split("build_and_install_one_extension() {", 1)[1].split(
@@ -92,7 +95,12 @@ def test_settings_builds_once_for_all_detected_hosts(
         calls = "\n".join(
             line for line in source.splitlines()
             if line.strip().startswith('build_and_install_one_extension "$repo_root/extensions/')
+            and "gemini-usage-monitor" not in line
         )
+        # The shipped Gemini host selection runs as written, with `local` dropped outside a function.
+        gemini = source[source.index("local gemini_primary_cli="):source.index('build_and_install_one_extension "$repo_root/extensions/gemini-usage-monitor"')]
+        gemini_call = next(line for line in source.splitlines() if 'extensions/gemini-usage-monitor' in line and line.strip().startswith("build_and_install_one_extension"))
+        calls = calls + "\n" + gemini.replace("local ", "") + gemini_call.strip()
         install_helper = "install_failure_detail=''\n" + re.search(
             r"^install_vsix_to_host\(\) \{.*?^\}", source, re.MULTILINE | re.DOTALL
         ).group(0)
@@ -118,6 +126,8 @@ def test_settings_builds_once_for_all_detected_hosts(
         cursor_cli=cursor_stub; cursor_label=Cursor
         antigravity_cli=antigravity_stub; antigravity_label=Antigravity
         if [ -n "$NO_VSCODE" ]; then vscode_cli=''; fi
+        if [ -n "$NO_ANTIGRAVITY" ]; then antigravity_cli=''; fi
+        editor_extension_state() { if [ "$GEMINI_EXTENSION" = present ]; then return 0; fi; return 1; }
         build_and_install_one_extension() {
         """ + body + calls
         script_file = tmp_path / "exercise.sh"
@@ -131,7 +141,12 @@ def test_settings_builds_once_for_all_detected_hosts(
         calls = "\n".join(
             line for line in source.splitlines()
             if line.strip().startswith("Build-And-Install-One-Extension -ExtensionDir (Join-Path $RepoRoot")
+            and "gemini-usage-monitor" not in line
         )
+        # The shipped Gemini host selection runs as written.
+        gemini = source[source.index("$geminiPrimaryCli = $antigravityCli"):source.index('Build-And-Install-One-Extension -ExtensionDir (Join-Path $RepoRoot "extensions\\gemini-usage-monitor")')]
+        gemini_call = next(line for line in source.splitlines() if "extensions\\gemini-usage-monitor" in line and line.strip().startswith("Build-And-Install-One-Extension"))
+        calls = calls + "\n" + gemini + gemini_call.strip()
         shipped = "\n".join(
             re.search(rf"^{re.escape(header)}.*?^\}}", source, re.MULTILINE | re.DOTALL).group(0)
             for header in ("function Format-LauncherCommand {", "function Install-VsixToHost {")
@@ -171,6 +186,8 @@ def test_settings_builds_once_for_all_detected_hosts(
         $cursorCli = 'cursor_stub'; $cursorLabel = 'Cursor'
         $antigravityCli = 'antigravity_stub'; $antigravityLabel = 'Antigravity'
         if ($env:NO_VSCODE) { $vscodeCli = $null }
+        if ($env:NO_ANTIGRAVITY) { $antigravityCli = $null }
+        function Get-EditorExtensionState { param($Cli, $ExtensionId) if ($env:GEMINI_EXTENSION -eq 'present') { return 'present' } return 'absent' }
         function Build-And-Install-One-Extension {
         """ + body + calls
         script_file = tmp_path / "exercise.ps1"
@@ -191,8 +208,13 @@ def test_settings_builds_once_for_all_detected_hosts(
             extension = event[2].replace("\\", "/").split("/")[-2]
             installed.setdefault(extension, []).append((event[1], event[2]))
     expected_hosts = ["cursor", "antigravity"] if scenario == "without_vscode" else ["vscode", "cursor", "antigravity"]
+    if scenario == "gemini_vscode_only":
+        expected_hosts = ["vscode", "cursor"]
     assert [host for host, _ in installed["nexus-hub-settings"]] == expected_hosts
     assert len({artifact for _, artifact in installed["nexus-hub-settings"]}) == 1, "All editors must receive the same build"
     for extension, host in monitors.items():
         expected = [] if scenario == "without_vscode" and host == "vscode" else [host]
+        if extension == "gemini-usage-monitor":
+            # The Antigravity IDE stays the primary host; VS Code follows only with the extension, and is the only host without the IDE.
+            expected = {"gemini_in_vscode": ["antigravity", "vscode"], "gemini_vscode_only": ["vscode"]}.get(scenario, ["antigravity"])
         assert [editor for editor, _ in installed.get(extension, [])] == expected
