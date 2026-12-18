@@ -911,12 +911,12 @@ def _sync_fast_defaults(ctx: Context) -> None:
         try:
             staged.unlink()
         except OSError:
-            pass
+            pass  # the staged file is absent after os.replace; nothing to remove
         os.close(descriptor)
         try:
             lock.unlink()
         except OSError:
-            pass
+            pass  # a lock left behind is reported by the next writer, which skips and says so
 
 
 def set_control(
