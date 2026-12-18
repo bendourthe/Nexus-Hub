@@ -45,6 +45,8 @@ export function codexTabRouteDeclared(): boolean {
 const countTabs = (match: (input: unknown) => boolean): number => vscode.window.tabGroups.all.reduce((sum, group) => sum + group.tabs.filter((tab) => match(tab.input)).length, 0);
 const isCodexTab = (input: unknown): boolean => input instanceof vscode.TabInputCustom && input.viewType === CODEX_VIEW_TYPE;
 const isAntigravityTab = (input: unknown): boolean => input instanceof vscode.TabInputWebview && input.viewType.endsWith(ANTIGRAVITY_VIEW_SUFFIX);
+/** The group of an open Codex conversation, so repeated clicks keep Codex tabs together; beside the editor otherwise. */
+const codexTargetColumn = (): vscode.ViewColumn => vscode.window.tabGroups.all.find((group) => group.tabs.some((tab) => isCodexTab(tab.input)))?.viewColumn ?? vscode.ViewColumn.Beside;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
 
 /** Resolves true as soon as `changed` holds, false when the timeout passes. */
@@ -69,7 +71,7 @@ async function tryRoute(route: CodexRoute, deps: TabDeps, registered: readonly s
     } else {
       if (!declaredEditors(manifest).includes(CODEX_VIEW_TYPE)) { return { ok: false, reason: `the installed Codex declares no ${CODEX_VIEW_TYPE} editor` }; }
       const query = (deps.uniqueQuery ?? defaultQuery)();
-      await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.parse(CODEX_ROUTE_URI + (query ? `?${query}` : "")), CODEX_VIEW_TYPE, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false, preview: false });
+      await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.parse(CODEX_ROUTE_URI + (query ? `?${query}` : "")), CODEX_VIEW_TYPE, { viewColumn: codexTargetColumn(), preserveFocus: false, preview: false });
     }
   } catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "the command failed" }; }
   const shown = await waitFor(() => countTabs(isCodexTab) > before, deps.timeoutMs ?? ROUTE_TIMEOUT_MS);

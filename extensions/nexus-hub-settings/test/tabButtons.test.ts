@@ -32,6 +32,12 @@ describe("Codex tab button routes", () => {
     expect(call.args[1]).toBe(CODEX_VIEW_TYPE);
     expect(call.args[2]).toEqual({ viewColumn: -2, preserveFocus: false, preview: false });
   });
+  it("opens a later Codex tab in the group that already holds a Codex tab", async () => {
+    stub.tabGroups.push({ viewColumn: 1, isActive: true, tabs: [] }, { viewColumn: 2, isActive: false, tabs: [{ input: new vscode.TabInputCustom(vscode.Uri.file("y"), CODEX_VIEW_TYPE) }] });
+    await openCodexTab({ sessionFile });
+    const call = stub.executedCalls.filter((c) => c.id === "vscode.openWith").pop()!;
+    expect(call.args[2]).toEqual({ viewColumn: 2, preserveFocus: false, preview: false });
+  });
   it("uses a different query for every click", async () => {
     await openCodexTab({ sessionFile }); await openCodexTab({ sessionFile });
     const queries = stub.executedCalls.filter((c) => c.id === "vscode.openWith").map((c) => String(c.args[0]));
