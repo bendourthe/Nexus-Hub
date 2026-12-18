@@ -35,7 +35,7 @@ import {
   appliedLine,
   outcomeText,
   type HostOutcome,
-  hostNoteFor,
+  approvalRows,
   tabNotesFor,
   capabilitiesFor,
   featureLines,
@@ -357,7 +357,7 @@ export class SettingsController {
       this.model.fastModeReason = fastModeReason(this.model.features);
       this.model.restartReasons = restartReasons(this.model.features);
       if (this.model.approvals) {
-        this.model.approvals.hostNote = hostNoteFor(this.deps.editorAppName?.());
+        this.model.approvals.rows = approvalRows(report, this.model.features);
       }
     } catch (error) {
       this.report = null;

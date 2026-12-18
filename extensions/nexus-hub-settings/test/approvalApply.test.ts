@@ -155,7 +155,7 @@ describe("the apply button and the host note in the panel", () => {
     panel = panelModule.createPanel(document, () => undefined);
   });
 
-  async function modelFor(over: { hostToolsMatch?: boolean; mismatches?: string[]; hostNote?: string | null }): Promise<ViewModel> {
+  async function modelFor(over: { hostToolsMatch?: boolean; mismatches?: string[]; rows?: NonNullable<ViewModel["approvals"]>["rows"] }): Promise<ViewModel> {
     stub.reset();
     stub.defaults[KEY] = "default";
     const bridge = new Bridge();
@@ -180,12 +180,18 @@ describe("the apply button and the host note in the panel", () => {
     expect([...app.querySelectorAll("button")].some((b) => b.textContent === "Apply to host tools")).toBe(false);
   });
 
-  it("draws the editor note between the status and the choices", async () => {
-    panel.render(await modelFor({ hostToolsMatch: true, hostNote: "Cursor's own agent has no setting for this." }));
-    const note = app.querySelector("#approvals-host-note")!;
-    expect(note.textContent).toContain("no setting");
-    expect(app.querySelector("#approvals-status")!.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(note.compareDocumentPosition(app.querySelector("#approvals")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it("draws one row per host between the status and the choices", async () => {
+    const rows = [
+      { host: "codex", label: "Codex", wrote: "approval_policy (~/.codex/config.toml).", applies: "Only with Custom (config.toml).", remaining: "Select Custom (config.toml) once.", timing: "Manual", observed: null },
+      { host: "cursor", label: "Cursor", wrote: "Nothing.", applies: "Not applicable.", remaining: "Set the mode in the host.", timing: "Manual", observed: null },
+    ];
+    panel.render(await modelFor({ hostToolsMatch: true, rows }));
+    const list = app.querySelector("#approvals-rows")!;
+    expect([...list.querySelectorAll("li")].map((li) => li.getAttribute("data-host"))).toEqual(["codex", "cursor"]);
+    expect(list.querySelector("[data-host='codex']")!.textContent).toContain("Your step: Select Custom (config.toml) once.");
+    expect(list.textContent).not.toMatch(/observed/i);
+    expect(app.querySelector("#approvals-status")!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.compareDocumentPosition(app.querySelector("#approvals")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

@@ -90,11 +90,14 @@ if ($command) {
     if ($cmd -match '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*\ssettings\s[^;&|]*(set|reset|remove-override)\s[^;&|]*(approvals|posture)') {
         Stop-Blocked "this command changes the approvals or posture setting"
     }
-    if ($cmd -match '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*\ssettings\s[^;&|]*(set|reset|remove-override)\s+([^;&|]*\s)?fast(\s|$)') {
+    # Quotes are dropped first, so settings set 'fast' on is read as settings set fast on.
+    $cmdBare = $cmd -replace '["'']', ''
+    if ($cmdBare -match '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*\ssettings\s[^;&|]*(set|reset|remove-override)\s+([^;&|]*\s)?fast(\s|$)') {
         Stop-BlockedFast "this command changes the Fast mode setting"
     }
-    if ($cmd -match $fastFiles) {
-        if (($cmd -match $mutation) -or ($cmd -match ">>?\s*\S*$fastFiles") -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]")) {
+    # A bare preferences.json counts when the same command names the hub folder (cd ~/.nexus-hub; ... > preferences.json).
+    if (($cmd -match $fastFiles) -or (($cmd -match 'preferences\.json') -and ($cmd -match '(\.nexus-hub|NEXUS_HUB_HOME)'))) {
+        if (($cmd -match $mutation) -or ($cmd -match ">>?\s*\S*($fastFiles|preferences\.json)") -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]")) {
             Stop-BlockedFast "this command changes a file that holds the Nexus Fast value"
         }
     }

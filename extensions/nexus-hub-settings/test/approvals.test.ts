@@ -6,7 +6,8 @@ import { BridgeLike, SettingsController } from "../src/controller";
 import { validateMessage } from "../src/messages";
 import { summarize } from "../src/statusBar";
 import type { ActionDoc, ExplainData, ShowReport } from "../src/types";
-import { APPROVAL_STOPS, ViewModel, approvalsConfirmText, approvalsConfirmView, approvalsView, buildModel } from "../src/viewModel";
+import { resolveFeatureStates } from "../src/featureState";
+import { APPROVAL_OBSERVATIONS, APPROVAL_STOPS, ViewModel, approvalRows, approvalsConfirmText, approvalsConfirmView, approvalsView, buildModel } from "../src/viewModel";
 import { approvalsReport, explains, layers, showReport } from "./fixtures";
 import { stub } from "./vscode-stub";
 
@@ -71,6 +72,60 @@ describe("approvals view model", () => {
     const tooltip = summarize(model("auto"), "nexusHubSettings.open").tooltip;
     expect(tooltip).toContain("**Approvals** Auto \\(host tools not yet set\\)");
     expect(summarize(model(null), "nexusHubSettings.open").tooltip).not.toContain("Approvals");
+  });
+});
+
+describe("approval rows", () => {
+  const extension = (id: string, keys: string[] = [], commands: string[] = []) => ({ id, version: "1", keys, commands });
+  const installed = [{ control: "posture", tool: "claude", state: "in-effect" }, { control: "posture", tool: "codex", state: "tool-default" }];
+  const states = (editor: string, extensions: Record<string, unknown>, show: unknown[] = installed) => resolveFeatureStates({ editor, commands: ["chatgpt.newCodexPanel"], extensions, show });
+  const everyone = { claude: extension("anthropic.claude-code", ["claudeCode.initialPermissionMode"]), codex: extension("openai.chatgpt", [], ["chatgpt.newCodexPanel"]), antigravity: extension("google.google-antigravity") };
+
+  it.each([["manual", "Manual"], ["auto", "Auto"], ["full-auto", "Fully automated"]] as const)("states what was written and the step left for the %s mode, once per host", (value) => {
+    const base = report("auto");
+    base.approvals = { ...base.approvals!, value, requested: value };
+    const rows = approvalRows(base, states("Visual Studio Code", everyone));
+    expect(rows.map((row) => row.host)).toEqual(["claude", "codex", "antigravity"]);
+    for (const row of rows) {
+      expect(row.wrote).toBeTruthy();
+      expect(row.applies).toBeTruthy();
+      expect(row.remaining).toBeTruthy();
+    }
+    const claude = rows.find((row) => row.host === "claude")!;
+    expect(claude.wrote).toContain("permissions.defaultMode");
+    expect(claude.applies).toContain("open conversation keeps its mode");
+    if (value !== "full-auto") { expect(claude.wrote).toContain(value === "manual" ? "Manual" : "Auto"); }
+  });
+
+  it("names Custom (config.toml) in the Codex row and says Nexus Hub cannot select it", () => {
+    const codex = approvalRows(report("auto"), states("Visual Studio Code", everyone)).find((row) => row.host === "codex")!;
+    expect(codex.remaining).toBe("In the Codex permissions control, select \"Custom (config.toml)\" once. Nexus Hub cannot select it.");
+    expect(codex.applies).toContain("Custom (config.toml)");
+  });
+
+  it("reads set it in the host for Antigravity without inventing a place, and has no row for an absent extension", () => {
+    const rows = approvalRows(report("auto"), states("Antigravity IDE", { antigravity: extension("google.google-antigravity") }, []));
+    expect(rows.map((row) => row.host)).toEqual(["antigravity"]);
+    expect(rows[0]!.remaining).toContain("Set the mode in the host");
+    expect(approvalRows(report("auto"), states("Visual Studio Code", {}, []))).toEqual([]);
+    expect(approvalRows(report("auto"), undefined)).toEqual([]);
+  });
+
+  it("never reads observed without a recorded observation", () => {
+    expect(Object.keys(APPROVAL_OBSERVATIONS)).toEqual([]);
+    for (const row of approvalRows(report("auto"), states("Visual Studio Code", everyone))) {
+      expect(row.observed).toBeNull();
+      expect(JSON.stringify(row)).not.toMatch(/observed":"/);
+      expect(`${row.wrote} ${row.applies} ${row.remaining}`).not.toMatch(/observed/i);
+    }
+  });
+
+  it("says nothing was written for a tool that is not installed or cannot be set", () => {
+    const base = report("auto");
+    const rows = approvalRows(base, states("Visual Studio Code", everyone));
+    expect(rows.find((row) => row.host === "codex")!.wrote).not.toContain("Nothing:");
+    base.records = base.records.map((row) => (row.control === "posture" && row.tool === "codex" ? { ...row, state: "tool-not-installed" as const } : row));
+    expect(approvalRows(base, states("Visual Studio Code", everyone)).find((row) => row.host === "codex")!.wrote).toContain("Nothing:");
   });
 });
 
@@ -328,7 +383,7 @@ describe("approvals controller flow", () => {
 
 describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () => {
   const TOGGLE = "claudeCode.allowDangerouslySkipPermissions";
-  const CODEX_REASON = "Pick it yourself in Codex: its access picker ignores the config file, and Nexus-Hub has no setting to change it for now.";
+  const CODEX_REASON = "Select it yourself in Codex: its permissions control lists Ask for approval, Approve for me, Full access and Custom (config.toml), which the vendor describes as using the permissions defined in config.toml. Nexus-Hub writes approval_policy and sandbox_mode to config.toml but cannot select Custom (config.toml) for you, and the vendor does not say whether the other modes ignore those keys.";
 
   function withCodexVsCode(): ShowReport {
     const base = report("auto");

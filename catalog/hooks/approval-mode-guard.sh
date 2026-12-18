@@ -106,12 +106,15 @@ if [ -n "$COMMAND" ]; then
   if grep -qiE '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*[[:space:]]settings[[:space:]][^;&|]*(set|reset|remove-override)[[:space:]][^;&|]*(approvals|posture)' <<<"$CMD"; then
     _block "this command changes the approvals or posture setting"
   fi
-  if grep -qiE '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*[[:space:]]settings[[:space:]][^;&|]*(set|reset|remove-override)[[:space:]]+([^;&|]*[[:space:]])?fast([[:space:]]|$)' <<<"$CMD"; then
+  # Quotes are dropped first, so settings set 'fast' on is read as settings set fast on.
+  CMD_BARE=${CMD//[\"\']/}
+  if grep -qiE '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*[[:space:]]settings[[:space:]][^;&|]*(set|reset|remove-override)[[:space:]]+([^;&|]*[[:space:]])?fast([[:space:]]|$)' <<<"$CMD_BARE"; then
     _block_fast "this command changes the Fast mode setting"
   fi
-  if grep -qiE "$FAST_FILES" <<<"$CMD"; then
+  # A bare preferences.json counts when the same command names the hub folder (cd ~/.nexus-hub && ... > preferences.json).
+  if grep -qiE "$FAST_FILES" <<<"$CMD" || { grep -qiE 'preferences\.json' <<<"$CMD" && grep -qiE '(\.nexus-hub|NEXUS_HUB_HOME)' <<<"$CMD"; }; then
     if grep -qiE "$MUTATION" <<<"$CMD" \
-      || grep -qiE ">>?[[:space:]]*[^[:space:]]*$FAST_FILES" <<<"$CMD" \
+      || grep -qiE ">>?[[:space:]]*[^[:space:]]*($FAST_FILES|preferences\.json)" <<<"$CMD" \
       || grep -qiE 'sed[[:space:]]+-i' <<<"$CMD" \
       || grep -qiE "open\([^)]*['\"][wax+]" <<<"$CMD"; then
       _block_fast "this command changes a file that holds the Nexus Fast value"

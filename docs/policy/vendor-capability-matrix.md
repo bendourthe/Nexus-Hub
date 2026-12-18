@@ -1,6 +1,6 @@
 # Vendor Capability Matrix
 
-Summary: which mechanism Nexus-Hub uses for each feature it offers inside Codex, Claude Code and Cursor, per operating system, with the official source behind each verdict and the test that holds it. Read it before changing `extensions/nexus-hub-settings` (the wrapper, the adapters, the Refresh and Restart buttons) and before claiming a feature works on a platform. Key topics: three layers (official control, wrapper process, qualified code patch), effort, Fast mode, Tabs, Refresh, Restart, the source of the value in effect,  vendor binary locations, the Cursor uninstall hook, and what is not verified.
+Summary: which mechanism Nexus-Hub uses for each feature it offers inside Codex, Claude Code and Cursor, per operating system, with the official source behind each verdict and the test that holds it. Read it before changing `extensions/nexus-hub-settings` (the wrapper, the adapters, the Refresh and Restart buttons) and before claiming a feature works on a platform. Key topics: three layers (official control, wrapper process, qualified code patch), effort, Fast mode, Fast mode keys, Tabs, Refresh, Restart, Approvals, Usage Monitoring, the source of the value in effect,  vendor binary locations, the Cursor uninstall hook, and what is not verified.
 
 Verified on 2026-12-03 for plan v4.15.20. Re-verify the sources when a vendor changes its settings or protocol documentation. Why the design has three layers, and what it was chosen over: [decision record](../decisions/implemented/architecture/2026-12-02-three-layer-vendor-integration.md).
 
@@ -27,7 +27,13 @@ A layer 1 or layer 2 verdict below rests on a fetched official document or the v
 | S9 | https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/workbench/contrib/webviewPanel/browser/webviewCommands.ts and `nativeExtensionService.ts` under `src/vs/workbench/services/extensions/` (`electron-browser` on `main`, `electron-sandbox` on `release/1.85`) | `workbench.action.webview.reloadWebviewAction` reloads every webview; `workbench.action.restartExtensionHost` stops and starts the extension hosts. Both exist on `release/1.85` |
 | S10 | https://code.visualstudio.com/api/references/extension-manifest | `vscode:uninstall` runs "when the extension is completely uninstalled from VS Code which is when VS Code is restarted (shutdown and start) after the extension is uninstalled"; Node scripts only |
 
-All fetched on 2026-12-03.
+All fetched on 2026-12-03, except S11 to S13, fetched on 2026-12-18 for plan v4.16.7.
+
+| Id | Source | What it states |
+|---|---|---|
+| S11 | https://learn.chatgpt.com/docs/config-file/config-reference | `service_tier`: "Use `fast` or another tier advertised by the active model; `fast` maps to the request value `priority`." |
+| S12 | https://learn.chatgpt.com/docs/permission-modes | The Codex permissions control lists Ask for approval, Approve for me, Full access and Custom (config.toml); Custom (config.toml) is described as "Uses permissions defined in config.toml". The page does not say whether the other modes ignore config.toml values |
+| S13 | https://antigravity.google/docs/ide/extensions/vscode/ | The extension is `Google.google-antigravity`; it installs the local `agy` backend on first launch. The page documents no exports and no usage API |
 
 ## Limits of the Verdicts
 
@@ -128,6 +134,18 @@ Codex 26.1212 observation (2026-12-17): the documented command returns to the fi
 | Cursor | Windows | Not offered | The panel has no Extensions section in Cursor | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-windows-restart --> |
 | Cursor | macOS | Not offered | Same | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-macos-restart --> |
 | Cursor | Linux | Not offered | Same | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-linux-restart --> |
+
+### Fast Mode Keys
+
+Delivered by v4.16.7. The `fast` control of `nexus-hub settings` writes the documented keys for new sessions: `fastMode` (a boolean in `~/.claude/settings.json`, S2 and S5) and `service_tier` (`fast`, in `~/.codex/config.toml`, S11). The Nexus value lives in `~/.nexus-hub/preferences.json` (`default_fast`). Turning Fast on needs a person present (terminal or panel confirmation), and the approval-mode guard stops an agent tool call from running the command or writing the Nexus files on Claude Code. Both vendor rows are admitted on the documentation alone and read "Next session, documented, not yet observed". The vendor documents limits that the panel repeats: the model must support Fast, it draws on usage credits, on Fable 5.2 the setting alone has no effect until `/fast` is typed in the session (the panel reads Manual), and a managed `fastMode: false` or `fastModePerSessionOptIn: true` overrides it. Fast in open sessions through the relay is not offered (DF-145 stays open); the adapter rows above are unchanged.
+
+### Approvals
+
+Delivered by v4.16.7. The panel shows one approval row per installed host: what Nexus Hub wrote, when it applies and the step left to the user. Claude Code follows `claudeCode.initialPermissionMode` and `permissions.defaultMode` for new conversations only (an open conversation keeps its mode). Codex reads `approval_policy` and `sandbox_mode` from `config.toml` when the user selects Custom (config.toml) in its permissions control (S12), which Nexus Hub cannot select. Cursor and the Antigravity IDE take the mode from their own interface; only their command-line files are written where they exist. No hook answers a vendor permission request with allow; see [the decision record](../decisions/proposed/policy/2026-12-17-approval-rows-without-allow-hooks.md). A row reads "Observed" only for a host with a dated observation that a person recorded here; none is recorded yet.
+
+### Usage Monitoring
+
+Delivered by v4.16.7. The Gemini usage monitor installs into VS Code when that profile has `google.google-antigravity` (S13), and reads usage on the local machine through that extension's exports with the same loopback `GetUserStatus` check the Antigravity IDE path uses. The vendor page documents no exports, so the monitor shows an unavailable state with its reason whenever it cannot verify them. It starts no external program on that host and does not use the `agy` command-line program, because an agent can replace that program file. Process discovery stays limited to Antigravity hosts.
 
 ## Per-Recipe Qualification
 
