@@ -41,6 +41,7 @@ import {
   featureLines,
   effortEffectLines,
   fastModeReason,
+  fastView,
   restartReasons,
   type ApprovalValue,
 } from "./viewModel";
@@ -289,17 +290,19 @@ export class SettingsController {
           if (this.deps.isTrusted()) { await this.deps.setUsageAlert?.(message.provider, message.enabled); }
           return this.reload(null, false);
         case "setFastMode":
-        case "setCodexTabs": {
-          let refusal: Notice | null = null;
-          if (this.deps.isTrusted()) {
-            if (message.type === "setFastMode") {
-              if (this.model.editorCapabilities?.fastMode !== false) { await this.deps.setFastMode?.(message.value); }
-              else { refusal = { level: "info", text: `Fast mode was not changed: ${this.model.fastModeReason ?? "no installed host offers it here"}` }; }
-            }
-            else { await this.deps.setCodexTabs?.(message.value); }
-          }
-          return this.reload(refusal, false);
+          // The engine owns the Nexus value; the session defaults are derived from it on the next reload.
+          if (!this.deps.isTrusted()) { return this.reload(null, false); }
+          if (this.model.editorCapabilities?.fastMode === false) { return this.reload({ level: "info", text: `Fast mode was not changed: ${this.model.fastModeReason ?? "no installed host offers it here"}` }, false); }
+          return this.doSet("fast", message.value ? "on" : "off", null);
+        case "applyFast": {
+          // Writes the Nexus value to the vendor settings again: the only way a differing vendor value is changed.
+          const nexus = this.model.fast?.nexus;
+          if (!this.deps.isTrusted() || !nexus) { return this.reload(null, false); }
+          return this.doSet("fast", nexus, null);
         }
+        case "setCodexTabs":
+          if (this.deps.isTrusted()) { await this.deps.setCodexTabs?.(message.value); }
+          return this.reload(null, false);
         case "restartExtension":
           if (this.deps.isTrusted()) { await this.deps.restartExtension?.(message.provider); }
           return this.model;
@@ -344,6 +347,8 @@ export class SettingsController {
         this.model.applicationIssues = effortApplicationIssues(this.model);
       this.model.hubVersion = this.deps.hubVersion?.();
       this.model.sessionDefaults = this.deps.sessionDefaults?.();
+      this.model.fast = fastView(report, this.model.features);
+      await this.deriveFastDefault();
       this.model.usageAlerts = this.deps.usageAlerts?.();
       this.model.usageAlertProviders = this.deps.usageAlertProviders?.();
       this.model.editorCapabilities = capabilitiesFor(this.deps.editorAppName?.() ?? "", this.model.features);
@@ -364,6 +369,22 @@ export class SettingsController {
       } catch { /* The states stay absent; the panel then reads "could not check". */ }
     }
     return this.model;
+  }
+
+  /**
+   * The session defaults that the relay and the adapters read follow the engine's Fast value. The engine value is
+   * written only after a person confirmed turning Fast on, so deriving from it never turns a paid tier on by itself.
+   */
+  private async deriveFastDefault(): Promise<void> {
+    const nexus = this.model.fast?.nexus;
+    const defaults = this.model.sessionDefaults;
+    if (!nexus || !defaults || !this.deps.isTrusted() || defaults.fastMode === (nexus === "on")) { return; }
+    try {
+      await this.deps.setFastMode?.(nexus === "on");
+      this.model.sessionDefaults = this.deps.sessionDefaults?.();
+    } catch (error) {
+      this.model.notice = { level: "warn", text: "The Fast setting was saved, but the session defaults could not follow it.", lines: [error instanceof Error ? error.message : String(error)] };
+    }
   }
 
   private done(notice: Notice): Promise<ViewModel> {
@@ -389,6 +410,10 @@ export class SettingsController {
       .map((r) => `${this.label(r.tool)}: ${r.file}  ${(r.key_path ?? []).join(".")}${r.new?.present ? ` = ${JSON.stringify(r.new.value)}` : " (removed)"}`);
     lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} ${w.remove ? "removed" : "= " + JSON.stringify(w.value)}`));
     const tools = [...new Set([...(doc.results ?? []).filter((r) => !["not-settable", "tool-not-installed", "refused", "skipped"].includes(r.status)).map((r) => r.tool), ...editor.map((w) => w.tool)])];
+    if (control === "fast") {
+      const detail = ["Fast mode may increase usage or cost: it raises the price per token and, on a subscription, draws on usage credits. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`), "", "It applies to NEW sessions only. A session that is already running keeps its speed."].join("\n");
+      return { message: "Turn on Fast mode?", detail, confirmLabel: "Turn on Fast mode" };
+    }
     if (control === "approvals" && this.model.approvals) {
       return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n"), confirmLabel: "Apply change", panel: approvalsConfirmView(this.model.approvals, doc.value as ApprovalValue, lines) };
     }
@@ -494,7 +519,7 @@ export class SettingsController {
     const outcome = this.outcome(out.doc.results ?? [], pre.apply, pre.skipped);
     const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
-    const reported = control === "approvals" || control === "effort" ? ` ${outcomeText(outcome)}` : "";
+    const reported = control === "approvals" || control === "effort" || control === "fast" ? ` ${outcomeText(outcome)}` : "";
     let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}${reported}`, lines: lines.slice(0, MAX_LINES) });
     if (control === "approvals" && out.exitCode === 0 && refreshed.approvals && !refreshed.error) {
       refreshed.approvals.applied = appliedLine(value as ApprovalValue, outcome);
@@ -548,7 +573,8 @@ export class SettingsController {
       .filter((r) => r.status === "would-restore")
       .map((r) => `${this.label(r.tool)}: ${r.file}  ${(r.key_path ?? []).join(".")} -> ${prior(r.previous)}`);
     lines.push(...(doc.editor_restores ?? []).map((e) => `${this.label(e.tool)}: VS Code user settings  ${e.key} -> ${prior(e.restore)}`));
-    const parts = ["Putting these values back lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
+    const cost = doc.control === "fast";
+    const parts = [cost ? "Putting these values back may increase usage or cost for NEW sessions. Nexus-Hub will write:" : "Putting these values back lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
     const tools = [...new Set((doc.results ?? []).filter((r) => r.status === "would-restore").map((r) => r.tool))];
     for (const tool of tools) {
       const cannot = this.report?.tools[tool]?.cannot_remove ?? [];
@@ -557,7 +583,7 @@ export class SettingsController {
       }
     }
     parts.push("", "A session that is already running keeps its current mode.");
-    return { message: "Put back a lower safety barrier?", detail: parts.join("\n"), confirmLabel: "Reset" };
+    return { message: cost ? "Put back Fast mode on?" : "Put back a lower safety barrier?", detail: parts.join("\n"), confirmLabel: "Reset" };
   }
 
   private async doReset(control: string, tool: string | null): Promise<ViewModel> {

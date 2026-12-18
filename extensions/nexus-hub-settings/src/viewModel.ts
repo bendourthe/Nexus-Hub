@@ -189,11 +189,53 @@ export interface ViewModel {
   effortEffect?: string[];
   /** Why Fast mode has no working path; null when it has one. */
   fastModeReason?: string | null;
+  /** The Nexus Fast value beside each vendor's actual setting. */
+  fast?: FastView;
   /** Why Restart has no path for a provider; absent when it has one. */
   restartReasons?: Partial<Record<"claude" | "codex", string>>;
   applicationIssues?: string[];
   /** The shared attention report, attached when the model is sent to the panel. */
   attention?: AttentionReport;
+}
+
+/** One vendor's Fast setting as the engine read it, next to the Nexus switch. */
+export interface FastRowView {
+  host: string;
+  label: string;
+  /** The vendor's own setting; null when it could not be read. An unset key reads off, the tool default. */
+  vendor: "on" | "off" | "other" | null;
+  /** When it applies, in the words of the feature states ("Next session", "Manual"). */
+  timing: string;
+  /** True when the vendor setting is not what the Nexus switch says. The panel then offers an explicit apply action. */
+  differs: boolean;
+  /** True when Fast is on in the vendor file and Nexus holds no value, so it was set outside Nexus Hub. */
+  outside: boolean;
+  note: string;
+}
+export interface FastView { nexus: "on" | "off" | null; rows: FastRowView[] }
+
+/** The Nexus Fast value (the engine's `fast` row for `internal`) and one row per vendor the engine reports. Never writes. */
+export function fastView(report: ShowReport, features: FeatureStates | undefined): FastView {
+  const records = report.records.filter((row) => row.control === "fast");
+  const held = records.find((row) => row.tool === "internal")?.value;
+  const nexus = held === "on" || held === "off" ? held : null;
+  const rows = records.filter((row) => row.tool !== "internal" && row.surface === "cli" && row.state !== "tool-not-installed" && row.state !== "not-settable").map((row): FastRowView => {
+    const label = report.tools[row.tool]?.label ?? row.tool;
+    const readable = row.state !== "cannot-detect";
+    const vendor = !readable ? null : row.value === "on" ? "on" : row.value === "off" || row.value === null ? "off" : "other";
+    const outside = vendor === "on" && nexus === null && row.caveats.some((line) => line.includes("outside Nexus-Hub"));
+    const differs = readable && nexus !== null && vendor !== nexus;
+    const state = features?.fast[row.tool as Host];
+    const timing = state ? TIMING_WORDS[state.headline] : "Next session";
+    const note = !readable ? `${label}: the settings file could not be read, so nothing is written.${row.detail ? " " + row.detail : ""}`
+      : row.state === "overridden-by" ? `${label}: ${row.layer ?? "another setting"} overrides it.`
+      : outside ? `${label}: Fast is on in its own setting; set outside Nexus Hub.`
+      : vendor === "other" ? `${label}: its setting holds a value Nexus Hub does not write, so it is left as it is.`
+      : differs ? `${label}: Fast is ${vendor} in its own setting; the Nexus switch is ${nexus}.`
+      : `${label}: Fast is ${vendor} in its own setting.`;
+    return { host: row.tool, label, vendor, timing, differs, outside, note };
+  });
+  return { nexus, rows };
 }
 
 export const APPROVAL_VALUES = ["manual", "auto", "full-auto"] as const;

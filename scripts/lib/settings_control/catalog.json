@@ -311,6 +311,20 @@
       "writes": [
         "internal.large_file_warning"
       ]
+    },
+    {
+      "id": "fast",
+      "label": "Fast mode",
+      "values": [
+        "on",
+        "off"
+      ],
+      "never_written": [],
+      "writes": [
+        "internal.fast",
+        "claude.fast_mode",
+        "codex.service_tier"
+      ]
     }
   ],
   "writes": [
@@ -2523,6 +2537,194 @@
       "proof": [],
       "only_when_file_exists": true,
       "notes": "Antigravity CLI toolPermission (https://www.antigravity.google/docs/settings?tab=cli, fetched 2026-11-29): the page lists always-proceed as a value with its settings.json key, and Request Review as the default. The page does not state outright that always-proceed persists."
+    },
+    {
+      "id": "internal.fast",
+      "kind": "internal",
+      "tool": "internal",
+      "surface": "cli",
+      "file": "~/.nexus-hub/preferences.json",
+      "key_path": [
+        "default_fast"
+      ],
+      "values": [
+        "on",
+        "off"
+      ],
+      "value_map": {
+        "on": "on",
+        "off": "off"
+      },
+      "override_layers": [],
+      "takes_effect": "Saved as the shared preference; the Claude Code launch setting and the editor adapters apply it to new sessions.",
+      "proven_versions": {
+        "nexus-hub-settings": "0.9.0"
+      },
+      "weakens_safety": false,
+      "weakening_values": [],
+      "cost_values": [
+        "on"
+      ],
+      "source": {
+        "decision": "docs/releases/v4/v4.16/development/v4.16.7/fast-decisions.md"
+      },
+      "admission": "admitted",
+      "proof": [
+        "W40"
+      ],
+      "proof_matrix": "docs/releases/v4/v4.16/development/v4.16.7/fast-proof-matrix.md",
+      "notes": "This records the requested Fast value. The vendor rows separately report whether it applies. Turning it on raises cost, so it needs a person present."
+    },
+    {
+      "id": "claude.fast_mode",
+      "kind": "vendor",
+      "tool": "claude",
+      "surface": "cli",
+      "file": "~/.claude/settings.json",
+      "key_path": [
+        "fastMode"
+      ],
+      "values": [
+        true,
+        false
+      ],
+      "value_map": {
+        "on": true,
+        "off": false
+      },
+      "override_layers": [
+        {
+          "kind": "env",
+          "locator": "CLAUDE_CODE_DISABLE_FAST_MODE (shell or the settings.json env block)",
+          "evidence": "vendor: fast-mode page names CLAUDE_CODE_DISABLE_FAST_MODE=1 as disabling fast mode entirely",
+          "fix": "Unset CLAUDE_CODE_DISABLE_FAST_MODE where it is set (shell profile or the env block of the file that defines it).",
+          "detect": {
+            "env": [
+              "CLAUDE_CODE_DISABLE_FAST_MODE"
+            ],
+            "settings_env": [
+              "claude-user",
+              "claude-project",
+              "claude-project-local"
+            ]
+          }
+        },
+        {
+          "kind": "project-file",
+          "locator": ".claude/settings.json and .claude/settings.local.json (fastMode in any settings file)",
+          "evidence": "vendor: settings precedence; project files sit above the user file",
+          "fix": "Remove fastMode from the project file, or set your value in .claude/settings.local.json.",
+          "detect": {
+            "files": [
+              "claude-project",
+              "claude-project-local"
+            ],
+            "key_paths": [
+              [
+                "fastMode"
+              ]
+            ]
+          }
+        },
+        {
+          "kind": "managed-file",
+          "locator": "managed-settings.json, MDM, or server-managed settings (fastMode: false or fastModePerSessionOptIn: true)",
+          "evidence": "vendor: fast-mode page, managed fastMode false and per-session opt-in refuse /fast on",
+          "fix": "Ask your administrator: managed settings outrank every user value.",
+          "detect": {
+            "files": [
+              "claude-managed"
+            ],
+            "key_paths": [
+              [
+                "fastMode"
+              ],
+              [
+                "fastModePerSessionOptIn"
+              ]
+            ],
+            "residual": "Managed settings delivered by MDM or a server are not visible here, so an administrator value may still apply."
+          }
+        }
+      ],
+      "takes_effect": "New sessions only.",
+      "proven_versions": {},
+      "weakens_safety": false,
+      "weakening_values": [],
+      "cost_values": [
+        "on"
+      ],
+      "source": {
+        "url": "https://code.claude.com/docs/en/fast-mode",
+        "fetched": "2026-12-18"
+      },
+      "admission": "admitted",
+      "admission_basis": "vendor-documented",
+      "notes": "Fast mode needs a model the vendor lists, draws on usage credits and costs more per token. On Fable 5.2 the setting alone has no effect until /fast is typed in the session. A per-session opt-in setting and a managed fastMode: false override it. It is ignored on the Google Cloud providers."
+    },
+    {
+      "id": "codex.service_tier",
+      "kind": "vendor",
+      "tool": "codex",
+      "surface": "cli",
+      "file": "~/.codex/config.toml",
+      "key_path": [
+        "service_tier"
+      ],
+      "values": [
+        "fast"
+      ],
+      "value_map": {
+        "on": "fast"
+      },
+      "absent_values": [
+        "off"
+      ],
+      "value_aliases": {
+        "priority": "on"
+      },
+      "override_layers": [
+        {
+          "kind": "project-file",
+          "locator": ".codex/config.toml in a trusted project",
+          "evidence": "vendor: same layering as every key",
+          "fix": "Remove service_tier from the project .codex/config.toml.",
+          "detect": {
+            "files": [
+              "codex-project"
+            ],
+            "key_paths": [
+              [
+                "service_tier"
+              ]
+            ],
+            "requires_trust": true
+          }
+        },
+        {
+          "kind": "managed-file",
+          "locator": "requirements.toml or cloud-managed config.toml defaults",
+          "evidence": "cannot-detect",
+          "fix": "Ask your administrator: an enforced requirement outranks the user value.",
+          "detect": {
+            "caveat": "requirements.toml and cloud-managed defaults have no documented location, so an administrator value may still apply."
+          }
+        }
+      ],
+      "takes_effect": "New sessions only.",
+      "proven_versions": {},
+      "weakens_safety": false,
+      "weakening_values": [],
+      "cost_values": [
+        "on"
+      ],
+      "source": {
+        "url": "https://learn.chatgpt.com/docs/config-file/config-reference",
+        "fetched": "2026-12-18"
+      },
+      "admission": "admitted",
+      "admission_basis": "vendor-documented",
+      "notes": "The vendor page documents fast as the service tier that maps to the request value priority. A file value of priority is read as on and shown as found, never rewritten. Off removes the key only when it holds fast or priority; another tier name is left as it is."
     }
   ],
   "mode_labels": {

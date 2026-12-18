@@ -38,6 +38,14 @@ function Stop-Blocked {
     exit 2
 }
 
+# Fast mode raises cost, so an agent session may not turn it on: it is blocked the same way, with its own advice.
+function Stop-BlockedFast {
+    param([string]$Message)
+    Write-NexusMessage "BLOCKED: $Message"
+    Write-NexusMessage "Turn Fast mode on yourself in a terminal (nexus-hub settings set fast on) or in the Nexus Hub settings panel; an agent session may not."
+    exit 2
+}
+
 if (-not [Console]::IsInputRedirected) { exit 0 }
 # Hook payloads are UTF-8 whatever the console code page is: decode the raw handle.
 $hookUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -73,12 +81,22 @@ function Get-Slashed { param([string]$Value) return ($Value -replace '\\', '/') 
 # runs/git-grants holds the git guard's sealed one-time grants (v4.15.28): only the user-prompt
 # hook may write one, so an agent tool call that changes it is blocked like the secret itself.
 $protected = '(approvals\.json|approvals-counter.dat|runs/\.secret|runs/git-grants|settings-panel-token\.json)'
+# session-defaults.json carries fastMode for the relay; preferences.json carries default_fast: either one turns Fast on.
+$fastFiles = '(session-defaults\.json|nexus-hub/preferences\.json)'
 $mutation = '(^|[^A-Za-z0-9_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^A-Za-z0-9_-]|$)'
 
 if ($command) {
     $cmd = Get-Slashed $command
     if ($cmd -match '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*\ssettings\s[^;&|]*(set|reset|remove-override)\s[^;&|]*(approvals|posture)') {
         Stop-Blocked "this command changes the approvals or posture setting"
+    }
+    if ($cmd -match '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*\ssettings\s[^;&|]*(set|reset|remove-override)\s+([^;&|]*\s)?fast(\s|$)') {
+        Stop-BlockedFast "this command changes the Fast mode setting"
+    }
+    if ($cmd -match $fastFiles) {
+        if (($cmd -match $mutation) -or ($cmd -match ">>?\s*\S*$fastFiles") -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]")) {
+            Stop-BlockedFast "this command changes a file that holds the Nexus Fast value"
+        }
     }
     if (($cmd -match 'approval_mode') -and ($cmd -match '(init-default|init_default|\.write\(|(import|from)\s+approval_mode)')) {
         Stop-Blocked "this command writes the approval mode through approval_mode.py"
@@ -100,6 +118,9 @@ if (($writeTools -contains $toolName) -and $filePath) {
     $inHome = ($target -match '(^|/)\.nexus-hub/') -or ($hubHome -and $target.StartsWith("$hubHome/", [System.StringComparison]::OrdinalIgnoreCase))
     if (($target -match '(^|/)runs/(\.secret$|git-grants/)') -or (($target -match '(^|/)(approvals\.json|approvals-counter.dat|settings-panel-token\.json)$') -and $inHome)) {
         Stop-Blocked "refusing to write a file that holds the approval mode or its seal"
+    }
+    if (($target -match '(^|/)(session-defaults\.json|preferences\.json)$') -and $inHome) {
+        Stop-BlockedFast "refusing to write a file that holds the Nexus Fast value"
     }
 }
 

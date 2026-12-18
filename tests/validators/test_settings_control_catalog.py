@@ -110,6 +110,7 @@ def test_catalog_is_not_empty_and_admits_only_proven_writes(catalog: dict) -> No
         "claude.effort.ultracode", "claude.effort.ultracode_project", "claude.effort.ultracode_project_local",
         "claude-vscode.initial_permission_mode", "codex.approvals_reviewer", "cursor-cli.approval_mode",
         "antigravity-cli.agent_mode", "antigravity-cli.tool_permission",
+        "internal.fast", "claude.fast_mode", "codex.service_tier",
     } == set(admitted)
 
 
@@ -156,6 +157,11 @@ def _mutated(catalog: dict, write_id: str, **changes: object) -> dict:
         ("codex.model", {"source": {"url": "http://example.com", "fetched": "x"}}, "https source url"),
         ("internal.git_guardrails", {"source": {"decision": "docs/decisions/none.md"}}, "decision record that does not exist"),
         ("claude.model", {"admission": "maybe"}, "admission must be"),
+        ("claude.fast_mode", {"cost_values": ["maybe"]}, "cost_values must name control values"),
+        ("codex.service_tier", {"absent_values": ["on"]}, "absent_values must not also be mapped"),
+        ("codex.service_tier", {"value_aliases": {"priority": "unknown"}}, "value_aliases must map"),
+        ("codex.service_tier", {"value_aliases": {"fast": "on"}}, "alias repeats a value"),
+        ("claude.fast_mode", {"admission_basis": "observed"}, "admission_basis must be vendor-documented"),
     ],
 )
 def test_each_rule_fails_closed(catalog: dict, write_id: str, changes: dict, needle: str) -> None:

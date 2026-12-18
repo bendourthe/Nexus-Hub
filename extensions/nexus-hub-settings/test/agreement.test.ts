@@ -140,7 +140,7 @@ describe("the panel agrees with `nexus-hub settings show --json`", () => {
       expect(match!.row.layerValue).toBe(entry.layer_value);
       expect(match!.row.removable !== null).toBe(entry.removable_override !== null);
     }
-    expect(model.controls.map((c) => c.id)).toEqual(["effort", "model", "posture", "attribution", "git_guardrails", "git_safety", "secret_scan", "edit_preservation", "large_file_warning"]);
+    expect(model.controls.map((c) => c.id)).toEqual(["effort", "model", "posture", "attribution", "git_guardrails", "git_safety", "secret_scan", "edit_preservation", "large_file_warning", "fast"]);
     expect(model.outcome.rows.length).toBeGreaterThan(0);
   }, 90_000);
 });

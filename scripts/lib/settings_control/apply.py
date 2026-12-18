@@ -185,7 +185,12 @@ def validate_value(control: dict[str, Any], value: str) -> None:
 
 
 def _native_for(write: dict[str, Any], value: str) -> tuple[bool, Any, str]:
-    """(mappable, native value, reason). A control value with no faithful mapping is Not-Settable."""
+    """(mappable, native value, reason). A control value with no faithful mapping is Not-Settable.
+
+    A value listed in the write's `absent_values` is written by removing the key (`writers.ABSENT`).
+    """
+    if value in write.get("absent_values", []):
+        return True, writers.ABSENT, ""
     if write["value_map"]:
         if value in write["value_map"]:
             return True, write["value_map"][value], ""
@@ -197,6 +202,22 @@ def _weakens(write: dict[str, Any], value: str, native: Any) -> bool:
     if write["weakens_safety"] and value in write["weakening_values"]:
         return True
     return isinstance(native, (str, bool)) and (write["tool"], joined_key(write), native) in WEAKENING_NATIVE
+
+
+def _costs(write: dict[str, Any], value: str) -> bool:
+    """True when this control value raises cost and so needs a person present, like a safety-lowering value."""
+    return value in write.get("cost_values", [])
+
+
+def _restores_costlier(entry: dict[str, Any], row: dict[str, Any]) -> bool:
+    """True when putting back this entry's previous value would turn a cost-raising value on."""
+    previous = entry["previous"]
+    if not previous["present"]:
+        return False
+    cost_natives = [row.get("value_map", {})[v] for v in row.get("cost_values", []) if v in row.get("value_map", {})]
+    aliases = [alias for alias, control in row.get("value_aliases", {}).items() if control in row.get("cost_values", [])]
+    value = previous.get("value")
+    return any(writers.same(value, native) for native in cost_natives) or (isinstance(value, str) and value in aliases)
 
 
 def _omitted_reason(catalog: dict[str, Any], write: dict[str, Any]) -> str | None:
@@ -218,6 +239,8 @@ def check_write_allowed(catalog: dict[str, Any], write: dict[str, Any], native: 
         return "untrusted is retired and never written"
     if write["key_path"][-1] == "effortLevel" and native == "max":
         return "max is never written as a default effort"
+    if native is writers.ABSENT:
+        return None  # removing a key this write owns is how its off value is reached
     if native is None and write["surface"] == "vscode-host":
         return None  # an editor key left unset is how the mode is reached; the panel removes it
     if isinstance(write["values"], list) and not isinstance(native, dict) and native not in write["values"]:
@@ -524,10 +547,12 @@ def _consume_token(ctx: Context, action: str, control: str, value: str | None, t
     )
 
 
-def _printout(ctx: Context, lines: list[str], tools: list[str]) -> None:
-    ctx.say("This change lowers a safety barrier for NEW sessions. Nexus-Hub will write:")
+def _printout(ctx: Context, lines: list[str], tools: list[str], cost_only: bool = False) -> None:
+    ctx.say(("This change may increase usage or cost for NEW sessions." if cost_only else "This change lowers a safety barrier for NEW sessions.") + " Nexus-Hub will write:")
     for line in lines:
         ctx.say(f"  {line}")
+    if cost_only:
+        return
     for tool in tools:
         info = ctx.catalog["tools"].get(tool)
         if info:
@@ -538,18 +563,22 @@ def _printout(ctx: Context, lines: list[str], tools: list[str]) -> None:
 
 def require_presence(
     ctx: Context, *, action: str, control: str, value: str | None, tool: str | None,
-    lines: list[str], tools: list[str], weakens: bool,
+    lines: list[str], tools: list[str], weakens: bool, costs: bool = False,
 ) -> None:
-    """Gate a write on a person. Raises `Refusal` (exit 3) with nothing written."""
+    """Gate a write on a person. Raises `Refusal` (exit 3) with nothing written.
+
+    A change that raises cost (turning Fast mode on) is gated exactly like one that lowers a safety barrier.
+    """
     markers = [name for name in agent_markers(ctx.catalog) if ctx.env.get(name)]
-    needs_person = weakens or action == "remove-override"
+    needs_person = weakens or costs or action == "remove-override"
+    barrier = "lower a safety barrier" if weakens or not costs else "raise cost"
     if needs_person and ctx.env.get("NEXUS_RUNNER_LAUNCH") == "1":
         raise Refusal(
-            "refused: this session was launched by the plan runner (NEXUS_RUNNER_LAUNCH=1), so it cannot lower a safety barrier. "
+            f"refused: this session was launched by the plan runner (NEXUS_RUNNER_LAUNCH=1), so it cannot {barrier}. "
             "Run the command yourself in an interactive terminal or use the Nexus-Hub Settings panel."
         )
     if needs_person and markers:
-        what = "A change that lowers a safety barrier" if weakens else "Removing a setting you did not choose"
+        what = ("A change that lowers a safety barrier" if weakens else "A change that raises cost") if weakens or costs else "Removing a setting you did not choose"
         raise Refusal(
             f"refused: {', '.join(markers)} is set, so an agent session is running this command. "
             f"{what} must be run by a person in an interactive terminal or the Nexus-Hub Settings panel."
@@ -559,12 +588,12 @@ def require_presence(
     if not needs_person:
         return
     if not ctx.is_tty():
-        what = "lowers a safety barrier" if weakens else "removes a setting you did not choose"
+        what = ("lowers a safety barrier" if weakens else "raises cost") if weakens or costs else "removes a setting you did not choose"
         raise Refusal(
             f"refused: this change {what} and needs a person: run it in an interactive terminal "
             "(stdin and stdout must be a terminal) or confirm it in the Nexus-Hub Settings panel."
         )
-    _printout(ctx, lines, tools)
+    _printout(ctx, lines, tools, costs and not weakens)
     if ctx.ask("Type yes to continue: ").strip() != "yes":
         raise Refusal("refused: the confirmation was not 'yes', so nothing was written.")
 
@@ -582,6 +611,7 @@ class Target:
     key_path: tuple[str, ...]
     native: Any
     weakens: bool
+    costs: bool = False
 
 
 def _result(tool: str, write_id: str, file: str, key_path: Any, status: str, detail: str = "", **extra: Any) -> dict[str, Any]:
@@ -674,7 +704,7 @@ def _plan_set(ctx: Context, control: dict[str, Any], value: str, tool: str | Non
                 editor.append(entry)
                 continue
             target_write = dict(write, requested_effort=value) if PROFILE_ID_SEGMENT in write["key_path"] else write
-            targets.append(Target(target_write, group.tool, write["file"], tuple(write["key_path"]), native, weakens))
+            targets.append(Target(target_write, group.tool, write["file"], tuple(write["key_path"]), native, weakens, _costs(write, effective)))
     return targets, editor, skipped
 
 
@@ -725,6 +755,12 @@ def _commit_group(
         raise
 
 
+def _known_value(write: dict[str, Any], current: Any) -> bool:
+    """True when a found value is one Nexus-Hub writes or reads as a control value (a mapped value or an alias)."""
+    mapped = [v for v in write["value_map"].values()]
+    return any(writers.same(current, v) for v in mapped) or (isinstance(current, str) and current in write.get("value_aliases", {}))
+
+
 def _apply_group(ctx: Context, file: str, group: list[Target], dry_run: bool) -> list[dict[str, Any]]:
     """Load one file, plan every edit for it, and commit; under the record lock when it writes."""
     results: list[dict[str, Any]] = []
@@ -752,6 +788,14 @@ def _apply_group(ctx: Context, file: str, group: list[Target], dry_run: bool) ->
             results.append(_result(tool, target.write["id"], shown, target.key_path, "skipped", f"{shown} sets {blockers[0]}, which outranks this key, so no posture is written"))
             continue
         for key_path, native in _expand_target(ctx, target, loaded):
+            if native is writers.ABSENT:
+                held, current = writers.lookup(loaded.data, key_path)
+                if not held:
+                    results.append(_result(tool, target.write["id"], shown, key_path, "unchanged", "not set", previous=_state(False, None), new=_state(False, None), weakens_safety=False, file_created=False))
+                    continue
+                if not _known_value(target.write, current):
+                    results.append(_result(tool, target.write["id"], shown, key_path, "skipped", f"{'.'.join(key_path)} holds {json.dumps(current)}, which Nexus-Hub does not write, so it is left as you have it"))
+                    continue
             edits.append(writers.Edit(key_path, native))
             base = {"kind": "file", "tool": tool, "file": file, "key_path": list(key_path)}
             if file in PROJECT_FILES:
@@ -818,7 +862,7 @@ def _exit_code(results: list[dict[str, Any]], editor: list[dict[str, Any]]) -> i
 
 
 def _target_lines(ctx: Context, targets: list[Target], editor: list[dict[str, Any]]) -> list[str]:
-    lines = [f"{t.tool}: {t.file}  {'.'.join(t.key_path)} = {json.dumps(t.native)}" for t in targets]
+    lines = [f"{t.tool}: {t.file}  {'.'.join(t.key_path)} {'removed' if t.native is writers.ABSENT else '= ' + json.dumps(t.native)}" for t in targets]
     lines += [f"{e['tool']}: VS Code user settings  {e['key']} {'removed' if e.get('remove') else '= ' + json.dumps(e['value'])}" for e in editor]
     return lines
 
@@ -835,10 +879,13 @@ def set_control(
     validate_value(control, value)
     targets, editor, skipped = _plan_set(ctx, control, value, tool)
     weakens = any(t.weakens for t in targets) or any(e["weakens_safety"] for e in editor)
+    costly = any(t.costs for t in targets)
     tools = sorted({t.tool for t in targets} | {e["tool"] for e in editor})
-    confirmation = {"required": weakens, "kind": None}
-    if weakens and not dry_run and not _presence_checked:
-        require_presence(ctx, action="set", control=control_id, value=value, tool=tool, lines=_target_lines(ctx, targets, editor), tools=tools, weakens=True)
+    confirmation: dict[str, Any] = {"required": weakens or costly, "kind": None}
+    if costly and not weakens:
+        confirmation["cost"] = True  # the person confirms a cost increase, not a lowered safety barrier
+    if (weakens or costly) and not dry_run and not _presence_checked:
+        require_presence(ctx, action="set", control=control_id, value=value, tool=tool, lines=_target_lines(ctx, targets, editor), tools=tools, weakens=weakens, costs=costly)
         confirmation["kind"] = "confirmed"
     results = _apply_targets(ctx, targets, value, dry_run) + skipped
     code = _exit_code(results, editor)
@@ -886,7 +933,7 @@ def _restores_weaker(entry: dict[str, Any]) -> bool:
 
 def _weak_restores(ctx: Context, record: dict[str, Any], control_id: str, tool: str | None) -> list[dict[str, Any]]:
     good, _ = _split_record(ctx, record)
-    return [e for e, m in good if m.control == control_id and tool in (None, m.tool) and _restores_weaker(e)]
+    return [e for e, m in good if m.control == control_id and tool in (None, m.tool) and (_restores_weaker(e) or _restores_costlier(e, m.row))]
 
 
 def reset_control(ctx: Context, control_id: str, tool: str | None = None, *, dry_run: bool = False) -> dict[str, Any]:
@@ -902,7 +949,8 @@ def reset_control(ctx: Context, control_id: str, tool: str | None = None, *, dry
     confirmation = {"required": bool(weak), "kind": None}
     if weak and not dry_run:
         lines = [f"{e['tool']}: {e['file']}  {'.'.join(e['key_path'])} = {json.dumps(e['previous']['value'])}  (restores what was there before)" for e in weak]
-        require_presence(ctx, action="reset", control=control_id, value=None, tool=tool, lines=lines, tools=sorted({e["tool"] for e in weak}), weakens=True)
+        costly_only = not any(_restores_weaker(e) for e in weak)
+        require_presence(ctx, action="reset", control=control_id, value=None, tool=tool, lines=lines, tools=sorted({e["tool"] for e in weak}), weakens=not costly_only, costs=costly_only)
         confirmation["kind"] = "confirmed"
     with nullcontext() if dry_run else record_lock(ctx.home):
         record = load_record(ctx.home)

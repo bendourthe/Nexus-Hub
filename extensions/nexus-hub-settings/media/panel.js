@@ -114,6 +114,16 @@
       (state.notes || []).forEach(function (line) { lines.push(line); });
       return lines.length ? el("ul", { class: "vendor-state" }, lines.map(function (line) { return text("li", line, "hint"); })) : null;
     }
+    // The vendor's own Fast setting beside the Nexus switch. A differing value gets an explicit apply action; nothing is written on its own.
+    function fastDetails() {
+      var fast = model.fast;
+      if (!fast || !fast.rows || !fast.rows.length) { return null; }
+      return el("ul", { class: "fast-state effort-effect" }, fast.rows.map(function (row) {
+        var children = [text("span", row.note + " " + row.timing + ".", "hint")];
+        if (row.differs) { children.push(button("Apply Nexus value", "fast-apply:" + row.host, function () { if (!blocked()) { send({ type: "applyFast" }); } }, { class: "action-button", "data-setting": "applyFast", "data-host": row.host, "aria-label": "Apply the Nexus Fast value to " + row.label, disabled: model.readOnly, "aria-disabled": blocked() ? "true" : null })); }
+        return el("li", { class: "fast-row", "data-host": row.host }, children);
+      }));
+    }
     function effortSection(summary) {
       var c = control("effort");
       if (!c) { return null; }
@@ -147,6 +157,7 @@
         group,
         effortEffect(),
         sessionToggle("fast", "Fast mode", model.sessionDefaults && model.sessionDefaults.fastMode, "setFastMode", "May increase usage or cost.", !model.editorCapabilities || model.editorCapabilities.fastMode),
+        fastDetails(),
         effortDetails(),
       ]);
     }

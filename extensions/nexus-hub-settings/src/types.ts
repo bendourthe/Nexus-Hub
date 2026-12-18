@@ -184,7 +184,8 @@ export interface ActionDoc {
   value?: string;
   tool?: string | null;
   dry_run?: boolean;
-  confirmation?: { required: boolean; kind: string | null };
+  /** `cost` is set when the person confirms a cost increase (Fast mode on) and no safety barrier is lowered. */
+  confirmation?: { required: boolean; kind: string | null; cost?: boolean };
   results?: ActionResult[];
   editor_writes?: EditorWrite[];
   modes?: ModeChoice[];

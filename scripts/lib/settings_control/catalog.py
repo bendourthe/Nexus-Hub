@@ -221,6 +221,7 @@ def validate_structure(catalog: dict[str, Any]) -> list[str]:
             findings.append(f"{wid}: default must be an allowed internal native value")
         if "only_when_present" in write and not isinstance(write["only_when_present"], bool):
             findings.append(f"{wid}: only_when_present must be boolean")
+        findings += _cost_findings(wid, write)
         if write["tool"] == "codex" and write["key_path"] == ["approval_policy"] and "untrusted" in values:
             findings.append(f"{wid}: untrusted is retired and must never be mapped")
         mapped = list(write["value_map"].values())
@@ -247,6 +248,27 @@ def validate_structure(catalog: dict[str, Any]) -> list[str]:
             findings.append(f"{wid}: Codex posture write must declare applies_only_without default_permissions")
     findings += _control_findings(catalog)
     findings += _removable_findings(catalog)
+    return findings
+
+
+def _cost_findings(wid: str, write: dict[str, Any]) -> list[str]:
+    """Rules for the optional `cost_values`, `absent_values` and `value_aliases` of a write."""
+    findings: list[str] = []
+    mapped = set(write["value_map"])
+    absent = write.get("absent_values", [])
+    cost = write.get("cost_values", [])
+    for field, names in (("absent_values", absent), ("cost_values", cost)):
+        if not isinstance(names, list) or any(not isinstance(n, str) for n in names):
+            findings.append(f"{wid}: {field} must be a list of control values")
+    if isinstance(absent, list) and any(n in mapped for n in absent):
+        findings.append(f"{wid}: absent_values must not also be mapped values")
+    if isinstance(cost, list) and any(n not in mapped and n not in (absent if isinstance(absent, list) else []) for n in cost):
+        findings.append(f"{wid}: cost_values must name control values this write maps or removes")
+    aliases = write.get("value_aliases", {})
+    if not isinstance(aliases, dict) or any(not isinstance(k, str) or v not in mapped for k, v in aliases.items()):
+        findings.append(f"{wid}: value_aliases must map a found file value to a mapped control value")
+    elif any(k in [str(v) for v in write["value_map"].values()] for k in aliases):
+        findings.append(f"{wid}: a value alias repeats a value Nexus-Hub writes")
     return findings
 
 
