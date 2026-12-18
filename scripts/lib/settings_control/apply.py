@@ -42,6 +42,7 @@ import shutil
 import sys
 import tempfile
 import time
+import uuid
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -867,6 +868,57 @@ def _target_lines(ctx: Context, targets: list[Target], editor: list[dict[str, An
     return lines
 
 
+def _sync_fast_defaults(ctx: Context) -> None:
+    """Keep `~/.nexus-hub/session-defaults.json` in step with the engine Fast value (`default_fast`).
+
+    The relay merges that file into each Claude launch, so a Fast change made here must reach it without waiting
+    for a panel reload. Only `fastMode` and `fastRevision` are touched, other keys are kept, and a missing file
+    gets only those two keys. The revision changes only when the value changes. With no engine value nothing is written.
+    """
+    hub = ctx.home / ".nexus-hub"
+    try:
+        stored = json.loads((hub / "preferences.json").read_text(encoding="utf-8")).get("default_fast")
+    except (OSError, ValueError, AttributeError):
+        return
+    if stored not in ("on", "off"):
+        return
+    wanted = stored == "on"
+    target = hub / "session-defaults.json"
+    lock = target.with_name(target.name + ".lock")
+    try:
+        descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except OSError:
+        ctx.say("note: the session defaults are being updated by another process; open the Nexus-Hub panel to bring them in step with Fast")
+        return
+    staged = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+    try:
+        data: dict[str, Any] = {}
+        if target.is_symlink():
+            raise OSError("the session defaults file is redirected")
+        if target.exists():
+            data = json.loads(target.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("the session defaults file is not a JSON object")
+        if data.get("fastMode") is wanted:
+            return
+        data["fastMode"] = wanted
+        data["fastRevision"] = uuid.uuid4().hex
+        staged.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        os.replace(staged, target)
+    except (OSError, ValueError) as exc:  # the engine value is saved; only the relay copy is late
+        ctx.say(f"note: the session defaults did not follow Fast ({type(exc).__name__}); open the Nexus-Hub panel to repair them")
+    finally:
+        try:
+            staged.unlink()
+        except OSError:
+            pass
+        os.close(descriptor)
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
 def set_control(
     ctx: Context, control_id: str, value: str, tool: str | None = None, *, dry_run: bool = False,
     _presence_checked: bool = False,
@@ -888,6 +940,8 @@ def set_control(
         require_presence(ctx, action="set", control=control_id, value=value, tool=tool, lines=_target_lines(ctx, targets, editor), tools=tools, weakens=weakens, costs=costly)
         confirmation["kind"] = "confirmed"
     results = _apply_targets(ctx, targets, value, dry_run) + skipped
+    if control_id == "fast" and not dry_run:
+        _sync_fast_defaults(ctx)
     code = _exit_code(results, editor)
     after = [] if dry_run else _safe_after(ctx, control_id, tool)
     return {
@@ -957,6 +1011,8 @@ def reset_control(ctx: Context, control_id: str, tool: str | None = None, *, dry
         if weak and not dry_run and any(e not in weak for e in _weak_restores(ctx, record, control_id, tool)):
             raise Refusal("refused: the record changed while you were confirming, so nothing was restored; run the command again.")
         doc = _reset_recorded(ctx, control_id, tool, record, dry_run)
+        if control_id == "fast" and not dry_run:
+            _sync_fast_defaults(ctx)
     doc["confirmation"] = confirmation
     return doc
 

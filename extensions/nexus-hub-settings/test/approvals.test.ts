@@ -84,6 +84,7 @@ describe("approval rows", () => {
   it.each([["manual", "Manual"], ["auto", "Auto"], ["full-auto", "Fully automated"]] as const)("states what was written and the step left for the %s mode, once per host", (value) => {
     const base = report("auto");
     base.approvals = { ...base.approvals!, value, requested: value };
+    base.records = base.records.map((row) => (row.control === "posture" && row.tool === "claude" && row.surface === "cli" ? { ...row, value: base.approvals!.tools![value]!.find((c) => c.tool === "claude" && c.surface === "cli")!.effective } : row));
     const rows = approvalRows(base, states("Visual Studio Code", everyone));
     expect(rows.map((row) => row.host)).toEqual(["claude", "codex", "antigravity"]);
     for (const row of rows) {
@@ -126,6 +127,37 @@ describe("approval rows", () => {
     expect(rows.find((row) => row.host === "codex")!.wrote).not.toContain("Nothing:");
     base.records = base.records.map((row) => (row.control === "posture" && row.tool === "codex" ? { ...row, state: "tool-not-installed" as const } : row));
     expect(approvalRows(base, states("Visual Studio Code", everyone)).find((row) => row.host === "codex")!.wrote).toContain("Nothing:");
+  });
+});
+
+describe("approval row text follows the file", () => {
+  const states = () => resolveFeatureStates({ editor: "Visual Studio Code", commands: [], extensions: { claude: { id: "anthropic.claude-code", version: "1", keys: ["claudeCode.initialPermissionMode"], commands: [] } }, show: [{ control: "posture", tool: "claude", state: "in-effect" }] });
+  const claudeRow = (patch: Partial<ShowReport["records"][number]>): string => {
+    const base = report("auto");
+    const effective = base.approvals!.tools!.auto!.find((c) => c.tool === "claude" && c.surface === "cli")!.effective;
+    base.records = base.records.map((row) => (row.control === "posture" && row.tool === "claude" && row.surface === "cli" ? { ...row, state: "in-effect" as const, value: effective, layer: null, ...patch } : row));
+    return approvalRows(base, states()).find((row) => row.host === "claude")!.wrote;
+  };
+
+  it("says Wrote when the file holds the selected mode", () => {
+    expect(claudeRow({})).toMatch(/^Auto through .*permissions\.defaultMode/);
+  });
+
+  it("says Not applied when the file holds another value", () => {
+    expect(claudeRow({ value: "accept-edits" })).toContain("Not applied: the file holds accept-edits");
+  });
+
+  it("says Nothing when the file could not be read", () => {
+    expect(claudeRow({ state: "cannot-detect", value: null })).toBe("Nothing: the file could not be read (Claude Code).");
+  });
+
+  it("names the layer that overrides what was written", () => {
+    expect(claudeRow({ state: "overridden-by", layer: "managed settings", value: "manual" })).toMatch(/^Auto through .*; overridden by managed settings\.$/);
+  });
+
+  it("keeps Nothing for a tool that is not installed or cannot be set", () => {
+    expect(claudeRow({ state: "tool-not-installed", value: null })).toContain("not installed");
+    expect(claudeRow({ state: "not-settable", value: null })).toContain("cannot be set");
   });
 });
 

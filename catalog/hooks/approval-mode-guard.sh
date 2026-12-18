@@ -108,7 +108,7 @@ if [ -n "$COMMAND" ]; then
   fi
   # Quotes are dropped first, so settings set 'fast' on is read as settings set fast on.
   CMD_BARE=${CMD//[\"\']/}
-  if grep -qiE '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*[[:space:]]settings[[:space:]][^;&|]*(set|reset|remove-override)[[:space:]]+([^;&|]*[[:space:]])?fast([[:space:]]|$)' <<<"$CMD_BARE"; then
+  if grep -qiE '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*[[:space:]]settings[[:space:]][^;&|]*(set|reset|remove-override)[[:space:]]+([^;&|]*[[:space:]])?fast([^A-Za-z0-9_-]|$)' <<<"$CMD_BARE"; then
     _block_fast "this command changes the Fast mode setting"
   fi
   # A bare preferences.json counts when the same command names the hub folder (cd ~/.nexus-hub && ... > preferences.json).

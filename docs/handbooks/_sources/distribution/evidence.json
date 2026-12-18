@@ -6,7 +6,7 @@
       "docs/handbooks/_sources/distribution/source.md": "d948449425359d46ca258b6a896c2af9f3f7ad984c043766c5cc8a1dd6a5b898",
       "docs/handbooks/_sources/distribution/design.css": "077e21b3579305d70ee117d6c2ccf4f5dd0a1222232a4a4e905272b75669efb5",
       "scripts/installer.ps1": "c9338ecf17a3d68abb616a20f7acf3bf072c19296fdb109fe40ff344a307c541",
-      "scripts/installer.sh": "c7dc0cf3a843934cfb567456fc9c591cc43a2074dd34aa19a5d70d6bf002929a",
+      "scripts/installer.sh": "4476f9d5a6be09dec3e2d93680cb261cd090416efbad2c724b8c29d6189e7807",
       "scripts/lib/integrations/runner.py": "96e538f1498545471391cd01b55c318eb792111e5a57b41075a28fc3ba0f90d2",
       "scripts/nexus_hub_cli.py": "c6b43b39eec0a9ddcf94e5465c4eab64f1af047b2935887d8fb4fac12d921ffe",
       "catalog/hooks/usage-guard.py": "b0de8a54335c05394d6e2f2f548ff63ae048ff2abba31dc57169a7faae818335",

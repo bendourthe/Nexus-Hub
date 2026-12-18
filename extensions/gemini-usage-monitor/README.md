@@ -34,7 +34,7 @@ The Nexus-Hub installer builds and installs this extension automatically when it
 
     ```powershell
     npm run package
-    antigravity-ide --install-extension gemini-usage-monitor-0.1.3.vsix --force
+    antigravity-ide --install-extension gemini-usage-monitor-0.2.0.vsix --force
     ```
 
 ## Usage
@@ -92,7 +92,7 @@ The thresholds and colors are application-scoped: they are read from your user s
 
 ### Auto-Fetch
 
-**VS Code with the Antigravity extension.** The monitor reads the loopback port and token that `google.google-antigravity` exports for its own backend (activating the extension first, waiting up to eight seconds), calls the same `GetUserStatus` request on `127.0.0.1` to check the source, and then reads the quota. It starts no external program and reads no other process's command line on that host. Usage through the `agy` command-line program is not used. When the extension is missing, its exports have another shape, or the endpoint does not answer, the status bar shows an unavailable state with the reason. The token stays in memory and is never logged or written. The vendor does not document these exports, so the monitor shows the unavailable state whenever it cannot verify them. The monitor looks again when an extension is installed or removed.
+**VS Code with the Antigravity extension.** The monitor reads the loopback port and token that `google.google-antigravity` exports for its own backend (only once that extension is already running; the monitor never starts it, so when it is installed but idle the status bar says to open the Google Antigravity extension and refresh), calls the same `GetUserStatus` request on `127.0.0.1` to check the source, and then reads the quota. It starts no external program and reads no other process's command line on that host. Usage through the `agy` command-line program is not used. When the extension is missing, its exports have another shape, or the endpoint does not answer, the status bar shows an unavailable state with the reason. The token stays in memory and is never logged or written. The vendor does not document these exports, so the monitor shows the unavailable state whenever it cannot verify them. The monitor looks again when an extension is installed or removed.
 
 **Antigravity IDE.** Antigravity runs a local language server that backs its own Models & Usage screen. The monitor:
 

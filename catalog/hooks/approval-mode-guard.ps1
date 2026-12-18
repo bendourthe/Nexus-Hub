@@ -92,7 +92,7 @@ if ($command) {
     }
     # Quotes are dropped first, so settings set 'fast' on is read as settings set fast on.
     $cmdBare = $cmd -replace '["'']', ''
-    if ($cmdBare -match '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*\ssettings\s[^;&|]*(set|reset|remove-override)\s+([^;&|]*\s)?fast(\s|$)') {
+    if ($cmdBare -match '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*\ssettings\s[^;&|]*(set|reset|remove-override)\s+([^;&|]*\s)?fast([^A-Za-z0-9_-]|$)') {
         Stop-BlockedFast "this command changes the Fast mode setting"
     }
     # A bare preferences.json counts when the same command names the hub folder (cd ~/.nexus-hub; ... > preferences.json).

@@ -2862,7 +2862,7 @@ editor_extension_state() {
         rm -f "$log"
         return 2
     fi
-    if tr -d '\r' <"$log" | grep -qix -- "$extension_id"; then
+    if tr -d '\r' <"$log" | grep -qixF -- "$extension_id"; then
         rm -f "$log"
         return 0
     fi

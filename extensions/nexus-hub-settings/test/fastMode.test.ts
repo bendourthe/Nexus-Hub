@@ -50,7 +50,7 @@ describe("fastView", () => {
   it("does not offer to overwrite a file it cannot read or a value it does not write", () => {
     const view = fastView(report([fastRecord("internal", { value: "off" }), fastRecord("claude", { state: "cannot-detect", detail: "broken json" }), fastRecord("codex", { value: "flex-tier", state: "in-effect" })]), undefined);
     expect(view.rows[0]).toMatchObject({ vendor: null, differs: false });
-    expect(view.rows[1]).toMatchObject({ vendor: "other", differs: true });
+    expect(view.rows[1]).toMatchObject({ vendor: "other", differs: false });
     expect(view.rows[0]!.note).toContain("nothing is written");
   });
 

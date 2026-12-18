@@ -6,8 +6,8 @@ Summary: who owns the Nexus Fast value, and how the two vendor rows are admitted
 
 Decision: option A. The engine preference owns the value. `~/.nexus-hub/preferences.json` holds `default_fast` (`on` or `off`) beside `default_effort`, and the catalog control `fast` writes it first (`internal.fast`).
 
-- `session-defaults.json` keeps `fastMode` and `fastRevision` for the relay and the editor adapters, but the extension only derives them from the engine value; nothing else writes them.
-- `fastRevision` changes whenever the extension writes `fastMode` after the engine saved a new value, and on a reload that finds the engine value and `fastMode` different (a changed engine value is a new request to the adapters).
+- `session-defaults.json` keeps `fastMode` and `fastRevision` for the relay and the editor adapters. The engine (`scripts/lib/settings_control/apply.py`, `_sync_fast_defaults`) updates both whenever the `fast` control is set or reset, so a change made in a terminal reaches the relay at once. It touches only those two keys, keeps every other key, and writes nothing when the engine holds no Fast value.
+- `fastRevision` changes only when the value of `fastMode` changes. The extension keeps its derivation (`deriveFastDefault`) as a repair step for a file that fell behind, and it follows the same revision rule.
 - When the engine has no Fast value yet, the extension leaves the existing `session-defaults.json` value alone, so an upgrade changes nothing by itself.
 - The guard (Phase 1) blocks an agent tool call from writing either file, because a changed `fastMode` raises cost at the next Claude Code launch through the relay.
 

@@ -184,3 +184,53 @@ def test_reset_to_off_stays_open_to_an_agent(machine: Machine, catalog: dict[str
 
     assert doc["confirmation"]["required"] is False
     assert "fastMode" not in claude(machine) and "service_tier" not in codex(machine)
+
+
+def session(m: Machine) -> dict[str, Any]:
+    return json.loads((m.path("nexus-preferences").parent / "session-defaults.json").read_text(encoding="utf-8"))
+
+
+def test_set_on_then_off_keeps_session_defaults_in_step(machine: Machine, catalog: dict[str, Any]) -> None:
+    seed(machine)
+    folder = machine.path("nexus-preferences").parent
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "session-defaults.json").write_text('{"codexTabs": false}\n', encoding="utf-8")
+
+    apply.set_control(person(machine.context(catalog)), "fast", "on")
+    on = session(machine)
+    apply.set_control(machine.context(catalog), "fast", "off")
+    off = session(machine)
+    apply.set_control(machine.context(catalog), "fast", "off")
+
+    assert on["fastMode"] is True and on["codexTabs"] is False
+    assert off["fastMode"] is False and off["codexTabs"] is False
+    assert off["fastRevision"] != on["fastRevision"]
+    assert session(machine) == off  # no change in value keeps the revision
+
+
+def test_set_off_creates_only_the_fast_keys_when_the_file_is_missing(machine: Machine, catalog: dict[str, Any]) -> None:
+    seed(machine)
+
+    apply.set_control(machine.context(catalog), "fast", "off")
+
+    assert set(session(machine)) == {"fastMode", "fastRevision"} and session(machine)["fastMode"] is False
+
+
+def test_reset_brings_session_defaults_to_the_restored_value(machine: Machine, catalog: dict[str, Any]) -> None:
+    seed(machine)
+    apply.set_control(person(machine.context(catalog)), "fast", "on")
+    assert session(machine)["fastMode"] is True
+    prefs_path = machine.path("nexus-preferences")
+    prefs_path.write_text(json.dumps({**prefs(machine), "default_fast": "off"}), encoding="utf-8")
+
+    apply.reset_control(machine.context(catalog), "fast")
+
+    assert session(machine)["fastMode"] is False
+
+
+def test_dry_run_leaves_session_defaults_alone(machine: Machine, catalog: dict[str, Any]) -> None:
+    seed(machine)
+
+    apply.set_control(machine.context(catalog), "fast", "off", dry_run=True)
+
+    assert not (machine.path("nexus-preferences").parent / "session-defaults.json").exists()

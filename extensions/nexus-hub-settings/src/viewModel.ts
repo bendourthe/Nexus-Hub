@@ -224,7 +224,7 @@ export function fastView(report: ShowReport, features: FeatureStates | undefined
     const readable = row.state !== "cannot-detect";
     const vendor = !readable ? null : row.value === "on" ? "on" : row.value === "off" || row.value === null ? "off" : "other";
     const outside = vendor === "on" && nexus === null && row.caveats.some((line) => line.includes("outside Nexus-Hub"));
-    const differs = readable && nexus !== null && vendor !== nexus;
+    const differs = readable && nexus !== null && vendor !== nexus && !(vendor === "other" && nexus === "off");
     const state = features?.fast[row.tool as Host];
     const timing = state ? TIMING_WORDS[state.headline] : "Next session";
     const note = !readable ? `${label}: the settings file could not be read, so nothing is written.${row.detail ? " " + row.detail : ""}`
@@ -496,6 +496,19 @@ const APPROVAL_TEXT: Record<Host, ApprovalText> = {
   },
 };
 
+/** What the row says was written, taken from what the engine read back from the file, not from the mode that was selected. */
+function wroteText(label: string, where: string, record: ShowRecord | undefined, mode: ModeChoice | undefined): string {
+  const wrote = mode ? `${mode.label} through ${where}` : where;
+  if (!record) { return `${wrote}.`; }
+  if (record.state === "tool-not-installed" || record.state === "not-settable") {
+    return `Nothing: ${label}'s command-line file was not changed (${record.state === "tool-not-installed" ? "not installed" : "cannot be set"}).`;
+  }
+  if (record.state === "cannot-detect") { return `Nothing: the file could not be read (${label}).`; }
+  if (record.state === "overridden-by") { return `${wrote}; overridden by ${record.layer ?? "another setting"}.`; }
+  if (mode && record.value !== mode.effective) { return `Not applied: the file holds ${record.value ?? "no value (the tool default)"}, not ${mode.label} (${label}).`; }
+  return `${wrote}.`;
+}
+
 /** The rows for the hosts this editor has. A host without its extension has no row; an unknown manual step reads "set it in the host". */
 export function approvalRows(report: ShowReport, features: FeatureStates | undefined): ApprovalRowView[] {
   const states = features?.approvals ?? {};
@@ -503,14 +516,13 @@ export function approvalRows(report: ShowReport, features: FeatureStates | undef
     const text = APPROVAL_TEXT[host];
     const label = hostLabel(host);
     const record = report.records.find((row) => row.control === "posture" && row.tool === text.tool && row.surface === "cli");
-    const unwritten = record && (record.state === "tool-not-installed" || record.state === "not-settable");
     const state = states[host]!;
     const timing = TIMING_WORDS[state.headline];
     const observed = APPROVAL_OBSERVATIONS[host] ?? null;
     const mode = report.approvals?.tools?.[report.approvals.value]?.find((choice) => choice.tool === text.tool && choice.surface === "cli");
     return {
       host, label,
-      wrote: unwritten ? `Nothing: ${label}'s command-line file was not changed (${record.state === "tool-not-installed" ? "not installed" : "cannot be set"}).` : mode ? `${mode.label} through ${text.wrote}.` : `${text.wrote}.`,
+      wrote: wroteText(label, text.wrote, record, mode),
       applies: text.applies,
       remaining: state.headline === "unavailable" ? `${state.paths[0]?.reason || "Set it in the host."}` : text.remaining,
       timing,

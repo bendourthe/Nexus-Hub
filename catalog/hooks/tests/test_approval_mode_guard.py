@@ -101,6 +101,8 @@ _BLOCKED_COMMANDS = [
     # v4.16.7: turning Fast mode on raises cost, so the command and the files that hold the value are guarded.
     "nexus-hub settings set fast on",
     "nexus-hub settings reset fast",
+    "nexus-hub settings reset fast;",
+    "echo $(nexus-hub settings reset fast)",
     "nexus-hub settings set fast on --dry-run",
     "nexus-hub settings remove-override fast --tool claude",
     "nexus-hub settings set 'fast' on",

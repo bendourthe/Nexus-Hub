@@ -372,8 +372,10 @@ export class SettingsController {
   }
 
   /**
-   * The session defaults that the relay and the adapters read follow the engine's Fast value. The engine value is
-   * written only after a person confirmed turning Fast on, so deriving from it never turns a paid tier on by itself.
+   * Repair step. The engine now keeps the session defaults in step whenever the fast control is set or reset, so this
+   * only catches a file that fell behind (an older engine, or a failed write). The engine asks a person to confirm
+   * turning Fast on, but an agent on a host with no guard can still write preferences.json directly; see the Fast section
+   * of docs/policy/settings-control-contract.md for that documented limit.
    */
   private async deriveFastDefault(): Promise<void> {
     const nexus = this.model.fast?.nexus;
