@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fast-mode
+
+- Activation: turn Fast on in the Nexus Hub Settings panel and confirm the cost sentence, or run `nexus-hub settings set fast on` in an interactive terminal and answer `yes`. It applies to new Claude Code and Codex sessions.
+- Validation: `nexus-hub settings show` lists `fast` with the Nexus value and each vendor row (`claude.fast_mode`, `codex.service_tier`), and whether they agree.
+- Rollback: turn Fast off in the panel or run `nexus-hub settings set fast off`; this needs no confirmation, sets `fastMode` to false in `~/.claude/settings.json` and removes `service_tier = "fast"` from `~/.codex/config.toml` (another tier value is left as found).
+- Authority: does NOT make a model support Fast, pay for it, or change open sessions (Fast in open sessions stays on the adapter, DF-145); managed settings still win, and on Fable 5.2 the setting has no effect until `/fast` is typed. An agent session cannot turn it on, but the guard runs on Claude Code only and cannot see a direct edit of a vendor settings file.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.7/docs/policy/settings-control-contract.md
+
+### gemini-monitor-vscode
+
+- Activation: run the installer (`.\scripts\installer.ps1 -Yes` or `bash scripts/installer.sh --yes`) or `nexus-hub upgrade` with the `google.google-antigravity` extension in VS Code; the monitor installs into that VS Code profile.
+- Validation: `code --list-extensions` lists `gemini-usage-monitor`, and the Gemini status bar item appears in VS Code.
+- Rollback: `code --uninstall-extension` with the monitor's extension id; the Antigravity IDE install is separate and unchanged.
+- Authority: does NOT sign in, read a token, or send usage anywhere; it reads the Antigravity extension's local data, and shows an unavailable state when it cannot verify that extension's exports, which Google does not document.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.7/extensions/gemini-usage-monitor/README.md
+
+### Added
+
+- Fast mode for new Claude Code and Codex sessions (Nexus Hub Settings 0.9.0 and `nexus-hub settings set fast`): writes only the documented keys (`fastMode` in `~/.claude/settings.json`, `service_tier = "fast"` in `~/.codex/config.toml`) after a person confirms that it may raise usage or cost; the approval-mode guard blocks an agent tool call that tries to turn it on.
+- Gemini Usage Monitor 0.2.0 installs into VS Code beside the Google Antigravity extension and reads usage there; both installers pick the host, and `nexus-hub upgrade` adds it when the Antigravity extension is installed later.
+- One approval row per host in the Nexus Hub Settings panel: what Nexus Hub wrote, when it applies, and the step left to the user. The Codex row names Custom (config.toml) and says Nexus Hub cannot select it.
+
+### Changed
+
+- Settings catalog writes can mark cost-raising values (`cost_values`, confirmed like a safety-weakening value), remove a key for a value (`absent_values`) and read an alias without writing it (`value_aliases`); Codex `priority` reads as Fast on.
+
 ## [4.16.6] - 2026-12-17
 
 This release changes no opt-in capability, installer flag, or host surface. Nexus Hub Settings 0.8.23 changes what its panel and status bar claim and adds title-bar buttons on the existing Codex tabs preference.
