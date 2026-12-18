@@ -62,6 +62,24 @@ export function claudeLaunchArgs(args: string[], saveSettings?: (content: string
   return result;
 }
 
+/**
+ * What one session reports. `acknowledged` means the native client accepted the Nexus request; `effective` is the
+ * value the session says it uses, which can differ after a pick made inside the session. A status record is a file a
+ * process running as the user can write, so everything here is display data and never a security fact.
+ */
+export interface SessionEntry {
+  requested: Effort | null;
+  acknowledged: boolean;
+  effective: string | null;
+  manual: boolean;
+  stale: boolean;
+  at: number;
+}
+export const MAX_SESSION_ENTRIES = 64;
+/** Idle sessions are read at most this often. */
+export const IDLE_CHECK_MS = 60_000;
+const IDLE_QUIET_MS = 2000;
+const entryKey = (id: string): string => id.replace(/[^A-Za-z0-9-]/g, "").slice(0, 40) || "session";
 export interface LiveState {
   provider: Provider;
   requested: Effort | null;
@@ -69,6 +87,10 @@ export interface LiveState {
   mapped: string | null;
   sessions?: number;
   error?: string;
+  /** One entry per session or thread, newest first; the older top-level fields stay for older readers. */
+  entries?: Record<string, SessionEntry>;
+  /** True when more sessions existed than the entry cap. */
+  truncated?: boolean;
 }
 /**
  * Everything the wrapper may change. Every other line, in both directions, passes through byte-identical, with its
@@ -86,6 +108,7 @@ export const WRAPPER_CONTRACT = {
   claude: {
     /** Changed once, at launch, through the documented `--settings` flag. */
     launchSettings: ["env.CLAUDE_CODE_EFFORT_LEVEL", "fastMode"],
+    /** `get_settings` is also sent as a read-only check after a turn result and at most once a minute while idle. */
     injectedRequests: ["apply_flag_settings", "get_settings"],
     /** The first `initialize` response is delayed, never altered, until the effort is read back or the cap passes. */
     heldResponses: ["initialize"],
@@ -114,7 +137,7 @@ export function unknownProtocol(provider: Provider, packet: Packet): string | nu
 }
 const ending = (line: string): string => /\r?\n$/.exec(line)?.[0] ?? "";
 
-interface Pending { revision?: string; type: "claude-apply" | "claude-read" | "codex-apply"; wanted: Effort; mapped: string; thread?: string }
+interface Pending { revision?: string; type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply"; wanted: Effort | null; mapped: string | null; thread?: string }
 
 /** Owns only effort fields and its own request IDs. Vendor requests and permissions remain intact. */
 export class EffortProtocol {
@@ -127,7 +150,13 @@ export class EffortProtocol {
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean }>();
-  private readonly threads = new Map<string, { model?: string; applied?: string }>();
+  private readonly threads = new Map<string, { model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number }>();
+  /** The one Claude Code session behind this process. */
+  private claude = { key: "session", effective: null as string | null, acked: false, manual: false, stale: false, at: 0, applied: false };
+  /** An apply that arrived while a read-only check held the busy flag; it runs when the check ends. */
+  private applyDeferred = false;
+  private lastCheck = 0;
+  private lastTraffic = 0;
   private readonly excludedThreads = new Set<string>();
   private readonly models = new Map<string, string[]>();
   private claudeBusy = false;
@@ -137,7 +166,26 @@ export class EffortProtocol {
   /** Set when the vendor speaks a protocol the wrapper does not know: from then on nothing is read, changed or sent. */
   private unknown: string | undefined;
 
-  constructor(private readonly provider: Provider, private readonly native: (line: string) => void, private readonly client: (line: string) => void, private readonly report: (state: LiveState) => void) {}
+  constructor(private readonly provider: Provider, private readonly native: (line: string) => void, private readonly client: (line: string) => void, private readonly emitState: (state: LiveState) => void, private readonly now: () => number = Date.now) {}
+
+  /** Adds the per-session entries to every state the relay publishes. */
+  private report(state: LiveState): void { this.emitState({ ...state, ...this.snapshot() }); }
+  private snapshot(): { entries?: Record<string, SessionEntry>; truncated?: boolean } {
+    const all: [string, SessionEntry][] = [];
+    if (this.provider === "claude") {
+      if (this.ready) { all.push([this.claude.key, { requested: this.wanted, acknowledged: this.claude.acked, effective: this.claude.effective, manual: this.claude.manual, stale: this.claude.stale, at: this.claude.at }]); }
+    } else {
+      for (const [id, thread] of this.threads) {
+        const mapped = this.wanted ? this.mapped(this.wanted, thread.model) : null;
+        all.push([entryKey(id), { requested: this.wanted, acknowledged: mapped !== null && thread.acked === mapped, effective: thread.effective ?? thread.applied ?? null, manual: this.manual.has(id), stale: !!thread.stale, at: thread.at ?? 0 }]);
+      }
+    }
+    if (!all.length) { return {}; }
+    all.sort((a, b) => b[1].at - a[1].at);
+    const kept = all.slice(0, MAX_SESSION_ENTRIES);
+    return { entries: Object.fromEntries(kept), ...(all.length > kept.length ? { truncated: true } : {}) };
+  }
+  private publishClaude(): void { this.report({ provider: "claude", requested: this.wanted, applied: this.claude.applied, mapped: this.wanted ? this.mapped(this.wanted) : null, sessions: Number(this.ready) }); }
 
   setModels(model: string | undefined, models: Map<string, string[]>): void { this.fallbackModel = model; for (const [name, levels] of models) { this.models.set(name, levels); } }
   private mapped(wanted: Effort, model?: string): string | null { return mappedEffort(this.provider, wanted, this.models.get(model ?? this.fallbackModel ?? "")); }
@@ -158,14 +206,16 @@ export class EffortProtocol {
     this.releaseInitialize();
     this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: null, error: `Live switching is unavailable: ${this.provider === "claude" ? "Claude Code" : "Codex"} uses a protocol Nexus-Hub does not know (${reason}). All traffic passes through unchanged.` });
   }
-  private superseded(request: Pending): boolean { return request.revision !== this.revision || request.wanted !== this.wanted || (this.provider === "codex" && !!this.wanted && request.mapped !== this.mapped(this.wanted, request.thread ? this.threads.get(request.thread)?.model : undefined)); }
+  private superseded(request: Pending): boolean { return request.type !== "claude-check" && request.revision !== this.revision || request.wanted !== this.wanted || (this.provider === "codex" && !!this.wanted && request.mapped !== this.mapped(this.wanted, request.thread ? this.threads.get(request.thread)?.model : undefined)); }
   setEffort(value: Effort | null, revision = value ?? ""): void {
     if (this.unknown) { return; }
     if (this.wanted === value && this.revision === revision) { return; }
     const reapply = this.wanted === value;
     this.revision = revision;
-    for (const [id, state] of this.threads) { if (reapply || this.manual.has(id)) { state.applied = undefined; } }
+    for (const [id, state] of this.threads) { if (reapply || this.manual.has(id)) { state.applied = undefined; state.acked = undefined; } }
     this.manual.clear();
+    // A new Nexus choice or an explicit apply-to-all ends the user's own pick in a Claude Code session.
+    this.claude.manual = false; this.claude.acked = false; this.claude.applied = false;
     this.wanted = value;
     if (!value) { this.releaseInitialize(); }
     this.report({ provider: this.provider, requested: value, applied: false, mapped: value ? this.mapped(value) : null, sessions: this.provider === "claude" ? Number(this.ready) : this.threads.size });
@@ -179,12 +229,15 @@ export class EffortProtocol {
     const timer = setTimeout(() => {
       if (!this.pending.delete(id)) { return; }
       this.timers.delete(id); this.claudeBusy = false; this.releaseInitialize();
+      if (request.type === "claude-check") { this.claude.stale = true; this.publishClaude(); this.resumeApply(); return; }
+      const thread = request.thread ? this.threads.get(request.thread) : undefined;
+      if (thread) { thread.stale = true; }
       this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: request.mapped, sessions: this.provider === "claude" ? 1 : this.threads.size, error: "The native client did not acknowledge the live effort update." });
       if (this.superseded(request)) { this.apply(); }
     }, 5000);
     timer.unref?.(); this.timers.set(id, timer);
     const packet = this.provider === "claude"
-      ? { type: "control_request", request_id: id, request: request.type === "claude-read" ? { subtype: "get_settings" } : { subtype: "apply_flag_settings", settings: { effortLevel: request.mapped, ultracode: request.wanted === "ultra" } } }
+      ? { type: "control_request", request_id: id, request: request.type === "claude-read" || request.type === "claude-check" ? { subtype: "get_settings" } : { subtype: "apply_flag_settings", settings: { effortLevel: request.mapped, ultracode: request.wanted === "ultra" } } }
       : { jsonrpc: "2.0", id, method: "thread/settings/update", params: { threadId: request.thread, effort: request.mapped } };
     this.native(JSON.stringify(packet) + "\n");
   }
@@ -192,7 +245,9 @@ export class EffortProtocol {
     if (!this.ready || !this.wanted || this.unknown) { return; }
     if (this.provider === "claude") {
       const mapped = this.mapped(this.wanted);
-      if (!this.claudeBusy && mapped) { this.claudeBusy = true; this.send({ type: "claude-apply", wanted: this.wanted, mapped }); }
+      if (this.claude.manual) { return; }
+      if (this.claudeBusy) { this.applyDeferred = true; return; }
+      if (mapped) { this.applyDeferred = false; this.claudeBusy = true; this.send({ type: "claude-apply", wanted: this.wanted, mapped }); }
     } else {
       for (const [thread, state] of this.threads) {
         if (this.manual.has(thread)) { continue; }
@@ -201,6 +256,38 @@ export class EffortProtocol {
       }
     }
   }
+  /** A pick made inside a session, seen on the way to the native process. Nothing is changed or answered. */
+  private observeClient(method: unknown, request: unknown): void {
+    if (!object(request)) { return; }
+    if (this.provider === "claude" && method === "apply_flag_settings" && object(request.settings) && typeof request.settings.effortLevel === "string") {
+      const mapped = this.wanted ? this.mapped(this.wanted) : null;
+      this.claude.effective = request.settings.effortLevel; this.claude.at = this.now(); this.claude.stale = false;
+      if (this.wanted && request.settings.effortLevel !== mapped) { this.claude.manual = true; }
+      this.publishClaude();
+    }
+    // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`.
+    if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.effort === "string") {
+      const thread = this.threads.get(request.threadId);
+      if (thread) { thread.effective = request.effort; thread.at = this.now(); if (this.wanted && request.effort !== this.mapped(this.wanted, thread.model)) { this.manual.add(request.threadId); } this.codexState(); }
+    }
+  }
+  private recordClaudeEffective(response: Packet, mapped: string | null): void {
+    const settings = object(response.response) && object(response.response.applied) ? response.response.applied : {};
+    if (typeof settings.effort !== "string") { return; }
+    this.claude.effective = settings.effort; this.claude.stale = false; this.claude.at = this.now();
+    if (!this.wanted || settings.effort === mapped) { this.claude.manual = this.claude.manual && settings.effort !== mapped; }
+    else if (this.claude.acked) { this.claude.manual = true; }
+  }
+  private resumeApply(): void { if (this.applyDeferred) { this.applyDeferred = false; this.apply(); } }
+  /** A read-only look at the session's own settings; it shares the busy flag with an apply. */
+  private check(): void {
+    if (this.provider !== "claude" || !this.ready || !this.wanted || this.unknown || this.claudeBusy || this.pending.size) { return; }
+    this.lastCheck = this.now(); this.claudeBusy = true;
+    this.send({ type: "claude-check", wanted: this.wanted, mapped: this.wanted ? this.mapped(this.wanted) : null });
+  }
+  /** Called on a timer by the process: an idle Claude Code session is read at most once a minute. */
+  poll(): void { if (this.now() - this.lastCheck >= IDLE_CHECK_MS && this.now() - this.lastTraffic >= IDLE_QUIET_MS) { this.check(); } }
+
   /** `line` is one protocol line with its own line ending; an unchanged line is forwarded exactly as received. */
   fromClient(line: string): void {
     if (this.unknown) { this.native(line); return; }
@@ -213,6 +300,7 @@ export class EffortProtocol {
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
       if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true }); }
     }
+    this.observeClient(method, request);
     if (!this.wanted || !object(request)) { this.native(line); return; }
     if (request.ephemeral === true || (typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) { this.native(line); return; }
     const mode = object(request.collaborationMode) && object(request.collaborationMode.settings) ? request.collaborationMode.settings : undefined;
@@ -236,6 +324,8 @@ export class EffortProtocol {
     let packet: unknown;
     try { packet = JSON.parse(line); } catch { this.client(line); return; }
     if (!object(packet)) { this.client(line); return; }
+    this.lastTraffic = this.now();
+    if (this.provider === "claude" && packet.type === "system" && packet.subtype === "init" && typeof packet.session_id === "string") { this.claude.key = entryKey(packet.session_id); }
     const response = this.provider === "claude" && object(packet.response) ? packet.response : packet;
     const id = this.provider === "claude" ? response.request_id : packet.id;
     const own = typeof id === "string" ? this.pending.get(id) : undefined;
@@ -244,19 +334,32 @@ export class EffortProtocol {
       clearTimeout(this.timers.get(id)); this.timers.delete(id);
       if (response.error || response.subtype === "error") {
         this.claudeBusy = false;
+        if (own.type === "claude-check") { this.claude.stale = true; this.publishClaude(); this.resumeApply(); return; }
+        const failedThread = own.thread ? this.threads.get(own.thread) : undefined;
+        if (failedThread) { failedThread.stale = true; }
         this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: own.mapped, error: "The native client refused a live effort update." });
         this.releaseInitialize();
         if (this.superseded(own)) { this.apply(); }
         return;
       }
       if (own.type === "claude-apply") { this.send({ ...own, type: "claude-read" }); return; }
+      if (own.type === "claude-check") {
+        // A read-only check records the value in effect. It never raises an error: a different value is the user's own pick.
+        this.claudeBusy = false;
+        this.recordClaudeEffective(response, own.mapped);
+        this.publishClaude(); this.resumeApply();
+        return;
+      }
       if (own.type === "claude-read") {
         this.claudeBusy = false;
         const settings = object(response.response) && object(response.response.applied) ? response.response.applied : {};
         const applied = settings.effort === own.mapped && settings.ultracode === (own.wanted === "ultra");
+        if (!this.superseded(own)) { this.claude.acked = applied; this.claude.applied = applied; this.recordClaudeEffective(response, own.mapped); }
         if (!this.superseded(own)) { this.report({ provider: this.provider, requested: this.wanted, mapped: own.mapped, applied, sessions: 1, ...applied ? {} : { error: "The native effort did not match the saved preference." } }); this.releaseInitialize(); }
         else { this.apply(); }
       } else {
+        const acked = own.thread ? this.threads.get(own.thread) : undefined;
+        if (acked) { acked.acked = own.mapped ?? undefined; acked.stale = false; acked.at = this.now(); }
         this.codexState();
         if (this.superseded(own)) { this.apply(); }
       }
@@ -267,7 +370,9 @@ export class EffortProtocol {
     if (this.provider === "codex" && packet.method === "thread/settings/updated" && object(packet.params) && typeof packet.params.threadId === "string" && object(packet.params.threadSettings)) {
       const settings = packet.params.threadSettings;
       if (this.threads.has(packet.params.threadId) && !this.excludedThreads.has(packet.params.threadId)) {
-        this.threads.set(packet.params.threadId, { model: typeof settings.model === "string" ? settings.model : this.threads.get(packet.params.threadId)?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined });
+        // The effort in `thread/settings/updated` is an undocumented source: it is accepted only when the field is present.
+        const previous = this.threads.get(packet.params.threadId);
+        this.threads.set(packet.params.threadId, { ...previous, model: typeof settings.model === "string" ? settings.model : previous?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined, ...(typeof settings.effort === "string" ? { effective: settings.effort } : {}), stale: false, at: this.now() });
         this.codexState();
       }
     }
@@ -296,7 +401,7 @@ export class EffortProtocol {
         }
         if (["thread/start", "thread/resume", "thread/fork"].includes(original.method) && object(result.thread) && typeof result.thread.id === "string") {
           if (original.ephemeral) { this.threads.delete(result.thread.id); this.excludedThreads.add(result.thread.id); }
-          else { this.threads.set(result.thread.id, { model: typeof result.model === "string" ? result.model : original.model, applied: typeof result.reasoningEffort === "string" ? result.reasoningEffort : undefined }); this.codexState(); }
+          else { this.threads.set(result.thread.id, { model: typeof result.model === "string" ? result.model : original.model, applied: typeof result.reasoningEffort === "string" ? result.reasoningEffort : undefined, ...(typeof result.reasoningEffort === "string" ? { effective: result.reasoningEffort } : {}), at: this.now() }); this.codexState(); }
         }
         if (original.method === "model/list" && Array.isArray(result.data)) {
           for (const model of result.data) {
@@ -316,6 +421,7 @@ export class EffortProtocol {
       this.apply(); return;
     }
     this.client(line);
+    if (this.provider === "claude" && packet.type === "result") { this.check(); }
     if ((original?.method === "initialize" && (this.provider !== "claude" || firstInitialize)) || original?.method === "thread/start" || original?.method === "thread/resume" || original?.method === "thread/fork") { this.apply(); }
   }
 }
@@ -456,6 +562,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
   else {
     try { fs.mkdirSync(config.statusDirectory, { recursive: true }); } catch { /* Telemetry must not prevent native stream forwarding. */ }
     const statusFile = path.join(config.statusDirectory, `${process.pid}-${randomUUID()}.json`);
+    const startedAt = Date.now();
     let status = "", retries = 0, statusTimer: ReturnType<typeof setTimeout> | undefined;
     const publishStatus = (): void => {
       statusTimer = undefined;
@@ -466,7 +573,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
       }
     };
     const protocol = new EffortProtocol(config.provider, (line) => child.stdin.write(line), (line) => process.stdout.write(line), (state) => {
-      status = JSON.stringify({ ...state, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, updatedAt: Date.now() }); retries = 40;
+      status = JSON.stringify({ ...state, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, startedAt, updatedAt: Date.now() }); retries = 40;
       clearTimeout(statusTimer); publishStatus();
     });
     try {
@@ -484,6 +591,8 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
     };
     const eventFile = path.join(path.dirname(config.preferences), "effort-apply.json");
     reread();
+    const poller = setInterval(() => protocol.poll(), 15000); poller.unref();
+    child.once("exit", () => clearInterval(poller));
     for (const file of [config.preferences, eventFile]) { fs.watchFile(file, { interval: 250, persistent: false }, reread); }
     relayLines(process.stdin, (line) => protocol.fromClient(line), (bytes) => child.stdin.write(bytes), () => { fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); child.stdin.end(); });
     relayLines(child.stdout, (line) => protocol.fromNative(line), (bytes) => process.stdout.write(bytes), () => undefined);

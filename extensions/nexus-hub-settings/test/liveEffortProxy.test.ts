@@ -212,3 +212,141 @@ it("reapplies the same default after an older in-flight acknowledgment", () => {
   expect(next.method).toBe("thread/settings/update"); expect(next.id).not.toBe(old.id);
   expect(next.params).toEqual({ threadId: "one", effort: "low" });
 });
+
+describe("effective value per session", () => {
+  afterEach(() => vi.useRealTimers());
+  let clock = 1000;
+  function live(provider: "claude" | "codex") {
+    clock = 1000;
+    const native: string[] = [], client: string[] = [], states: LiveState[] = [];
+    const bridge = new EffortProtocol(provider, (line) => native.push(line), (line) => client.push(line), (state) => states.push(state), () => clock);
+    bridge.setModels("test", new Map([["test", [...EFFORTS]]]));
+    const send = (packet: unknown) => bridge.fromClient(JSON.stringify(packet));
+    const receive = (packet: unknown) => bridge.fromNative(JSON.stringify(packet));
+    return { bridge, native, client, states, send, receive, last: () => JSON.parse(native.at(-1)!), entries: () => states.at(-1)!.entries! };
+  }
+  /** A Claude Code session whose Nexus apply and read-back were acknowledged at `effort`. */
+  function acknowledgedClaude(wanted: "high" | "low" = "high") {
+    const s = live("claude"); s.bridge.setEffort(wanted);
+    s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
+    s.receive({ type: "system", subtype: "init", session_id: "sess-0123" });
+    s.receive({ type: "control_response", response: { request_id: "init", subtype: "success" } });
+    const apply = s.last(); s.receive({ type: "control_response", response: { request_id: apply.request_id, subtype: "success", response: {} } });
+    const read = s.last(); s.receive({ type: "control_response", response: { request_id: read.request_id, subtype: "success", response: { applied: { effort: wanted, ultracode: false } } } });
+    return s;
+  }
+
+  it("records requested, acknowledged and effective for a Claude Code session keyed by its session id", () => {
+    const s = acknowledgedClaude();
+    expect(s.entries()).toEqual({ "sess-0123": { requested: "high", acknowledged: true, effective: "high", manual: false, stale: false, at: 1000 } });
+  });
+  it("marks a pick made inside the session as manual and keeps the mark until the Nexus preference changes", () => {
+    const s = acknowledgedClaude(); clock = 2000;
+    s.send({ type: "control_request", request_id: "host-1", request: { subtype: "apply_flag_settings", settings: { effortLevel: "low" } } });
+    expect(s.entries()["sess-0123"]).toMatchObject({ effective: "low", manual: true, acknowledged: true, at: 2000 });
+    // The host's request still reaches the native process unchanged.
+    expect(JSON.parse(s.native.at(-1)!).request_id).toBe("host-1");
+    const count = s.native.length; s.bridge.setEffort("high", "high:again");
+    expect(JSON.parse(s.native.at(-1)!).request.settings.effortLevel).toBe("high");
+    expect(s.native.length).toBeGreaterThan(count);
+    expect(s.entries()["sess-0123"]!.manual).toBe(false);
+  });
+  it("does not re-apply the Nexus value over a manual pick when the host initializes again", () => {
+    const s = acknowledgedClaude();
+    s.send({ type: "control_request", request_id: "host-1", request: { subtype: "apply_flag_settings", settings: { effortLevel: "low" } } });
+    const count = s.native.length;
+    s.send({ type: "control_request", request_id: "refresh", request: { subtype: "initialize" } });
+    s.receive({ type: "control_response", response: { request_id: "refresh", subtype: "success", response: {} } });
+    expect(s.native.slice(count).filter((line) => line.includes("apply_flag_settings"))).toHaveLength(0);
+  });
+  it("reads the session after a turn result and records the value in effect without raising an error", () => {
+    const s = acknowledgedClaude(); clock = 5000;
+    s.receive({ type: "result", subtype: "success" });
+    const read = s.last(); expect(read.request.subtype).toBe("get_settings");
+    s.receive({ type: "control_response", response: { request_id: read.request_id, subtype: "success", response: { applied: { effort: "max" } } } });
+    expect(s.entries()["sess-0123"]).toMatchObject({ effective: "max", manual: true, stale: false });
+    expect(s.states.at(-1)!.error).toBeUndefined();
+    // The read-only check is consumed: the client never sees it.
+    expect(s.client.join("")).not.toContain(read.request_id);
+  });
+  it("marks a timed-out read as stale and keeps the last value", () => {
+    vi.useFakeTimers(); const s = acknowledgedClaude();
+    s.receive({ type: "result", subtype: "success" });
+    vi.advanceTimersByTime(5000);
+    expect(s.entries()["sess-0123"]).toMatchObject({ effective: "high", stale: true });
+    expect(s.states.at(-1)!.error).toBeUndefined();
+  });
+  it("serializes a read behind a running apply through the busy flag", () => {
+    const s = live("claude"); s.bridge.setEffort("high");
+    s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
+    s.receive({ type: "control_response", response: { request_id: "init", subtype: "success" } });
+    const count = s.native.length;
+    s.receive({ type: "result", subtype: "success" });
+    expect(s.native).toHaveLength(count);
+  });
+  it("reads an idle session at most once a minute", () => {
+    const s = acknowledgedClaude(); clock = 3500; const count = s.native.length;
+    s.bridge.poll(); expect(s.native).toHaveLength(count);
+    clock = 70000; s.bridge.poll(); expect(s.native).toHaveLength(count + 1);
+    const read = s.last(); s.receive({ type: "control_response", response: { request_id: read.request_id, subtype: "success", response: { applied: { effort: "high" } } } });
+    clock = 80000; s.bridge.poll(); expect(s.native).toHaveLength(count + 1);
+    clock = 131000; s.bridge.poll(); expect(s.native).toHaveLength(count + 2);
+  });
+  it("sends nothing of its own when no shared effort is set", () => {
+    const s = live("claude");
+    s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
+    s.receive({ type: "control_response", response: { request_id: "init", subtype: "success" } });
+    s.receive({ type: "result", subtype: "success" }); clock = 999999; s.bridge.poll();
+    expect(s.native).toHaveLength(1);
+  });
+  it("ignores an unknown message shape", () => {
+    const s = acknowledgedClaude(); const before = JSON.stringify(s.entries());
+    s.receive({ type: "something-new", payload: { effort: "low" } });
+    s.send({ type: "control_request", request_id: "x", request: { subtype: "apply_flag_settings", settings: { outputStyle: "concise" } } });
+    expect(JSON.stringify(s.entries())).toBe(before);
+  });
+
+  it("never labels an acknowledgment as in effect: a Codex thread has no effective value until it reports one", () => {
+    const s = live("codex"); s.bridge.setEffort("high");
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
+    s.send({ id: 2, method: "thread/start", params: {} }); s.receive({ id: 2, result: { thread: { id: "t" }, model: "test" } });
+    s.receive({ id: s.last().id, result: {} });
+    expect(s.entries().t).toMatchObject({ acknowledged: true, effective: null });
+  });
+  it("records the effort a Codex client sends on turn/start as the documented effective value and the notification as the undocumented one", () => {
+    const s = live("codex"); s.bridge.setEffort("high");
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
+    s.send({ id: 2, method: "thread/start", params: {} }); s.receive({ id: 2, result: { thread: { id: "thread-a" }, model: "test" } });
+    const update = s.last(); s.receive({ id: update.id, result: {} });
+    expect(s.entries()["thread-a"]).toMatchObject({ requested: "high", acknowledged: true, effective: null, manual: false });
+    clock = 3000;
+    s.send({ id: 3, method: "turn/start", params: { threadId: "thread-a", effort: "low" } });
+    expect(s.entries()["thread-a"]).toMatchObject({ effective: "low", manual: true, at: 3000 });
+    clock = 4000;
+    s.receive({ method: "thread/settings/updated", params: { threadId: "thread-a", threadSettings: { model: "test", effort: "medium" } } });
+    expect(s.entries()["thread-a"]).toMatchObject({ effective: "medium", at: 4000 });
+  });
+  it("marks a Codex thread stale when its apply times out and drops a closed thread", () => {
+    vi.useFakeTimers(); const s = live("codex"); s.bridge.setEffort("high");
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
+    s.send({ id: 2, method: "thread/start", params: {} }); s.receive({ id: 2, result: { thread: { id: "t1" }, model: "test" } });
+    vi.advanceTimersByTime(5000);
+    expect(s.entries().t1).toMatchObject({ stale: true, acknowledged: false });
+    s.receive({ method: "thread/closed", params: { threadId: "t1" } });
+    expect(s.states.at(-1)!.entries).toBeUndefined();
+  });
+  it("caps the entries at 64, says so, and keeps the status record under the file size limit", () => {
+    const s = live("codex"); s.bridge.setEffort("high");
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
+    for (let n = 0; n < 70; n += 1) { clock = 1000 + n; const id = 100 + n; s.send({ id, method: "thread/resume", params: { threadId: `${n}-${"x".repeat(60)}` } }); s.receive({ id, result: { thread: { id: `${n}-${"x".repeat(60)}` }, model: "test" } }); }
+    const state = s.states.at(-1)!;
+    expect(Object.keys(state.entries!)).toHaveLength(64);
+    expect(state.truncated).toBe(true);
+    expect(Object.keys(state.entries!).every((key) => /^[A-Za-z0-9-]{1,40}$/.test(key))).toBe(true);
+    expect(JSON.stringify({ ...state, pid: 1, childPid: 2, clientPid: 3, startedAt: 1, updatedAt: 2 }).length).toBeLessThan(16384);
+  });
+  it("keeps the older top-level fields for an older reader", () => {
+    const s = acknowledgedClaude();
+    expect(s.states.at(-1)).toMatchObject({ provider: "claude", requested: "high", applied: true, mapped: "high", sessions: 1 });
+  });
+});

@@ -85,6 +85,7 @@ export function summarize(model: ViewModel | undefined, openCommand: string, com
   const summary = summarizePreferences(model);
   const report = attentionReport(model);
   const attention = report.issues.length > 0;
+  const pendingBuilds = model.uiEffort?.vendorChangesOff ? [] : model.uiEffort?.pending ?? [];
   const effort = pendingEffort || summary.effort || "Default";
   const titled = EFFORT_LABELS[effort] || "Default";
   const protection = summary.guardsAvailable ? `Configured guardrails: ${summary.guardsEnabled} of ${summary.guardsAvailable} on` : "Configured guardrails: unavailable";
@@ -102,6 +103,8 @@ export function summarize(model: ViewModel | undefined, openCommand: string, com
     "**Guardrails**",
     guardrailIndicator(guards, light),
     ...(model.approvals ? [`**Approvals** ${escapeMarkdown(model.approvals.text)}`] : []),
+    // A build waiting for qualification is information: it is stated here and in the panel and raises no pop-up.
+    ...(pendingBuilds.length ? ["**Pending builds**", ...pendingBuilds.map((line) => escapeMarkdown(line))] : []),
     ...(attention ? [attentionMarkdown(report, !model.readOnly && !model.busy)] : []),
   ].join("\n\n");
   const meter = effortMeter(effort);

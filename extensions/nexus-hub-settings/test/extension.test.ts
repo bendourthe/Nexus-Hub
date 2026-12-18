@@ -432,7 +432,8 @@ it("rejects usage-alert preferences outside the allowlist", async () => {
 describe("vendor state announcements", () => {
   it("tells the user once what is pending and what was restored, and offers the reload a restore needs", async () => {
     announceVendorState("pending", ["Codex: pending for 26.1201.5."]);
-    expect(stub.infos).toEqual(["Nexus Hub: Codex: pending for 26.1201.5."]);
+    // A pending build is information: it raises no pop-up (the panel and the status bar tooltip state it).
+    expect(stub.infos).toEqual([]);
     stub.infoAnswer = () => "Reload Window";
     announceVendorState("restored", ["Restored Codex 26.1201.5: package.json.", "Restored Codex 26.1201.5: out/extension.js.", "Not restored Claude Code 2.2.0: extension.js: left alone.", "Not restored Claude Code 2.2.0: webview/index.js: left alone."]);
     await vi.waitFor(() => expect(stub.executed).toContain("workbench.action.reloadWindow"));

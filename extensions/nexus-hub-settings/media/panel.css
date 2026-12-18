@@ -207,3 +207,7 @@ button.confirm-button:hover { filter: brightness(1.1); }
   .confirm-icon { color: CanvasText; }
 }
 .confirm-table td.confirm-mode { flex-wrap: nowrap; align-items: center; gap: 4px; }
+.feature-state, .effort-effect { margin: 8px 0 0; }
+.feature-state ul, .effort-effect { padding-left: 16px; }
+.feature-label { margin: 8px 0 2px; font-weight: 600; }
+.feature-headline { font-weight: 600; }

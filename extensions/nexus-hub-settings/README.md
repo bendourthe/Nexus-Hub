@@ -117,9 +117,19 @@ Usage warning panels dismiss automatically after 10 seconds. Nexus Hub Settings 
 
 ## Editor Controls
 
-Claude Code and Codex restart controls and the Codex tabs preference appear only in VS Code. Cursor and Antigravity omit the Extensions section. Fast mode is disabled with an availability note in Antigravity and in VS Code when neither Claude Code nor Codex is installed. Cursor retains Fast mode. A disabled control preserves the saved shared preference.
+Claude Code and Codex restart controls and the Codex tabs preference appear only in VS Code. Cursor and Antigravity omit the Extensions section. Fast mode is disabled, with its reason beside it, when no installed host has a working path for it: a live adapter on a listed build, or the Claude Code launch setting while the relay is installed. Restart is disabled with its reason when neither the provider adapter nor the editor's own command exists. A disabled control preserves the saved shared preference.
 
 The split route can be qualified in an isolated VS Code extension host with `scripts/codex-split-live.js` as the extension test entry point. It requires the real Codex extension in the private extensions directory and explicit `NEXUS_SPLIT_SOURCE` and `NEXUS_SPLIT_WORK` fixture paths; it opens no conversation prompt and never replaces the live user profile.
+
+## What Each Control Can Do
+
+The panel states, per control and host, one headline (Live, Next session, Pending build, Manual or Unavailable) and every path behind it with its source (documented, relay, adapter, undocumented) and a plain reason. The headline is the fastest working timing. `src/featureState.ts` decides it from run-time probes of the running editor (`src/featureProbe.ts` and the host descriptor `hosts.json`), so a vendor update that removes a command changes the panel at the next probe instead of leaving a stale claim.
+
+For effort, each connected Claude Code session and Codex thread shows three separate values: the requested level, whether the session acknowledged it, and the level in effect, including a level picked inside the session (reported as your choice, not a fault). An acknowledgment is never labeled as in effect, and the vendor's own label in an open chat may show an older value. The relay reads a Claude Code session with the already permitted `get_settings` request after a turn result and at most once a minute while idle; Codex's documented source is the `effort` its client sends on `turn/start`, and the `thread/settings/updated` notification is used as an undocumented source only when its field is present. Relay status records are files a process running as the user can write, so they are display data and no security claim is derived from them.
+
+A success line after a change names the hosts that were written ("Saved for:") and the hosts that were not, each with its reason ("Not changed:").
+
+`node extensions/nexus-hub-settings/scripts/hub-probe.js [--json] [--home <dir>]` is a read-only probe for maintainers. It prints per editor which vendor extensions are installed, which descriptor commands and keys they declare, whether the build is on `qualified-builds.json`, how the launch settings are routed, each relay record's requested, acknowledged and effective columns, and the latest value in effect from the vendors' own session records (an internal format that may change). It reads only named fields, never message text.
 
 ## Tab Buttons
 

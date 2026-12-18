@@ -178,3 +178,14 @@ describe("a connection check that keeps failing", () => {
     expect(inspectionFailure(new Error("x"), 5000)).toBe("it could not be started");
   });
 });
+
+describe("pending builds raise no warning", () => {
+  it("is information in the panel model, not an issue, and shows no notification", () => {
+    const m = model([control("effort", [row("internal", "in-effect", "high")])]);
+    m.uiEffort = { reloadRequired: false, errors: [], pending: ["Codex: pending for 26.1212.42035."] };
+    expect(attentionReport(m).issues).toEqual([]);
+    stub.reset();
+    attentionNotifier()(m);
+    expect(stub.warnings).toEqual([]);
+  });
+});

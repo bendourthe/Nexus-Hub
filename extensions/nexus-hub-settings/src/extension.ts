@@ -1,5 +1,4 @@
 import { alertProvidersForEditor, ALERT_PROVIDERS, type AlertProvider, USAGE_ALERTS_FILE, readUsageAlerts, writeUsageAlert } from "./usageAlerts";
-import { editorCapabilities } from "./editorCapabilities";
 import { FeatureProbe, loadHostDescriptors } from "./featureProbe";
 import { ANTIGRAVITY_RETURN_COMMAND, ANTIGRAVITY_TAB_COMMAND, CODEX_TAB_COMMAND, moveAntigravityTab, openCodexPanel as openCodexTabPanel, updateButtonKeys } from "./tabButtons";
 import * as fs from "node:fs";
@@ -268,7 +267,8 @@ export async function announceStalledStart(providers: string[]): Promise<void> {
 
 /** Tell the user, once, what a restore or a pending build means. The same lines go to the output channel and the panel model. */
 export function announceVendorState(kind: "pending" | "restored", lines: string[]): void {
-  if (kind === "pending") { void vscode.window.showInformationMessage(`Nexus Hub: ${lines.join(" ")}`); return; }
+  // A pending build raises no pop-up: it is in the output channel (the caller reports it), the status bar tooltip and the panel.
+  if (kind === "pending") { return; }
   const restored = lines.filter((line) => line.startsWith("Restored ")), failed = lines.filter((line) => !line.startsWith("Restored "));
   if (restored.length) {
     void Promise.resolve(vscode.window.showInformationMessage(`Nexus Hub restored ${restored.length} vendor file${restored.length === 1 ? "" : "s"} to the vendor's original, because it now changes qualified builds only. Reload this window to load the original files.`, "Reload Window")).then(async (choice) => {
@@ -337,7 +337,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     panelConfirm: () => settingsView?.visible() === true,
     restartExtension: restartProvider,
     editorAppName: () => vscode.env.appName,
-    editorCapabilities: () => editorCapabilities(vscode.env.appName, !!vscode.extensions?.getExtension("anthropic.claude-code") || !!vscode.extensions?.getExtension("openai.chatgpt")),
     usageAlertProviders: () => alertProvidersForEditor(vscode.env.appName),
     usageAlerts: () => readUsageAlerts(path.join(hub, USAGE_ALERTS_FILE)),
     setUsageAlert: async (provider, enabled) => { writeUsageAlert(path.join(hub, USAGE_ALERTS_FILE), provider, enabled, alertProvidersForEditor(vscode.env.appName)); },

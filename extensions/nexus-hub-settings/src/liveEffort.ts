@@ -15,9 +15,21 @@ const execute = promisify(execFile);
 const digest = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
 const owned = (root: string, file: unknown): file is string => typeof file === "string" && path.relative(root, file) !== "" && !path.relative(root, file).startsWith("..") && !path.isAbsolute(path.relative(root, file));
 const exists = async (file: string): Promise<boolean> => { try { return (await fs.stat(file)).isFile(); } catch { return false; } };
+/** One connected session or thread. A field the relay did not record, such as one from an older relay, is null. */
+export interface LiveSessionRow {
+  provider: Provider;
+  session: string | null;
+  requested: string | null;
+  acknowledged: boolean | null;
+  effective: string | null;
+  manual: boolean | null;
+  stale: boolean | null;
+}
 export interface LiveEffortSummary {
   connected: number;
   applied: number;
+  /** One row per connected session, from the relay status records. Display data only: a same-user process can write them. */
+  sessions?: LiveSessionRow[];
   reloadRequired: boolean;
   missing?: string[];
   error?: string;
@@ -27,9 +39,25 @@ export interface LiveEffortSummary {
 export const NEXT_SESSION = "Applies at the next session.";
 /** Honest timing: without a read-back from a connected session, a saved default is a next-session change. */
 export function effortTiming(connected: number, applied: number): string {
-  if (connected > 0 && applied >= connected) { return `Confirmed by read-back in ${connected} connected session${connected === 1 ? "" : "s"}. New sessions start with it.`; }
-  if (connected > 0) { return `${NEXT_SESSION} ${applied} of ${connected} connected session${connected === 1 ? "" : "s"} confirmed it by read-back.`; }
+  const sessions = `${connected} connected session${connected === 1 ? "" : "s"}`;
+  // An acknowledgment says the session accepted the request; the value in effect is reported separately.
+  if (connected > 0 && applied >= connected) { return `Acknowledged by read-back in ${sessions}. That is an acknowledgment, not the value in effect; each session's own value is listed beside it. New sessions start with the saved effort.`; }
+  if (connected > 0) { return `${NEXT_SESSION} ${applied} of ${sessions} acknowledged it by read-back; an acknowledgment is not the value in effect.`; }
   return NEXT_SESSION;
+}
+const text = (value: unknown, max = 40): string | null => typeof value === "string" && value ? value.slice(0, max) : null;
+const flag = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
+/** The rows of one status record. Status records are display data: a process running as the user can write them, so nothing here is a security fact. */
+export function sessionRows(state: { provider?: Provider; requested?: unknown; applied?: unknown; entries?: unknown }): LiveSessionRow[] {
+  const provider = state.provider as Provider;
+  const entries = state.entries && typeof state.entries === "object" && !Array.isArray(state.entries) ? Object.entries(state.entries as Record<string, unknown>) : [];
+  const rows = entries.slice(0, 64).flatMap(([key, entry]): LiveSessionRow[] => {
+    if (!/^[A-Za-z0-9-]{1,40}$/.test(key) || !entry || typeof entry !== "object") { return []; }
+    const item = entry as Record<string, unknown>;
+    return [{ provider, session: key.slice(0, 8), requested: text(item.requested), acknowledged: flag(item.acknowledged), effective: text(item.effective), manual: flag(item.manual), stale: flag(item.stale) }];
+  });
+  if (rows.length) { return rows; }
+  return [{ provider, session: null, requested: text(state.requested), acknowledged: flag(state.applied), effective: null, manual: null, stale: null }];
 }
 /** The documented settings file that carries each vendor's effort default for new sessions (layer 1 of the capability matrix). */
 export function nextSessionSettings(env: NodeJS.ProcessEnv, home: string): Record<Provider, { file: string; key: string; label: string }> {
@@ -274,6 +302,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
     stalled,
     async summary(): Promise<LiveEffortSummary> {
       let connected = 0, applied = 0, error = setupError;
+      const sessions: LiveSessionRow[] = [];
       const seen = new Set<Provider>();
       let requested: unknown;
       try { requested = (JSON.parse(await fs.readFile(path.join(hub, "preferences.json"), "utf8")) as { default_effort?: unknown }).default_effort; } catch { /* The settings engine reports an unreadable preference. */ }
@@ -282,13 +311,14 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
         try {
           const metadata = await fs.stat(path.join(statuses, file));
           if (!metadata.isFile() || metadata.size > 16384) { continue; }
-          const state = JSON.parse(await fs.readFile(path.join(statuses, file), "utf8")) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string };
+          const state = JSON.parse(await fs.readFile(path.join(statuses, file), "utf8")) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string; entries?: unknown };
           if (state.clientPid !== process.pid || !available.some((item) => item.provider === state.provider)) { continue; }
           if (!Number.isInteger(state.pid) || !Number.isInteger(state.childPid) || state.pid! <= 0 || state.childPid! <= 0) { continue; }
           process.kill(state.pid!, 0); process.kill(state.childPid!, 0);
           seen.add(state.provider!);
           const count = Number.isInteger(state.sessions) && state.sessions! > 0 && state.sessions! <= 10000 ? state.sessions! : 0;
           connected += count;
+          if (count > 0) { sessions.push(...sessionRows(state)); }
           if (effort(requested) && state.requested === requested && state.applied) { applied += count; }
           if (typeof state.error === "string" && state.error) { error = state.error.slice(0, 500); }
         } catch { /* Stale, partial or unreadable status records do not represent connected sessions. */ }
@@ -317,7 +347,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       const missing = available.filter((item) => unbridged.includes(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
       // A settings file that cannot be written is named: the default for new sessions was not saved there.
       error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];
-      return { connected, applied, reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
+      return { connected, applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
     },
   };
 }

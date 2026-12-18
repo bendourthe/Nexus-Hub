@@ -605,8 +605,8 @@ describe("vendor state in Details", () => {
   it("says when the saved effort takes effect, as the wrapper reported it", () => {
     panel.render(fresh({ liveEffort: { connected: 0, applied: 0, reloadRequired: false, timing: "Applies at the next session." } }));
     expect([...app.querySelectorAll(".vendor-state li")].map((item) => item.textContent)).toEqual(["Applies at the next session."]);
-    panel.render(fresh({ liveEffort: { connected: 2, applied: 2, reloadRequired: false, timing: "Confirmed by read-back in 2 connected sessions. New sessions start with it." } }));
-    expect(app.querySelector(".vendor-state")?.textContent).toContain("Confirmed by read-back in 2 connected sessions.");
+    panel.render(fresh({ liveEffort: { connected: 2, applied: 2, reloadRequired: false, timing: "Acknowledged by read-back in 2 connected sessions." } }));
+    expect(app.querySelector(".vendor-state")?.textContent).toContain("Acknowledged by read-back in 2 connected sessions.");
     expect(app.querySelector(".connection-errors")).toBeNull();
   });
 
@@ -616,4 +616,32 @@ describe("vendor state in Details", () => {
     panel.render(fresh({}));
     expect(app.querySelector(".vendor-state")).toBeNull();
   });
+});
+
+it("draws the feature states with timing in words, source and reason, and the three effort values", () => {
+  panel.render(fresh({
+    featureLines: [{ control: "effort", label: "Effort", hosts: [{ host: "codex", label: "Codex", headline: "next-session", words: "Next session", paths: [{ source: "documented", timing: "Next session", reason: "Codex reads the saved effort when a session starts." }] }] }, { control: "tab", label: "Tab button", hosts: [], unchecked: true }],
+    effortEffect: ["Codex: requested High; 1 of 2 sessions acknowledged it; in effect: 1 session High, 1 session Medium (your choice in the session).", "An acknowledgment is not the value in effect."],
+    tabNotes: ["The Antigravity tab is not restored after a window reload."],
+  }));
+  const features = app.querySelector(".feature-state")!;
+  expect(features.textContent).toContain("Codex: Next session.");
+  expect(features.textContent).toContain("Next session (documented): Codex reads the saved effort when a session starts.");
+  expect(features.textContent).toContain("Could not check.");
+  expect(features.textContent).toContain("not restored after a window reload");
+  expect(app.querySelector(".effort-effect")!.textContent).toContain("1 session Medium (your choice in the session)");
+});
+it("disables Restart with its reason instead of explaining after a click", () => {
+  panel.render(fresh({ codexAvailable: true, editorCapabilities: { extensionSettings: true, fastMode: true }, restartReasons: { codex: "This editor does not provide Developer: Restart Extension Host." } }));
+  const button = app.querySelector<HTMLButtonElement>("[aria-label='Restart Codex']")!;
+  expect(button.disabled).toBe(true);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(app.querySelector(".editor-section")!.textContent).toContain("Restart is unavailable: This editor does not provide Developer: Restart Extension Host.");
+  button.click(); expect(posted).toEqual([]);
+  expect(app.querySelector<HTMLButtonElement>("[aria-label='Restart Claude Code']")!.disabled).toBeFalsy();
+});
+it("shows why Fast mode has no working path next to the disabled switch", () => {
+  panel.render(fresh({ editorCapabilities: { extensionSettings: false, fastMode: false }, fastModeReason: "Fast mode in open Codex chats needs a listed build; 26.1212 is not listed yet.", sessionDefaults: { fastMode: true, fastRevision: "saved", codexTabs: true } }));
+  expect(app.querySelector<HTMLButtonElement>("[data-setting='fast']")!.disabled).toBe(true);
+  expect(app.querySelector("#description-fast")?.textContent).toContain("needs a listed build");
 });
