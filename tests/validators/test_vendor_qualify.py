@@ -1382,6 +1382,10 @@ def test_a_menu_entry_with_another_manifest_hash_is_still_a_conflict_for_an_exac
         vq.apply_candidate(other, patch, listed)
 
 
+@pytest.mark.skipif(
+    not (vq.EXTENSION / "out" / "vendorUiPatch.js").is_file(),
+    reason="needs the compiled settings extension (npm run compile); the validators CI jobs do not build it",
+)
 def test_a_menu_only_candidate_is_checked_on_a_patched_manifest_copy_and_reported_as_such() -> None:
     candidate = menu_only_candidate()
     files = codex_files(web=CODEX_WEB.replace(CODEX_BRIDGE, ""), menu=True)
