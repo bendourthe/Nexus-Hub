@@ -118,6 +118,14 @@ class AnchorError(Exception):
         self.detail = detail
 
 
+class NoRecipeError(AnchorError):
+    """Every recipe of the build failed: `failures` has one entry per recipe, and the first is the exact recipe's."""
+
+    def __init__(self, failures: list[dict[str, str]]) -> None:
+        super().__init__(failures[0]["anchor"], failures[0]["detail"])
+        self.failures = failures
+
+
 class FetchError(Exception):
     """A vendor package could not be fetched."""
 
@@ -141,7 +149,8 @@ class Bundle:
 
 @dataclass
 class Candidate:
-    """A complete proposal for one build: the profile and the list entry."""
+    """A proposal for one build: the recipes that passed, the profile of the exact recipe (empty when it did not pass)
+    and the hash of the whole file each passed recipe changes. `failed` names every recipe that did not pass and why."""
 
     vendor: str
     version: str
@@ -150,10 +159,14 @@ class Candidate:
     profile: dict[str, Any]
     files: dict[str, str]
     recipes: list[str]
+    failed: list[dict[str, str]] = field(default_factory=list, compare=False)
 
     def as_json(self) -> dict[str, Any]:
-        return {"schema": 1, "vendor": self.vendor, "version": self.version, "source": self.source, "target": self.target,
-                "profile": self.profile, "files": self.files, "recipes": self.recipes}
+        data: dict[str, Any] = {"schema": 1, "vendor": self.vendor, "version": self.version, "source": self.source, "target": self.target,
+                                "profile": self.profile, "files": self.files, "recipes": self.recipes}
+        if self.failed:
+            data["failed"] = self.failed
+        return data
 
 
 def sha256(data: bytes) -> str:
@@ -488,20 +501,60 @@ def derive_cursor(bundle: Bundle) -> dict[str, Any]:
     return {"register": action.group(1), "base": action.group(2), "modelService": model, "dataService": data, "variant": variant}
 
 
+MANIFEST = "package.json"
+
+
+def derive_codex_menu(bundle: Bundle) -> None:
+    """The tab menu recipe reads the manifest alone: it needs the editor title menu, the new-panel command and the side bar entry."""
+    try:
+        manifest = json.loads(bundle.text(MANIFEST))
+    except ValueError as error:
+        raise AnchorError("codex.manifest.tab-menu", "the manifest is not valid JSON") from error
+    contributes = manifest.get("contributes") if isinstance(manifest, dict) else None
+    commands = contributes.get("commands") if isinstance(contributes, dict) else None
+    menus = contributes.get("menus") if isinstance(contributes, dict) else None
+    menu = menus.get("editor/title") if isinstance(menus, dict) else None
+    if not isinstance(commands, list) or not isinstance(menu, list):
+        raise AnchorError("codex.manifest.tab-menu", "the editor title menu is not in this build")
+    sidebar = next((item for item in commands if isinstance(item, dict) and item.get("command") == "chatgpt.openSidebar"), None)
+    panel = next((item for item in commands if isinstance(item, dict) and item.get("command") == "chatgpt.newCodexPanel"), None)
+    if not sidebar or not sidebar.get("icon") or not panel or not any(isinstance(item, dict) and item.get("command") == "chatgpt.openSidebar" for item in menu):
+        raise AnchorError("codex.manifest.tab-menu", "the side bar command, its icon, the new panel command or the menu entry is missing")
+
+
 def derive(bundle: Bundle) -> Candidate:
-    """Locate every anchor of the vendor's recipes; raise AnchorError rather than return a partial candidate."""
+    """Derive and check each recipe on its own. A recipe that fails is named and the others continue; when none passes
+    the error carries one entry per recipe. The exact adapter is derived last, so its anchors never decide the others."""
     vendor = VENDORS[bundle.vendor]
     if not valid_version(bundle.version):
         raise AnchorError("manifest.version", "the version in the build's manifest is not a plain version")
-    if bundle.vendor == "claude":
-        profile, changed = derive_claude(bundle), ["extension.js", "webview/index.js"]
-    elif bundle.vendor == "codex":
-        profile, changed = derive_codex(bundle), ["out/extension.js", codex_webview_asset(bundle)]
-    else:
-        profile, changed = derive_cursor(bundle), [CURSOR_WORKBENCH]
-    _check_names(profile)
-    files = {relative: sha256(bundle.files[relative]) for relative in changed}
-    return Candidate(bundle.vendor, bundle.version, bundle.source, bundle.target, profile, files, [vendor.exact_recipe, *vendor.extra_recipes])
+    passed: list[str] = []
+    failed: list[dict[str, str]] = []
+    files: dict[str, str] = {}
+    profile: dict[str, Any] = {}
+    for recipe in vendor.extra_recipes:
+        try:
+            derive_codex_menu(bundle)
+            files[MANIFEST] = sha256(bundle.files[MANIFEST])
+            passed.append(recipe)
+        except AnchorError as error:
+            failed.append({"recipe": recipe, "anchor": error.anchor, "detail": error.detail})
+    try:
+        if bundle.vendor == "claude":
+            names, changed = derive_claude(bundle), ["extension.js", "webview/index.js"]
+        elif bundle.vendor == "codex":
+            names, changed = derive_codex(bundle), ["out/extension.js", codex_webview_asset(bundle)]
+        else:
+            names, changed = derive_cursor(bundle), [CURSOR_WORKBENCH]
+        _check_names(names)
+        profile = names
+        files = {**{relative: sha256(bundle.files[relative]) for relative in changed}, **files}
+        passed.insert(0, vendor.exact_recipe)
+    except AnchorError as error:
+        failed.insert(0, {"recipe": vendor.exact_recipe, "anchor": error.anchor, "detail": error.detail})
+    if not passed:
+        raise NoRecipeError(failed)
+    return Candidate(bundle.vendor, bundle.version, bundle.source, bundle.target, profile, files, passed, failed)
 
 
 NAME_KEYS = {"comms", "config", "applied", "next", "host", "conn", "webview", "role", "dispose", "ready", "panel", "sidebar", "local", "message", "watchdog",
@@ -1013,7 +1066,8 @@ def verify(bundle: Bundle, candidate: Candidate) -> list[dict[str, Any]]:
             destination = copy_path(work, relative)
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(bundle.files[relative])
-        checks = list(_node_request(work, {"vendor": candidate.vendor, "profile": candidate.profile, "files": list(candidate.files)})["checks"])
+        exact = [relative for relative in candidate.files if relative != MANIFEST] if VENDORS[candidate.vendor].exact_recipe in candidate.recipes else []
+        checks = list(_node_request(work, {"vendor": candidate.vendor, "profile": candidate.profile, "files": exact})["checks"])
     failed = [item["name"] for item in checks if not item["ok"]]
     if failed:
         raise AnchorError("verify.recipe-test", failed[0])
@@ -1038,8 +1092,19 @@ def render_profile(candidate: Candidate) -> str:
     return f"{header}\nconst {constant_name(candidate.vendor, candidate.version)}: {PROFILE_TYPES[candidate.vendor]} = {body};\n"
 
 
+def exact_files(files: dict[str, str]) -> dict[str, str]:
+    """The files of the exact recipe: the list also names the manifest for the Codex menu recipe, which is not an adapter file."""
+    return {relative: digest for relative, digest in files.items() if relative != MANIFEST}
+
+
+def files_agree(listed: dict[str, str], proposed: dict[str, str]) -> bool:
+    """Two entries for one build agree when the adapter files are the same and any manifest hash both name is the same."""
+    manifest_same = listed.get(MANIFEST, proposed.get(MANIFEST)) == proposed.get(MANIFEST, listed.get(MANIFEST))
+    return exact_files(listed) == exact_files(proposed) and manifest_same
+
+
 def render_recipe(candidate: Candidate) -> str:
-    files = json.dumps(candidate.files, ensure_ascii=True)
+    files = json.dumps(exact_files(candidate.files), ensure_ascii=True)
     return f"    {{ version: {json.dumps(candidate.version)}, files: {files}, {candidate.vendor}: {constant_name(candidate.vendor, candidate.version)} }},\n"
 
 
@@ -1048,14 +1113,22 @@ def list_entry(candidate: Candidate) -> dict[str, Any]:
             "files": candidate.files, "recipes": candidate.recipes}
 
 
-def _recipe_files(vendor: str, names: set[str]) -> bool:
-    """A list entry names exactly the files the vendor's exact recipe changes, and no other path."""
+def _recipe_files(vendor: str, names: set[str], recipes: list[str]) -> bool:
+    """A list entry names exactly the files the passed recipes change, and no other path: the exact recipe's files and, for the
+    Codex menu recipe, the whole manifest."""
+    menu = bool(VENDORS[vendor].extra_recipes) and VENDORS[vendor].extra_recipes[0] in recipes
+    exact = VENDORS[vendor].exact_recipe in recipes
+    rest = names - ({MANIFEST} if menu else set())
+    if MANIFEST in names and not menu:
+        return False
+    if not exact:
+        return not rest and menu
     if vendor == "claude":
-        return names == {"extension.js", "webview/index.js"}
+        return rest == {"extension.js", "webview/index.js"}
     if vendor == "cursor":
-        return names == {CURSOR_WORKBENCH}
-    assets = names - {"out/extension.js"}
-    return "out/extension.js" in names and len(assets) == 1 and all(wanted_member("codex", name) and ASSET.fullmatch(name) for name in assets)
+        return rest == {CURSOR_WORKBENCH}
+    assets = rest - {"out/extension.js"}
+    return "out/extension.js" in rest and len(assets) == 1 and all(wanted_member("codex", name) and ASSET.fullmatch(name) for name in assets)
 
 
 def parse_candidate(data: Any) -> Candidate:
@@ -1070,30 +1143,35 @@ def parse_candidate(data: Any) -> Candidate:
     if not isinstance(files, dict) or not files or not all(isinstance(key, str) and re.fullmatch(r"[\w./-]{1,200}", key) and ".." not in key
                                                           and isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) for key, value in files.items()):
         raise ValueError("the candidate's file hashes are not valid")
-    if not _recipe_files(data["vendor"], set(files)):
-        raise ValueError("the candidate's files are not the files this vendor's recipe changes")
-    if recipes != [vendor.exact_recipe, *vendor.extra_recipes] or not isinstance(profile, dict):
+    canonical = [vendor.exact_recipe, *vendor.extra_recipes]
+    if not isinstance(recipes, list) or not recipes or any(recipe not in canonical for recipe in recipes) or recipes != [item for item in canonical if item in recipes] or not isinstance(profile, dict):
         raise ValueError("the candidate's recipes or profile are not valid")
-    try:
-        _check_names(profile)
-    except AnchorError as error:
-        raise ValueError(str(error)) from error
-    _check_code_fields(data["vendor"], profile)
+    if not _recipe_files(data["vendor"], set(files), recipes):
+        raise ValueError("the candidate's files are not the files this vendor's recipe changes")
+    if vendor.exact_recipe in recipes:
+        try:
+            _check_names(profile)
+        except AnchorError as error:
+            raise ValueError(str(error)) from error
+        _check_code_fields(data["vendor"], profile)
+    elif profile:
+        raise ValueError("a candidate without the exact recipe carries no profile")
     return Candidate(data["vendor"], data["version"], data["source"], data["target"], profile, dict(files), list(recipes))
 
 
 def apply_candidate(candidate: Candidate, patch_source: Path = PATCH_SOURCE, qualified_list: Path = QUALIFIED_LIST) -> list[str]:
     """Add the profile and the list entry. Returns what changed; an entry that is already present changes nothing."""
     changed: list[str] = []
+    exact = VENDORS[candidate.vendor].exact_recipe in candidate.recipes
     listed = json.loads(qualified_list.read_text(encoding="utf-8"))
     entry = list_entry(candidate)
     same_build = [item for item in listed["builds"] if item["vendor"] == candidate.vendor and item["version"] == candidate.version]
-    if any(item["files"] != candidate.files for item in same_build):
+    if any(not files_agree(item["files"], candidate.files) for item in same_build if exact or MANIFEST in item["files"]):
         raise ValueError(f"{candidate.vendor} {candidate.version} is already listed with different files")
     source = patch_source.read_bytes().decode("utf-8")
     newline = "\r\n" if "\r\n" in source else "\n"
     source = source.replace("\r\n", "\n")
-    if f'version: {json.dumps(candidate.version)},' not in _recipe_block(source, candidate.vendor):
+    if exact and f'version: {json.dumps(candidate.version)},' not in _recipe_block(source, candidate.vendor):
         profiles, recipes = "// vendor-qualify:profiles\n", f"    // vendor-qualify:{candidate.vendor}-recipes\n"
         if source.count(profiles) != 1 or source.count(recipes) != 1:
             raise ValueError("the insertion markers in vendorUiPatch.ts are missing or repeated")
@@ -1126,12 +1204,15 @@ def qualify(bundle: Bundle, verifier: Callable[[Bundle, Candidate], list[dict[st
     try:
         candidate = derive(bundle)
         known = [recipe for recipe in inventory().get(bundle.vendor, []) if recipe["version"] == bundle.version]
-        if known and known[0]["files"] != candidate.files:
+        if known and VENDORS[bundle.vendor].exact_recipe in candidate.recipes and known[0]["files"] != exact_files(candidate.files):
             raise AnchorError("list.version", "this version is already qualified with different files")
         report["checks"] = verifier(bundle, candidate)
+    except NoRecipeError as error:
+        return {**report, "status": "failed", "anchor": error.anchor, "detail": error.detail, **({"recipes": error.failures} if len(error.failures) > 1 else {})}
     except AnchorError as error:
         return {**report, "status": "failed", "anchor": error.anchor, "detail": error.detail}
-    return {**report, "status": "already-qualified" if known else "qualified", "candidate": candidate.as_json()}
+    return {**report, "status": "already-qualified" if known else "qualified", "candidate": candidate.as_json(),
+            **({"failed_recipes": candidate.failed} if candidate.failed else {})}
 
 
 def describe(report: dict[str, Any]) -> str:
@@ -1140,10 +1221,14 @@ def describe(report: dict[str, Any]) -> str:
     if report["status"] == "fetch-failed":
         return f"{head}: fetch-failed. {report['detail']}"
     if report["status"] == "failed":
-        return f"{head}: not qualified. Anchor `{report['anchor']}`: {report['detail']}. No candidate was written."
+        recipes = "".join(f" Recipe `{item['recipe']}` failed at `{item['anchor']}`: {item['detail']}." for item in report.get("recipes", []))
+        return f"{head}: not qualified. Anchor `{report['anchor']}`: {report['detail']}.{recipes} No candidate was written."
     passed = sum(1 for item in report["checks"] if item["ok"])
     state = "already qualified" if report["status"] == "already-qualified" else "candidate ready"
-    return f"{head}: {state}. {passed} of {len(report['checks'])} checks passed on a patched copy."
+    names = f" for {', '.join('`' + recipe + '`' for recipe in report['candidate']['recipes'])}" if report.get("failed_recipes") else ""
+    lines = [f"{head}: {state}{names}. {passed} of {len(report['checks'])} checks passed on a patched copy."]
+    lines += [f"  Recipe `{item['recipe']}` is not in the candidate: anchor `{item['anchor']}`: {item['detail']}." for item in report.get("failed_recipes", [])]
+    return "\n".join(lines)
 
 
 def code_span(value: Any, limit: int = 200) -> str:
@@ -1184,8 +1269,12 @@ def failed_summary(folder: Path, vendor: str) -> list[str]:
         except (OSError, ValueError):
             continue
         if isinstance(report, dict) and report.get("status") == "failed":
-            lines.append(f"- {field_span(report.get('version'))} ({field_span(report.get('source'))}, {field_span(report.get('target'))}): "
-                         f"anchor {field_span(report.get('anchor'))}: {code_span(report.get('detail', ''))}")
+            recipes = report.get("recipes") if isinstance(report.get("recipes"), list) else []
+            head = f"- {field_span(report.get('version'))} ({field_span(report.get('source'))}, {field_span(report.get('target'))}): "
+            if recipes:
+                lines.extend(f"{head}recipe {field_span(item.get('recipe'))}, anchor {field_span(item.get('anchor'))}: {code_span(item.get('detail', ''))}" for item in recipes if isinstance(item, dict))
+            else:
+                lines.append(f"{head}anchor {field_span(report.get('anchor'))}: {code_span(report.get('detail', ''))}")
     return lines
 
 
@@ -1263,7 +1352,7 @@ def main(argv: list[str] | None = None) -> int:
         if report["status"] == "qualified":
             (args.out / f"{stem}.json").write_text(json.dumps(report["candidate"], indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2) if args.json else describe(report))
-    if args.dry_run and not args.json and "candidate" in report:
+    if args.dry_run and not args.json and "candidate" in report and VENDORS[report["vendor"]].exact_recipe in report["candidate"]["recipes"]:
         print(render_profile(parse_candidate(report["candidate"])), end="")
     return EXIT_FETCH_FAILED if report["status"] == "fetch-failed" else EXIT_FAILED if report["status"] == "failed" else EXIT_OK
 

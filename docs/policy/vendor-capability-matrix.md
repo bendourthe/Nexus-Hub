@@ -1,6 +1,6 @@
 # Vendor Capability Matrix
 
-Summary: which mechanism Nexus-Hub uses for each feature it offers inside Codex, Claude Code and Cursor, per operating system, with the official source behind each verdict and the test that holds it. Read it before changing `extensions/nexus-hub-settings` (the wrapper, the adapters, the Refresh and Restart buttons) and before claiming a feature works on a platform. Key topics: three layers (official control, wrapper process, qualified code patch), effort, Fast mode, Refresh, Restart, vendor binary locations, the Cursor uninstall hook, and what is not verified.
+Summary: which mechanism Nexus-Hub uses for each feature it offers inside Codex, Claude Code and Cursor, per operating system, with the official source behind each verdict and the test that holds it. Read it before changing `extensions/nexus-hub-settings` (the wrapper, the adapters, the Refresh and Restart buttons) and before claiming a feature works on a platform. Key topics: three layers (official control, wrapper process, qualified code patch), effort, Fast mode, Tabs, Refresh, Restart, the source of the value in effect,  vendor binary locations, the Cursor uninstall hook, and what is not verified.
 
 Verified on 2026-12-03 for plan v4.15.20. Re-verify the sources when a vendor changes its settings or protocol documentation. Why the design has three layers, and what it was chosen over: [decision record](../decisions/implemented/architecture/2026-12-02-three-layer-vendor-integration.md).
 
@@ -73,6 +73,8 @@ The Windows arm64 and Linux arm64 packages were not inspected. For a path that w
 | Cursor | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` "does not install adapters on darwin" <!-- promise:vendor-cursor-macos-effort --> |
 | Cursor | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` "does not install adapters on linux" <!-- promise:vendor-cursor-linux-effort --> |
 
+**Value in effect (v4.16.6).** The panel shows requested, acknowledged and in effect as three separate values per session. The relay records them in a status record under `~/.nexus-hub/live-effort/sessions/`: Claude Code from a host `apply_flag_settings` request and the read-only `get_settings` answer (`applied.effort`); Codex from the `effort` its client sends on `turn/start` (documented) and `thread/settings/updated` (undocumented, read only when the field is present). A relay status record is a file any process running as the same user can write, so it is display data and no security claim is derived from it. An acknowledgment is never labeled as in effect, and the vendor's own label in an open chat may lag. Tests: `liveEffortProxy.test.ts` "effective value per session".
+
 ### Fast Mode
 
 | Vendor | OS | Layer | Mechanism | Source | Test |
@@ -86,6 +88,18 @@ The Windows arm64 and Linux arm64 packages were not inspected. For a path that w
 | Cursor | Windows | 3 | Workbench adapter on Cursor 3.29.9 only | None found | `cursorEffort.test.ts` <!-- promise:vendor-cursor-windows-fast-mode --> |
 | Cursor | macOS | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` <!-- promise:vendor-cursor-macos-fast-mode --> |
 | Cursor | Linux | Not offered | Adapters are installed on Windows only | None found | `vendorUi.test.ts` <!-- promise:vendor-cursor-linux-fast-mode --> |
+
+### Tabs
+
+| Vendor | Layer | Mechanism | Source | Test |
+|---|---|---|---|---|
+| Codex | 1 (documented) | The Nexus title-bar button `nexusHubSettings.openCodexTab` opens the `chatgpt.conversationEditor` custom editor the Codex manifest declares, with a unique query so each click opens one tab; the documented command `chatgpt.newCodexPanel` is the second route. Each result is confirmed through the editor tab API. No Codex file changes. | Codex IDE commands page (`chatgpt.newCodexPanel`, `chatgpt.openSidebar`), fetched 2026-12-17 | `tabButtons.test.ts` |
+| Codex | 3 (qualified patch) | On a listed build the manifest edit (`codex-tab-menu`) routes Codex's own button to a tab; the Nexus button then hides. | `qualified-builds.json` | `vendorUiInstall.test.ts` |
+| Antigravity | Undocumented | `antigravity.moveBetweenEditorAndSidebar`, run only when the extension registers it, confirmed through the tab API. The vendor does not document it; when it is absent the state is Manual. | None found: the Marketplace page documents no such command (2026-12-17); observed working on Antigravity 1.14.0 | `tabButtons.test.ts` |
+| Claude Code | 1 | `claudeCode.preferredLocation` for new conversations; no Nexus button. | S1 | `featureState.test.ts` |
+| Cursor | Not offered | None found. | None found | None |
+
+Codex 26.1212 observation (2026-12-17): the documented command returns to the first tab on a second call; a unique query opens one tab per call. Route order and numbers: `docs/releases/v4/v4.16/development/v4.16.6/tab-routes.md`.
 
 ### Refresh
 
@@ -114,6 +128,10 @@ The Windows arm64 and Linux arm64 packages were not inspected. For a path that w
 | Cursor | Windows | Not offered | The panel has no Extensions section in Cursor | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-windows-restart --> |
 | Cursor | macOS | Not offered | Same | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-macos-restart --> |
 | Cursor | Linux | Not offered | Same | None needed | `editorCapabilities.test.ts` <!-- promise:vendor-cursor-linux-restart --> |
+
+## Per-Recipe Qualification
+
+`scripts/vendor_qualify.py` derives each recipe of a build on its own: the Codex menu recipe from the manifest alone, the exact adapter from its two files, and a failed anchor for one recipe no longer removes another from the proposed entry. A candidate lists the recipes that passed and, for each, the hash of the whole file it changes (the manifest for `codex-tab-menu`); `failed` names every recipe that did not pass and the anchor. A menu-only entry installs the menu edit and nothing else. No rule of the list is loosened.
 
 ## Uninstall Hook
 

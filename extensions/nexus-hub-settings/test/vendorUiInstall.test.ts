@@ -358,3 +358,30 @@ describe("a build that leaves the qualified list", () => {
     expect(await read("package.json")).toBe(manifest());
   });
 });
+
+describe("an entry that lists only the menu recipe and the manifest hash", () => {
+  const entry = (hash: string): QualifiedBuild[] => [{ vendor: "codex", version: UNVERIFIED, source: "marketplace", target: "win32-x64", files: { "package.json": hash }, recipes: ["codex-tab-menu"] }];
+
+  it("installs the menu edit and nothing else, with no change to install code", async () => {
+    const before = { host: await read("out/extension.js"), web: await read("webview/assets/use-model-settings-1.js").catch(() => "") };
+    const result = await installVendorUi("codex", root, storage, { qualified: entry(uiHash(manifest())) });
+    expect(result).toMatchObject({ changed: true, menuOnly: true, pending: false });
+    const receipts = await listReceipts(storage);
+    expect(receipts.map((item) => item.receipt?.relative)).toEqual(["package.json"]);
+    expect(receipts[0]!.receipt).toMatchObject({ recipe: "codex-tab-menu" });
+    expect(await read("out/extension.js")).toBe(before.host);
+    expect(JSON.parse(await read("package.json")).contributes.menus["editor/title"]).toHaveLength(2);
+  });
+
+  it("stays qualified after its own edit, judged by the original the receipt recorded", async () => {
+    const qualified = entry(uiHash(manifest()));
+    await installVendorUi("codex", root, storage, { qualified });
+    expect((await installVendorUi("codex", root, storage, { qualified })).changed).toBe(false);
+  });
+
+  it("refuses a manifest whose hash differs from the listed one and changes nothing", async () => {
+    await expect(installVendorUi("codex", root, storage, { qualified: entry("0".repeat(64)) })).rejects.toThrow("does not match the listed build");
+    expect(await read("package.json")).toBe(manifest());
+    expect(await listReceipts(storage)).toEqual([]);
+  });
+});
