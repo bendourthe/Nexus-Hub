@@ -7,6 +7,7 @@ import { readEffortPreference } from "./liveEffortProxy";
 import { installVendorUi, installProviderRecovery, installPortableEffort, managedFileTimes, refreshManifestScanCache, restoreVendorChanges, restoreVendorChangesUnlocked, vendorBuildStatus, withNativeUiPass, type EditorScope, type VendorBuildStatus, type VendorRestoreResult } from "./vendorUiInstall";
 import { applyNativeEffort } from "./nativeEffort";
 import type { UiVendor } from "./vendorUiPatch";
+import { codexTabRouteDeclared } from "./tabButtons";
 import { inScope, listReceipts, readEditorState, samePath, updateEditorState } from "./vendorReceipts";
 import { CURSOR_EFFORT_COMMAND, CURSOR_FAST_COMMAND } from "./cursorEffort";
 import { readSessionDefaults, SESSION_DEFAULTS_FILE } from "./sessionDefaults";
@@ -21,6 +22,8 @@ export interface UiEffortSummary {
   notes?: string[];
   /** Nexus-Hub: Undo vendor changes was used; nothing is written until the user turns vendor changes back on. */
   vendorChangesOff?: boolean;
+  /** What the qualified list says about each running vendor build; read by the feature states. */
+  builds?: Partial<Record<UiVendor, VendorBuildStatus>>;
 }
 /** The first start of this release gives every earlier vendor change a receipt and restores the unqualified ones. */
 export const FIELD_RESTORE_ID = "v4.15.20";
@@ -58,7 +61,8 @@ export interface NativeUiHandle {
 interface Target { item: { vendor: Exclude<UiVendor, "cursor">; id: string; label: string; extension: { extensionPath: string; isActive: boolean; exports?: unknown } }; root: string }
 
 /** What is not active on a build the qualified list does not cover. Undefined when everything is qualified. */
-export function pendingLine(label: string, vendor: UiVendor, status: VendorBuildStatus): string | undefined {
+/** `nexusTabButton` is true when the Nexus-owned Codex tab button is available, so the vendor-menu edit is not what the tab depends on. */
+export function pendingLine(label: string, vendor: UiVendor, status: VendorBuildStatus, nexusTabButton = false): string | undefined {
   const parts: string[] = [];
   if (vendor === "cursor") { if (!status.exact) { parts.push("effort and Fast mode sync in Cursor's Agent"); } }
   else {
@@ -66,7 +70,7 @@ export function pendingLine(label: string, vendor: UiVendor, status: VendorBuild
     if (!status.exact) { parts.push("Fast mode sync in open conversations"); }
     if (!status.exact && vendor === "codex") { parts.push("single-tab Refresh"); }
     if (!status.exact && !status.recovery) { parts.push(`${label}-only Restart`); }
-    if (vendor === "codex" && !status.menu) { parts.push("the Open Codex tab button"); }
+    if (vendor === "codex" && !status.menu && !nexusTabButton) { parts.push("the Open Codex tab button"); }
   }
   if (!parts.length) { return undefined; }
   // Codex and Claude Code builds are proposed by the daily qualification job; a Cursor build is qualified by the maintainer's local script.
@@ -218,6 +222,7 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
   /** Vendor folders some recipe is qualified for. Only these can carry a Nexus-Hub change, so only these can need a reload. */
   const managed = new Set<string>();
   const pending = new Map<string, string>();
+  const builds: Partial<Record<UiVendor, VendorBuildStatus>> = {};
   /** Vendors with a change that could not be restored. Nothing more is written to them until that is resolved. */
   const blocked = new Set<UiVendor>();
   const notes: string[] = [];
@@ -232,6 +237,7 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
     ...(pending.size && !off ? { pending: [...pending.values()] } : {}),
     ...(notes.length ? { notes: [...notes] } : {}),
     ...(off ? { vendorChangesOff: true } : {}),
+    ...(Object.keys(builds).length ? { builds: { ...builds } } : {}),
   });
   let current: UiEffortSummary = snapshot(false, setupErrors);
   /** A restored file is a note; a file that could not be restored needs the user and is an error. */
@@ -256,8 +262,8 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
     else if (cursor) {
       try {
         const result = await installVendorUi("cursor", vscode.env.appRoot, storage, { extensionsRoot: editorKey });
-        if (result?.pending) { setPending("cursor", pendingLine("Cursor", "cursor", { version: result.version, exact: false, menu: false, recovery: false, effort: false })); }
-        else { cursorInstalled = true; }
+        if (result?.pending) { builds.cursor = { version: result.version, exact: false, menu: false, recovery: false, effort: false }; setPending("cursor", pendingLine("Cursor", "cursor", { version: result.version, exact: false, menu: false, recovery: false, effort: false })); }
+        else { cursorInstalled = true; if (result) { builds.cursor = { version: result.version, exact: true, menu: false, recovery: false, effort: false }; } }
       }
       catch (error) { addError(`Cursor: ${error instanceof Error ? error.message : "Native effort installation failed."}`); }
     }
@@ -265,7 +271,8 @@ export async function installNativeUi(context: vscode.ExtensionContext, options:
       if (blocked.has(item.vendor)) { addError(`${item.label}: not changed, because an earlier change could not be restored.`); continue; }
       try {
         const status = await vendorBuildStatus(item.vendor, root);
-        setPending(item.id, pendingLine(item.label, item.vendor, status));
+        builds[item.vendor] = status;
+        setPending(item.id, pendingLine(item.label, item.vendor, status, item.vendor === "codex" && codexTabRouteDeclared()));
         const result = await installVendorUi(item.vendor, root, storage);
         if (!result.pending || status.recovery || status.effort) { managed.add(root); }
         // A menu-only build has no effort bridge, so it must not be polled as an outdated adapter.

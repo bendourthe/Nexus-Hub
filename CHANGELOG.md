@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.6] - 2026-12-17
+
+This release changes no opt-in capability, installer flag, or host surface. Nexus Hub Settings 0.8.23 changes what its panel and status bar claim and adds title-bar buttons on the existing Codex tabs preference.
+
+### Added
+
+- Nexus Hub Settings 0.8.23: Nexus-owned title-bar buttons open Codex and Antigravity conversations in an editor tab on vendor builds that are not on the qualified list, with no vendor file change; later Codex tabs open in the group that already holds one. The buttons are hidden in Restricted Mode.
+- Each control in the panel states what it can do on the installed build and why (live, next session, could not check, or unavailable with its reason), and effort shows the requested, acknowledged and in-effect value per connected session.
+- `hub-probe.js`, a read-only maintainer probe that reports the state the panel sees without copying message text.
+- `scripts/vendor_qualify.py` derives and checks each qualification recipe independently, so a Codex build can be listed for the tab menu alone and later upgraded to the exact adapter.
+- Vendor capability matrix and decision record for the feature-state model.
+
+### Changed
+
+- Success lines name the hosts that were saved and the ones not changed; Fast mode and Restart are disabled with a reason where no path works on the installed build; a pending build no longer raises a pop-up (it shows in the status bar tooltip and the panel).
+
 ## [4.16.5] - 2026-12-17
 
 This release changes no opt-in capability, installer flag, or host surface. The leaner global instruction block changes what every global install renders on platforms that list skills natively.

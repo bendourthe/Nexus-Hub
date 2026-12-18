@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 290
+**Open items**: 296
 
 ## v4.16.0
 
@@ -11,10 +11,10 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 143 | 2 |
+| Deferred (DF) | 144 | 2 |
 | Bugs / regressions (BG) | 6 | 15 |
-| Warnings (WN) | 63 | 0 |
-| Missing tests / coverage gaps (MT) | 24 | 0 |
+| Warnings (WN) | 65 | 0 |
+| Missing tests / coverage gaps (MT) | 27 | 0 |
 | Quality-gate gaps (QG) | 20 | 0 |
 
 ### Open Items
@@ -6570,3 +6570,63 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the plan records the AGENTS.md trim target (at least 30% below 68,960 bytes) as a coordinator delta; the proposed lines are in `docs/releases/v4/v4.16/development/v4.16.5/agents-md-delta.md`.
 
 **Suggested next step**: a dedicated plan trims AGENTS.md with the delta and its own review.
+
+#### DF-204: Promise checks failing since 2026-12-04 and canary proposal cleanup
+
+**Source phase**: v4.16.6 Phase 5
+
+**Plan reference**: [v4.16.6 plan](plans/v4.16.6-control-hub-truthful-state-and-tab-buttons.md), Scope table
+
+**Reason**: excluded from this plan; the README promise checks have failed since 2026-12-04 and old canary proposal branches remain.
+
+**Suggested next step**: its own plan.
+
+#### MT-33: Host apply_flag_settings pick not observed live
+
+**Source phase**: v4.16.6 Phase 3
+
+**Plan reference**: [v4.16.6 plan](plans/v4.16.6-control-hub-truthful-state-and-tab-buttons.md), 3.1
+
+**Reason**: the recorded Claude Code transcript contains no such request; the host path has a synthetic fixture and the periodic read is the fallback.
+
+**Suggested next step**: human check 3 in the evidence file's manual list, with `hub-probe.js`.
+
+#### MT-34: Nexus tab-button icons not seen rendered
+
+**Source phase**: v4.16.6 Phase 2
+
+**Plan reference**: [v4.16.6 plan](plans/v4.16.6-control-hub-truthful-state-and-tab-buttons.md), 2.2 and 2.4
+
+**Reason**: no screenshot tool in the run; the codicons `multiple-windows`, `layout-sidebar-right-off` and `layout-sidebar-right` were not seen drawn.
+
+**Suggested next step**: human checks 5 and 6 in the evidence file's manual list.
+
+#### WN-105: Hiding the vendor Codex title-bar button is unconfirmed
+
+**Source phase**: v4.16.6 Phase 1
+
+**Plan reference**: [v4.16.6 plan](plans/v4.16.6-control-hub-truthful-state-and-tab-buttons.md), 2.3
+
+**Reason**: the VS Code page documents Hide for view and panel tool bars only, so the panel says "where it offers Hide".
+
+**Suggested next step**: confirm in a live editor, then state it plainly or remove the hint.
+
+#### WN-106: No feature lines when the Nexus engine is absent
+
+**Source phase**: v4.16.6 Phase 5
+
+**Plan reference**: [v4.16.6 plan](plans/v4.16.6-control-hub-truthful-state-and-tab-buttons.md), 3.3
+
+**Reason**: with no engine the panel shows only the error card, although the tab buttons still work.
+
+**Suggested next step**: draw the feature lines under the error card if wanted.
+
+#### MT-35: hub-probe.js paths unverified on macOS, Linux and the Antigravity IDE
+
+**Source phase**: v4.16.6 Phase 1
+
+**Plan reference**: [v4.16.6 plan](plans/v4.16.6-control-hub-truthful-state-and-tab-buttons.md), Phase 1
+
+**Reason**: the settings paths for macOS and Linux and `~/.antigravity/extensions` were not checked on those hosts.
+
+**Suggested next step**: a second-machine check together with DF-49.

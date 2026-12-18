@@ -2,7 +2,7 @@
   "name": "nexus-hub-settings",
   "displayName": "Nexus Hub",
   "description": "Set one shared effort preference and control the main Nexus-Hub protections from a compact settings panel",
-  "version": "0.8.22",
+  "version": "0.8.23",
   "publisher": "nexus-hub",
   "icon": "icon.png",
   "repository": {
@@ -78,6 +78,24 @@
         "title": "Refresh Codex Tab (keeps the conversation; unsent text may be cleared)",
         "category": "Nexus Hub",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "nexusHubSettings.openCodexTab",
+        "title": "Open Codex in a Tab (Nexus Hub)",
+        "category": "Nexus Hub",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "nexusHubSettings.antigravityTab",
+        "title": "Open Antigravity in a Tab (Nexus Hub)",
+        "category": "Nexus Hub",
+        "icon": "$(layout-sidebar-right-off)"
+      },
+      {
+        "command": "nexusHubSettings.antigravityTabReturn",
+        "title": "Return Antigravity to the Side Bar (Nexus Hub)",
+        "category": "Nexus Hub",
+        "icon": "$(layout-sidebar-right)"
       }
     ],
     "icons": {
@@ -141,12 +159,39 @@
           "command": "nexusHubSettings.refreshCodexTab",
           "when": "activeCustomEditorId == chatgpt.conversationEditor",
           "group": "navigation@2"
+        },
+        {
+          "command": "nexusHubSettings.openCodexTab",
+          "when": "nexusHubSettings.codexTabButton && isWorkspaceTrusted",
+          "group": "navigation@3"
+        },
+        {
+          "command": "nexusHubSettings.antigravityTab",
+          "when": "nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden && isWorkspaceTrusted",
+          "group": "navigation@4"
+        },
+        {
+          "command": "nexusHubSettings.antigravityTabReturn",
+          "when": "nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden && isWorkspaceTrusted",
+          "group": "navigation@4"
         }
       ],
       "commandPalette": [
         {
           "command": "nexusHubSettings.refreshCodexTab",
           "when": "activeCustomEditorId == chatgpt.conversationEditor"
+        },
+        {
+          "command": "nexusHubSettings.openCodexTab",
+          "when": "nexusHubSettings.codexTabButton && isWorkspaceTrusted"
+        },
+        {
+          "command": "nexusHubSettings.antigravityTab",
+          "when": "nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden && isWorkspaceTrusted"
+        },
+        {
+          "command": "nexusHubSettings.antigravityTabReturn",
+          "when": "nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden && isWorkspaceTrusted"
         }
       ]
     }

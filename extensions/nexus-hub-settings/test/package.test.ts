@@ -48,7 +48,7 @@ describe("manifest", () => {
     }
     expect([...reached]).toEqual(expect.arrayContaining(["vendorReceipts", "vendorUiInstall", "vendorUiPatch", "nativeRecovery", "nativeEffort", "cursorEffort"]));
     // Exactly one script ships, because the uninstall hook runs it from the installed copy; every other script stays forbidden.
-    expect(verify.STATIC_REQUIRED).toEqual(expect.arrayContaining(["scripts/uninstall-restore.js", "qualified-builds.json"]));
+    expect(verify.STATIC_REQUIRED).toEqual(expect.arrayContaining(["scripts/uninstall-restore.js", "qualified-builds.json", "hosts.json"]));
     expect(verify.collectErrors([...verify.STATIC_REQUIRED], verify.STATIC_REQUIRED)).toEqual([]);
     expect(verify.collectErrors([...verify.STATIC_REQUIRED, "scripts/live-check.js", "scripts/uninstall-restore.js.map"], verify.STATIC_REQUIRED)).toHaveLength(2);
     expect(verify.collectErrors(verify.STATIC_REQUIRED.filter((file) => file !== "scripts/uninstall-restore.js"), verify.STATIC_REQUIRED)).toEqual(["missing required packaged file: scripts/uninstall-restore.js"]);
@@ -179,7 +179,22 @@ describe("process launches", () => {
     const titles = Object.fromEntries((manifest.contributes.commands as { command: string; title: string }[]).map((item) => [item.command, item.title]));
     expect(titles["nexusHubSettings.codexHistory"]).toContain("this computer");
     expect(titles["nexusHubSettings.refreshCodexTab"]).toMatch(/keeps the conversation.*unsent text may be cleared/);
-    expect(manifest.contributes.menus.commandPalette).toEqual([{ command: "nexusHubSettings.refreshCodexTab", when }]);
+    expect((manifest.contributes.menus.commandPalette as { command: string; when: string }[]).filter((item) => item.when === when)).toEqual([{ command: "nexusHubSettings.refreshCodexTab", when }]);
+  });
+
+  it("contributes Nexus-owned tab buttons that name their own keys and differ from the vendor button", () => {
+    const commands = manifest.contributes.commands as { command: string; title: string; icon?: string }[];
+    const title = manifest.contributes.menus["editor/title"] as { command: string; when: string; group: string }[];
+    const byId = Object.fromEntries(commands.map((item) => [item.command, item]));
+    expect(byId["nexusHubSettings.openCodexTab"]).toMatchObject({ title: "Open Codex in a Tab (Nexus Hub)", icon: "$(multiple-windows)" });
+    expect(title.find((item) => item.command === "nexusHubSettings.openCodexTab")).toMatchObject({ when: "nexusHubSettings.codexTabButton && isWorkspaceTrusted", group: expect.stringMatching(/^navigation/) });
+    // The vendor manifest edit contributes nexusHubSettings.openCodex on listed builds, so this manifest must not.
+    expect(commands.map((item) => item.command)).not.toContain("nexusHubSettings.openCodex");
+    expect(title.find((item) => item.command === "nexusHubSettings.antigravityTab")?.when).toBe("nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden && isWorkspaceTrusted");
+    expect(title.find((item) => item.command === "nexusHubSettings.antigravityTabReturn")?.when).toBe("nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden && isWorkspaceTrusted");
+    expect(byId["nexusHubSettings.antigravityTab"]!.title).toBe("Open Antigravity in a Tab (Nexus Hub)");
+    expect(byId["nexusHubSettings.antigravityTabReturn"]!.title).toBe("Return Antigravity to the Side Bar (Nexus Hub)");
+    for (const id of ["openCodexTab", "antigravityTab", "antigravityTabReturn"]) { expect(byId[`nexusHubSettings.${id}`]!.icon).toMatch(/^\$\([a-z-]+\)$/); }
   });
 
   it("never reads the interpreter or the command line from PATH or a workspace", () => {

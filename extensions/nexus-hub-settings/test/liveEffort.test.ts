@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
-import { NEXT_SESSION, effortTiming, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings } from "../src/liveEffort";
+import { NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings } from "../src/liveEffort";
 import { vendorBinaryPath } from "../src/liveEffortProxy";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -47,14 +47,21 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
     const { context, directory } = await installation(); const bridge = await installLiveEffort(context);
     await fs.writeFile(path.join(directory, "preferences.json"), '{"default_effort":"medium"}');
     const record = { pid: process.pid, childPid: process.pid, clientPid: process.pid, requested: "medium", applied: true, sessions: 2 };
-    await fs.writeFile(path.join(bridge!.directory, `${process.pid}-aaaa.json`), JSON.stringify({ ...record, provider: "claude" }));
+    await fs.writeFile(path.join(bridge!.directory, `${process.pid}-aaaa.json`), JSON.stringify({ ...record, provider: "claude", entries: { "sess-0123456789": { requested: "medium", acknowledged: true, effective: "high", manual: true, stale: false, at: 5 }, "bad key!": { requested: "low" } } }));
     await fs.writeFile(path.join(bridge!.directory, `${process.pid}-bbbb.json`), JSON.stringify({ ...record, provider: "codex", clientPid: process.pid + 1, sessions: 20 }));
     const executable = path.join(directory, "codex.exe"); await fs.copyFile(process.execPath, executable);
     const child = spawn(executable, ["-e", "console.log('ready');process.stdin.resume()"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     const finished = new Promise<void>((resolve, reject) => { child.once("error", reject); child.once("close", (code) => code === 0 ? resolve() : reject(new Error("Test native process failed"))); });
     try {
       await new Promise<void>((resolve, reject) => { child.stdout.once("data", () => resolve()); child.once("error", reject); });
-      expect(await bridge!.summary()).toMatchObject({ connected: 2, applied: 2, missing: ["Codex"], reloadRequired: true });
+      const summary = await bridge!.summary();
+      expect(summary).toMatchObject({ connected: 2, applied: 2, missing: ["Codex"], reloadRequired: true, failed: [] });
+      // Sessions are counted per provider, so one provider's sessions are never read as the other's.
+      expect(Object.values(summary.byProvider ?? {}).reduce((sum, count) => sum + (count ?? 0), 0)).toBe(2);
+      expect(summary.byProvider?.claude).toBe(2);
+      expect(summary.byProvider?.codex).toBeUndefined();
+      // Requested, acknowledged and effective stay separate; a record written by an older relay has no entries and prints nulls.
+      expect(summary.sessions).toEqual([{ provider: "claude", session: "sess-012", requested: "medium", acknowledged: true, effective: "high", manual: true, stale: false }]);
     } finally { child.stdin.end(); await finished; }
     await fs.writeFile(path.join(bridge!.directory, `${process.pid}-cccc.json`), JSON.stringify({ ...record, provider: "codex", sessions: 0 }));
     const refreshed = await installLiveEffort(context);
@@ -301,6 +308,7 @@ describe("the wrapper on macOS and Linux", () => {
     stub.vendorExtensions.set("openai.chatgpt", { extensionPath: root, isActive: false }); stub.defaults["chatgpt.cliExecutable"] = "";
     const context = { extensionUri: Uri.file(extension), globalStorageUri: Uri.file(path.join(directory, "profile")), globalState: { get: () => undefined, update: async () => undefined } } as unknown as vscode.ExtensionContext;
     const bridge = await installLiveEffort(context);
+    expect((await bridge!.summary()).failed).toEqual(["codex"]);
     expect((await bridge!.summary()).error).toBe(`The codex native executable is unavailable: the Codex native binary was not found at ${path.join(root, vendorBinaryPath("codex", "linux"))}.`);
     expect(stub.updates).toEqual([]);
   });
@@ -324,10 +332,10 @@ describe("when a saved effort takes effect", () => {
   it("claims a live change only for sessions that read it back", () => {
     expect(effortTiming(0, 0)).toBe("Applies at the next session.");
     expect(NEXT_SESSION).toBe("Applies at the next session.");
-    expect(effortTiming(2, 2)).toBe("Confirmed by read-back in 2 connected sessions. New sessions start with it.");
-    expect(effortTiming(1, 1)).toBe("Confirmed by read-back in 1 connected session. New sessions start with it.");
-    expect(effortTiming(3, 1)).toBe("Applies at the next session. 1 of 3 connected sessions confirmed it by read-back.");
-    expect(effortTiming(1, 0)).toBe("Applies at the next session. 0 of 1 connected session confirmed it by read-back.");
+    expect(effortTiming(2, 2)).toBe("Acknowledged by read-back in 2 connected sessions. That is an acknowledgment, not the value in effect; each session's own value is listed beside it. New sessions start with the saved effort.");
+    expect(effortTiming(1, 1)).toBe("Acknowledged by read-back in 1 connected session. That is an acknowledgment, not the value in effect; each session's own value is listed beside it. New sessions start with the saved effort.");
+    expect(effortTiming(3, 1)).toBe("Applies at the next session. 1 of 3 connected sessions acknowledged it by read-back; an acknowledgment is not the value in effect.");
+    expect(effortTiming(1, 0)).toBe("Applies at the next session. 0 of 1 connected session acknowledged it by read-back; an acknowledgment is not the value in effect.");
   });
 
   it.each([
@@ -352,5 +360,20 @@ describe("when a saved effort takes effect", () => {
       // Windows and a root user can still write a read-only file; everywhere else the path is reported.
       if (readOnly.length) { expect(readOnly).toEqual([`${label}: the settings file ${path.join(home, folder, file)} cannot be written, so ${key} for new sessions was not saved there.`]); }
     } finally { await fs.chmod(path.join(home, folder, file), 0o644); }
+  });
+});
+
+describe("per-session rows", () => {
+  it("returns one null-filled row for a record from an older relay and drops invalid keys", () => {
+    expect(sessionRows({ provider: "codex", requested: "high", applied: true })).toEqual([{ provider: "codex", session: null, requested: "high", acknowledged: true, effective: null, manual: null, stale: null }]);
+    expect(sessionRows({ provider: "codex", entries: { "bad key": { requested: "low" } } })).toHaveLength(1);
+  });
+  it("keeps requested, acknowledged and effective as separate fields and ignores values of the wrong type", () => {
+    const rows = sessionRows({ provider: "claude", entries: { "abc-1": { requested: "high", acknowledged: "yes", effective: 3, manual: false, stale: true } } });
+    expect(rows).toEqual([{ provider: "claude", session: "abc-1", requested: "high", acknowledged: null, effective: null, manual: false, stale: true }]);
+  });
+  it("reads at most 64 entries", () => {
+    const entries = Object.fromEntries(Array.from({ length: 80 }, (_, n) => [`s${n}`, { requested: "high" }]));
+    expect(sessionRows({ provider: "codex", entries })).toHaveLength(64);
   });
 });

@@ -76,8 +76,13 @@ CODEX_WEB = (
 CODEX_ASSET = "webview/assets/app-initial-31f2b6f9e90d.js"
 
 
-def codex_files(web: str = CODEX_WEB, host: str = CODEX_HOST) -> dict[str, bytes]:
-    manifest = json.dumps({"publisher": "openai", "name": "chatgpt", "version": "26.1120.50957"})
+CODEX_MENU = {"commands": [{"command": "chatgpt.openSidebar", "icon": "sidebar"}, {"command": "chatgpt.newCodexPanel", "title": "New Codex Panel"}],
+              "menus": {"editor/title": [{"command": "chatgpt.openSidebar", "group": "navigation"}]}}
+
+
+def codex_files(web: str = CODEX_WEB, host: str = CODEX_HOST, menu: bool = False) -> dict[str, bytes]:
+    """A Codex build; with `menu` its manifest carries the editor title menu the tab recipe needs."""
+    manifest = json.dumps({"publisher": "openai", "name": "chatgpt", "version": "26.1120.50957", **({"contributes": CODEX_MENU} if menu else {})})
     return {"package.json": manifest.encode(), "out/extension.js": host.encode(), CODEX_ASSET: web.encode(),
             "webview/assets/app-initial-other.js": b"export const unrelated=1;"}
 
@@ -139,7 +144,7 @@ def test_claude_activation_call_with_extra_arguments_is_still_one_anchor() -> No
 
 
 def test_codex_current_build_yields_the_profile_the_extension_ships() -> None:
-    candidate = vq.derive(bundle("codex", codex_files()))
+    candidate = vq.derive(bundle("codex", codex_files(menu=True)))
     profile = candidate.profile
 
     assert (profile["host"], profile["conn"], profile["tail"]) == ("H", "m", CODEX_TAIL)
@@ -157,16 +162,43 @@ def test_codex_current_build_yields_the_profile_the_extension_ships() -> None:
         "prelude": "",
     }
     assert candidate.recipes == ["codex-ui-exact", "codex-tab-menu"]
-    assert set(candidate.files) == {"out/extension.js", CODEX_ASSET}
+    assert set(candidate.files) == {"out/extension.js", CODEX_ASSET, "package.json"}
+    assert candidate.files["package.json"] == vq.sha256(codex_files(menu=True)["package.json"])
+    assert candidate.failed == []
 
 
 def test_codex_previous_layout_with_the_bridge_in_another_module_yields_no_candidate() -> None:
-    """26.1021 imported the vscode bridge from another file; the generator names that anchor and writes nothing."""
+    """26.1021 imported the vscode bridge from another file; with no other recipe passing, the generator names every failure and writes nothing."""
     report = vq.qualify(bundle("codex", codex_files(web=CODEX_WEB.replace(CODEX_BRIDGE, ""))), passing, no_recipes)
 
     assert report["status"] == "failed"
     assert report["anchor"] == "codex.webview.vscode-bridge"
     assert "candidate" not in report
+    assert [(item["recipe"], item["anchor"]) for item in report["recipes"]] == [("codex-ui-exact", "codex.webview.vscode-bridge"), ("codex-tab-menu", "codex.manifest.tab-menu")]
+    assert "Recipe `codex-tab-menu` failed at `codex.manifest.tab-menu`" in vq.describe(report)
+
+
+def test_an_unrecognized_chat_code_still_proposes_the_menu_recipe_and_names_the_failed_anchor() -> None:
+    """The recurring regression: a change in the chat code removed the tab menu from a build. The recipes are independent now."""
+    files = codex_files(web=CODEX_WEB.replace(CODEX_BRIDGE, ""), menu=True)
+    report = vq.qualify(bundle("codex", files), passing, no_recipes)
+
+    assert report["status"] == "qualified"
+    candidate = report["candidate"]
+    assert candidate["recipes"] == ["codex-tab-menu"]
+    assert candidate["profile"] == {}
+    assert candidate["files"] == {"package.json": vq.sha256(files["package.json"])}
+    assert report["failed_recipes"] == [{"recipe": "codex-ui-exact", "anchor": "codex.webview.vscode-bridge", "detail": report["failed_recipes"][0]["detail"]}]
+    text = vq.describe(report)
+    assert "for `codex-tab-menu`" in text and "Recipe `codex-ui-exact` is not in the candidate: anchor `codex.webview.vscode-bridge`" in text
+
+
+def test_the_exact_recipe_alone_is_proposed_when_the_manifest_menu_is_missing() -> None:
+    candidate = vq.derive(bundle("codex", codex_files()))
+
+    assert candidate.recipes == ["codex-ui-exact"]
+    assert set(candidate.files) == {"out/extension.js", CODEX_ASSET}
+    assert [item["recipe"] for item in candidate.failed] == ["codex-tab-menu"]
 
 
 def test_cursor_workbench_yields_the_names_the_adapter_uses() -> None:
@@ -452,7 +484,7 @@ def test_a_valid_candidate_file_round_trips() -> None:
 
 
 def codex_candidate_data() -> dict[str, Any]:
-    return json.loads(json.dumps(vq.derive(bundle("codex", codex_files())).as_json()))
+    return json.loads(json.dumps(vq.derive(bundle("codex", codex_files(menu=True))).as_json()))
 
 
 def test_every_derived_candidate_passes_the_code_field_check() -> None:
@@ -1234,3 +1266,134 @@ def test_the_workflow_produces_no_required_check() -> None:
     names = set(data["jobs"]) | {str(job.get("name", "")) for job in data["jobs"].values()}
 
     assert not contexts & names
+
+
+# --------------------------------------------------------------------------- #
+#  Independent recipes (v4.16.6)
+# --------------------------------------------------------------------------- #
+
+
+def menu_only_candidate() -> vq.Candidate:
+    files = codex_files(web=CODEX_WEB.replace(CODEX_BRIDGE, ""), menu=True)
+    return vq.derive(bundle("codex", files))
+
+
+def test_a_menu_only_candidate_is_parsed_and_carries_no_profile() -> None:
+    data = menu_only_candidate().as_json()
+
+    parsed = vq.parse_candidate(json.loads(json.dumps(data)))
+
+    assert parsed.recipes == ["codex-tab-menu"]
+    assert parsed.profile == {}
+    assert list(parsed.files) == ["package.json"]
+    assert vq.list_entry(parsed)["recipes"] == ["codex-tab-menu"]
+    assert vq.list_entry(parsed)["files"] == {"package.json": data["files"]["package.json"]}
+
+
+def test_a_menu_only_candidate_with_a_profile_or_foreign_files_is_refused() -> None:
+    data = menu_only_candidate().as_json()
+
+    with pytest.raises(ValueError, match="no profile"):
+        vq.parse_candidate({**data, "profile": {"host": "H"}})
+    with pytest.raises(ValueError, match="files"):
+        vq.parse_candidate({**data, "files": {**data["files"], "out/extension.js": "a" * 64}})
+    with pytest.raises(ValueError, match="recipes"):
+        vq.parse_candidate({**data, "recipes": ["codex-tab-menu", "codex-ui-exact"]})
+    with pytest.raises(ValueError, match="recipes"):
+        vq.parse_candidate({**data, "recipes": []})
+    exact = vq.derive(bundle("codex", codex_files())).as_json()
+    with pytest.raises(ValueError, match="files"):
+        vq.parse_candidate({**exact, "files": {**exact["files"], "package.json": "b" * 64}})
+
+
+def test_applying_a_menu_only_candidate_writes_a_list_entry_and_no_profile(tmp_path: Path) -> None:
+    patch, listed = repo_copy(tmp_path)
+    before = patch.read_text(encoding="utf-8")
+
+    changed = vq.apply_candidate(menu_only_candidate(), patch, listed)
+
+    assert changed == ["qualified-builds.json"]
+    assert patch.read_text(encoding="utf-8") == before
+    entry = json.loads(listed.read_text(encoding="utf-8"))["builds"][0]
+    assert entry["recipes"] == ["codex-tab-menu"] and list(entry["files"]) == ["package.json"]
+    assert vq.apply_candidate(menu_only_candidate(), patch, listed) == []
+
+
+def test_a_full_candidate_keeps_the_manifest_out_of_the_adapter_recipe_files(tmp_path: Path) -> None:
+    candidate = vq.derive(bundle("codex", codex_files(menu=True)))
+    patch, listed = repo_copy(tmp_path)
+
+    vq.apply_candidate(candidate, patch, listed)
+
+    source = patch.read_text(encoding="utf-8")
+    assert '"package.json"' not in source
+    entry = json.loads(listed.read_text(encoding="utf-8"))["builds"][0]
+    assert entry["recipes"] == ["codex-ui-exact", "codex-tab-menu"] and "package.json" in entry["files"]
+
+
+def test_an_earlier_entry_without_the_manifest_hash_agrees_with_a_full_candidate() -> None:
+    listed = {"out/extension.js": "a" * 64, CODEX_ASSET: "b" * 64}
+    assert vq.files_agree(listed, {**listed, "package.json": "c" * 64})
+    assert not vq.files_agree({**listed, "package.json": "d" * 64}, {**listed, "package.json": "c" * 64})
+    assert not vq.files_agree(listed, {**listed, CODEX_ASSET: "e" * 64})
+
+
+def test_a_build_where_no_recipe_passes_gives_one_failure_line_per_recipe(tmp_path: Path) -> None:
+    report = vq.qualify(bundle("codex", codex_files(web=CODEX_WEB.replace(CODEX_BRIDGE, ""))), passing, no_recipes)
+    folder = tmp_path
+    (folder / "codex-marketplace-win32-x64.report.json").write_text(json.dumps(report), encoding="utf-8")
+
+    lines = vq.failed_summary(folder, "codex")
+
+    assert len(lines) == 2
+    assert "recipe `codex-ui-exact`" in lines[0] and "recipe `codex-tab-menu`" in lines[1]
+
+
+def test_the_manifest_recipe_fails_alone_without_removing_the_exact_recipe() -> None:
+    manifest = json.loads(codex_files(menu=True)["package.json"])
+    manifest["contributes"]["menus"]["editor/title"] = []
+    candidate = vq.derive(bundle("codex", {**codex_files(menu=True), "package.json": json.dumps(manifest).encode()}))
+
+    assert candidate.recipes == ["codex-ui-exact"]
+    assert candidate.failed[0]["anchor"] == "codex.manifest.tab-menu"
+    assert "package.json" not in candidate.files
+
+
+def test_a_build_listed_with_the_menu_alone_is_upgraded_by_a_later_exact_candidate(tmp_path: Path) -> None:
+    patch, listed = repo_copy(tmp_path)
+    assert vq.apply_candidate(menu_only_candidate(), patch, listed) == ["qualified-builds.json"]
+    full = vq.derive(bundle("codex", codex_files(menu=True)))
+
+    changed = vq.apply_candidate(full, patch, listed)
+
+    assert changed == ["vendorUiPatch.ts", "qualified-builds.json"]
+    builds = json.loads(listed.read_text(encoding="utf-8"))["builds"]
+    assert len(builds) == 1 and builds[0]["recipes"] == ["codex-ui-exact", "codex-tab-menu"] and builds[0]["files"] == full.files
+    assert vq.apply_candidate(full, patch, listed) == []
+
+
+def test_a_menu_entry_with_another_manifest_hash_is_still_a_conflict_for_an_exact_candidate(tmp_path: Path) -> None:
+    patch, listed = repo_copy(tmp_path)
+    vq.apply_candidate(menu_only_candidate(), patch, listed)
+    full = vq.derive(bundle("codex", codex_files(menu=True)))
+    other = vq.Candidate(full.vendor, full.version, full.source, full.target, full.profile, {**full.files, "package.json": "f" * 64}, full.recipes)
+
+    with pytest.raises(ValueError, match="already listed with different files"):
+        vq.apply_candidate(other, patch, listed)
+
+
+@pytest.mark.skipif(
+    not (vq.EXTENSION / "out" / "vendorUiPatch.js").is_file(),
+    reason="needs the compiled settings extension (npm run compile); the validators CI jobs do not build it",
+)
+def test_a_menu_only_candidate_is_checked_on_a_patched_manifest_copy_and_reported_as_such() -> None:
+    candidate = menu_only_candidate()
+    files = codex_files(web=CODEX_WEB.replace(CODEX_BRIDGE, ""), menu=True)
+
+    checks = vq.verify(bundle("codex", files), candidate)
+
+    assert len(checks) >= 2 and all(item["ok"] for item in checks)
+    assert any("patched copy adds the Nexus route once" in item["name"] for item in checks)
+    report = {"vendor": "codex", "source": "marketplace", "target": "win32-x64", "version": "26.1120.50957", "status": "qualified",
+              "checks": checks, "candidate": candidate.as_json()}
+    assert "checks passed on a patched copy of the manifest; no adapter file was checked." in vq.describe(report)

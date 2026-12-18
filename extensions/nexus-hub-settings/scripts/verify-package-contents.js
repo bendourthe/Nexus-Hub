@@ -22,6 +22,7 @@ const STATIC_REQUIRED = [
   "media/icon.svg",
   "fonts/nexus-hub-icons.woff2",
   "qualified-builds.json",
+  "hosts.json",
   "scripts/uninstall-restore.js"
 ];
 
