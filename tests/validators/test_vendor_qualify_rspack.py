@@ -82,7 +82,7 @@ def test_a_whole_rspack_build_yields_a_candidate_with_the_hook_chunk() -> None:
     candidate = vq.derive(vq._bundle("codex", files(), "marketplace", "win32-x64"))
     assert set(candidate.files) == {"out/extension.js", HOOK_FILE}
     vq._check_code_fields("codex", candidate.profile)
-    assert vq._recipe_files("codex", set(candidate.files))
+    assert vq._recipe_files("codex", set(candidate.files), candidate.recipes)
 
 
 def test_a_consumer_of_the_hook_is_not_its_holder() -> None:

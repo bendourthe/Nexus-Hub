@@ -254,7 +254,7 @@ describe("approvals controller flow", () => {
     expect(request.detail).toContain("Still stops:");
     expect(request.detail).toContain("can forge run state");
     expect(bridge.actions.map((a) => [a.dryRun ?? false, a.token ? "token" : "none"])).toEqual([[true, "none"], [false, "token"]]);
-    expect(next.notice?.text).toBe("Approval mode saved.");
+    expect(next.notice?.text).toMatch(/^Approval mode saved\. Saved for: .+\.( Not changed: .+\.)?$/);
   });
 
   const panelController = (): SettingsController => new SettingsController({
@@ -277,7 +277,7 @@ describe("approvals controller flow", () => {
     const next = await pending;
     expect(bridge.actions.map((a) => [a.dryRun ?? false, a.token ? "token" : "none"])).toEqual([[true, "none"], [false, "token"]]);
     expect(next.confirm).toBeUndefined();
-    expect(next.notice?.text).toBe("Approval mode saved.");
+    expect(next.notice?.text).toMatch(/^Approval mode saved\. Saved for: .+\.( Not changed: .+\.)?$/);
   });
 
   it.each(["cancel", "dismiss"])("writes nothing when the panel confirmation ends by %s", async (how) => {

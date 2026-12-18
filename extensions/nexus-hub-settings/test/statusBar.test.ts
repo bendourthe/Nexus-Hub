@@ -182,3 +182,16 @@ describe("SettingsStatusBar", () => {
     expect(item?.disposed).toBe(true);
   });
 });
+
+describe("pending builds in the hover", () => {
+  it("lists a pending build in the tooltip and adds no attention warning", () => {
+    const m = model([control("effort", [row("internal", "in-effect", "high")])]);
+    m.uiEffort = { reloadRequired: false, errors: [], pending: ["Codex: pending for 26.1212.42035. Not active on this build: single-tab Refresh."] };
+    const summary = summarize(m, OPEN);
+    expect(summary.tooltip).toContain("**Pending builds**");
+    expect(summary.tooltip).toContain("pending for 26");
+    expect(summary.text).not.toContain("$(warning)");
+    m.uiEffort = { ...m.uiEffort, vendorChangesOff: true };
+    expect(summarize(m, OPEN).tooltip).not.toContain("Pending builds");
+  });
+});

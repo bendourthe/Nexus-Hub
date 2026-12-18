@@ -1,3 +1,5 @@
+import { resolveFeatureStates } from "../src/featureState";
+import type { LiveSessionRow } from "../src/liveEffort";
 import { describe, expect, it } from "vitest";
 import type { State } from "../src/types";
 import {
@@ -5,6 +7,12 @@ import {
   SOURCE_HOSTS,
   badgeFor,
   buildModel,
+  capabilitiesFor,
+  effortEffectLines,
+  fastModeReason,
+  featureLines,
+  restartReasons,
+  tabNotesFor,
   emptyModel,
   errorModel,
   isAllowedSource,
@@ -272,4 +280,60 @@ describe("source links", () => {
     expect(isAllowedSource("not a url")).toBe(false);
     expect(isAllowedSource(undefined)).toBe(false);
   });
+});
+
+describe("tab notes", () => {
+  it("adds the vendor-button line only when the Nexus Codex button shows, and the reload line for Antigravity", () => {
+    expect(tabNotesFor({ codex: false, antigravity: false })).toEqual([]);
+    expect(tabNotesFor({ codex: true, antigravity: false })[0]).toMatch(/still opens the side bar.*right-click menu/);
+    expect(tabNotesFor({ codex: false, antigravity: true })).toEqual(["The Antigravity tab is not restored after a window reload."]);
+  });
+});
+
+describe("feature lines and capabilities", () => {
+  const states = resolveFeatureStates({ editor: "Visual Studio Code", commands: ["workbench.action.restartExtensionHost", "chatgpt.newCodexPanel"], extensions: { codex: { id: "openai.chatgpt", version: "1", keys: [], commands: ["chatgpt.newCodexPanel"] } }, show: [{ control: "effort", tool: "codex", state: "in-effect" }] });
+  it("states each timing in words with the source and reason of every path", () => {
+    const lines = featureLines(states);
+    const effort = lines.find((line) => line.control === "effort")!;
+    expect(effort.hosts[0]).toMatchObject({ host: "codex", label: "Codex", words: "Next session" });
+    expect(effort.hosts[0]!.paths.every((path) => path.reason.length > 0 && path.source.length > 0)).toBe(true);
+    expect(lines.find((line) => line.control === "tab")!.hosts[0]!.words).toBe("Live");
+  });
+  it("reads could not check for a control when the states are missing, and for a path without a reason", () => {
+    expect(featureLines(undefined).every((line) => line.unchecked === true)).toBe(true);
+    const broken = { ...states, effort: { codex: { headline: "live" as const, paths: [{ source: "none" as const, timing: "live" as const, reason: "" }] } } };
+    expect(featureLines(broken).find((line) => line.control === "effort")!.hosts[0]!.paths[0]!.reason).toBe("could not check");
+  });
+  it("derives the editor capabilities from the states and leaves them unknown without states", () => {
+    expect(capabilitiesFor("Visual Studio Code", states)).toEqual({ extensionSettings: true, fastMode: false });
+    expect(capabilitiesFor("Visual Studio Code", undefined)).toBeUndefined();
+    expect(capabilitiesFor("Cursor", states)?.extensionSettings).toBe(false);
+    expect(fastModeReason(states)).toContain("Fast mode");
+  });
+  it("gives a Restart reason only for a provider whose Restart has no path", () => {
+    const none = resolveFeatureStates({ editor: "Visual Studio Code", commands: [], extensions: { codex: { id: "openai.chatgpt", version: "1", keys: [], commands: [] } }, show: [{ control: "effort", tool: "codex", state: "in-effect" }] });
+    expect(restartReasons(none).codex).toContain("Restart Extension Host");
+    expect(restartReasons(states)).toEqual({});
+  });
+});
+
+describe("requested, acknowledged and effective effort", () => {
+  const WORDS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra" };
+  const REQUESTED = WORDS[summarizePreferences(model()).effort] ?? "no shared level";
+  const withSessions = (sessions: LiveSessionRow[]) => ({ controls: model().controls, liveEffort: { connected: sessions.length, applied: 0, reloadRequired: false, sessions } });
+  const row = (over: Partial<LiveSessionRow>): LiveSessionRow => ({ provider: "claude", session: "s", requested: "high", acknowledged: true, effective: "high", manual: false, stale: false, ...over });
+  it("lists the three values as separate statements and names a manual pick as the user's choice", () => {
+    const lines = effortEffectLines(withSessions([row({}), row({ effective: "medium", manual: true }), row({ acknowledged: false, effective: null })]));
+    expect(lines[0]).toBe(`Claude Code: requested ${REQUESTED}; 2 of 3 sessions acknowledged it; in effect: 1 session High, 1 session Medium (your choice in the session), 1 session not reported yet.`);
+    expect(lines.at(-1)).toContain("An acknowledgment is not the value in effect");
+    expect(lines.at(-1)).toContain("may show an older value");
+  });
+  it("lists every differing group for many sessions and marks a stale one", () => {
+    const rows = Array.from({ length: 30 }, (_, n) => row({ effective: n % 3 === 0 ? "low" : n % 3 === 1 ? "max" : "high", stale: n === 0 }));
+    const line = effortEffectLines(withSessions(rows))[0]!;
+    expect(line).toContain("30 of 30 sessions acknowledged");
+    expect(line).toMatch(/Low \(last known\)/);
+    expect(line).toContain("Max");
+  });
+  it("says nothing without sessions", () => { expect(effortEffectLines(withSessions([]))).toEqual([]); });
 });

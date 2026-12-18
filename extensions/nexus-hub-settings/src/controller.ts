@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import type { EditorCapabilities } from "./editorCapabilities";
 import type { AlertProvider, UsageAlerts } from "./usageAlerts";
 import { ActionOutcome, ActionSpec, BridgeError, EditorState } from "./cliBridge";
 import {
@@ -13,6 +12,7 @@ import {
 } from "./editorWrites";
 import type { LiveEffortSummary } from "./liveEffort";
 import type { UiEffortSummary } from "./vendorUi";
+import type { FeatureStates } from "./featureState";
 import type { SessionDefaults } from "./sessionDefaults";
 import { Incoming } from "./messages";
 import { ActionDoc, ActionResult, EditorRestore, EditorWrite, ExplainData, ShowRecord, ShowReport } from "./types";
@@ -33,7 +33,15 @@ import {
   approvalsConfirmView,
   editorStateFor,
   appliedLine,
+  outcomeText,
+  type HostOutcome,
   hostNoteFor,
+  tabNotesFor,
+  capabilitiesFor,
+  featureLines,
+  effortEffectLines,
+  fastModeReason,
+  restartReasons,
   type ApprovalValue,
 } from "./viewModel";
 
@@ -86,7 +94,10 @@ export interface ControllerDeps {
   sessionDefaults?: () => SessionDefaults;
   usageAlerts?: () => UsageAlerts;
   usageAlertProviders?: () => AlertProvider[];
-  editorCapabilities?: () => EditorCapabilities;
+  /** The feature states for the running build; called after the relay and adapter summaries are read. */
+  /** Which Nexus tab buttons show right now (the context keys the last probe set). */
+  tabButtons?: () => { codex: boolean; antigravity: boolean };
+  features?: (context: { show: ShowRecord[]; liveEffort?: LiveEffortSummary; uiEffort?: UiEffortSummary }) => Promise<FeatureStates>;
   /** The editor product name (`vscode.env.appName`), for the one line about editors without a vendor setting. */
   editorAppName?: () => string;
   setUsageAlert?: (provider: AlertProvider | "all", enabled: boolean) => Promise<void>;
@@ -96,6 +107,7 @@ export interface ControllerDeps {
 }
 
 const MAX_LINES = 14;
+const SAVED_STATUSES = ["written", "unchanged", "removed", "deleted"];
 
 const STATUS_TEXT: Record<string, string> = {
   written: "written",
@@ -277,12 +289,17 @@ export class SettingsController {
           if (this.deps.isTrusted()) { await this.deps.setUsageAlert?.(message.provider, message.enabled); }
           return this.reload(null, false);
         case "setFastMode":
-        case "setCodexTabs":
+        case "setCodexTabs": {
+          let refusal: Notice | null = null;
           if (this.deps.isTrusted()) {
-            if (message.type === "setFastMode") { if (this.deps.editorCapabilities?.().fastMode !== false) { await this.deps.setFastMode?.(message.value); } }
+            if (message.type === "setFastMode") {
+              if (this.model.editorCapabilities?.fastMode !== false) { await this.deps.setFastMode?.(message.value); }
+              else { refusal = { level: "info", text: `Fast mode was not changed: ${this.model.fastModeReason ?? "no installed host offers it here"}` }; }
+            }
             else { await this.deps.setCodexTabs?.(message.value); }
           }
-          return this.reload(null, false);
+          return this.reload(refusal, false);
+        }
         case "restartExtension":
           if (this.deps.isTrusted()) { await this.deps.restartExtension?.(message.provider); }
           return this.model;
@@ -322,18 +339,29 @@ export class SettingsController {
       this.model.codexAvailable = this.deps.codexAvailable?.() ?? false;
       this.model.liveEffort = await this.deps.liveEffort?.();
       this.model.uiEffort = this.deps.uiEffort?.();
+      this.model.features = await this.deps.features?.({ show: report.records, liveEffort: this.model.liveEffort, uiEffort: this.model.uiEffort });
+      this.model.tabNotes = tabNotesFor(this.deps.tabButtons?.() ?? { codex: false, antigravity: false });
         this.model.applicationIssues = effortApplicationIssues(this.model);
       this.model.hubVersion = this.deps.hubVersion?.();
       this.model.sessionDefaults = this.deps.sessionDefaults?.();
       this.model.usageAlerts = this.deps.usageAlerts?.();
       this.model.usageAlertProviders = this.deps.usageAlertProviders?.();
-      this.model.editorCapabilities = this.deps.editorCapabilities?.();
+      this.model.editorCapabilities = capabilitiesFor(this.deps.editorAppName?.() ?? "", this.model.features);
+      this.model.featureLines = featureLines(this.model.features);
+      this.model.effortEffect = effortEffectLines(this.model);
+      this.model.fastModeReason = fastModeReason(this.model.features);
+      this.model.restartReasons = restartReasons(this.model.features);
       if (this.model.approvals) {
         this.model.approvals.hostNote = hostNoteFor(this.deps.editorAppName?.());
       }
     } catch (error) {
       this.report = null;
       this.model = errorModel(profile, this.deps.platform, bridgeCard(error, this.deps.bridge.describe()), notice);
+      // What the editor offers does not depend on the engine: the tab buttons and the feature states stay correct without it.
+      try {
+        this.model.features = await this.deps.features?.({ show: [] });
+        this.model.tabNotes = tabNotesFor(this.deps.tabButtons?.() ?? { codex: false, antigravity: false });
+      } catch { /* The states stay absent; the panel then reads "could not check". */ }
     }
     return this.model;
   }
@@ -433,7 +461,7 @@ export class SettingsController {
     const results = plan.doc.results ?? [];
     const writable = results.some((r) => r.status === "would-write" || r.status === "would-keep") || pre.apply.length > 0;
     if (!writable) {
-      return this.done({ level: "warn", text: "Nothing can be written for this choice.", lines: results.map((r) => statusLine(r, (t) => this.label(t))).slice(0, MAX_LINES) });
+      return this.done({ level: "warn", text: "Nothing was written: nothing can be written for this choice.", lines: results.map((r) => statusLine(r, (t) => this.label(t))).slice(0, MAX_LINES) });
     }
     const required = plan.doc.confirmation?.required === true;
     // The approval mode always shows its summary window when the panel is open (a mode that is not weaker needs only one click);
@@ -463,11 +491,13 @@ export class SettingsController {
       return this.rollback(control, tool, error);
     }
     lines.push(...pre.skipped.map((s) => `skipped: ${s.reason}`));
+    const outcome = this.outcome(out.doc.results ?? [], pre.apply, pre.skipped);
     const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
-    let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}`, lines: lines.slice(0, MAX_LINES) });
+    const reported = control === "approvals" || control === "effort" ? ` ${outcomeText(outcome)}` : "";
+    let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}${reported}`, lines: lines.slice(0, MAX_LINES) });
     if (control === "approvals" && out.exitCode === 0 && refreshed.approvals && !refreshed.error) {
-      refreshed.approvals.applied = appliedLine(value as ApprovalValue);
+      refreshed.approvals.applied = appliedLine(value as ApprovalValue, outcome);
     }
     if (control === "effort" && tool === null && !refreshed.error) {
       const editorSync = await this.deps.syncEditorEffort?.(this.report?.records.filter((row) => row.control === "effort") ?? []);
@@ -478,9 +508,23 @@ export class SettingsController {
       lines.push(...issues);
       const summary = summarizePreferences(refreshed);
       const confirmed = summary.effort === value;
-      this.model = { ...refreshed, applicationIssues: issues, notice: { level: !confirmed || issues.length || out.exitCode !== 0 ? "warn" : "info", text: confirmed ? `Default effort saved.${issues.length ? " " + issues[0] : ""}` : "The saved effort could not be confirmed. Refresh and try again.", lines: [...issues, ...lines].slice(0, MAX_LINES) } };
+      this.model = { ...refreshed, applicationIssues: issues, notice: { level: !confirmed || issues.length || out.exitCode !== 0 ? "warn" : "info", text: confirmed ? `Default effort saved. ${outcomeText(outcome)}${issues.length ? " " + issues[0] : ""}` : "The saved effort could not be confirmed. Refresh and try again.", lines: [...issues, ...lines].slice(0, MAX_LINES) } };
     }
     return this.model;
+  }
+
+  /** The hosts a set wrote and the ones it did not. An unknown status is listed as not changed, with its own text. */
+  private outcome(results: ActionResult[], applied: EditorWrite[], skipped: { write: EditorWrite; reason: string }[]): HostOutcome {
+    const saved = new Set<string>(), notChanged: string[] = [];
+    for (const r of results) {
+      if (SAVED_STATUSES.includes(r.status)) { saved.add(this.label(r.tool)); continue; }
+      const text = STATUS_TEXT[r.status] ?? r.status;
+      const entry = `${this.label(r.tool)} (${text}${r.detail ? ": " + r.detail : ""})`;
+      if (!notChanged.includes(entry)) { notChanged.push(entry); }
+    }
+    for (const w of applied) { saved.add(this.label(w.tool)); }
+    for (const s of skipped) { const entry = `${this.label(s.write.tool)} (${s.reason})`; if (!notChanged.includes(entry)) { notChanged.push(entry); } }
+    return { saved: [...saved], notChanged };
   }
 
   /** A VS Code write failed after the engine wrote files: undo the control and say so. */

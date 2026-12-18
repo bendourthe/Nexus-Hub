@@ -76,6 +76,7 @@
         text("p", "New sessions use the global effort level. Changing it also updates supported connected sessions. Manual session choices stay until the next global change or Apply to all."),
         compatibility(),
         errors.length ? el("ul", { class: "connection-errors" }, errors.map(function (error) { return text("li", error); })) : null,
+        featureState(),
         vendorState(),
         text("p", "Enabled guardrails apply on the next hook run, including full-access mode. Coverage requires platform hooks."),
         text("p", "Refresh rereads settings and retries synchronization after external changes."),
@@ -83,6 +84,23 @@
       ]);
       node.addEventListener("toggle", function () { effortDetailsOpen = node.open; });
       return node;
+    }
+    // What each control can do on each host on this build, one line per path with its source and reason. Text states the timing in words.
+    function featureState() {
+      var groups = model.featureLines || [];
+      if (!groups.length) { return null; }
+      var notes = (model.tabNotes || []).map(function (note) { return text("p", note, "hint"); });
+      return el("div", { class: "feature-state" }, [].concat(groups.map(function (group) {
+        var items = group.unchecked ? [text("li", "Could not check.", "hint")] : group.hosts.map(function (host) {
+          return el("li", {}, [text("span", host.label + ": " + host.words + ".", "feature-headline"), el("ul", {}, host.paths.map(function (path) { return text("li", path.timing + " (" + path.source + "): " + path.reason, "hint"); }))]);
+        });
+        return el("div", { class: "feature-group" }, [text("p", group.label, "feature-label"), el("ul", { class: "feature-hosts" }, items)]);
+      }), notes));
+    }
+    // Requested, acknowledged and in effect are three separate statements; a pick made inside a session is the user's choice.
+    function effortEffect() {
+      var lines = model.effortEffect || [];
+      return lines.length ? el("ul", { class: "effort-effect" }, lines.map(function (line) { return text("li", line, "hint"); })) : null;
     }
     // Builds waiting for a qualified adapter and files restored to the vendor's original are information, not problems:
     // they are listed here and are not part of applicationIssues, so they raise no warning anywhere.
@@ -127,6 +145,7 @@
       return el("section", { class: "settings-section effort-section", "aria-labelledby": "effort-title" }, [
         el("div", { class: "section-heading" }, [el("h2", { id: "effort-title", text: "Global effort level" }), button("Apply to all", "applyAll", function () { send({ type: "applyAll" }); }, { class: "action-button", "data-setting": "applyAll", "aria-disabled": blocked() || !current ? "true" : null })]),
         group,
+        effortEffect(),
         sessionToggle("fast", "Fast mode", model.sessionDefaults && model.sessionDefaults.fastMode, "setFastMode", "May increase usage or cost.", !model.editorCapabilities || model.editorCapabilities.fastMode),
         effortDetails(),
       ]);
@@ -273,7 +292,7 @@
     }
     function sessionToggle(id, label, value, type, hint, available) {
       available = available !== false;
-      if (!available) { value = false; hint = "Not available in this editor."; }
+      if (!available) { value = false; hint = id === "fast" && model.fastModeReason ? model.fastModeReason : "Not available in this editor."; }
       var toggle = button("", "session:" + id, function () { if (available && !blocked()) { send({ type: type, value: value !== true }); } }, {role: "switch", class: "switch", "data-setting": id, "aria-checked": value === true ? "true" : "false", "aria-labelledby": "label-" + id, "aria-describedby": "description-" + id, disabled: model.readOnly || !available, "aria-disabled": blocked() || !available ? "true" : null});
       toggle.appendChild(el("span", {class: "switch-track", "aria-hidden": "true"}, [el("span", {class: "switch-thumb"})]));
       return el("div", {class: "setting-row session-row", title: value == null ? "No shared speed is set. Existing session speeds stay unchanged until chosen. Fast mode may increase usage or cost." : hint}, [el("div", {class: "setting-copy"}, [el("span", {id: "label-" + id, text: label, class: "setting-label"}), el("p", {id: "description-" + id, text: value == null ? "Not set; may cost more." : hint, class: "hint"})]), toggle]);
@@ -281,11 +300,13 @@
     function editorSection() {
       if (model.editorCapabilities && !model.editorCapabilities.extensionSettings) { return null; }
       function providerHeading(provider, label) { return el("h3", {}, [el("span", {class: "provider-icon provider-icon--" + provider, "aria-hidden": "true"}), text("span", label)]); }
-      function restart(provider, label) { return button("Restart", "restart-" + provider, function () { send({type: "restartExtension", provider: provider}); }, {class: "action-button", "aria-label": "Restart " + label, "aria-disabled": blocked() ? "true" : null}); }
+      function restartReason(provider) { return model.restartReasons && model.restartReasons[provider]; }
+      function restart(provider, label) { return button("Restart", "restart-" + provider, function () { if (!restartReason(provider)) { send({type: "restartExtension", provider: provider}); } }, {class: "action-button", "aria-label": "Restart " + label, disabled: restartReason(provider) ? true : null, "aria-disabled": blocked() || restartReason(provider) ? "true" : null}); }
+      function restartHint(provider, fallback) { return text("p", restartReason(provider) ? "Restart is unavailable: " + restartReason(provider) : fallback, "hint"); }
       return el("section", {class: "settings-section editor-section", "aria-labelledby": "editor-title"}, [
         el("h2", {id: "editor-title", text: "Extensions"}),
-        el("div", {class: "extension-group"}, [el("div", {class: "section-heading"}, [providerHeading("claude", "Claude Code"), restart("claude", "Claude Code")]), text("p", "Restart idle sessions now. Busy sessions restart after their current turn.", "hint")]),
-        el("div", {class: "extension-group"}, [el("div", {class: "section-heading"}, [providerHeading("codex", "Codex"), restart("codex", "Codex")]), model.codexAvailable ? sessionToggle("codexTabs", "Open Codex in a new tab", !model.sessionDefaults || model.sessionDefaults.codexTabs !== false, "setCodexTabs", "Opens beside the current file. Off keeps Codex in the side bar.") : text("p", "Not installed in this editor.", "hint"), text("p", "Restart Codex and refresh its open session tabs.", "hint")]),
+        el("div", {class: "extension-group"}, [el("div", {class: "section-heading"}, [providerHeading("claude", "Claude Code"), restart("claude", "Claude Code")]), restartHint("claude", "Restart idle sessions now. Busy sessions restart after their current turn.")]),
+        el("div", {class: "extension-group"}, [el("div", {class: "section-heading"}, [providerHeading("codex", "Codex"), restart("codex", "Codex")]), model.codexAvailable ? sessionToggle("codexTabs", "Open Codex in a new tab", !model.sessionDefaults || model.sessionDefaults.codexTabs !== false, "setCodexTabs", "Opens beside the current file. Off keeps Codex in the side bar.") : text("p", "Not installed in this editor.", "hint"), restartHint("codex", "Restart Codex and refresh its open session tabs.")]),
       ]);
     }
     function usageAlertsSection() {

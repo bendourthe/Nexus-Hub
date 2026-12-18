@@ -1,3 +1,4 @@
+import { resolveFeatureStates } from "../src/featureState";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionOutcome, ActionSpec, BridgeError } from "../src/cliBridge";
 import { BridgeLike, ControllerDeps, SettingsController } from "../src/controller";
@@ -275,7 +276,7 @@ describe("serialization and busy state", () => {
 
 describe("set", () => {
   it("plans with --dry-run, writes, and re-reads, without asking when nothing weakens safety", async () => {
-    bridge.handler = () => outcome({ results: [result({ tool: "codex", write: "codex.effort", key_path: ["model_reasoning_effort"], status: "would-write" })] });
+    bridge.handler = (spec) => outcome({ results: [result({ tool: "codex", write: "codex.effort", key_path: ["model_reasoning_effort"], status: spec.dryRun ? "would-write" : "written" })] });
     const controller = make();
     await controller.refresh();
 
@@ -284,7 +285,8 @@ describe("set", () => {
     expect(bridge.actions.map((a) => [a.action, a.dryRun ?? false, a.token === undefined])).toEqual([["set", true, true], ["set", false, true]]);
     expect(bridge.actions.every((a) => a.project === "C:\\work\\project")).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
-    expect(model.notice).toMatchObject({ level: "info", text: "Default effort saved." });
+    expect(model.notice).toMatchObject({ level: "info" });
+    expect(model.notice?.text).toMatch(/^Default effort saved\. Saved for: .+\.( Not changed: .+\.)?$/);
   });
 
   it("asks first for a safety-weakening change, listing keys, VS Code's warning, and the Cannot remove items", async () => {
@@ -354,7 +356,7 @@ describe("set", () => {
 
     const model = await controller.handle({ type: "set", control: "effort", value: "high", tool: null });
 
-    expect(model.notice).toMatchObject({ level: "warn", text: "Nothing can be written for this choice." });
+    expect(model.notice).toMatchObject({ level: "warn", text: "Nothing was written: nothing can be written for this choice." });
     expect(model.notice?.lines?.[0]).toContain("not settable: No Proof Record");
     expect(model.notice?.lines?.[1]).toContain("not installed: Codex is not installed");
     expect(bridge.actions).toHaveLength(1);
@@ -743,10 +745,12 @@ describe("fresh Codex agent", () => {
 
 it("does not write Fast mode on an unsupported editor through the action API", async () => {
   const write=vi.fn(async () => {});
-  const controller=make({editorCapabilities:()=>({extensionSettings:false,fastMode:false}),setFastMode:write});
-  await controller.handle({type:"setFastMode",value:true});
+  const controller=make({features:async()=>resolveFeatureStates({editor:"Antigravity IDE",commands:[],extensions:{},show:[]}),editorAppName:()=>"Antigravity IDE",setFastMode:write});
+  await controller.handle({type:"ready"});
+  const refused=await controller.handle({type:"setFastMode",value:true});
   expect(write).not.toHaveBeenCalled();
   expect(controller.current().editorCapabilities?.fastMode).toBe(false);
+  expect(refused.notice?.text).toContain("Fast mode was not changed");
 });
 
 describe("Resolve for the shared attention report", () => {
@@ -801,5 +805,28 @@ describe("Resolve for the shared attention report", () => {
     await controller.refresh();
     await controller.handle({ type: "resolve" });
     expect(bridge.actions.filter((spec) => !spec.dryRun)).toHaveLength(0);
+  });
+});
+
+describe("success lines name the hosts that were written and those that were not", () => {
+  const setEffort = async (statuses: [string, string, string?][]): Promise<ViewModel> => {
+    bridge.handler = (spec) => outcome({ results: statuses.map(([tool, status, detail]) => result({ tool, write: `${tool}.effort`, key_path: ["effort"], status: spec.dryRun ? "would-write" : status, detail: detail ?? "" })) });
+    const controller = make(); await controller.refresh();
+    return controller.handle({ type: "set", control: "effort", value: "high", tool: null });
+  };
+  it("lists a mixed result: saved hosts first, then each host not changed with its reason", async () => {
+    const model = await setEffort([["claude", "written"], ["codex", "unchanged"], ["cursor", "not-settable", "no documented key"]]);
+    expect(model.notice?.text).toContain("Saved for: ");
+    expect(model.notice?.text).toMatch(/Not changed: cursor \(not settable: no documented key\)/);
+    expect(model.notice?.text).not.toMatch(/Saved for:[^.]*cursor/);
+  });
+  it("says nothing was written when every host was skipped", async () => {
+    const model = await setEffort([["codex", "not-settable", "no key"], ["cursor", "tool-not-installed"]]);
+    expect(model.notice?.text).toContain("Nothing was written.");
+    expect(model.notice?.text).not.toContain("Saved for:");
+  });
+  it("lists an unknown status as not changed with its own text", async () => {
+    const model = await setEffort([["claude", "written"], ["codex", "weird-status"]]);
+    expect(model.notice?.text).toMatch(/codex \(weird-status\)/i);
   });
 });

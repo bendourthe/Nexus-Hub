@@ -22,6 +22,12 @@ function context() {
   };
 }
 
+/** A Codex build that declares the conversation editor; opening it adds a tab, as the real editor does. */
+function declareCodexEditor(): void {
+  stub.vendorExtensions.set("openai.chatgpt", {extensionPath: "", isActive: true, packageJSON: {contributes: {customEditors: [{viewType: "chatgpt.conversationEditor"}]}}});
+  stub.commands.set("vscode.openWith", () => { const tab = {input: new TabInputCustom(Uri.file("/s"), "chatgpt.conversationEditor")}; stub.tabGroups = [{viewColumn: 1, isActive: true, tabs: [...(stub.tabGroups[0]?.tabs ?? []), tab]}]; });
+}
+
 beforeEach(() => {
   stub.reset();
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "nhs-ext-"));
@@ -66,12 +72,17 @@ describe("activation", () => {
       live.mockRestore();
     }
   });
+  it("registers the Nexus tab button commands at run time", async () => {
+    await activate(context() as never);
+    for (const id of ["nexusHubSettings.openCodexTab", "nexusHubSettings.antigravityTab", "nexusHubSettings.antigravityTabReturn"]) { expect(stub.commands.has(id), id).toBe(true); }
+  });
   it("routes the Codex toolbar through the shared tab preference", async () => {
+    declareCodexEditor();
     await activate(context() as never);
     await stub.commands.get("nexusHubSettings.openCodex")?.();
     expect(stub.executed.at(-1)).toBe("vscode.openWith");
     const call = stub.executedCalls.at(-1)!;
-    expect(String(call.args[0])).toBe("openai-codex://route/extension/panel/new");
+    expect(String(call.args[0])).toMatch(/^openai-codex:\/\/route\/extension\/panel\/new\?nexus-tab=\w+$/);
     expect(call.args[1]).toBe("chatgpt.conversationEditor");
     expect(call.args[2]).toEqual({viewColumn: -2, preserveFocus: false, preview: false});
     expect(stub.executed).not.toContain("workbench.action.splitEditor");
@@ -274,6 +285,7 @@ it("registers the Codex toolbar before slow native adapter setup completes", asy
   const live = vi.spyOn(liveEffort, "installLiveEffort").mockReturnValue(pending);
   const native = vi.spyOn(nativeUi, "installNativeUi").mockResolvedValue(undefined);
   const ctx = context();
+  declareCodexEditor();
   try {
     const loading = activate(ctx as never);
     expect(stub.commands.has("nexusHubSettings.openCodex")).toBe(true);
@@ -420,7 +432,8 @@ it("rejects usage-alert preferences outside the allowlist", async () => {
 describe("vendor state announcements", () => {
   it("tells the user once what is pending and what was restored, and offers the reload a restore needs", async () => {
     announceVendorState("pending", ["Codex: pending for 26.1201.5."]);
-    expect(stub.infos).toEqual(["Nexus Hub: Codex: pending for 26.1201.5."]);
+    // A pending build is information: it raises no pop-up (the panel and the status bar tooltip state it).
+    expect(stub.infos).toEqual([]);
     stub.infoAnswer = () => "Reload Window";
     announceVendorState("restored", ["Restored Codex 26.1201.5: package.json.", "Restored Codex 26.1201.5: out/extension.js.", "Not restored Claude Code 2.2.0: extension.js: left alone.", "Not restored Claude Code 2.2.0: webview/index.js: left alone."]);
     await vi.waitFor(() => expect(stub.executed).toContain("workbench.action.reloadWindow"));

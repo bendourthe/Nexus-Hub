@@ -1,7 +1,7 @@
-import type { EditorCapabilities } from "./editorCapabilities";
 import type { AlertProvider, UsageAlerts } from "./usageAlerts";
 import type { LiveEffortSummary } from "./liveEffort";
 import type { UiEffortSummary } from "./vendorUi";
+import { CONTROLS, TIMING_WORDS, hostLabel, isWorking, type FeatureStates, type Host, type Timing } from "./featureState";
 import type { SessionDefaults } from "./sessionDefaults";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorLayers } from "./editorWrites";
@@ -179,6 +179,18 @@ export interface ViewModel {
   usageAlerts?: UsageAlerts;
   usageAlertProviders?: AlertProvider[];
   editorCapabilities?: EditorCapabilities;
+  /** What each control can do on each host on the running build, from run-time probes. */
+  features?: FeatureStates;
+  /** Plain lines under the tab feature, built from which Nexus tab buttons show. */
+  tabNotes?: string[];
+  /** One group per control: the headline and each path with its source and reason, per host. */
+  featureLines?: FeatureLineView[];
+  /** Requested, acknowledged and in-effect effort, in words, built from the relay rows. */
+  effortEffect?: string[];
+  /** Why Fast mode has no working path; null when it has one. */
+  fastModeReason?: string | null;
+  /** Why Restart has no path for a provider; absent when it has one. */
+  restartReasons?: Partial<Record<"claude" | "codex", string>>;
   applicationIssues?: string[];
   /** The shared attention report, attached when the model is sent to the panel. */
   attention?: AttentionReport;
@@ -249,8 +261,16 @@ export interface ApprovalsView {
 
 const APPROVAL_LABELS: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
 /** The plain success line after a mode was applied: the file keys and the editor key are both written. */
-export function appliedLine(value: ApprovalValue): string {
-  return `Applied. New conversations start in ${APPROVAL_LABELS[value]}. Open conversations keep their current mode.`;
+export function appliedLine(value: ApprovalValue, outcome?: HostOutcome): string {
+  const tail = `New conversations start in ${APPROVAL_LABELS[value]}. Open conversations keep their current mode.`;
+  return outcome ? `${outcomeText(outcome)} ${tail}` : `Applied. ${tail}`;
+}
+/** Which hosts a set wrote and which it did not, each with its reason. */
+export interface HostOutcome { saved: string[]; notChanged: string[] }
+/** "Saved for:" names only hosts that were written; "Not changed:" names every other host and why. A set that wrote nothing says so. */
+export function outcomeText(outcome: HostOutcome): string {
+  const saved = outcome.saved.length ? `Saved for: ${outcome.saved.join(", ")}.` : "Nothing was written.";
+  return outcome.notChanged.length ? `${saved} Not changed: ${outcome.notChanged.join("; ")}.` : saved;
 }
 
 const APPROVAL_OUTCOMES: Record<ApprovalValue, string> = {
@@ -294,6 +314,93 @@ export function editorStateFor(inspect: (key: string) => EditorLayers): Record<s
     state[INITIAL_MODE_KEY] = typeof initial.globalValue === "string" ? initial.globalValue : null;
   }
   return state;
+}
+
+/** Only controls backed by this editor's integrations are exposed; one module (`featureState.ts`) decides capability. */
+export interface EditorCapabilities {
+  extensionSettings: boolean;
+  fastMode: boolean;
+}
+/** Undefined when the states are unknown, so a panel without a probe keeps every control as it was. */
+export function capabilitiesFor(appName: string, features: FeatureStates | undefined): EditorCapabilities | undefined {
+  if (!features) { return undefined; }
+  const standalone = /antigravity|gemini|cursor/i.test(appName);
+  const fastHosts = Object.values(features.fast);
+  return { extensionSettings: !standalone && (!!features.restart.claude || !!features.restart.codex), fastMode: fastHosts.some((value) => isWorking(value)) };
+}
+/** The reason a switch has no working path, in the first path's own words. */
+export function fastModeReason(features: FeatureStates | undefined): string | null {
+  if (!features || Object.values(features.fast).some((value) => isWorking(value))) { return null; }
+  const paths = Object.values(features.fast).flatMap((value) => value.paths);
+  return paths.length ? paths.map((path) => path.reason).filter((reason, at, all) => all.indexOf(reason) === at).slice(0, 2).join(" ") : "No installed host offers Fast mode here.";
+}
+
+/** A provider whose Restart has no path at all, with the reason; the panel disables the button and states it. */
+export function restartReasons(features: FeatureStates | undefined): Partial<Record<"claude" | "codex", string>> {
+  const result: Partial<Record<"claude" | "codex", string>> = {};
+  for (const provider of ["claude", "codex"] as const) {
+    const state = features?.restart[provider];
+    if (state && state.headline === "unavailable") { result[provider] = state.paths[0]?.reason || "could not check"; }
+  }
+  return result;
+}
+
+export interface FeatureLineView {
+  control: string;
+  label: string;
+  hosts: { host: string; label: string; headline: Timing; words: string; paths: { source: string; timing: string; reason: string }[] }[];
+  /** Set when the states are missing for this control: the line reads "could not check". */
+  unchecked?: boolean;
+}
+const CONTROL_LABELS: Record<string, string> = { effort: "Effort", fast: "Fast mode", approvals: "Approval mode", tab: "Tab button", refresh: "Refresh Codex tab", restart: "Restart", usage: "Usage alerts" };
+const SHOWN_CONTROLS = ["effort", "fast", "approvals", "tab", "refresh", "restart"];
+/** Text states each timing in words; color is never the only signal. A missing state or reason reads "could not check". */
+export function featureLines(features: FeatureStates | undefined): FeatureLineView[] {
+  return SHOWN_CONTROLS.filter((id) => (CONTROLS as readonly string[]).includes(id)).flatMap((id): FeatureLineView[] => {
+    const states = features?.[id as keyof FeatureStates];
+    if (!features) { return [{ control: id, label: CONTROL_LABELS[id]!, hosts: [], unchecked: true }]; }
+    const hosts = Object.entries(states ?? {}).map(([host, value]) => ({
+      host, label: hostLabel(host as Host), headline: value.headline, words: TIMING_WORDS[value.headline],
+      paths: value.paths.map((path) => ({ source: path.source, timing: TIMING_WORDS[path.timing], reason: path.reason || "could not check" })),
+    }));
+    return hosts.length ? [{ control: id, label: CONTROL_LABELS[id]!, hosts }] : [];
+  });
+}
+
+const EFFORT_WORDS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra" };
+const effortWord = (value: string | null): string => value ? EFFORT_WORDS[value] ?? value : "not reported yet";
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+/**
+ * Requested, acknowledged and in effect, in three separate statements per provider. A manual pick is the user's
+ * choice, not a fault, and the vendor's own label can lag. Every differing group is listed, never cut off.
+ */
+export function effortEffectLines(model: Pick<ViewModel, "controls" | "liveEffort">): string[] {
+  const rows = model.liveEffort?.sessions ?? [];
+  if (!rows.length) { return []; }
+  const requested = summarizePreferences(model).effort;
+  const lines: string[] = [];
+  for (const provider of ["claude", "codex"] as const) {
+    const own = rows.filter((row) => row.provider === provider);
+    if (!own.length) { continue; }
+    const label = provider === "claude" ? "Claude Code" : "Codex";
+    const acknowledged = own.filter((row) => row.acknowledged === true).length;
+    const groups = new Map<string, number>();
+    for (const row of own) {
+      const key = `${effortWord(row.effective)}${row.manual ? " (your choice in the session)" : ""}${row.stale ? " (last known)" : ""}`;
+      groups.set(key, (groups.get(key) ?? 0) + 1);
+    }
+    lines.push(`${label}: requested ${requested ? effortWord(requested) : "no shared level"}; ${acknowledged} of ${plural(own.length, "session")} acknowledged it; in effect: ${[...groups].map(([value, count]) => `${plural(count, "session")} ${value}`).join(", ")}.`);
+  }
+  if (lines.length) { lines.push("An acknowledgment is not the value in effect, and the vendor's own label in an open chat may show an older value."); }
+  return lines;
+}
+
+/** The two sentences that go with the Nexus tab buttons; empty when no Nexus button shows. */
+export function tabNotesFor(buttons: { codex: boolean; antigravity: boolean }): string[] {
+  const notes: string[] = [];
+  if (buttons.codex) { notes.push("Codex's own title-bar button still opens the side bar. The editor lets you hide it from the title bar's right-click menu where it offers Hide. The Nexus button opens Codex in a tab."); }
+  if (buttons.antigravity) { notes.push("The Antigravity tab is not restored after a window reload."); }
+  return notes;
 }
 
 /** One plain line for the editors whose own agent has no vendor setting; empty for every other editor. */

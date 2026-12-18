@@ -255,10 +255,10 @@ describe("the Approval mode section while a mode is being applied", () => {
       const controller = make(bridge);
       await controller.handle({ type: "ready" });
       const done = await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
-      expect(done.approvals!.applied).toBe("Applied. New conversations start in Manual. Open conversations keep their current mode.");
+      expect(done.approvals!.applied).toMatch(/^Saved for: .*\. (Not changed: .*\. )?New conversations start in Manual\. Open conversations keep their current mode\.$/);
       panel.render(done);
       const line = app.querySelector("#approvals-applied")!;
-      expect(line.textContent).toBe("Applied. New conversations start in Manual. Open conversations keep their current mode.");
+      expect(line.textContent).toMatch(/^Saved for: .*New conversations start in Manual\. Open conversations keep their current mode\.$/);
       expect(line.getAttribute("role")).toBe("status");
       vi.advanceTimersByTime(8000);
       expect(app.querySelector("#approvals-applied")).toBeNull();
