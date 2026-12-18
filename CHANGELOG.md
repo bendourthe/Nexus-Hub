@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.7] - 2026-12-18
+
+This release adds two opt-in surfaces, documented below: the Fast mode switch and the Gemini Usage Monitor install into VS Code.
+
 ### fast-mode
 
 - Activation: turn Fast on in the Nexus Hub Settings panel and confirm the cost sentence, or run `nexus-hub settings set fast on` in an interactive terminal and answer `yes`. It applies to new Claude Code and Codex sessions.
@@ -21,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Activation: run the installer (`.\scripts\installer.ps1 -Yes` or `bash scripts/installer.sh --yes`) or `nexus-hub upgrade` with the `google.google-antigravity` extension in VS Code; the monitor installs into that VS Code profile.
 - Validation: `code --list-extensions` lists `gemini-usage-monitor`, and the Gemini status bar item appears in VS Code.
-- Rollback: `code --uninstall-extension` with the monitor's extension id; the Antigravity IDE install is separate and unchanged.
+- Rollback: `code --uninstall-extension nexus-hub.gemini-usage-monitor`; the Antigravity IDE install is separate and unchanged.
 - Authority: does NOT sign in, read a token, or send usage anywhere; it reads the Antigravity extension's local data, and shows an unavailable state when it cannot verify that extension's exports, which Google does not document.
 - Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.7/extensions/gemini-usage-monitor/README.md
 
