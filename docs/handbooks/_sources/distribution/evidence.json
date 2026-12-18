@@ -5,8 +5,8 @@
       "docs/handbooks/_sources/distribution/model.json": "b22c3f8320226ac65a3051f82d9a9c957cf403843679c83e11803eac31662ef3",
       "docs/handbooks/_sources/distribution/source.md": "d948449425359d46ca258b6a896c2af9f3f7ad984c043766c5cc8a1dd6a5b898",
       "docs/handbooks/_sources/distribution/design.css": "077e21b3579305d70ee117d6c2ccf4f5dd0a1222232a4a4e905272b75669efb5",
-      "scripts/installer.ps1": "c9338ecf17a3d68abb616a20f7acf3bf072c19296fdb109fe40ff344a307c541",
-      "scripts/installer.sh": "4476f9d5a6be09dec3e2d93680cb261cd090416efbad2c724b8c29d6189e7807",
+      "scripts/installer.ps1": "dd7ac2bb2f7859a92a7b26b616f9896fd2071742eccf3dc6b381597931e13e69",
+      "scripts/installer.sh": "3058ddef9b2a11e7bd4bbaa55af5c056e2e89a5b32d7b970156a9f6540b908b7",
       "scripts/lib/integrations/runner.py": "96e538f1498545471391cd01b55c318eb792111e5a57b41075a28fc3ba0f90d2",
       "scripts/nexus_hub_cli.py": "c6b43b39eec0a9ddcf94e5465c4eab64f1af047b2935887d8fb4fac12d921ffe",
       "catalog/hooks/usage-guard.py": "b0de8a54335c05394d6e2f2f548ff63ae048ff2abba31dc57169a7faae818335",
@@ -36,8 +36,8 @@
   "checks": {
     "content": {
       "status": "pass",
-      "evidence": "docs/releases/v4/v4.16/development/evidence/v4.16.7-handbooks/distribution-claim-review-v4167-gemini-monitor.md",
-      "evidence_sha256": "0e2205fa449387c9ba7bb0b2c9a16ce8004fe67e06a4d3e6b85ff2a2144634f2"
+      "evidence": "docs/releases/v4/v4.16/development/evidence/v4.16.7-handbooks/distribution-claim-review-v4167-version.md",
+      "evidence_sha256": "87e4891244a57cabd889a225b41b2aba39af8c6588ea7ea4659b577b3c69bdc4"
     },
     "build": {
       "status": "pass",

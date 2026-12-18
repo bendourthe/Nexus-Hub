@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.6 -->
+<!-- nexus-hub-version: 4.16.7 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.6
+## What's New in v4.16.7
 
-- Nexus Hub Settings 0.8.23: Nexus title-bar buttons open Codex and Antigravity conversations in an editor tab even on vendor builds that are not on the qualified list, with no change to vendor files; later Codex tabs open in the group that already holds one.
-- Each control in the panel says what it can do on your installed build and why, and effort shows the requested, acknowledged and in-effect value for each connected session.
-- `vendor_qualify.py` checks each qualification recipe on its own, so a new Codex build can get the tab menu first and the full adapter later.
+- Fast mode for new Claude Code and Codex sessions: turn it on in Nexus Hub Settings 0.9.0 or with `nexus-hub settings set fast on`, after confirming it may raise usage or cost. Only the vendors' documented keys are written, and an agent cannot turn it on for you.
+- Gemini Usage Monitor 0.2.0 now installs into VS Code when the Google Antigravity extension is there; run `nexus-hub upgrade` if you add that extension later.
+- The settings panel shows one approval row per tool: what Nexus Hub wrote, when it applies, and the step left to you.
 
-[Release details and earlier versions](CHANGELOG.md#4166---2026-12-17)
+[Release details and earlier versions](CHANGELOG.md#4167---2026-12-18)
 
 ## Installation
 
