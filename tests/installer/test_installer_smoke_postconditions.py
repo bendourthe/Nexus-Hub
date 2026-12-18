@@ -476,3 +476,106 @@ def test_org_findings_read_the_shared_agents_md_when_the_recorded_decision_selec
     assert any("CLAUDE.md" in f and "missing or unreadable" in f for f in smoke._org_findings(tmp_path))
     decision.write_text("{broken", encoding="utf-8")
     assert any("CLAUDE.md" in f for f in smoke._org_findings(tmp_path)), "unknown decision stays conservative"
+
+
+# --- Gemini monitor in VS Code (v4.16.7) -------------------------------------
+#
+# Both installers list the extensions of the VS Code launcher (without opening a window) and install the
+# Gemini monitor there only when `google.google-antigravity` is present. These drive each installer's exact
+# helper text with a stub editor command in a temporary folder; no real editor and no real profile is used.
+
+GEMINI_EXTENSION = "google.google-antigravity"
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _installer_function(text: str, start: str) -> str:
+    import re
+
+    match = re.search(rf"^{re.escape(start)}.*?^}}", text, re.MULTILINE | re.DOTALL)
+    assert match, f"{start!r} not found"
+    return match.group(0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="installer.sh runs on macOS and Linux")
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+def test_bash_lists_editor_extensions_with_a_stub_editor_command(tmp_path: Path) -> None:
+    text = (_ROOT / "scripts" / "installer.sh").read_text(encoding="utf-8")
+    helpers = _installer_function(text, "run_with_timeout() {") + "\n" + _installer_function(text, "editor_extension_state() {")
+    stubs = {
+        "with": f"#!/bin/sh\nprintf 'ms-python.python\\n{GEMINI_EXTENSION}\\n'\n",
+        "without": "#!/bin/sh\nprintf 'ms-python.python\\nopenai.chatgpt\\n'\n",
+        "broken": "#!/bin/sh\necho 'cannot list' >&2\nexit 7\n",
+    }
+    paths: dict[str, str] = {}
+    for name, body in stubs.items():
+        stub = tmp_path / name
+        stub.write_text(body, encoding="utf-8", newline="\n")
+        stub.chmod(0o755)
+        paths[name] = stub.as_posix()
+    driver = tmp_path / "drive.sh"
+    driver.write_text(
+        "set -e\n"
+        f"{helpers}\n"
+        + "".join(
+            f'rc=0; editor_extension_state "{paths[name]}" "{GEMINI_EXTENSION}" || rc=$?; echo "{name}=$rc"\n' for name in stubs
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    proc = subprocess.run(["bash", driver.as_posix()], capture_output=True, text=True, timeout=120, check=False)
+
+    assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    assert "with=0" in proc.stdout and "without=1" in proc.stdout and "broken=2" in proc.stdout
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the PowerShell helper drives cmd.exe launchers")
+def test_powershell_lists_editor_extensions_with_a_stub_editor_command(tmp_path: Path) -> None:
+    text = (_ROOT / "scripts" / "installer.ps1").read_text(encoding="utf-8-sig")
+    helpers = "\n".join(
+        _installer_function(text, header)
+        for header in (
+            "function Invoke-CommandWithTimeout {",
+            "function Format-LauncherCommand {",
+            "function Get-EditorExtensionState {",
+        )
+    )
+    stubs = {
+        "with.cmd": f"@echo off\r\necho ms-python.python\r\necho {GEMINI_EXTENSION}\r\nexit /b 0\r\n",
+        "without.cmd": "@echo off\r\necho ms-python.python\r\nexit /b 0\r\n",
+        "broken.cmd": "@echo off\r\necho cannot list 1>&2\r\nexit /b 7\r\n",
+    }
+    for name, body in stubs.items():
+        (tmp_path / name).write_bytes(body.encode("ascii"))
+    driver = tmp_path / "drive.ps1"
+    driver.write_text(
+        f"{helpers}\n"
+        + "".join(
+            f"$r{i} = Get-EditorExtensionState -Cli '{tmp_path / name}' -ExtensionId '{GEMINI_EXTENSION}'\n"
+            for i, name in enumerate(stubs)
+        )
+        + "@{ with = $r0; without = $r1; broken = $r2 } | ConvertTo-Json -Compress\n",
+        encoding="utf-8",
+    )
+    shell = "powershell" if shutil.which("powershell") else "pwsh"
+
+    proc = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(driver)],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+
+    assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    assert json.loads(proc.stdout.strip().splitlines()[-1]) == {"with": "present", "without": "absent", "broken": "unknown"}
+
+
+def test_both_installers_gate_the_vscode_gemini_install_on_the_extension_and_keep_the_ide_target() -> None:
+    sh = (_ROOT / "scripts" / "installer.sh").read_text(encoding="utf-8")
+    ps1 = (_ROOT / "scripts" / "installer.ps1").read_text(encoding="utf-8-sig")
+    assert 'editor_extension_state "$vscode_cli" "google.google-antigravity"' in sh
+    assert "Get-EditorExtensionState -Cli $vscodeCli -ExtensionId \"google.google-antigravity\"" in ps1
+    # The Antigravity IDE launcher stays the primary host; an unreadable VS Code profile is skipped with a note.
+    assert 'local gemini_primary_cli="$antigravity_cli"' in sh and "$geminiPrimaryCli = $antigravityCli" in ps1
+    assert "its extensions could not be listed" in sh and "its extensions could not be listed" in ps1
+    # Neither the legacy-extension sweep nor the Cursor host can remove or receive the monitor.
+    for body, name in ((sh, "remove_legacy_vscode_extensions() {"), (ps1, "function Remove-LegacyVSCodeExtensions {")):
+        assert "gemini-usage-monitor" not in _installer_function(body, name)

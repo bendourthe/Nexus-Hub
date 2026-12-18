@@ -8,6 +8,7 @@ import {
   USER_STATUS_METHOD,
   ServerEndpoint,
   discoverEndpoint,
+  isAntigravityHost,
   postRpc,
   readServerCa,
 } from "./languageServer";
@@ -199,6 +200,50 @@ export function mapQuotaSummary(summary: unknown, userStatus?: unknown, now = Da
   };
 }
 
+type RawUsageResult =
+  | { success: true; raw: { summary: unknown; userStatus: unknown } }
+  | { success: false; error: ProviderFetchError };
+
+/** How long to wait for the Antigravity extension to activate before reading its exports. */
+export const ACTIVATE_WAIT_MS = 8_000;
+
+/** Returned in place of the exports when the extension is installed but its exports cannot be read. */
+export interface HostApiNotReady {
+  readonly notReady: "not-active" | "failed" | "timeout";
+}
+
+export function isHostApiNotReady(value: unknown): value is HostApiNotReady {
+  return value != null && typeof value === "object" && typeof (value as { notReady?: unknown }).notReady === "string";
+}
+
+/**
+ * The exports of `google.google-antigravity`: undefined when it is not installed, a {@link HostApiNotReady} when it
+ * is installed but its exports cannot be read. The exports hold the loopback port and CSRF token of its own backend;
+ * they stay in memory only. Outside the Antigravity IDE the monitor never calls `activate()`, because that would
+ * start the extension's backend, which the monitor does not start; it reads the exports only once the extension is
+ * already active. Inside the IDE it activates the built-in extension and waits up to `wait` milliseconds.
+ */
+export async function antigravityExports(wait: number = ACTIVATE_WAIT_MS, appRoot?: string): Promise<unknown> {
+  const ext = vscode.extensions.getExtension(ANTIGRAVITY_EXTENSION_ID);
+  if (!ext) {
+    return undefined;
+  }
+  if (!ext.isActive) {
+    if (!isAntigravityHost(appRoot ?? vscode.env.appRoot)) {
+      return { notReady: "not-active" } satisfies HostApiNotReady;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([ext.activate(), new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("timeout")), wait); })]);
+    } catch (error) {
+      return { notReady: error instanceof Error && error.message === "timeout" ? "timeout" : "failed" } satisfies HostApiNotReady;
+    } finally {
+      if (timer) { clearTimeout(timer); }
+    }
+  }
+  return ext.isActive ? ext.exports : ({ notReady: "not-active" } satisfies HostApiNotReady);
+}
+
 /**
  * The Antigravity usage provider: asks the running Antigravity language server,
  * over loopback, for the same quota summary its Models & Usage panel shows. The
@@ -209,15 +254,23 @@ export class AntigravityUsageProvider implements UsageProvider {
   readonly id = "antigravity" as const;
   readonly displayName = "Antigravity";
   private endpoint: ServerEndpoint | undefined;
+  /** The one request in flight: two overlapping refreshes share it instead of sending two. */
+  private pending: Promise<RawUsageResult> | undefined;
+  /** Whether the request in flight asked the server to re-read Google's quota service. */
+  private pendingForced = false;
+  /** A forced refresh waiting for the request in flight, shared by every forced caller that arrives meanwhile. */
+  private queued: Promise<RawUsageResult> | undefined;
 
   constructor(
     private readonly appRoot: string = vscode.env.appRoot,
-    /** The built-in Antigravity extension's exports, once it is active; read on every discovery. */
-    private readonly hostApi: () => unknown = () => {
-      const ext = vscode.extensions.getExtension(ANTIGRAVITY_EXTENSION_ID);
-      return ext?.isActive ? ext.exports : undefined;
-    },
+    /** The Antigravity extension's exports, activating it first when needed; read on every discovery. */
+    private readonly hostApi: () => unknown = () => antigravityExports(),
   ) {}
+
+  /** Forget the cached endpoint so the next fetch discovers it again (an extension was installed, removed or restarted). */
+  resetEndpoint(): void {
+    this.endpoint = undefined;
+  }
 
   private fail(code: ProviderFetchErrorCode, extra?: Partial<ProviderFetchError>): { success: false; error: ProviderFetchError } {
     return { success: false, error: { code, ...extra } };
@@ -238,14 +291,43 @@ export class AntigravityUsageProvider implements UsageProvider {
    * `forceRefresh` asks the server to re-read Google's quota service, exactly as
    * the refresh arrow in Antigravity's own panel does.
    */
-  async fetchRawUsage(
-    forceRefresh = false,
-  ): Promise<{ success: true; raw: { summary: unknown; userStatus: unknown } } | { success: false; error: ProviderFetchError }> {
+  fetchRawUsage(forceRefresh = false): Promise<RawUsageResult> {
+    const running = this.pending;
+    // A forced refresh is never answered from a request that did not force one: it waits for that one, then asks again.
+    if (running && (this.pendingForced || !forceRefresh)) {
+      return running;
+    }
+    if (this.queued && forceRefresh) {
+      return this.queued;
+    }
+    const start = (): Promise<RawUsageResult> => {
+      this.queued = undefined;
+      const request: Promise<RawUsageResult> = this.fetchOnce(forceRefresh).finally(() => {
+        if (this.pending === request) {
+          this.pending = undefined;
+          this.pendingForced = false;
+        }
+      });
+      this.pending = request;
+      this.pendingForced = forceRefresh;
+      return request;
+    };
+    if (running) {
+      this.queued = running.then(start, start);
+      return this.queued;
+    }
+    return start();
+  }
+
+  private async fetchOnce(forceRefresh: boolean): Promise<RawUsageResult> {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (!this.endpoint) {
-        const found = await discoverEndpoint(this.appRoot, this.hostApi());
+        const api = await this.hostApi();
+        const notReady = isHostApiNotReady(api);
+        const found = await discoverEndpoint(this.appRoot, notReady ? undefined : api);
         if (!found.ok) {
-          return this.fail(found.reason);
+          // Outside the Antigravity IDE an installed but idle extension is a different problem from a missing one.
+          return this.fail(notReady && found.reason === "not-antigravity" ? "extension-not-ready" : found.reason);
         }
         this.endpoint = found.endpoint;
       }

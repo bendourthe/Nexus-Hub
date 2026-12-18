@@ -344,20 +344,29 @@ export function endpointFromHostApi(exports: unknown): ServerEndpoint | null {
 }
 
 /**
- * Find a reachable endpoint for this install. The built-in extension's exports
- * (`hostApi`) are tried first. Otherwise each candidate process port is tried over
- * plain loopback HTTP first, then over HTTPS with Antigravity's CA, and the first
- * one that answers the cheap user-status RPC with 200 wins.
+ * Find a reachable endpoint for this install. The extension's exports (`hostApi`)
+ * are tried first. On an Antigravity host, each candidate process port is tried
+ * next, over plain loopback HTTP first, then over HTTPS with Antigravity's CA, and
+ * the first one that answers the cheap user-status RPC with 200 wins.
+ *
+ * Any other editor (VS Code with the `google.google-antigravity` extension) is
+ * accepted only when the exports yield a valid endpoint that answers the same
+ * user-status call. Process discovery never runs there, so the monitor starts no
+ * external program and never reads another process's command line on that host.
  */
 export async function discoverEndpoint(appRoot: string, hostApi?: unknown): Promise<DiscoveryResult> {
-  if (!isAntigravityHost(appRoot)) {
+  const antigravity = isAntigravityHost(appRoot);
+  const exported = endpointFromHostApi(hostApi);
+  if (!antigravity && !exported) {
     return { ok: false, reason: "not-antigravity" };
   }
-  const exported = endpointFromHostApi(hostApi);
   if (exported) {
     const res = await postRpc(exported, USER_STATUS_METHOD, {});
     if (res?.status === 200 && res.body != null) {
       return { ok: true, endpoint: exported };
+    }
+    if (!antigravity) {
+      return { ok: false, reason: "server-unreachable" };
     }
   }
   const candidates = selectServers(await listServerProcesses(), appRoot);

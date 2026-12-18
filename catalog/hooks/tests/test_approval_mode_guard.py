@@ -98,6 +98,22 @@ _BLOCKED_COMMANDS = [
     f"rm {_HOME}/runs/git-grants/pending-abc.json",
     f"python -c \"open('{_HOME}/runs/git-grants/grant-abc.json', 'w').write('{{}}')\"",
     f"Set-Content {_HOME}/runs/git-grants/grant-abc.json x",
+    # v4.16.7: turning Fast mode on raises cost, so the command and the files that hold the value are guarded.
+    "nexus-hub settings set fast on",
+    "nexus-hub settings reset fast",
+    "nexus-hub settings reset fast;",
+    "echo $(nexus-hub settings reset fast)",
+    "nexus-hub settings set fast on --dry-run",
+    "nexus-hub settings remove-override fast --tool claude",
+    "nexus-hub settings set 'fast' on",
+    'nexus-hub settings set "fast" on',
+    f"cd {_HOME} && echo '{{}}' > preferences.json",
+    f"Set-Content $env:NEXUS_HUB_HOME/preferences.json x",
+    "python scripts/nexus_hub_cli.py settings set fast off",
+    f"echo '{{\"fastMode\": true}}' > {_HOME}/session-defaults.json",
+    f"sed -i s/false/true/ {_HOME}/session-defaults.json",
+    f"Set-Content {_HOME}/preferences.json x",
+    f"python -c \"open('{_HOME}/preferences.json', 'w').write('{{}}')\"",
 ]
 
 _ALLOWED_COMMANDS = [
@@ -105,6 +121,10 @@ _ALLOWED_COMMANDS = [
     "nexus-hub settings show --json",
     "nexus-hub settings set effort high",
     "nexus-hub settings set git_safety on",
+    "nexus-hub settings show --json | grep fast",
+    "nexus-hub settings set effort fast-lane",
+    f"cat {_HOME}/session-defaults.json",
+    f"cat {_HOME}/preferences.json",
     f"cat {_HOME}/approvals.json",
     f"ls {_HOME}/runs/git-grants",
     "python ~/.nexus-hub/scripts/approval_mode.py show --json",
@@ -143,6 +163,8 @@ def test_look_alike_commands_pass(run, command) -> None:
         f"{_HOME}/runs/.secret",
         f"{_HOME}/settings-panel-token.json",
         f"{_HOME}/runs/git-grants/grant-abc.json",
+        f"{_HOME}/session-defaults.json",
+        f"{_HOME}/preferences.json",
     ],
 )
 @pytest.mark.parametrize("tool", ["Write", "Edit"])
@@ -164,6 +186,15 @@ def test_the_mode_files_may_be_read_and_unrelated_files_written(run) -> None:
     )
     assert run(_write("/home/user/project/approvals.json"))[0] == 0
     assert run(_write("/home/user/project/notes.md"))[0] == 0
+    assert run(_write("/home/user/project/session-defaults.json"))[0] == 0
+    assert run(_write("/home/user/project/preferences.json"))[0] == 0
+
+
+def test_the_fast_block_says_how_a_person_turns_fast_on(run) -> None:
+    code, err = run(_bash("nexus-hub settings set fast on"), "bypassPermissions")
+    assert code == 2
+    assert "[Nexus-Hub: approval-mode-guard] BLOCKED" in err
+    assert "nexus-hub settings set fast on" in err and "approval mode" not in err
 
 
 def test_a_nexus_hub_home_override_is_protected(run, tmp_path) -> None:

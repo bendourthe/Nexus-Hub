@@ -11,7 +11,10 @@
 #     - invokes approval_mode.py to write (init-default, .write(), an import),
 #     - changes approvals.json, approvals-counter.dat, runs/.secret or
 #       settings-panel-token.json, or
-#     - sets NEXUS_SETTINGS_PANEL_NONCE.
+#     - sets NEXUS_SETTINGS_PANEL_NONCE, or
+#     - runs `nexus-hub settings` with set, reset or remove-override for `fast`, or
+#       changes session-defaults.json or ~/.nexus-hub/preferences.json, which hold the
+#       Nexus Fast value (turning Fast on raises cost).
 #   A file-write tool aimed at one of those files is blocked the same way.
 #
 # This is a declared exception to docs/policy/permission-mode-contract.md: it does
@@ -34,6 +37,13 @@ _nexus_msg() {
 _block() {
   _nexus_msg "BLOCKED: $1"
   _nexus_msg "Change the approval mode yourself in a terminal (nexus-hub settings set approvals <mode>) or in the Nexus Hub settings panel; an agent session may not."
+  exit 2
+}
+
+# Fast mode raises cost, so an agent session may not turn it on: it is blocked the same way, with its own advice.
+_block_fast() {
+  _nexus_msg "BLOCKED: $1"
+  _nexus_msg "Turn Fast mode on yourself in a terminal (nexus-hub settings set fast on) or in the Nexus Hub settings panel; an agent session may not."
   exit 2
 }
 
@@ -87,12 +97,28 @@ _norm() { printf '%s' "${1//\\//}"; }
 # runs/git-grants holds the git guard's sealed one-time grants (v4.15.28): only the user-prompt
 # hook may write one, so an agent tool call that changes it is blocked like the secret itself.
 PROTECTED='(approvals\.json|approvals-counter.dat|runs/\.secret|runs/git-grants|settings-panel-token\.json)'
+# session-defaults.json carries fastMode for the relay; preferences.json carries default_fast: either one turns Fast on.
+FAST_FILES='(session-defaults\.json|nexus-hub/preferences\.json)'
 MUTATION='(^|[^[:alnum:]_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^[:alnum:]_-]|$)'
 
 if [ -n "$COMMAND" ]; then
   CMD=$(_norm "$COMMAND")
   if grep -qiE '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*[[:space:]]settings[[:space:]][^;&|]*(set|reset|remove-override)[[:space:]][^;&|]*(approvals|posture)' <<<"$CMD"; then
     _block "this command changes the approvals or posture setting"
+  fi
+  # Quotes are dropped first, so settings set 'fast' on is read as settings set fast on.
+  CMD_BARE=${CMD//[\"\']/}
+  if grep -qiE '(nexus-hub(\.cmd|\.ps1)?|nexus_hub_cli\.py)[^;&|]*[[:space:]]settings[[:space:]][^;&|]*(set|reset|remove-override)[[:space:]]+([^;&|]*[[:space:]])?fast([^A-Za-z0-9_-]|$)' <<<"$CMD_BARE"; then
+    _block_fast "this command changes the Fast mode setting"
+  fi
+  # A bare preferences.json counts when the same command names the hub folder (cd ~/.nexus-hub && ... > preferences.json).
+  if grep -qiE "$FAST_FILES" <<<"$CMD" || { grep -qiE 'preferences\.json' <<<"$CMD" && grep -qiE '(\.nexus-hub|NEXUS_HUB_HOME)' <<<"$CMD"; }; then
+    if grep -qiE "$MUTATION" <<<"$CMD" \
+      || grep -qiE ">>?[[:space:]]*[^[:space:]]*($FAST_FILES|preferences\.json)" <<<"$CMD" \
+      || grep -qiE 'sed[[:space:]]+-i' <<<"$CMD" \
+      || grep -qiE "open\([^)]*['\"][wax+]" <<<"$CMD"; then
+      _block_fast "this command changes a file that holds the Nexus Fast value"
+    fi
   fi
   if grep -qiE 'approval_mode' <<<"$CMD" && grep -qiE '(init-default|init_default|\.write\(|(import|from)[[:space:]]+approval_mode)' <<<"$CMD"; then
     _block "this command writes the approval mode through approval_mode.py"
@@ -119,6 +145,11 @@ case "$TOOL_NAME" in
              && { grep -qiE '(^|/)\.nexus-hub/' <<<"$TARGET" \
                   || { [ -n "${NEXUS_HUB_HOME:-}" ] && case "$TARGET" in "$(_norm "$NEXUS_HUB_HOME")"/*) true ;; *) false ;; esac; }; }; }; then
         _block "refusing to write a file that holds the approval mode or its seal"
+      fi
+      if grep -qiE '(^|/)(session-defaults\.json|preferences\.json)$' <<<"$TARGET" \
+        && { grep -qiE '(^|/)\.nexus-hub/' <<<"$TARGET" \
+             || { [ -n "${NEXUS_HUB_HOME:-}" ] && case "$TARGET" in "$(_norm "$NEXUS_HUB_HOME")"/*) true ;; *) false ;; esac; }; }; then
+        _block_fast "refusing to write a file that holds the Nexus Fast value"
       fi
     fi
     ;;

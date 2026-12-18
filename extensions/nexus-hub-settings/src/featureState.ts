@@ -25,6 +25,8 @@ const CONTROL_HOSTS: Record<Control, readonly Host[]> = {
 const ORDER: readonly Timing[] = ["live", "next-session", "manual", "pending-build", "unavailable"];
 export const COULD_NOT_CHECK = "could not check";
 
+/** What a path needs from one engine row: the control, the tool, its state, and (for the model row) its value. */
+export type ShowFact = Pick<ShowRecord, "control" | "tool" | "state"> & { value?: string | null };
 export interface ExtensionFacts { id: string; version: string; keys: string[]; commands: string[] }
 export interface RelayFacts { installed: boolean; connected: number }
 export interface BuildFacts { version: string; exact: boolean; menu: boolean }
@@ -34,7 +36,7 @@ export interface FeatureInputs {
   extensions: Partial<Record<Host, ExtensionFacts | null>>;
   relay?: Partial<Record<"claude" | "codex", RelayFacts>>;
   builds?: Partial<Record<"claude" | "codex" | "cursor", BuildFacts>>;
-  show?: readonly Pick<ShowRecord, "control" | "tool" | "state">[];
+  show?: readonly ShowFact[];
   /** Hosts whose usage alerts this editor offers. */
   usageHosts?: readonly Host[];
   /** The Codex tabs preference. Off means the Nexus title-bar button is hidden and Codex opens in the side bar. Unknown counts as on. */
@@ -70,7 +72,7 @@ export function couldNotCheck(): FeatureStates {
 interface Context {
   editor: string; commands: readonly string[]; extensions: Partial<Record<Host, ExtensionFacts | null>>;
   relay: Partial<Record<"claude" | "codex", RelayFacts>>; builds: Partial<Record<"claude" | "codex" | "cursor", BuildFacts>>;
-  show: readonly Pick<ShowRecord, "control" | "tool" | "state">[]; usageHosts: readonly Host[]; codexTabs: boolean;
+  show: readonly ShowFact[]; usageHosts: readonly Host[]; codexTabs: boolean;
 }
 
 const toolInstalled = (c: Context, host: Host): boolean => c.show.some((row) => row.tool === host && row.state !== "tool-not-installed");
@@ -106,11 +108,21 @@ function effort(c: Context, host: Host): FeatureState {
   return paths.length ? state(paths) : unavailable(`No path was found for effort in ${LABEL[host]}.`);
 }
 
+/** The vendor's fast-mode page: on Fable the fastMode setting alone has no effect until /fast is typed in the session. */
+const FAST_NEEDS_SLASH = /fable/i;
+const MANUAL_FAST = "Manual: type /fast in the session. On the configured model the fastMode setting alone has no effect.";
+const fastRowUsable = (c: Context, host: Host): boolean => c.show.some((row) => row.control === "fast" && row.tool === host && !["tool-not-installed", "not-settable"].includes(row.state));
+
 function fast(c: Context, host: Host): FeatureState {
   const paths: FeaturePath[] = [];
   const label = LABEL[host];
   const build = host === "antigravity" ? undefined : c.builds[host];
-  if (host === "claude" && c.relay.claude?.installed) { paths.push(path("relay", "next-session", "The Nexus launch setting passes Fast mode to each new Claude Code session.")); }
+  const manualModel = host === "claude" && FAST_NEEDS_SLASH.test(c.show.find((row) => row.control === "model" && row.tool === "claude")?.value ?? "");
+  if (host === "claude" && fastRowUsable(c, host)) {
+    paths.push(manualModel ? path("documented", "manual", MANUAL_FAST) : path("documented", "next-session", "Claude Code reads fastMode from its settings file when a session starts. Documented, not yet observed."));
+  }
+  if (host === "codex" && fastRowUsable(c, host)) { paths.push(path("documented", "next-session", "Codex reads service_tier from config.toml when a session starts. Documented, not yet observed.")); }
+  if (host === "claude" && c.relay.claude?.installed) { paths.push(manualModel ? path("relay", "manual", MANUAL_FAST) : path("relay", "next-session", "The Nexus launch setting passes Fast mode to each new Claude Code session.")); }
   if (build?.exact) { paths.push(path("adapter", "live", `The ${label} adapter applies Fast mode on this listed build (${build.version}).`)); }
   else if (host !== "antigravity" && (c.extensions[host] || host === "cursor")) { paths.push(path("adapter", "pending-build", `Fast mode in open ${label} chats needs a listed build${build ? `; ${build.version} is not listed yet` : ""}.`)); }
   return paths.length ? state(paths) : unavailable(`${label} offers no Fast mode path here.`);

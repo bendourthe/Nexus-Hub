@@ -114,6 +114,16 @@
       (state.notes || []).forEach(function (line) { lines.push(line); });
       return lines.length ? el("ul", { class: "vendor-state" }, lines.map(function (line) { return text("li", line, "hint"); })) : null;
     }
+    // The vendor's own Fast setting beside the Nexus switch. A differing value gets an explicit apply action; nothing is written on its own.
+    function fastDetails() {
+      var fast = model.fast;
+      if (!fast || !fast.rows || !fast.rows.length) { return null; }
+      return el("ul", { class: "fast-state effort-effect" }, fast.rows.map(function (row) {
+        var children = [text("span", row.note + " " + row.timing + ".", "hint")];
+        if (row.differs) { children.push(button("Apply Nexus value", "fast-apply:" + row.host, function () { if (!blocked()) { send({ type: "applyFast" }); } }, { class: "action-button", "data-setting": "applyFast", "data-host": row.host, "aria-label": "Apply the Nexus Fast value to " + row.label, disabled: model.readOnly, "aria-disabled": blocked() ? "true" : null })); }
+        return el("li", { class: "fast-row", "data-host": row.host }, children);
+      }));
+    }
     function effortSection(summary) {
       var c = control("effort");
       if (!c) { return null; }
@@ -147,6 +157,7 @@
         group,
         effortEffect(),
         sessionToggle("fast", "Fast mode", model.sessionDefaults && model.sessionDefaults.fastMode, "setFastMode", "May increase usage or cost.", !model.editorCapabilities || model.editorCapabilities.fastMode),
+        fastDetails(),
         effortDetails(),
       ]);
     }
@@ -158,7 +169,12 @@
       var applying = !!model.busy || pending;
       var status = a.fallback ? "Acting as Manual: " + a.reason + ". Choose Manual to confirm it, or pick another mode." : a.text;
       var statusNode = el("p", { id: "approvals-status", class: "hint", role: "status", "aria-live": "polite", text: applying && drafts.approvals !== undefined ? "Applying..." : status });
-      var hostNote = a.hostNote ? el("p", { id: "approvals-host-note", class: "hint", text: a.hostNote }) : null;
+      var rowsNode = a.rows && a.rows.length ? el("ul", { id: "approvals-rows", class: "approvals-rows hint" }, a.rows.map(function (row) {
+        return el("li", { class: "approval-host-row", "data-host": row.host }, [
+          text("strong", row.label + " (" + row.timing + (row.observed ? ", observed " + row.observed : "") + "): "),
+          text("span", "Wrote: " + row.wrote + " " + row.applies + " Your step: " + row.remaining),
+        ]);
+      })) : null;
       var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title", "aria-describedby": "approvals-status" });
       a.options.forEach(function (option, index) {
         var checked = option.value === selected;
@@ -186,7 +202,7 @@
       });
       var tools = (a.options.find(function (option) { return option.value === (selected || a.value); }) || a.options[0]).toolLines || [];
       var children = [el("h2", { id: "approvals-title", text: "Approval mode" }), statusNode];
-      if (hostNote) { children.push(hostNote); }
+      if (rowsNode) { children.push(rowsNode); }
       var dialog = confirmDialog();
       if (dialog) { children.push(dialog); group.setAttribute("inert", ""); }
       children.push(group);
