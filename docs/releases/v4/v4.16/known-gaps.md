@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 296
+**Open items**: 300
 
 ## v4.16.0
 
@@ -11,11 +11,11 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 144 | 2 |
-| Bugs / regressions (BG) | 6 | 15 |
-| Warnings (WN) | 65 | 0 |
-| Missing tests / coverage gaps (MT) | 27 | 0 |
-| Quality-gate gaps (QG) | 20 | 0 |
+| Deferred (DF) | 144 | 3 |
+| Bugs / regressions (BG) | 7 | 15 |
+| Warnings (WN) | 66 | 0 |
+| Missing tests / coverage gaps (MT) | 28 | 0 |
+| Quality-gate gaps (QG) | 21 | 0 |
 
 ### Open Items
 
@@ -2538,19 +2538,6 @@ The code-scanning read-back on 2026-11-04 lists 214 open CodeQL alerts on `refs/
 - **Migrated from**: v4.15#DF-90 on 2026-12-08 (reason: vendor-feature)
 - **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: open-not-performable; carried under the recorded v4.15 migration grant (vendor-feature)
 
-#### DF-110: v4.15.8 Codex Fast reader assumption is unverified
-
-**Source phase**: v4.15.8 Phase 2
-
-**Plan reference**: [v4.15.8 plan](../v4.15/plans/v4.15.8-extension-delivery.md)
-
-**Reason**: initialization reads Codex Fast from a top-level `service_tier` of `fast` or `priority`; this was not verified against vendor documentation or a real profile in this run.
-
-**Suggested next step**: verify on a real Codex profile and adjust the reader if the key differs (maintainer step).
-
-- **Migrated from**: v4.15#DF-91 on 2026-12-08 (reason: vendor-feature)
-- **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: open-not-performable; carried under the recorded v4.15 migration grant (vendor-feature)
-
 #### DF-111: v4.15.8 native host proof is pending
 
 **Source phase**: v4.15.8 Phase 5, task T022
@@ -3008,6 +2995,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: re-check the IDE configuration page and the extension manifest at each release through `platform-contract-verification`; add a write only when OpenAI documents a key, with a Proof Record from a fresh IDE session. Re-checked 2026-11-29 for the mode mapping: no change, the Codex CLI keys are written and the IDE picker stays not settable.
 
+**Narrowed in v4.16.7 (2026-12-18)**: the permission-modes page (https://learn.chatgpt.com/docs/permission-modes, fetched 2026-12-18) documents a Custom (config.toml) choice. The Codex approval row now tells the user to select it and says Nexus Hub cannot select it. Still open: whether Codex reads the file in an open chat once Custom is chosen (human check 3 in the v4.16.7 last-phase evidence).
+
 - **Migrated from**: v4.15#DF-109 on 2026-12-08 (reason: vendor-feature)
 - **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: open-not-performable; carried under the recorded v4.15 migration grant (vendor-feature)
 
@@ -3072,6 +3061,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the plan moves every layer 2 feature onto the wrapper. Claude Code Fast mode at launch is on the wrapper; the live change in open conversations stays on the layer 3 adapter, because the only documented read-back re-sends `initialize`, which a wrapper cannot do safely. No documented Codex service-tier control was found. On an unqualified build this feature is `pending`.
 
 **Suggested next step**: re-check the vendors' documentation at each capability-matrix review; move the row to layer 2 when a documented control with a read-back exists.
+
+**v4.16.7 note (2026-12-18)**: v4.16.7 sub-task 1.5 (Fast in open sessions through the relay, T005) was not built. It needs a recorded approval naming the wider relay contract and a security review of the `WRAPPER_CONTRACT` change before any code. v4.16.7 covers new sessions only.
 
 - **Migrated from**: v4.15#DF-114 on 2026-12-08 (reason: vendor-feature)
 - **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: open-not-performable; carried under the recorded v4.15 migration grant (vendor-feature)
@@ -5712,6 +5703,20 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
 
+#### DF-110: v4.15.8 Codex Fast reader assumption is unverified
+
+**Source phase**: v4.15.8 Phase 2
+
+**Plan reference**: [v4.15.8 plan](../v4.15/plans/v4.15.8-extension-delivery.md)
+
+**Reason**: initialization reads Codex Fast from a top-level `service_tier` of `fast` or `priority`; this was not verified against vendor documentation or a real profile in this run.
+
+**Suggested next step**: verify on a real Codex profile and adjust the reader if the key differs (maintainer step).
+
+- **Migrated from**: v4.15#DF-91 on 2026-12-08 (reason: vendor-feature)
+- **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: open-not-performable; carried under the recorded v4.15 migration grant (vendor-feature)
+- **Resolved in**: v4.16.7 (2026-12-18). The OpenAI config reference (fetched 2026-12-18) documents `service_tier = "fast"`, sent as `priority`. The reader treats `fast` and `priority` as on, and the catalog row `codex.service_tier` writes only `fast`; see `development/v4.16.7/fast-decisions.md`.
+
 #### DF-175: Codex 26.1201 and later are not qualified for the Nexus Hub tab, Refresh, Restart and live effort
 
 **Source phase**: v4.15.26 Phase 4, 2026-12-09 (moved to v4.15.27 by owner decision "Split: Codex in v4.15.27").
@@ -6630,3 +6635,53 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the settings paths for macOS and Linux and `~/.antigravity/extensions` were not checked on those hosts.
 
 **Suggested next step**: a second-machine check together with DF-49.
+
+#### DF-205: Claude Code tightening lever is held for its own approval
+
+**Source phase**: v4.16.7 Phase 3
+
+**Plan reference**: [v4.16.7 plan](plans/v4.16.7-control-hub-fast-mode-gemini-monitor-and-approval-rows.md), sub-task 3.3 (T012, left unticked)
+
+**Reason**: the lever writes the Claude Code permission rules key, so it needs its own recorded approval and an independent security review of that lever; the decision record keeps option B and `development/v4.16.7/tightening.md` records the hold. No code was written.
+
+**Suggested next step**: record the approval, run the security review named in `tightening.md`, then build with a fresh-session observation.
+
+#### BG-30: compress-output returns allow for every Bash command when compression is on
+
+**Source phase**: v4.16.7 Phase 3 security review
+
+**Plan reference**: [v4.16.7 plan](plans/v4.16.7-control-hub-fast-mode-gemini-monitor-and-approval-rows.md), sub-task 3.1
+
+**Reason**: `catalog/hooks/compress-output.sh` answers `permissionDecision: "allow"` for every Bash command once `NEXUS_CONTEXT_COMPRESS=1`, whatever the approval mode, which contradicts the v4.16.7 decision that no Nexus hook answers allow.
+
+**Suggested next step**: narrow it to commands that already match an allow rule (or drop the decision field), with the `.ps1` sibling and parity tests.
+
+#### WN-107: A direct edit of a vendor Fast setting is outside the guard
+
+**Source phase**: v4.16.7 Phase 1
+
+**Plan reference**: [v4.16.7 plan](plans/v4.16.7-control-hub-fast-mode-gemini-monitor-and-approval-rows.md), Goal 2 limit
+
+**Reason**: the guard runs on Claude Code only and cannot see a script that writes `~/.claude/settings.json`, `~/.codex/config.toml` or `preferences.json`; the panel then shows the vendor value as set outside Nexus Hub.
+
+**Suggested next step**: none beyond the documented limit, unless the owner wants an ownership check on `default_fast`.
+
+#### MT-36: Fast, Codex Custom mode and the Gemini monitor in VS Code are not observed live
+
+**Source phase**: v4.16.7 Phases 1 to 3
+
+**Plan reference**: [v4.16.7 plan](plans/v4.16.7-control-hub-fast-mode-gemini-monitor-and-approval-rows.md), Phase 4 human checks
+
+**Reason**: no spend approval was recorded, so both Fast vendor rows read "documented, not yet observed"; the Gemini monitor numbers were not compared with the Antigravity panel; whether Codex reads `config.toml` under Custom (config.toml) in an open chat is unobserved; `live-check.js` has no approval script in its scratch home, so the approval rows were checked from real engine output only.
+
+**Suggested next step**: the five human checks in `development/v4.16.7-last-phase-evidence.md`; Fast check 1 sends paid requests and needs a recorded spend decision first.
+
+#### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
+
+**Source phase**: v4.16.7 Phase 2
+
+**Plan reference**: [v4.16.7 plan](plans/v4.16.7-control-hub-fast-mode-gemini-monitor-and-approval-rows.md), Phase 4
+
+**Reason**: `test_existing_settings_lose_the_completion_gate_stop_entry`, `test_existing_settings_receive_each_managed_hook_once`, `test_powershell_filtered_install_matches_bash` and `test_powershell_workspace_install_groups_undetected_platforms` stop on "WindowsApps\python.exe is not recognized" before any extension step, and `tests/ci/test_ci_audit_adapters.py` cannot import `tests.fixtures.gh_stub` there, although the fixture exists on develop. CI on the integration pull request runs them.
+
+**Suggested next step**: give the host a real Python on PATH ahead of the Store alias, then rerun both locally.

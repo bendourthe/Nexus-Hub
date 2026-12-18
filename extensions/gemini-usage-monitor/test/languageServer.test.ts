@@ -3,7 +3,9 @@ import * as http from "http";
 import type { AddressInfo } from "net";
 import * as os from "os";
 import * as path from "path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describeProviderError } from "../src/providers/errors";
+import * as vscodeStub from "./vscode-stub";
 import {
   LANGUAGE_SERVER_SERVICE,
   QUOTA_SUMMARY_METHOD,
@@ -21,6 +23,7 @@ import {
   selectServers,
   type ServerProcess,
 } from "../src/providers/languageServer";
+import { AntigravityUsageProvider, antigravityExports, isHostApiNotReady } from "../src/providers/antigravity";
 
 const APP_ROOT = process.platform === "win32" ? "C:\\Apps\\Antigravity IDE\\resources\\app" : "/opt/antigravity/resources/app";
 const EXE = path.join(APP_ROOT, "extensions", "antigravity", "bin", "language_server_x64");
@@ -241,5 +244,147 @@ describe("built-in Antigravity extension exports (hub token not on the command l
 
     expect(await discoverEndpoint(root, { csrfToken: FROM_IDE, port })).toEqual({ ok: true, endpoint: { port, scheme: "http", csrfToken: FROM_IDE } });
     expect(seen).toBe(FROM_IDE);
+  });
+});
+
+describe("VS Code host with the Google Antigravity extension", () => {
+  let server: http.Server | undefined;
+  let root = "";
+  afterEach(() => {
+    server?.close();
+    server = undefined;
+    if (root) {
+      fs.rmSync(root, { recursive: true, force: true });
+      root = "";
+    }
+  });
+
+  function vscodeRoot(): string {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "vscode-host-"));
+    fs.writeFileSync(path.join(root, "product.json"), JSON.stringify({ nameShort: "Code", applicationName: "code" }));
+    return root;
+  }
+
+  async function answering(status = 200): Promise<number> {
+    server = http.createServer((_req, res) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end("{}");
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    return (server.address() as AddressInfo).port;
+  }
+
+  it("accepts an endpoint from the extension's exports that answers the user status call", async () => {
+    const port = await answering();
+    expect(await discoverEndpoint(vscodeRoot(), { csrfToken: FROM_IDE, port })).toEqual({ ok: true, endpoint: { port, scheme: "http", csrfToken: FROM_IDE } });
+  });
+
+  it("is unavailable, not-antigravity, when the exports are absent or of another shape", async () => {
+    const dir = vscodeRoot();
+    for (const exports of [undefined, null, {}, { csrfToken: FROM_IDE }, { csrfToken: UNSAFE, port: 5 }, { csrfToken: FROM_IDE, port: 70000 }]) {
+      expect(await discoverEndpoint(dir, exports)).toEqual({ ok: false, reason: "not-antigravity" });
+    }
+  });
+
+  it("is unavailable, server-unreachable, when the endpoint does not answer, and never lists processes", async () => {
+    const port = await answering(401);
+    expect(await discoverEndpoint(vscodeRoot(), { csrfToken: FROM_IDE, port })).toEqual({ ok: false, reason: "server-unreachable" });
+    server?.close();
+    server = undefined;
+    expect(await discoverEndpoint(vscodeRoot(), { csrfToken: FROM_IDE, port })).toEqual({ ok: false, reason: "server-unreachable" });
+  });
+
+  it("sends requests to the loopback address only", async () => {
+    let remote = "";
+    const port = await answering();
+    server!.on("request", (req) => { remote = req.socket.localAddress ?? ""; });
+    await discoverEndpoint(vscodeRoot(), { csrfToken: FROM_IDE, port });
+    expect(remote).toMatch(/127\.0\.0\.1/);
+  });
+});
+
+describe("provider requests", () => {
+  it("shares one request between two overlapping refreshes and rediscovers after resetEndpoint", async () => {
+    let calls = 0;
+    const provider = new AntigravityUsageProvider("/nonexistent/app", () => { calls++; return new Promise((resolve) => setTimeout(() => resolve(undefined), 20)); });
+    const [a, b] = await Promise.all([provider.fetchRawUsage(), provider.fetchRawUsage()]);
+    expect(calls).toBe(1);
+    expect(a).toEqual(b);
+    expect(a).toEqual({ success: false, error: { code: "not-antigravity" } });
+    provider.resetEndpoint();
+    await provider.fetchRawUsage();
+    expect(calls).toBe(2);
+  });
+
+  it("reads no exports when the extension is not installed", async () => {
+    expect(await antigravityExports(50)).toBeUndefined();
+  });
+
+  it("does not answer a forced refresh from a running request that did not force one", async () => {
+    const forced: boolean[] = [];
+    const provider = new AntigravityUsageProvider("/nonexistent/app", () => undefined);
+    vi.spyOn(provider as unknown as { fetchOnce(f: boolean): Promise<unknown> }, "fetchOnce").mockImplementation(async (f) => {
+      forced.push(f);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { success: false, error: { code: "server-unreachable" } };
+    });
+    const first = provider.fetchRawUsage(false);
+    const second = provider.fetchRawUsage(true);
+    const third = provider.fetchRawUsage(true);
+    const plain = provider.fetchRawUsage(false);
+    expect(plain).toBe(first);
+    expect(third).toBe(second);
+    await Promise.all([first, second, third]);
+    expect(forced).toEqual([false, true]);
+  });
+});
+
+describe("the Google Antigravity extension in another editor", () => {
+  const original = vscodeStub.extensions.getExtension;
+  const stubExtension = (extension: unknown): void => { (vscodeStub.extensions as { getExtension: unknown }).getExtension = () => extension; };
+  afterEach(() => { (vscodeStub.extensions as { getExtension: unknown }).getExtension = original; });
+
+  it("does not activate an installed extension that is not active, and says it is not ready", async () => {
+    const activate = vi.fn();
+    stubExtension({ isActive: false, activate, exports: {} });
+    const result = await antigravityExports(50, path.join(os.tmpdir(), "no-such-editor"));
+    expect(activate).not.toHaveBeenCalled();
+    expect(isHostApiNotReady(result) && result.notReady).toBe("not-active");
+  });
+
+  it("reads the exports of an extension that is already active", async () => {
+    stubExtension({ isActive: true, activate: vi.fn(), exports: { csrfToken: "t", port: 1234 } });
+    expect(await antigravityExports(50, path.join(os.tmpdir(), "no-such-editor"))).toEqual({ csrfToken: "t", port: 1234 });
+  });
+
+  it("reports extension-not-ready, not a missing extension, for an installed idle extension", async () => {
+    const provider = new AntigravityUsageProvider(path.join(os.tmpdir(), "no-such-editor"), () => ({ notReady: "not-active" }));
+    expect(await provider.fetchRawUsage()).toEqual({ success: false, error: { code: "extension-not-ready" } });
+  });
+
+  it("describes the not-ready state with the step to take", () => {
+    expect(describeProviderError({ code: "extension-not-ready" })).toBe("The Google Antigravity extension is installed but not running yet. Open the Google Antigravity extension, then refresh.");
+  });
+
+  describe("inside the Antigravity IDE", () => {
+    let root: string;
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), "agy-root-"));
+      fs.mkdirSync(path.join(root, "extensions", "antigravity"), { recursive: true });
+      fs.writeFileSync(path.join(root, "extensions", "antigravity", "package.json"), "{}");
+    });
+    afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+
+    it("reports a rejected activation as failed", async () => {
+      stubExtension({ isActive: false, activate: () => Promise.reject(new Error("boom")), exports: {} });
+      const result = await antigravityExports(50, root);
+      expect(isHostApiNotReady(result) && result.notReady).toBe("failed");
+    });
+
+    it("reports a slow activation as a timeout", async () => {
+      stubExtension({ isActive: false, activate: () => new Promise(() => {}), exports: {} });
+      const result = await antigravityExports(20, root);
+      expect(isHostApiNotReady(result) && result.notReady).toBe("timeout");
+    });
   });
 });

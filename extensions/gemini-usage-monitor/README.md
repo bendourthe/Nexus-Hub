@@ -1,8 +1,8 @@
 # Gemini Usage Monitor
 
-An extension for the Google Antigravity IDE that monitors your Antigravity model quotas (the Gemini group and the Claude and GPT group, each with a 5-hour and a weekly limit), shows them in the status bar with a rich SVG tooltip, raises threshold alerts, and provides a full dashboard with pacing recommendations.
+An extension for the Google Antigravity IDE, and for VS Code with the Google Antigravity extension, that monitors your Antigravity model quotas (the Gemini group and the Claude and GPT group, each with a 5-hour and a weekly limit), shows them in the status bar with a rich SVG tooltip, raises threshold alerts, and provides a full dashboard with pacing recommendations.
 
-> This extension installs into **Antigravity only**. The Nexus-Hub installer passes it to the Antigravity IDE's own command-line launcher and never to VS Code or Cursor. The sibling monitors (`nexus-hub.claude-usage-monitor`, `nexus-hub.codex-usage-monitor`, `nexus-hub.copilot-usage-monitor`, `nexus-hub.cursor-usage-monitor`) cover the other tools and share this one's design.
+> This extension installs into the **Antigravity IDE**, and into **VS Code** when that profile has the `google.google-antigravity` extension. The Nexus-Hub installer passes it to the Antigravity IDE's own command-line launcher, and to the VS Code launcher only when that extension is listed; it never goes to Cursor. The sibling monitors (`nexus-hub.claude-usage-monitor`, `nexus-hub.codex-usage-monitor`, `nexus-hub.copilot-usage-monitor`, `nexus-hub.cursor-usage-monitor`) cover the other tools and share this one's design.
 
 ## Features
 
@@ -15,7 +15,7 @@ An extension for the Google Antigravity IDE that monitors your Antigravity model
 
 ## Setup
 
-The Nexus-Hub installer builds and installs this extension automatically when it finds the Antigravity IDE. To build it by hand:
+The Nexus-Hub installer builds and installs this extension automatically when it finds the Antigravity IDE, and into VS Code when that profile has the `google.google-antigravity` extension. If you add the Antigravity extension to VS Code later, run `nexus-hub upgrade` to install the monitor there. To build it by hand:
 
 1. Open a terminal in this directory:
 
@@ -34,7 +34,7 @@ The Nexus-Hub installer builds and installs this extension automatically when it
 
     ```powershell
     npm run package
-    antigravity-ide --install-extension gemini-usage-monitor-0.1.3.vsix --force
+    antigravity-ide --install-extension gemini-usage-monitor-0.2.0.vsix --force
     ```
 
 ## Usage
@@ -92,7 +92,9 @@ The thresholds and colors are application-scoped: they are read from your user s
 
 ### Auto-Fetch
 
-Antigravity runs a local language server that backs its own Models & Usage screen. The monitor:
+**VS Code with the Antigravity extension.** The monitor reads the loopback port and token that `google.google-antigravity` exports for its own backend (only once that extension is already running; the monitor never starts it, so when it is installed but idle the status bar says to open the Google Antigravity extension and refresh), calls the same `GetUserStatus` request on `127.0.0.1` to check the source, and then reads the quota. It starts no external program and reads no other process's command line on that host. Usage through the `agy` command-line program is not used. When the extension is missing, its exports have another shape, or the endpoint does not answer, the status bar shows an unavailable state with the reason. The token stays in memory and is never logged or written. The vendor does not document these exports, so the monitor shows the unavailable state whenever it cannot verify them. The monitor looks again when an extension is installed or removed.
+
+**Antigravity IDE.** Antigravity runs a local language server that backs its own Models & Usage screen. The monitor:
 
 1. Finds that server among your own running processes (one PowerShell `Get-CimInstance` call on Windows; `ps` and `lsof` on macOS and Linux), keeping only the server that belongs to this Antigravity install and preferring the one owned by the main process, which is the one the settings screen reads. Antigravity IDE builds from late October 2026 no longer ship that server inside the editor; they start an `agy --hub` process from `~/.gemini/bin` that answers the same requests, so the monitor also accepts that hub and tries its `--hub-port` first. On those builds the editor is recognized by its own `product.json` name instead of the removed `extensions/antigravity` folder.
 2. Reads the CSRF token the server was launched with from its command line, and its listening loopback ports.

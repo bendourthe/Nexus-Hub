@@ -164,7 +164,7 @@ function Get-SanitizedBranchName {
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-$script:NexusHubVersion = "4.16.6"
+$script:NexusHubVersion = "4.16.7"
 
 $Host.UI.RawUI.WindowTitle = "Nexus-Hub Installer"
 $script:InstallerTitle = "Nexus-Hub Installer"
@@ -2688,7 +2688,7 @@ function Install-VSCodeExtensions {
     Write-Item -Message "Usage Monitor extensions show Claude Code, Codex (ChatGPT), GitHub Copilot," -Color "White"
     Write-Item -Message "Cursor, and Antigravity usage in the status bar. Claude, Codex, and Copilot install into VS Code" -Color "White"
     Write-Item -Message "only; Cursor Usage Monitor into Cursor only." -Color "White"
-    Write-Item -Message "Gemini Usage Monitor installs into the Antigravity IDE only." -Color "White"
+    Write-Item -Message "Gemini Usage Monitor installs into the Antigravity IDE, and into VS Code when it has the Google Antigravity extension." -Color "White"
     Write-Item -Message "Nexus-Hub Settings (one place for Claude Code, Codex, and Copilot defaults) installs into every detected editor: VS Code, Cursor, and Antigravity." -Color "White"
     Write-Host ""
 
@@ -2848,7 +2848,23 @@ function Install-VSCodeExtensions {
 
     Write-Header -Provider "GOOGLE"
     $antigravityCli = Select-AntigravityLauncher -Candidates $antigravityCandidates -DisplayName $antigravityLabel
-    Build-And-Install-One-Extension -ExtensionDir (Join-Path $RepoRoot "extensions\gemini-usage-monitor") -ExtensionId "nexus-hub.gemini-usage-monitor" -DisplayName "Gemini Usage Monitor" -StatusHint "Gemini Usage: --" -CodeCli $antigravityCli -CodeLabel $antigravityLabel
+    # The Gemini monitor also installs into VS Code when that profile has the Google
+    # Antigravity extension; the monitor reads usage through that extension. Without the
+    # Antigravity IDE, VS Code becomes the only host. Cursor never receives it.
+    $geminiPrimaryCli = $antigravityCli
+    $geminiPrimaryLabel = $antigravityLabel
+    $geminiAlsoCli = $null
+    if ($vscodeCli) {
+        $geminiListing = Get-EditorExtensionState -Cli $vscodeCli -ExtensionId "google.google-antigravity"
+        if ($geminiListing -eq "present") {
+            if ($antigravityCli) { $geminiAlsoCli = $vscodeCli }
+            else { $geminiPrimaryCli = $vscodeCli; $geminiPrimaryLabel = $vscodeLabel }
+        }
+        elseif ($geminiListing -eq "unknown") {
+            Write-Item -Message "Skipping the Gemini Usage Monitor install in ${vscodeLabel}: its extensions could not be listed." -Color "Yellow"
+        }
+    }
+    Build-And-Install-One-Extension -ExtensionDir (Join-Path $RepoRoot "extensions\gemini-usage-monitor") -ExtensionId "nexus-hub.gemini-usage-monitor" -DisplayName "Gemini Usage Monitor" -StatusHint "Gemini Usage: --" -CodeCli $geminiPrimaryCli -CodeLabel $geminiPrimaryLabel -AlsoCodeCli $geminiAlsoCli -AlsoCodeLabel $vscodeLabel
 
     # Nexus-Hub Settings shares preferences across editors. Build once and install
     # the same package into every detected host, independently of vendor monitors.
@@ -2971,6 +2987,19 @@ function Select-AntigravityLauncher {
         return $Candidates[0]
     }
     return $null
+}
+
+# Report whether the editor CLI lists an extension: "present", "absent", or "unknown"
+# when the editor could not list its extensions. --list-extensions only prints, and the
+# launcher runs windowless through Invoke-CommandWithTimeout, so no window opens.
+function Get-EditorExtensionState {
+    param([string]$Cli, [string]$ExtensionId)
+    $run = Invoke-CommandWithTimeout -CommandLine (Format-LauncherCommand -Launcher $Cli -Arguments "--list-extensions") -TimeoutSeconds 30
+    if ($run.ExitCode -ne 0) { return "unknown" }
+    foreach ($line in @($run.Output)) {
+        if ("$line".Trim() -ieq $ExtensionId) { return "present" }
+    }
+    return "absent"
 }
 
 # Install one VSIX into one editor. Never trusts an earlier probe: the install

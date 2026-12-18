@@ -98,6 +98,19 @@ describe("shared settings view", () => {
     expect(app.querySelector(".engine-update")).toBeNull();
     expect(app.querySelector(".effort-value")).toBeNull();
   });
+  it("shows the vendor's own Fast setting and offers an explicit apply only where it differs", () => {
+    const rows = [
+      {host: "claude", label: "Claude Code", vendor: "off", timing: "Next session", differs: true, outside: false, note: "Claude Code: Fast is off in its own setting; the Nexus switch is on."},
+      {host: "codex", label: "Codex", vendor: "on", timing: "Next session", differs: false, outside: false, note: "Codex: Fast is on in its own setting."},
+    ];
+    panel.render({...fresh(), sessionDefaults: {fastMode: true, fastRevision: "r", codexTabs: true}, fast: {nexus: "on", rows}} as ViewModel);
+    expect(app.querySelectorAll(".fast-row")).toHaveLength(2);
+    expect(app.querySelector(".fast-row[data-host='claude']")!.textContent).toContain("the Nexus switch is on");
+    expect(app.querySelector(".fast-row[data-host='codex'] button")).toBeNull();
+    expect(posted.filter((m) => m.type === "applyFast")).toHaveLength(0);
+    app.querySelector<HTMLButtonElement>(".fast-row[data-host='claude'] button")!.click();
+    expect(posted.at(-1)).toEqual({type: "applyFast"});
+  });
   it("posts strict Fast and Codex tab preferences without changing effort or exposing provider selectors", () => {
     const model = {...fresh(), codexAvailable: true, sessionDefaults: {fastMode: false, fastRevision: "first", codexTabs: true}};
     panel.render(model);

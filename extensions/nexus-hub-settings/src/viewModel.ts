@@ -189,11 +189,53 @@ export interface ViewModel {
   effortEffect?: string[];
   /** Why Fast mode has no working path; null when it has one. */
   fastModeReason?: string | null;
+  /** The Nexus Fast value beside each vendor's actual setting. */
+  fast?: FastView;
   /** Why Restart has no path for a provider; absent when it has one. */
   restartReasons?: Partial<Record<"claude" | "codex", string>>;
   applicationIssues?: string[];
   /** The shared attention report, attached when the model is sent to the panel. */
   attention?: AttentionReport;
+}
+
+/** One vendor's Fast setting as the engine read it, next to the Nexus switch. */
+export interface FastRowView {
+  host: string;
+  label: string;
+  /** The vendor's own setting; null when it could not be read. An unset key reads off, the tool default. */
+  vendor: "on" | "off" | "other" | null;
+  /** When it applies, in the words of the feature states ("Next session", "Manual"). */
+  timing: string;
+  /** True when the vendor setting is not what the Nexus switch says. The panel then offers an explicit apply action. */
+  differs: boolean;
+  /** True when Fast is on in the vendor file and Nexus holds no value, so it was set outside Nexus Hub. */
+  outside: boolean;
+  note: string;
+}
+export interface FastView { nexus: "on" | "off" | null; rows: FastRowView[] }
+
+/** The Nexus Fast value (the engine's `fast` row for `internal`) and one row per vendor the engine reports. Never writes. */
+export function fastView(report: ShowReport, features: FeatureStates | undefined): FastView {
+  const records = report.records.filter((row) => row.control === "fast");
+  const held = records.find((row) => row.tool === "internal")?.value;
+  const nexus = held === "on" || held === "off" ? held : null;
+  const rows = records.filter((row) => row.tool !== "internal" && row.surface === "cli" && row.state !== "tool-not-installed" && row.state !== "not-settable").map((row): FastRowView => {
+    const label = report.tools[row.tool]?.label ?? row.tool;
+    const readable = row.state !== "cannot-detect";
+    const vendor = !readable ? null : row.value === "on" ? "on" : row.value === "off" || row.value === null ? "off" : "other";
+    const outside = vendor === "on" && nexus === null && row.caveats.some((line) => line.includes("outside Nexus-Hub"));
+    const differs = readable && nexus !== null && vendor !== nexus && !(vendor === "other" && nexus === "off");
+    const state = features?.fast[row.tool as Host];
+    const timing = state ? TIMING_WORDS[state.headline] : "Next session";
+    const note = !readable ? `${label}: the settings file could not be read, so nothing is written.${row.detail ? " " + row.detail : ""}`
+      : row.state === "overridden-by" ? `${label}: ${row.layer ?? "another setting"} overrides it.`
+      : outside ? `${label}: Fast is on in its own setting; set outside Nexus Hub.`
+      : vendor === "other" ? `${label}: its setting holds a value Nexus Hub does not write, so it is left as it is.`
+      : differs ? `${label}: Fast is ${vendor} in its own setting; the Nexus switch is ${nexus}.`
+      : `${label}: Fast is ${vendor} in its own setting.`;
+    return { host: row.tool, label, vendor, timing, differs, outside, note };
+  });
+  return { nexus, rows };
 }
 
 export const APPROVAL_VALUES = ["manual", "auto", "full-auto"] as const;
@@ -252,8 +294,8 @@ export interface ApprovalsView {
   guardMissing: boolean;
   /** Host keys that differ from the mode, one plain line each; the apply button shows only when there are some. */
   mismatches: string[];
-  /** Set when the panel runs in an editor whose own agent has no vendor setting (Cursor, Antigravity). */
-  hostNote: string | null;
+  /** One row per installed host: what was written, when it applies and the step left to the user. */
+  rows: ApprovalRowView[];
   /** A short success line after a mode was applied; the panel removes it after a few seconds. */
   applied: string | null;
   options: ApprovalOption[];
@@ -403,15 +445,90 @@ export function tabNotesFor(buttons: { codex: boolean; antigravity: boolean }): 
   return notes;
 }
 
-/** One plain line for the editors whose own agent has no vendor setting; empty for every other editor. */
-export function hostNoteFor(appName: string | undefined): string | null {
-  if (/cursor/i.test(appName ?? "")) {
-    return "Cursor's own agent has no setting for this: Cursor documents none, so only the Cursor CLI changes. Claude Code and Codex inside Cursor follow their own lines.";
+/**
+ * Dated observations a person recorded in the proof matrix (`docs/policy/settings-control-contract.md`), by host.
+ * A row says "Observed" only for a host listed here; the panel never infers it from a run-time file. Empty until a
+ * person records one with the date, the host build and the probe output.
+ */
+export const APPROVAL_OBSERVATIONS: Readonly<Partial<Record<Host, string>>> = {};
+
+/** One approval row per installed host: what Nexus Hub wrote, when it applies, and the step left to the user. */
+export interface ApprovalRowView {
+  host: string;
+  label: string;
+  /** What Nexus Hub wrote for this host, in plain words (the file and key), or why it wrote nothing. */
+  wrote: string;
+  /** When the written setting applies. */
+  applies: string;
+  /** The exact step that remains for the user. */
+  remaining: string;
+  /** When it applies, in the words of the feature states ("Next session", "Manual"). */
+  timing: string;
+  /** The dated observation for this host, or null: the row never reads "observed" without one. */
+  observed: string | null;
+}
+
+interface ApprovalText { wrote: string; applies: string; remaining: string; tool: string }
+const APPROVAL_TEXT: Record<Host, ApprovalText> = {
+  claude: {
+    tool: "claude",
+    wrote: "claudeCode.initialPermissionMode (editor settings) and permissions.defaultMode (~/.claude/settings.json)",
+    applies: "New conversations start in the mode. An open conversation keeps its mode.",
+    remaining: "Open a new conversation to use the mode. After choosing a stricter mode, restart open conversations: they keep the looser one.",
+  },
+  codex: {
+    tool: "codex",
+    wrote: "approval_policy and sandbox_mode (~/.codex/config.toml, the command-line file)",
+    applies: "Codex in the editor reads those keys only while its permissions control is set to Custom (config.toml).",
+    remaining: "In the Codex permissions control, select \"Custom (config.toml)\" once. Nexus Hub cannot select it.",
+  },
+  cursor: {
+    tool: "cursor-cli",
+    wrote: "approvalMode (~/.cursor/cli-config.json, the Cursor command-line file, where it exists)",
+    applies: "New Cursor command-line sessions. The editor's own agent does not read it.",
+    remaining: "Set the mode in the host: Cursor documents no file setting for the editor's agent.",
+  },
+  antigravity: {
+    tool: "antigravity-cli",
+    wrote: "agentMode and toolPermission (~/.gemini/antigravity-cli/settings.json, the Antigravity command-line file, where it exists)",
+    applies: "New Antigravity command-line sessions. The editor's own agent does not read it.",
+    remaining: "Set the mode in the host: Antigravity documents no file setting for the editor's agent.",
+  },
+};
+
+/** What the row says was written, taken from what the engine read back from the file, not from the mode that was selected. */
+function wroteText(label: string, where: string, record: ShowRecord | undefined, mode: ModeChoice | undefined): string {
+  const wrote = mode ? `${mode.label} through ${where}` : where;
+  if (!record) { return `${wrote}.`; }
+  if (record.state === "tool-not-installed" || record.state === "not-settable") {
+    return `Nothing: ${label}'s command-line file was not changed (${record.state === "tool-not-installed" ? "not installed" : "cannot be set"}).`;
   }
-  if (/antigravity|gemini/i.test(appName ?? "")) {
-    return "The Antigravity editor has no setting for this: Antigravity documents none, so only the Antigravity CLI changes. Claude Code and Codex inside it follow their own lines.";
-  }
-  return null;
+  if (record.state === "cannot-detect") { return `Nothing: the file could not be read (${label}).`; }
+  if (record.state === "overridden-by") { return `${wrote}; overridden by ${record.layer ?? "another setting"}.`; }
+  if (mode && record.value !== mode.effective) { return `Not applied: the file holds ${record.value ?? "no value (the tool default)"}, not ${mode.label} (${label}).`; }
+  return `${wrote}.`;
+}
+
+/** The rows for the hosts this editor has. A host without its extension has no row; an unknown manual step reads "set it in the host". */
+export function approvalRows(report: ShowReport, features: FeatureStates | undefined): ApprovalRowView[] {
+  const states = features?.approvals ?? {};
+  return (Object.keys(states) as Host[]).filter((host) => host in APPROVAL_TEXT).map((host): ApprovalRowView => {
+    const text = APPROVAL_TEXT[host];
+    const label = hostLabel(host);
+    const record = report.records.find((row) => row.control === "posture" && row.tool === text.tool && row.surface === "cli");
+    const state = states[host]!;
+    const timing = TIMING_WORDS[state.headline];
+    const observed = APPROVAL_OBSERVATIONS[host] ?? null;
+    const mode = report.approvals?.tools?.[report.approvals.value]?.find((choice) => choice.tool === text.tool && choice.surface === "cli");
+    return {
+      host, label,
+      wrote: wroteText(label, text.wrote, record, mode),
+      applies: text.applies,
+      remaining: state.headline === "unavailable" ? `${state.paths[0]?.reason || "Set it in the host."}` : text.remaining,
+      timing,
+      observed,
+    };
+  });
 }
 
 function surfaceLabel(tool: string, surface: string): string {
@@ -498,7 +615,7 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
     derivedPosture: found.derived_posture,
     guardMissing: found.requested === "full-auto" && found.value === "auto" && found.reason === "no-guard",
     mismatches: found.mismatches ?? [],
-    hostNote: null,
+    rows: [],
     applied: null,
     options,
   };

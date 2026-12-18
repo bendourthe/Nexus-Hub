@@ -23,7 +23,7 @@ def test_the_bundled_catalog_loads() -> None:
     loaded = catalog_mod.load_catalog()
 
     assert {c["id"] for c in loaded["controls"]} == {
-        "effort", "model", "posture", "attribution", "git_guardrails",
+        "effort", "model", "posture", "attribution", "git_guardrails", "fast",
         "git_safety", "secret_scan", "edit_preservation", "large_file_warning",
     }
 

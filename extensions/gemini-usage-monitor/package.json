@@ -1,8 +1,8 @@
 {
   "name": "gemini-usage-monitor",
   "displayName": "Gemini Usage Monitor",
-  "description": "Monitor your Google Antigravity IDE model quotas (Gemini and Claude/GPT, 5-hour and weekly) in the status bar with alerts and recommendations. Reads Antigravity's own local language server; nothing leaves your machine.",
-  "version": "0.1.4",
+  "description": "Monitor your Google Antigravity model quotas (Gemini and Claude/GPT, 5-hour and weekly) in the status bar with alerts and recommendations, in the Antigravity IDE or in VS Code with the Google Antigravity extension. Reads Antigravity's own local server; nothing leaves your machine.",
+  "version": "0.2.0",
   "publisher": "nexus-hub",
   "icon": "icon.png",
   "repository": {

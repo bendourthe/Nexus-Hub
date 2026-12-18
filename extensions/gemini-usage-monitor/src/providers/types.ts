@@ -9,12 +9,14 @@ export type UsageModel = UsageData;
 
 /**
  * Fetch error codes returned by the Antigravity usage provider.
+ * `extension-not-ready` means the Google Antigravity extension is installed but not running or not ready.
  * `not-antigravity`, `server-not-found`, and `server-unreachable` come from local
  * language-server discovery; `usage-unavailable` is the fail-soft catch-all for a
  * response with no usable quota window.
  */
 export type ProviderFetchErrorCode =
   | "not-antigravity"
+  | "extension-not-ready"
   | "server-not-found"
   | "server-unreachable"
   | "rate-limited"

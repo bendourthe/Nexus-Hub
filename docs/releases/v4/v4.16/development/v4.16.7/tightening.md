@@ -1,0 +1,7 @@
+# Claude Code Tightening Lever - v4.16.7 Sub-task 3.3
+
+Summary: the record for the optional "ask in open sessions too" lever. It was not built, and no code changed. Read it before proposing a settings write to the Claude Code permission rules.
+
+The decision record [approval rows without allow hooks](../../../../../decisions/proposed/policy/2026-12-17-approval-rows-without-allow-hooks.md) chose option B for now: offer nothing, and say in the Claude Code approval row that an open conversation keeps its mode and that open conversations need a restart after a stricter mode is chosen. Option A (an explicit action that writes Nexus-owned `ask` rules through the engine) is a write to the Claude Code permission rules key. The plan names that as a consequential action that needs its own recorded approval and an independent security review before any code, and the run that built this phase had neither, so sub-task 3.3 stays open and unbuilt.
+
+The gap proposed to the coordinator: option A for Claude Code open sessions. Source phase: v4.16.7 Phase 3. Next step: record an approval that names the lever, run a security review of that lever (the 2026-12-18 review already found that the approval guard does not protect `~/.claude/settings.json` and that an `ask` rule beats the user's own `allow` rules), then build it with its ownership record, reset and tests. The effect in a session already in bypass mode is an open observation for a human check.

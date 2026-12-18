@@ -169,7 +169,7 @@ def test_codex_in_vscode_is_shown_as_not_settable_with_the_plain_reason(
     )
     assert (
         write["not_settable_reason"]
-        == "Pick it yourself in Codex: its access picker ignores the config file, and Nexus-Hub has no setting to change it for now."
+        == "Select it yourself in Codex: its permissions control lists Ask for approval, Approve for me, Full access and Custom (config.toml), which the vendor describes as using the permissions defined in config.toml. Nexus-Hub writes approval_policy and sandbox_mode to config.toml but cannot select Custom (config.toml) for you, and the vendor does not say whether the other modes ignore those keys."
     )
     assert write["key_path"] == [catalog_mod.NOT_DOCUMENTED] and write["values"] == []
     assert (

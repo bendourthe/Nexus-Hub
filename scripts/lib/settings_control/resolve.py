@@ -85,7 +85,10 @@ def _user_native(write: dict[str, Any], snap: Snapshot, claude_ids: list[str]) -
 
 
 def _control_values(write: dict[str, Any], native: Any) -> list[str]:
-    return [control for control, mapped in write["value_map"].items() if type(mapped) is type(native) and mapped == native]
+    found = [control for control, mapped in write["value_map"].items() if type(mapped) is type(native) and mapped == native]
+    if not found and isinstance(native, str) and native in write.get("value_aliases", {}):
+        found = [write["value_aliases"][native]]  # a value the vendor also accepts, read but never written
+    return found
 
 
 def _display(write: dict[str, Any], native: Native) -> str | None:
@@ -174,6 +177,30 @@ def _probe_all(writes: list[dict[str, Any]], snap: Snapshot, claude_ids: list[st
             # sessions and outranks project effortLevel/modelSettings keys.
             hits = [h for h in hits if not h.label.endswith("(shell)") and not (h.rank == 2 and "env block" not in h.label)]
     return sorted(dict.fromkeys(hits), key=lambda h: h.rank), caveats, None
+
+
+def _requested_fast(snap: Snapshot) -> str | None:
+    preferences = snap.files.get("nexus-preferences")
+    value = preferences.data.get("default_fast") if preferences is not None and preferences.status == "ok" else None
+    return value if value in ("on", "off") else None
+
+
+def _fast_state(primary: dict[str, Any], native: Native) -> str | None:
+    """The vendor's Fast state for one row: on, off (an unset key is off), or None for a value Nexus-Hub does not read."""
+    if not native.found:
+        return "off"
+    values = _control_values(primary, native.value)
+    return values[0] if values else None
+
+
+def _fast_agreement(rec: dict[str, Any], primary: dict[str, Any], native: Native, snap: Snapshot, caveats: list[str]) -> None:
+    """Compare the vendor's Fast setting with the Nexus Fast value; say so when the vendor setting is on without it."""
+    requested = _requested_fast(snap)
+    state = _fast_state(primary, native)
+    if requested is not None:
+        rec["matches_default"] = state == requested
+    elif state == "on":
+        caveats.append(f"Fast mode is on in {'.'.join(str(p) for p in primary['key_path'])}, and Nexus-Hub holds no Fast value, so it was set outside Nexus-Hub.")
 
 
 def _requested_effort(snap: Snapshot) -> str | None:
@@ -270,6 +297,8 @@ def _resolve_group(group: Group, snap: Snapshot, claude_ids: list[str]) -> dict[
             primary = env_primary
     native = natives[primary["id"]]
     rec.update(value=_display(primary, native), native=native.entries if native.entries is not None else native.value)
+    if group.control["id"] == "fast" and group.tool != "internal":
+        _fast_agreement(rec, primary, native, snap, caveats)
     if requested:
         authority = env_primary or primary
         actual = natives[authority["id"]]
