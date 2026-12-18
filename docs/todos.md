@@ -222,6 +222,24 @@ The earlier six-path source question (`97ab...`) is also still pending, independ
 
 - [ ] Obtain implementation authority and refresh admission before executing the v4.16.5 plan.
 
+**Control hub review and plans, 2026-12-17:** Two independent reviews of Nexus-Hub Settings 0.8.22 found that no installed vendor build was on the qualified list, so the Codex tab button, the effort label, Fast mode and every Cursor control were inactive while the panel reported success. The [planning evidence](releases/v4/v4.16/development/v4.16.6/planning-evidence.md) records the measurements. Two plans follow: [v4.16.6](releases/v4/v4.16/plans/v4.16.6-control-hub-truthful-state-and-tab-buttons.md) covers truthful state, Nexus-owned tab buttons, effective values and independent recipes (four work phases, 28 tasks); [v4.16.7](releases/v4/v4.16/plans/v4.16.7-control-hub-fast-mode-gemini-monitor-and-approval-rows.md) covers Fast mode keys, the Gemini monitor in VS Code and approval rows (three work phases, 23 tasks).
+
+- [x] Review the extension against the installed vendor builds, the vendors' session records and official documentation.
+
+- [x] Draft and critique the plans: seven lenses raised 55 findings, 16 of them P1 after merging, all applied, excluded with a reason, moot or parked in the [planning review](releases/v4/v4.16/development/v4.16.6-planning-review.md). The draft was split in two, and a hook that answers a vendor permission request with allow was rejected.
+
+- [x] Release order kept as v4.16.5, v4.16.6, v4.16.7: the v4.16.5 implementation started on 2026-12-17, so the earlier recommendation to swap is withdrawn and no plan is renumbered. Taken without asking under the "Fully automated" approval mode; the owner can reverse it.
+
+- [ ] Owner decision, not blocking: the Cursor program-file adapter is unchanged by both plans and works on Cursor 3.29.9 only. Say whether a new adapter for the current Cursor build should be planned.
+
+- [ ] Classify `CONTEXT.md` as documentation in `scripts/ci/change_scope.py`: it is an unrecognized path today, so a glossary-only change runs every CI group (seen on pull request 915).
+
+- [ ] Make `edit_guard.py log` skip unreadable lines: it stops at the first one with `json.decoder.JSONDecodeError` (seen on 2026-12-17 with two non-JSON lines in a rotated log).
+
+- [ ] Owner: delete the leftover remote branch `publish/v4.14.7-installer-detection-plan`; its tip `69b83eee8` is already in `develop` and pull request 553 was closed unmerged.
+
+- [ ] Obtain implementation authority and refresh admission before executing the v4.16.6 plan; v4.16.7 follows it.
+
 **Portable status parity, 2026-11-16:** Authorized implementation in `fix/portable-status-contract` aligns compact/full content, spaced headings, cadence and installed resources across supported platforms.
 
 - [x] Implement and locally qualify the shared renderer, reporting owners, platform delivery and hook reminders: 63 focused tests, 204 broader adapter tests with one expected skip, 10 selected hook-parity tests, CLI smoke and affected validators pass. [Evidence](releases/v4/v4.15/development/portable-status-contract.md).
@@ -276,6 +294,7 @@ The publication-blocking guide test was repaired separately in [PR #653](https:/
 - [x] v4.16.2: agent experience and harness economics: learning ledger, disclosure process, advisory-role routing, plan status vocabulary and throughput metrics ([plan](releases/v4/v4.16/plans/v4.16.2-adoption-agent-experience-and-harness-economics.md)).
 - [x] v4.16.3: tool-output containment and context attribution: `/usage context`, tiered digest, realized savings and the raw-fetch advisory ([plan](releases/v4/v4.16/plans/v4.16.3-adoption-tool-output-containment-and-context-attribution.md)).
 - [x] v4.16.4: business workflow analysis ([plan](releases/v4/v4.16/plans/v4.16.4-adoption-business-workflow-analysis.md)); real-host capture (criterion 5) is QG-29 and the unused-tool report stays DF-59. Last member of the v4.16 run approved on 2026-12-14; v4.16.5 waits for its own go-ahead.
+- [x] v4.16.5: lean instruction surface: leaner global render, closing summary only after multi-step work, calm description rule ([plan](releases/v4/v4.16/plans/v4.16.5-adoption-context-longrun-prompting-simplification.md)). Owner go-ahead 2026-12-17; the 55 description rewrites and the AGENTS.md trim stay open (DF-202, DF-203).
 - [x] Owner: allow GitHub Actions to create pull requests so the vendor canary can propose qualified builds (BG-29; enabled 2026-12-09; the canary opened PR #859 the same day).
 
 **Cross-version robustness planning, 2026-12-02:** After the Codex Refresh button failed on a new Codex build and inventories found vendor files patched on unknown builds, a written-back Claude Code token and promises checked only for file placement, the maintainer decided two plans. [v4.15.20 Vendor Integration Safety](releases/v4/v4.15/plans/v4.15.20-vendor-integration-safety.md) (four phases, 26 tasks, 25/26): receipts and undo for every vendor patch, qualified-only adapters with new builds proposed daily by CI and shipped in patch releases, a wrapper that survives vendor updates on every OS, a read-only Claude token. [v4.15.21 Promises and Upgrade Paths](releases/v4/v4.15/plans/v4.15.21-promises-and-upgrade-paths.md) (five phases, 22 tasks, 22/22): marked claims backed by a registry, a daily three-OS canary, sandboxed upgrade tests from the last three releases and v4.7.0, and a truthful verify step. Critiqued by feasibility, scope and design lenses.

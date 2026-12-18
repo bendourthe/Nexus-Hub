@@ -337,3 +337,27 @@ Ubiquitous language for Nexus-Hub design discussions, plans, and reviews. Each t
 **Avoid**: suggested check, optional safeguard, subjective quality score
 
 **Relationships**: Expressed in independently selected acceptance cases; cannot be weakened to claim success.
+
+## Feature Path
+
+**Definition**: One way a control can reach one host on the running build, described by its source, its timing and a one-sentence reason.
+
+**Avoid**: capability flag, supported, works
+
+**Relationships**: A control and host hold a list of feature paths; the headline shown to the user is the fastest working timing among them.
+
+## Effective Value
+
+**Definition**: The value a session's own vendor process reports it is using, read after any change inside the session.
+
+**Avoid**: applied value, saved value, confirmed value
+
+**Relationships**: Not the same as the requested value or a session acknowledgment; display data only, never a security fact.
+
+## Session Acknowledgment
+
+**Definition**: A vendor process's answer that it accepted a value the relay sent, recorded once at the time of the answer.
+
+**Avoid**: in effect, applied, success
+
+**Relationships**: Earlier and weaker than an effective value: a later pick inside the session changes the effective value and leaves the acknowledgment as it was.

@@ -350,3 +350,111 @@ def test_document_style_correct_forms_are_not_flagged(text: str) -> None:
 def test_document_style_findings_pass_a_defect_gate() -> None:
     text = "Choose a format: Word, PowerPoint, or HTML. Owner: docs team.\n"
     assert _run("-", "--fail-on", "defect", stdin=text).returncode == 0
+
+
+# --- v4.16.5 description-only mode ---------------------------------------------
+
+ESCALATOR_PHRASES = [
+    "make sure to use this skill",
+    "even if they don't ask for it",
+    "even if the user do not name it",
+    "if in doubt, load it",
+    "when in doubt use it",
+    "when uncertain load it",
+    "when unsure load it",
+    "default to using this skill",
+]
+
+
+def _skill(root: Path, name: str, frontmatter_description: str | None) -> None:
+    folder = root / "category" / name
+    folder.mkdir(parents=True)
+    head = "---\nname: " + name + "\n"
+    if frontmatter_description is not None:
+        head += "description: " + frontmatter_description + "\n"
+    (folder / "SKILL.md").write_text(head + "---\n\n# Body\n", encoding="utf-8")
+
+
+def _descriptions(root: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--descriptions", str(root), *extra],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+@pytest.mark.parametrize("phrase", ESCALATOR_PHRASES)
+@pytest.mark.parametrize("quote", ['"', "'", ""])
+def test_each_escalator_family_flags_in_every_quoting(tmp_path: Path, phrase: str, quote: str) -> None:
+    _skill(tmp_path, "demo", f"{quote}Does a thing. {phrase.capitalize()}.{quote}")
+    result = _descriptions(tmp_path, "--json")
+    report = json.loads(result.stdout)
+    assert [f["id"] for f in report["findings"]] == ["escalator-phrasing"]
+    assert report["findings"][0]["class"] == "advisory"
+
+
+def test_one_finding_per_description_not_per_match(tmp_path: Path) -> None:
+    _skill(tmp_path, "demo", '"Make sure to use it. If in doubt, default to using it."')
+    report = json.loads(_descriptions(tmp_path, "--json").stdout)
+    assert len(report["findings"]) == 1
+
+
+def test_a_calm_description_and_body_prose_are_not_flagged(tmp_path: Path) -> None:
+    _skill(tmp_path, "calm", '"Use when the user asks for a dashboard. SKIP: exports."')
+    body_only = tmp_path / "category" / "calm" / "SKILL.md"
+    body_only.write_text(
+        body_only.read_text(encoding="utf-8") + "\nMake sure to use the checklist; if in doubt, ask.\n",
+        encoding="utf-8",
+    )
+    report = json.loads(_descriptions(tmp_path, "--json").stdout)
+    assert report["findings"] == []
+    assert report["skipped"] == []
+
+
+def test_a_file_without_a_description_is_reported_as_skipped(tmp_path: Path) -> None:
+    _skill(tmp_path, "bare", None)
+    report = json.loads(_descriptions(tmp_path, "--json").stdout)
+    assert report["findings"] == []
+    assert [s["reason"] for s in report["skipped"]] == ["no frontmatter description"]
+    assert "skipped" in _descriptions(tmp_path).stdout
+
+
+def test_description_mode_exit_code_is_unchanged_by_findings(tmp_path: Path) -> None:
+    _skill(tmp_path, "demo", '"Make sure to use it."')
+    assert _descriptions(tmp_path).returncode == 0
+    assert _descriptions(tmp_path, "--fail-on", "defect").returncode == 0
+    assert _descriptions(tmp_path, "--fail-on", "advisory").returncode == 1
+
+
+def test_description_mode_needs_a_directory(tmp_path: Path) -> None:
+    result = _descriptions(tmp_path / "missing")
+    assert result.returncode == 2
+
+
+def test_catalog_scan_reports_the_recorded_baseline() -> None:
+    report = json.loads(_descriptions(REPO_ROOT / "catalog" / "skills", "--json").stdout)
+    assert report["skipped"] == []
+    assert all(f["id"] == "escalator-phrasing" for f in report["findings"])
+    assert "skill-description-authoring" not in " ".join(f["file"] for f in report["findings"])
+
+
+@pytest.mark.parametrize(
+    "frontmatter",
+    [
+        '"Does a thing. Make sure to use it."',
+        "'Does a thing. Make sure to use it.'",
+        "Does a thing. Make sure to use it.",
+        ">\n  Does a thing across\n  two lines. Make sure to use it.",
+        ">-\n  Make sure to use it.",
+    ],
+    ids=["double", "single", "bare", "block-second-line", "block-first-line"],
+)
+def test_description_finding_column_is_exact_within_the_file_line(tmp_path: Path, frontmatter: str) -> None:
+    _skill(tmp_path, "demo", frontmatter)
+    finding = json.loads(_descriptions(tmp_path, "--json").stdout)["findings"][0]
+    file_lines = (tmp_path / "category" / "demo" / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    at = file_lines[finding["line"] - 1][finding["col"] - 1 :]
+    assert at.lower().startswith(finding["span"].lower())
+    assert at.startswith(finding["span"])

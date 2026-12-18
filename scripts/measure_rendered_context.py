@@ -44,7 +44,11 @@ from scripts.lib.installer.legacy_instruction_block import (
 ESTIMATOR = "estimated (stdlib regex, scripts/check_memory_integration_budget.py)"
 _HEADING = re.compile(r"^(#{1,2})\s+(.*\S)\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
-_INDEX_ROW = re.compile(r"^\|.*\|\s*catalog/skills/[^|]+/SKILL\.md\s*\|\s*$")
+# Four-column rows end in a skill path; the lean global render (name and summary only) does not.
+_INDEX_ROW = re.compile(
+    r"^\|.*\|\s*catalog/skills/[^|]+/SKILL\.md\s*\|\s*$"
+    r"|^\|\s*[a-z0-9]+(?:-[a-z0-9]+)*\s*\|\s*\".*\"\s*\|\s*$"
+)
 _TOTAL = re.compile(r"^\*\*Total:\s*\d+\s+skills across\s+\d+\s+categories\*\*\s*$")
 
 

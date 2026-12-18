@@ -250,7 +250,7 @@ Right, because the remaining sequence is complete and self-contained:
 
 ## 5. End-of-task report shape
 
-Close every task with these four labeled parts, in this order. This extends the `End-of-Task Summary` block in the instruction templates; it does not replace it.
+Close every multi-step task with these four labeled parts, in this order. After a direct answer or a single small edit, one plain closing line is enough. This extends the `End-of-Task Summary` block in the instruction templates; it does not replace it.
 
 - **Completed**: what changed, in plain language, 1 to 2 lines. Files and counts, not a narrative of the work.
 - **Verified**: the evidence. Test results, validation output, counts. If nothing was run, say so plainly rather than implying verification happened.

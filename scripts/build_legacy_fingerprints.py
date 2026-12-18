@@ -45,6 +45,10 @@ DEFAULT_PATTERNS = (
 MAX_VARIANTS_PER_LINE = 64
 
 
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+from scripts.lib.integrations.base import slim_skill_index  # noqa: E402
+
 import runpy as _process_runpy
 from pathlib import Path as _ProcessPath
 
@@ -170,7 +174,12 @@ def build() -> dict:
     for (_, path), text in blobs.items():
         if path in DEFAULT_SOURCES:
             continue
-        for raw in text.splitlines():
+        lines = text.splitlines()
+        if path == "data/SKILL_INDEX.md":
+            # The lean global render (v4.16.5) installs the index as name and summary rows plus a
+            # pointer line; those lines exist only after rendering, so derive them here.
+            lines += slim_skill_index(text).splitlines()
+        for raw in lines:
             if not raw.strip():
                 continue
             for variant in _variants(raw, defaults) if "{{" in raw else {raw}:
