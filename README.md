@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.5 -->
+<!-- nexus-hub-version: 4.16.6 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.5
+## What's New in v4.16.6
 
-- On platforms that list skills natively, the global Nexus-Hub instruction block is about 28.8 KB smaller for Claude Code: placeholder sections are left out and the skill index keeps names and summaries with one line saying where each skill is installed.
-- Agents give the Completed / Verified / Open / Next closing summary only after multi-step work.
-- Skill descriptions follow a calm description rule, and `detect_prose_cliches.py --descriptions` reports pushy wording.
+- Nexus Hub Settings 0.8.23: Nexus title-bar buttons open Codex and Antigravity conversations in an editor tab even on vendor builds that are not on the qualified list, with no change to vendor files; later Codex tabs open in the group that already holds one.
+- Each control in the panel says what it can do on your installed build and why, and effort shows the requested, acknowledged and in-effect value for each connected session.
+- `vendor_qualify.py` checks each qualification recipe on its own, so a new Codex build can get the tab menu first and the full adapter later.
 
-[Release details and earlier versions](CHANGELOG.md#4165---2026-12-17)
+[Release details and earlier versions](CHANGELOG.md#4166---2026-12-17)
 
 ## Installation
 
