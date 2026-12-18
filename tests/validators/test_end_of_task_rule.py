@@ -176,3 +176,32 @@ def test_parity_guard_enforces_the_rule_on_the_lockstep_five():
         f"{heading!r} missing from INVARIANT_SECTIONS: the body could be reworded on "
         f"one platform without failing validation"
     )
+
+
+# v4.16.5: the summary is required after multi-step work, and a direct answer or a
+# single small edit ends with one plain line. All fourteen instruction templates
+# (the thirteen substantive ones and the deprecated generic file) carry it.
+_CONDITIONAL_BULLET = (
+    "- After multi-step work (several tool calls or file changes), end with a short closing summary; "
+    "after a direct answer or a single small edit, one plain closing line is enough"
+)
+_RUN_REPORT_FRAGMENT = "During an implementation run, the closing message is the verbatim"
+_ALL_FOURTEEN = sorted(path.name for path in _TEMPLATES.glob("*.md")
+                       if _HEADING in path.read_text(encoding="utf-8"))
+
+
+def test_the_fourteen_carriers_are_the_expected_templates():
+    assert len(_ALL_FOURTEEN) == 14
+    # base-agents.md (the shared project template) and base-pi.md carry it too.
+    assert set(_ALL_FOURTEEN) == set(_SUBSTANTIVE) | {"base-agents.md", "base-pi.md"}
+
+
+@pytest.mark.parametrize("name", _ALL_FOURTEEN)
+def test_the_summary_is_conditional_on_multi_step_work(name: str):
+    body = _section_body(_read(name))
+
+    assert body[0] == _CONDITIONAL_BULLET
+    assert not any("even when the change was small" in line for line in body)
+    assert any(_RUN_REPORT_FRAGMENT in line for line in body), (
+        f"{name}: the implementation-run report bullet must stay"
+    )

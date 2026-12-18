@@ -9,12 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.4 更新内容
+## v4.16.5 更新内容
 
-- 当您提出要求时，`analyze-codebase` 可以追踪业务流程，`context-analysis` 会报告该流程中哪些路径已被检查、已有测试、在测试中运行过或在运行时观察到。
-- `final-report` 可以加入流程风险视图；现有导出内容和命令范围保持不变。
+- 在原生列出技能的平台上，Claude Code 的全局 Nexus-Hub 指令块缩小约 28.8 KB：省略占位章节，技能索引只保留名称和摘要，并用一行说明每个技能的安装位置。
+- 代理只在多步骤工作之后给出 Completed / Verified / Open / Next 收尾总结。
+- 技能描述遵循平和描述规则，`detect_prose_cliches.py --descriptions` 会报告过度强调的措辞。
 
-[版本详情与早期版本](CHANGELOG.md#4164---2026-12-17)
+[版本详情与早期版本](CHANGELOG.md#4165---2026-12-17)
 
 ## 安装
 

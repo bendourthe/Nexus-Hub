@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.4 -->
+<!-- nexus-hub-version: 4.16.5 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,12 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.4
+## What's New in v4.16.5
 
-- `analyze-codebase` can trace a business workflow when you ask for it, and `context-analysis` reports which paths of that workflow were inspected, tested, run in tests or observed at runtime.
-- `final-report` can add a workflow risk view; existing exports and command scopes are unchanged.
+- On platforms that list skills natively, the global Nexus-Hub instruction block is about 28.8 KB smaller for Claude Code: placeholder sections are left out and the skill index keeps names and summaries with one line saying where each skill is installed.
+- Agents give the Completed / Verified / Open / Next closing summary only after multi-step work.
+- Skill descriptions follow a calm description rule, and `detect_prose_cliches.py --descriptions` reports pushy wording.
 
-[Release details and earlier versions](CHANGELOG.md#4164---2026-12-17)
+[Release details and earlier versions](CHANGELOG.md#4165---2026-12-17)
 
 ## Installation
 
