@@ -79,3 +79,22 @@ describe("feature states", () => {
     expect(headlineOf([])).toBe("unavailable");
   });
 });
+
+describe("Codex tab wording follows the button that is shown", () => {
+  it("says the Nexus button opens a tab when it is shown", () => {
+    expect(resolveFeatureStates(inputs()).tab.codex!.paths[0]!.reason).toContain("Nexus title-bar button opens Codex in an editor tab");
+  });
+  it("says the button is hidden and Codex opens in the side bar when the preference is off", () => {
+    const states = resolveFeatureStates(inputs({ codexTabs: false, builds: { codex: { version: "26.1209.21055", exact: true, menu: true } } }));
+    const reasons = states.tab.codex!.paths.map((p) => p.reason).join(" ");
+    expect(reasons).toContain("preference is off");
+    expect(reasons).not.toContain("opens Codex in an editor tab");
+    expect(isWorking(states.tab.codex)).toBe(false);
+  });
+  it("says the Nexus button is hidden when the vendor menu is routed", () => {
+    const states = resolveFeatureStates(inputs({ builds: { codex: { version: "26.1209.21055", exact: true, menu: true } } }));
+    const first = states.tab.codex!.paths[0]!.reason;
+    expect(first).toContain("hidden");
+    expect(first).not.toContain("button opens Codex in an editor tab");
+  });
+});

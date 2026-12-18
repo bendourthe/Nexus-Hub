@@ -1015,7 +1015,17 @@ for (const relative of files) {
     check("product: the integrity entry of the workbench is updated and no other", !refuses(() => cursor.cursorProductManifest(product, digest(patched), digest(original))));
   }
 }
-if (vendor === "codex") { check("manifest: the tab menu recipe applies", !refuses(() => patch.codexTabManifest(fs.readFileSync(path.join(work, "package.json"), "utf8")))); }
+if (vendor === "codex") {
+  // The menu recipe is applied to a copy of the manifest and its output is read back, so a menu-only candidate is checked on a patched copy too.
+  let patchedManifest = null;
+  try {
+    patchedManifest = JSON.parse(patch.codexTabManifest(fs.readFileSync(inside(path.join(work, "package.json")), "utf8")));
+    fs.writeFileSync(inside(path.join(work, "package.json.patched.json")), JSON.stringify(patchedManifest));
+  } catch { patchedManifest = null; }
+  check("manifest: the tab menu recipe applies to a copy of package.json", patchedManifest !== null);
+  const title = patchedManifest?.contributes?.menus?.["editor/title"] ?? [], commands = patchedManifest?.contributes?.commands ?? [];
+  check("manifest: the patched copy adds the Nexus route once and gates the vendor button behind it", commands.filter((entry) => entry.command === "nexusHubSettings.openCodex").length === 1 && title.filter((entry) => entry.command === "nexusHubSettings.openCodex").length === 1 && title.some((entry) => entry.command === "chatgpt.openSidebar" && String(entry.when).startsWith("!nexusHubSettings.enabled")));
+}
 process.stdout.write(JSON.stringify({ checks }));
 """
 
@@ -1166,7 +1176,10 @@ def apply_candidate(candidate: Candidate, patch_source: Path = PATCH_SOURCE, qua
     listed = json.loads(qualified_list.read_text(encoding="utf-8"))
     entry = list_entry(candidate)
     same_build = [item for item in listed["builds"] if item["vendor"] == candidate.vendor and item["version"] == candidate.version]
-    if any(not files_agree(item["files"], candidate.files) for item in same_build if exact or MANIFEST in item["files"]):
+    # A build listed with fewer recipes, for example the menu alone, is replaced when a later candidate carries more recipes and the
+    # same manifest hash. The earlier entry is not a conflict: it names the same build.
+    upgraded = [item for item in same_build if _is_upgrade(item, candidate)]
+    if any(not files_agree(item["files"], candidate.files) for item in same_build if item not in upgraded and (exact or MANIFEST in item["files"])):
         raise ValueError(f"{candidate.vendor} {candidate.version} is already listed with different files")
     source = patch_source.read_bytes().decode("utf-8")
     newline = "\r\n" if "\r\n" in source else "\n"
@@ -1178,11 +1191,26 @@ def apply_candidate(candidate: Candidate, patch_source: Path = PATCH_SOURCE, qua
         source = source.replace(profiles, render_profile(candidate) + profiles).replace(recipes, render_recipe(candidate) + recipes)
         patch_source.write_text(source.replace("\n", newline), encoding="utf-8", newline="")
         changed.append(patch_source.name)
-    if not any(item.get("source") == candidate.source and item.get("target") == candidate.target for item in same_build):
+    replaced = [item for item in upgraded if item.get("source") == candidate.source and item.get("target") == candidate.target]
+    if replaced:
+        listed["builds"][listed["builds"].index(replaced[0])] = entry
+        for stale in replaced[1:]:
+            listed["builds"].remove(stale)
+        qualified_list.write_text(json.dumps(listed, indent=2) + "\n", encoding="utf-8", newline="\n")
+        changed.append(qualified_list.name)
+    elif not any(item.get("source") == candidate.source and item.get("target") == candidate.target for item in same_build):
         listed["builds"].append(entry)
         qualified_list.write_text(json.dumps(listed, indent=2) + "\n", encoding="utf-8", newline="\n")
         changed.append(qualified_list.name)
     return changed
+
+
+def _is_upgrade(item: dict[str, Any], candidate: Candidate) -> bool:
+    """True when a listed entry's recipes are a strict subset of the candidate's and both name the same manifest hash."""
+    recipes = item.get("recipes")
+    files = item.get("files", {})
+    return (isinstance(recipes, list) and bool(recipes) and set(recipes) < set(candidate.recipes)
+            and MANIFEST in files and files[MANIFEST] == candidate.files.get(MANIFEST))
 
 
 def _recipe_block(source: str, vendor: str) -> str:
@@ -1226,7 +1254,8 @@ def describe(report: dict[str, Any]) -> str:
     passed = sum(1 for item in report["checks"] if item["ok"])
     state = "already qualified" if report["status"] == "already-qualified" else "candidate ready"
     names = f" for {', '.join('`' + recipe + '`' for recipe in report['candidate']['recipes'])}" if report.get("failed_recipes") else ""
-    lines = [f"{head}: {state}{names}. {passed} of {len(report['checks'])} checks passed on a patched copy."]
+    scope = "on a patched copy" if VENDORS[report["vendor"]].exact_recipe in report["candidate"]["recipes"] else "on a patched copy of the manifest; no adapter file was checked"
+    lines = [f"{head}: {state}{names}. {passed} of {len(report['checks'])} checks passed {scope}."]
     lines += [f"  Recipe `{item['recipe']}` is not in the candidate: anchor `{item['anchor']}`: {item['detail']}." for item in report.get("failed_recipes", [])]
     return "\n".join(lines)
 

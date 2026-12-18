@@ -265,10 +265,14 @@ export class EffortProtocol {
       if (this.wanted && request.settings.effortLevel !== mapped) { this.claude.manual = true; }
       this.publishClaude();
     }
-    // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`.
-    if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.effort === "string") {
+    // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`, or the
+    // reasoning effort of its collaboration mode. `fromClient` reads both as the user's choice, so this records both.
+    if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string") {
       const thread = this.threads.get(request.threadId);
-      if (thread) { thread.effective = request.effort; thread.at = this.now(); if (this.wanted && request.effort !== this.mapped(this.wanted, thread.model)) { this.manual.add(request.threadId); } this.codexState(); }
+      const mode = object(request.collaborationMode) && object(request.collaborationMode.settings) ? request.collaborationMode.settings : undefined;
+      const chosen = typeof request.effort === "string" ? request.effort : mode?.reasoning_effort;
+      const model = typeof request.model === "string" ? request.model : mode && typeof mode.model === "string" ? mode.model : thread?.model;
+      if (thread && typeof chosen === "string") { thread.effective = chosen; thread.at = this.now(); if (this.wanted && chosen !== this.mapped(this.wanted, model)) { this.manual.add(request.threadId); } this.codexState(); }
     }
   }
   private recordClaudeEffective(response: Packet, mapped: string | null): void {

@@ -162,17 +162,17 @@
         },
         {
           "command": "nexusHubSettings.openCodexTab",
-          "when": "nexusHubSettings.codexTabButton",
+          "when": "nexusHubSettings.codexTabButton && isWorkspaceTrusted",
           "group": "navigation@3"
         },
         {
           "command": "nexusHubSettings.antigravityTab",
-          "when": "nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden",
+          "when": "nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden && isWorkspaceTrusted",
           "group": "navigation@4"
         },
         {
           "command": "nexusHubSettings.antigravityTabReturn",
-          "when": "nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden",
+          "when": "nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden && isWorkspaceTrusted",
           "group": "navigation@4"
         }
       ],
@@ -183,15 +183,15 @@
         },
         {
           "command": "nexusHubSettings.openCodexTab",
-          "when": "nexusHubSettings.codexTabButton"
+          "when": "nexusHubSettings.codexTabButton && isWorkspaceTrusted"
         },
         {
           "command": "nexusHubSettings.antigravityTab",
-          "when": "nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden"
+          "when": "nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden && isWorkspaceTrusted"
         },
         {
           "command": "nexusHubSettings.antigravityTabReturn",
-          "when": "nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden"
+          "when": "nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden && isWorkspaceTrusted"
         }
       ]
     }

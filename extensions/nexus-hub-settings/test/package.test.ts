@@ -187,11 +187,11 @@ describe("process launches", () => {
     const title = manifest.contributes.menus["editor/title"] as { command: string; when: string; group: string }[];
     const byId = Object.fromEntries(commands.map((item) => [item.command, item]));
     expect(byId["nexusHubSettings.openCodexTab"]).toMatchObject({ title: "Open Codex in a Tab (Nexus Hub)", icon: "$(multiple-windows)" });
-    expect(title.find((item) => item.command === "nexusHubSettings.openCodexTab")).toMatchObject({ when: "nexusHubSettings.codexTabButton", group: expect.stringMatching(/^navigation/) });
+    expect(title.find((item) => item.command === "nexusHubSettings.openCodexTab")).toMatchObject({ when: "nexusHubSettings.codexTabButton && isWorkspaceTrusted", group: expect.stringMatching(/^navigation/) });
     // The vendor manifest edit contributes nexusHubSettings.openCodex on listed builds, so this manifest must not.
     expect(commands.map((item) => item.command)).not.toContain("nexusHubSettings.openCodex");
-    expect(title.find((item) => item.command === "nexusHubSettings.antigravityTab")?.when).toBe("nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden");
-    expect(title.find((item) => item.command === "nexusHubSettings.antigravityTabReturn")?.when).toBe("nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden");
+    expect(title.find((item) => item.command === "nexusHubSettings.antigravityTab")?.when).toBe("nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden && isWorkspaceTrusted");
+    expect(title.find((item) => item.command === "nexusHubSettings.antigravityTabReturn")?.when).toBe("nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden && isWorkspaceTrusted");
     expect(byId["nexusHubSettings.antigravityTab"]!.title).toBe("Open Antigravity in a Tab (Nexus Hub)");
     expect(byId["nexusHubSettings.antigravityTabReturn"]!.title).toBe("Return Antigravity to the Side Bar (Nexus Hub)");
     for (const id of ["openCodexTab", "antigravityTab", "antigravityTabReturn"]) { expect(byId[`nexusHubSettings.${id}`]!.icon).toMatch(/^\$\([a-z-]+\)$/); }

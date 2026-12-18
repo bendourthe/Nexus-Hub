@@ -326,6 +326,15 @@ describe("effective value per session", () => {
     s.receive({ method: "thread/settings/updated", params: { threadId: "thread-a", threadSettings: { model: "test", effort: "medium" } } });
     expect(s.entries()["thread-a"]).toMatchObject({ effective: "medium", at: 4000 });
   });
+  it("records a turn that sets its effort only through the collaboration mode as in effect and as the user's choice", () => {
+    const s = live("codex"); s.bridge.setEffort("high");
+    s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
+    s.send({ id: 2, method: "thread/start", params: {} }); s.receive({ id: 2, result: { thread: { id: "thread-m" }, model: "test" } });
+    s.receive({ id: s.last().id, result: {} });
+    clock = 5000;
+    s.send({ id: 3, method: "turn/start", params: { threadId: "thread-m", collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: "low" } } } });
+    expect(s.entries()["thread-m"]).toMatchObject({ effective: "low", manual: true, at: 5000 });
+  });
   it("marks a Codex thread stale when its apply times out and drops a closed thread", () => {
     vi.useFakeTimers(); const s = live("codex"); s.bridge.setEffort("high");
     s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });

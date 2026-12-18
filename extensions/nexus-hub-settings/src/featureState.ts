@@ -37,6 +37,8 @@ export interface FeatureInputs {
   show?: readonly Pick<ShowRecord, "control" | "tool" | "state">[];
   /** Hosts whose usage alerts this editor offers. */
   usageHosts?: readonly Host[];
+  /** The Codex tabs preference. Off means the Nexus title-bar button is hidden and Codex opens in the side bar. Unknown counts as on. */
+  codexTabs?: boolean;
 }
 
 export const RELOAD_WEBVIEWS = "workbench.action.webview.reloadWebviewAction";
@@ -59,7 +61,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => !!value &
 const list = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 /** Every control and relevant host reads "could not check" when the inputs are unusable. */
-function couldNotCheck(): FeatureStates {
+export function couldNotCheck(): FeatureStates {
   const result = {} as FeatureStates;
   for (const control of CONTROLS) { result[control] = Object.fromEntries(CONTROL_HOSTS[control].map((host) => [host, unavailable(COULD_NOT_CHECK)])); }
   return result;
@@ -68,7 +70,7 @@ function couldNotCheck(): FeatureStates {
 interface Context {
   editor: string; commands: readonly string[]; extensions: Partial<Record<Host, ExtensionFacts | null>>;
   relay: Partial<Record<"claude" | "codex", RelayFacts>>; builds: Partial<Record<"claude" | "codex" | "cursor", BuildFacts>>;
-  show: readonly Pick<ShowRecord, "control" | "tool" | "state">[]; usageHosts: readonly Host[];
+  show: readonly Pick<ShowRecord, "control" | "tool" | "state">[]; usageHosts: readonly Host[]; codexTabs: boolean;
 }
 
 const toolInstalled = (c: Context, host: Host): boolean => c.show.some((row) => row.tool === host && row.state !== "tool-not-installed");
@@ -130,8 +132,13 @@ function tab(c: Context, host: Host): FeatureState {
   if (host === "codex") {
     const codex = c.extensions.codex;
     const declared = !!codex && codex.commands.includes("chatgpt.newCodexPanel") && c.commands.includes("chatgpt.newCodexPanel");
-    if (declared) { paths.push(path("documented", "live", "The Nexus title-bar button opens Codex in an editor tab; no Codex file is changed.")); }
-    if (c.builds.codex?.menu) { paths.push(path("adapter", "live", "Codex's own title-bar button is routed to a tab on this listed build.")); }
+    const menu = !!c.builds.codex?.menu;
+    if (declared) {
+      if (!c.codexTabs) { paths.push(path("documented", "manual", "The Codex tabs preference is off, so the Nexus title-bar button is hidden and Codex opens in the side bar.")); }
+      else if (menu) { paths.push(path("documented", "live", "The Nexus title-bar button is hidden on this listed build because Codex's own button opens the tab; no Codex file is changed by Nexus Hub beyond that listed-build route.")); }
+      else { paths.push(path("documented", "live", "The Nexus title-bar button opens Codex in an editor tab; no Codex file is changed.")); }
+    }
+    if (menu) { paths.push(c.codexTabs ? path("adapter", "live", "Codex's own title-bar button is routed to a tab on this listed build.") : path("adapter", "manual", "Codex's own title-bar button is routed to Nexus Hub on this listed build, but the Codex tabs preference is off, so it opens the side bar.")); }
     if (!paths.length) { paths.push(path("none", "unavailable", "Codex does not declare the command that opens a new Codex panel.")); }
   } else if (host === "antigravity") {
     const facts = c.extensions.antigravity;
@@ -196,6 +203,7 @@ export function resolveFeatureStates(inputs: unknown): FeatureStates {
     builds: isObject(inputs.builds) ? inputs.builds as Context["builds"] : {},
     show: Array.isArray(inputs.show) ? (inputs.show as Context["show"]).filter((row) => isObject(row)) : [],
     usageHosts: list(inputs.usageHosts).filter((host): host is Host => (HOSTS as readonly string[]).includes(host)),
+    codexTabs: inputs.codexTabs !== false,
   };
   const result = {} as FeatureStates;
   for (const control of CONTROLS) {

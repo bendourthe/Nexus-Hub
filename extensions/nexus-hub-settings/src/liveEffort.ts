@@ -27,6 +27,10 @@ export interface LiveSessionRow {
 }
 export interface LiveEffortSummary {
   connected: number;
+  /** Connected sessions per provider, so one provider's sessions are never counted for the other. */
+  byProvider?: Partial<Record<Provider, number>>;
+  /** Providers whose launch setting could not be installed this window, so no relay reaches them. */
+  failed?: Provider[];
   applied: number;
   /** One row per connected session, from the relay status records. Display data only: a same-user process can write them. */
   sessions?: LiveSessionRow[];
@@ -245,6 +249,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
   const mirror: Record<string, WrapperSetting> = {};
   const statuses = path.join(directory, "sessions");
   let reloadRequired = false, setupError: string | undefined;
+  const failedProviders = new Set<Provider>();
   let inspector: string | undefined, inspectedAt = 0, unbridged: Provider[] = [];
   // The connection check is retried before it is reported: a just-compiled launcher is often slow on its first run
   // (antivirus scans it), so one slow answer is not a fault. A run of failures rebuilds a missing launcher once.
@@ -294,9 +299,9 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
         if (item.installed!.isActive && await startedFromIncompleteRuntime(previous, directory)) { stalled.push(item.provider === "claude" ? "Claude Code" : "Codex"); }
         await config.update(item.setting, executable, vscode.ConfigurationTarget.Global); reloadRequired ||= !!item.installed!.isActive;
       }
-      } catch (error) { setupError ??= error instanceof Error ? error.message : "A native live-effort connection could not be installed."; }
+      } catch (error) { failedProviders.add(item.provider); setupError ??= error instanceof Error ? error.message : "A native live-effort connection could not be installed."; }
     }
-  } catch (error) { setupError = error instanceof Error ? error.message : "The live effort bridge could not be installed."; }
+  } catch (error) { for (const item of available) { failedProviders.add(item.provider); } setupError = error instanceof Error ? error.message : "The live effort bridge could not be installed."; }
   return {
     directory: statuses,
     stalled,
@@ -304,6 +309,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       let connected = 0, applied = 0, error = setupError;
       const sessions: LiveSessionRow[] = [];
       const seen = new Set<Provider>();
+      const byProvider: Partial<Record<Provider, number>> = {};
       let requested: unknown;
       try { requested = (JSON.parse(await fs.readFile(path.join(hub, "preferences.json"), "utf8")) as { default_effort?: unknown }).default_effort; } catch { /* The settings engine reports an unreadable preference. */ }
       for (const file of await fs.readdir(statuses).catch(() => [])) {
@@ -318,6 +324,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
           seen.add(state.provider!);
           const count = Number.isInteger(state.sessions) && state.sessions! > 0 && state.sessions! <= 10000 ? state.sessions! : 0;
           connected += count;
+          byProvider[state.provider!] = (byProvider[state.provider!] ?? 0) + count;
           if (count > 0) { sessions.push(...sessionRows(state)); }
           if (effort(requested) && state.requested === requested && state.applied) { applied += count; }
           if (typeof state.error === "string" && state.error) { error = state.error.slice(0, 500); }
@@ -347,7 +354,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       const missing = available.filter((item) => unbridged.includes(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
       // A settings file that cannot be written is named: the default for new sessions was not saved there.
       error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];
-      return { connected, applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
+      return { connected, byProvider, failed: [...failedProviders], applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
     },
   };
 }

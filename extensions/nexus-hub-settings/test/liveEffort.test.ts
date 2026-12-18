@@ -55,7 +55,11 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
     try {
       await new Promise<void>((resolve, reject) => { child.stdout.once("data", () => resolve()); child.once("error", reject); });
       const summary = await bridge!.summary();
-      expect(summary).toMatchObject({ connected: 2, applied: 2, missing: ["Codex"], reloadRequired: true });
+      expect(summary).toMatchObject({ connected: 2, applied: 2, missing: ["Codex"], reloadRequired: true, failed: [] });
+      // Sessions are counted per provider, so one provider's sessions are never read as the other's.
+      expect(Object.values(summary.byProvider ?? {}).reduce((sum, count) => sum + (count ?? 0), 0)).toBe(2);
+      expect(summary.byProvider?.claude).toBe(2);
+      expect(summary.byProvider?.codex).toBeUndefined();
       // Requested, acknowledged and effective stay separate; a record written by an older relay has no entries and prints nulls.
       expect(summary.sessions).toEqual([{ provider: "claude", session: "sess-012", requested: "medium", acknowledged: true, effective: "high", manual: true, stale: false }]);
     } finally { child.stdin.end(); await finished; }
@@ -304,6 +308,7 @@ describe("the wrapper on macOS and Linux", () => {
     stub.vendorExtensions.set("openai.chatgpt", { extensionPath: root, isActive: false }); stub.defaults["chatgpt.cliExecutable"] = "";
     const context = { extensionUri: Uri.file(extension), globalStorageUri: Uri.file(path.join(directory, "profile")), globalState: { get: () => undefined, update: async () => undefined } } as unknown as vscode.ExtensionContext;
     const bridge = await installLiveEffort(context);
+    expect((await bridge!.summary()).failed).toEqual(["codex"]);
     expect((await bridge!.summary()).error).toBe(`The codex native executable is unavailable: the Codex native binary was not found at ${path.join(root, vendorBinaryPath("codex", "linux"))}.`);
     expect(stub.updates).toEqual([]);
   });

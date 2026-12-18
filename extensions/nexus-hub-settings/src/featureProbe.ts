@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { HOSTS, emptyFeatureStates, markStale, resolveFeatureStates, type BuildFacts, type ExtensionFacts, type FeatureInputs, type FeatureStates, type Host } from "./featureState";
+import { HOSTS, couldNotCheck, markStale, resolveFeatureStates, type BuildFacts, type ExtensionFacts, type FeatureInputs, type FeatureStates, type Host } from "./featureState";
 import type { LiveEffortSummary } from "./liveEffort";
 import type { ShowRecord } from "./types";
 import type { UiEffortSummary } from "./vendorUi";
@@ -20,7 +20,14 @@ export function loadHostDescriptors(root?: string): HostDescriptors {
   return Object.fromEntries(HOSTS.map((host) => [host, hosts[host] ?? { extension: null, commands: [], keys: [], customEditor: null }])) as HostDescriptors;
 }
 
-export interface ProbeContext { show: readonly ShowRecord[]; liveEffort?: LiveEffortSummary; uiEffort?: UiEffortSummary }
+const RELAY_LABEL = { claude: "Claude Code", codex: "Codex" } as const;
+/** The relay reaches a provider only when its extension is installed, its launch setting was installed and it is not reported missing; its sessions are counted by provider. */
+export function relayFacts(provider: "claude" | "codex", summary: LiveEffortSummary, extension: ExtensionFacts | null | undefined): { installed: boolean; connected: number } {
+  const installed = !!extension && !summary.failed?.includes(provider) && !summary.missing?.includes(RELAY_LABEL[provider]);
+  const connected = summary.byProvider?.[provider] ?? summary.sessions?.filter((row) => row.provider === provider).length ?? 0;
+  return { installed, connected: installed ? connected : 0 };
+}
+export interface ProbeContext { show: readonly ShowRecord[]; liveEffort?: LiveEffortSummary; uiEffort?: UiEffortSummary; codexTabs?: boolean }
 export const REPROBE_DELAY_MS = 1500;
 export const REPROBE_INTERVAL_MS = 10 * 60 * 1000;
 export const PROBE_TIMEOUT_MS = 5000;
@@ -45,7 +52,8 @@ function extensionFacts(id: string): ExtensionFacts | null {
  * previous states, marked stale; overlapping refreshes are serialized and the newest sequence number wins.
  */
 export class FeatureProbe {
-  private states: FeatureStates = emptyFeatureStates();
+  /** Before the first good answer every control reads "could not check", never as if the editor offered nothing. */
+  private states: FeatureStates = couldNotCheck();
   private chain: Promise<unknown> = Promise.resolve();
   private seq = 0;
   private applied = 0;
@@ -79,9 +87,8 @@ export class FeatureProbe {
     for (const host of HOSTS) { const id = this.descriptors[host].extension; extensions[host] = id ? extensionFacts(id) : null; }
     const builds: Partial<Record<"claude" | "codex" | "cursor", BuildFacts>> = {};
     for (const [vendor, status] of Object.entries(context.uiEffort?.builds ?? {})) { if (status) { builds[vendor as "claude" | "codex" | "cursor"] = { version: status.version, exact: status.exact, menu: status.menu }; } }
-    const connected = context.liveEffort?.connected ?? 0;
-    const relay = context.liveEffort ? { claude: { installed: true, connected }, codex: { installed: true, connected } } : undefined;
-    return { editor: vscode.env.appName, commands, extensions, ...(relay ? { relay } : {}), builds, show: context.show, usageHosts: alertProvidersForEditor(vscode.env.appName).map((provider) => provider === "gemini" ? "antigravity" : provider) as Host[] };
+    const relay = context.liveEffort ? { claude: relayFacts("claude", context.liveEffort, extensions.claude), codex: relayFacts("codex", context.liveEffort, extensions.codex) } : undefined;
+    return { editor: vscode.env.appName, commands, extensions, ...(relay ? { relay } : {}), builds, show: context.show, ...(context.codexTabs === undefined ? {} : { codexTabs: context.codexTabs }), usageHosts: alertProvidersForEditor(vscode.env.appName).map((provider) => provider === "gemini" ? "antigravity" : provider) as Host[] };
   }
 
   /** Re-probe after an extension installs or updates, and every ten minutes. Returns what to dispose. */

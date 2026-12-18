@@ -361,7 +361,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     liveEffort: async () => liveEffort?.summary(),
     tabButtons: () => lastButtons,
     features: async (probeContext) => {
-      const states = await featureProbe.refresh(probeContext);
+      const states = await featureProbe.refresh({ ...probeContext, codexTabs: readSessionDefaults(sessionFile).codexTabs });
       lastButtons = await updateButtonKeys(states, sessionFile);
       return states;
     },
