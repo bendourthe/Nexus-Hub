@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.9] - 2026-12-19
+
+This release adds no opt-in surface and changes no opt-in capability: it fixes the Nexus Hub Settings 0.10.0 panel and relay found in the owner test of v4.16.8 (extension 0.10.1). No capability usage gate entry applies.
+
 ### Fixed
 
 - The Codex tab button next to the Codex button now uses the Codex purple in both themes and sorts before the Codex history and refresh buttons, so it is the first button of the group.
