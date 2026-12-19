@@ -170,6 +170,15 @@ export const WRAPPER_CONTRACT = {
     heldResponses: ["initialize"],
   },
 } as const;
+/**
+ * The relay generation this build writes into every status record (v4.16.9). A relay process keeps the code it started
+ * with: a Codex app-server lives as long as its window, and a Claude Code chat as long as the chat. After an upgrade a
+ * window can therefore still hold relays of the previous release until it reloads, and those never apply a newer
+ * feature (observed 2026-12-19: every Codex app-server of the owner's windows ran the v4.16.7 relay, which has no Fast
+ * or approval handling). A status record without this number, or with a lower one, comes from such a process. Raise it
+ * whenever a release changes what a running relay can do.
+ */
+export const RELAY_GENERATION = 1;
 /** The longest the first Claude `initialize` response is held, in total, before it is released untouched. */
 export const INITIALIZE_HOLD_CAP_MS = 6000;
 /** Codex app-server versions whose protocol the wrapper knows. Another major version passes through unchanged. */
@@ -612,12 +621,16 @@ export class EffortProtocol {
     let overlaid = false;
     if (this.provider === "codex" && object(request) && typeof method === "string" && ["thread/start", "thread/resume", "turn/start"].includes(method) && request.ephemeral !== true && !(typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) {
       const state = typeof request.threadId === "string" ? this.threads.get(request.threadId) : undefined;
-      // The client's own approval fields change between two requests of one thread only when the person picked another
-      // permission in the chat. That pick is theirs: it is left alone and it ends the held grant for Codex.
+      // The client's own approval fields change between two requests of one thread when the person picked another
+      // permission in the chat, and also when the client follows a change the relay itself made (it applies every
+      // `thread/settings/updated` to its own state; observed with the real app-server on 2026-12-19). Only the first is a
+      // pick, which is left alone and ends the held grant for Codex. A client that moved to the value the thread already has
+      // is following the relay, so it is neither left alone nor does it end the grant.
       if (state && method === "turn/start") {
         const now = clientApproval(method, request);
         const before = state.lastClient;
-        if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && this.approvalDesired?.codex) { this.pickedInChat(state); }
+        const following = now.policy === state.policy && now.sandbox === state.sandbox;
+        if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && this.approvalDesired?.codex) { this.pickedInChat(state); }
         state.lastClient = now;
       }
       if (!state?.approval?.manual) { overlaid = this.overlayApproval(method, request); }
@@ -982,7 +995,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
       }
     };
     const protocol = new EffortProtocol(config.provider, (line) => child.stdin.write(line), (line) => process.stdout.write(line), (state) => {
-      status = JSON.stringify({ ...state, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, startedAt, updatedAt: Date.now() }); retries = 40;
+      status = JSON.stringify({ ...state, relay: RELAY_GENERATION, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, startedAt, updatedAt: Date.now() }); retries = 40;
       clearTimeout(statusTimer); publishStatus();
     }, Date.now, { tightened: (field) => { if (field === "fast") { grants.forgetFast(); } else { grants.forgetApproval(field); } } });
     try {

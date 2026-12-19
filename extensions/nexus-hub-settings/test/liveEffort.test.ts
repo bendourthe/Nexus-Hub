@@ -5,8 +5,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
-import { NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings } from "../src/liveEffort";
-import { vendorBinaryPath } from "../src/liveEffortProxy";
+import { CLAUDE_LABEL_NOTE, NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings } from "../src/liveEffort";
+import { RELAY_GENERATION, vendorBinaryPath } from "../src/liveEffortProxy";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readEditorState, updateEditorState } from "../src/vendorReceipts";
@@ -46,7 +46,7 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
   it("does not count other windows or hide a missing provider behind acknowledged Claude sessions", async () => {
     const { context, directory } = await installation(); const bridge = await installLiveEffort(context);
     await fs.writeFile(path.join(directory, "preferences.json"), '{"default_effort":"medium"}');
-    const record = { pid: process.pid, childPid: process.pid, clientPid: process.pid, requested: "medium", applied: true, sessions: 2 };
+    const record = { pid: process.pid, childPid: process.pid, clientPid: process.pid, requested: "medium", applied: true, sessions: 2, relay: RELAY_GENERATION };
     await fs.writeFile(path.join(bridge!.directory, `${process.pid}-aaaa.json`), JSON.stringify({ ...record, provider: "claude", entries: { "sess-0123456789": { requested: "medium", acknowledged: true, effective: "high", manual: true, stale: false, at: 5 }, "bad key!": { requested: "low" } } }));
     await fs.writeFile(path.join(bridge!.directory, `${process.pid}-bbbb.json`), JSON.stringify({ ...record, provider: "codex", clientPid: process.pid + 1, sessions: 20 }));
     const executable = path.join(directory, "codex.exe"); await fs.copyFile(process.execPath, executable);
@@ -66,6 +66,25 @@ describe.skipIf(process.platform !== "win32")("real Windows protocol launcher", 
     await fs.writeFile(path.join(bridge!.directory, `${process.pid}-cccc.json`), JSON.stringify({ ...record, provider: "codex", sessions: 0 }));
     const refreshed = await installLiveEffort(context);
     expect(await refreshed!.summary()).toMatchObject({ connected: 2, applied: 2, missing: [], reloadRequired: false });
+  }, 45000);
+  it("asks for a window reload while a relay of an earlier release is still running, and stops asking once it is current", async () => {
+    const { context, directory } = await installation(); const bridge = await installLiveEffort(context);
+    await fs.writeFile(path.join(directory, "preferences.json"), '{"default_effort":"medium"}');
+    const base = { pid: process.pid, childPid: process.pid, clientPid: process.pid, requested: "medium", applied: true, sessions: 0 };
+    const write = (name: string, record: Record<string, unknown>) => fs.writeFile(path.join(bridge!.directory, `${process.pid}-${name}.json`), JSON.stringify({ ...base, ...record }));
+    // The v4.16.7 and v4.16.8 relays wrote no `relay` number. They keep their own code until their window reloads, so
+    // their Codex app-server never applies Fast or approvals even though it is connected and acknowledges the effort.
+    await write("aaaa", { provider: "codex" });
+    await write("bbbb", { provider: "claude", relay: RELAY_GENERATION });
+    expect(await bridge!.summary()).toMatchObject({ missing: ["Codex"], reloadRequired: true });
+    // A lower number is the same case; a number from a newer build is not outdated.
+    await write("aaaa", { provider: "codex", relay: RELAY_GENERATION - 1 });
+    expect(await bridge!.summary()).toMatchObject({ missing: ["Codex"], reloadRequired: true });
+    await write("aaaa", { provider: "codex", relay: RELAY_GENERATION + 1 });
+    expect(await bridge!.summary()).toMatchObject({ missing: [], reloadRequired: false });
+    // One old Claude Code chat among current ones is enough to name Claude Code.
+    await write("cccc", { provider: "claude" });
+    expect((await bridge!.summary()).missing).toEqual(["Claude Code"]);
   }, 45000);
   it("retries a failing connection check, rebuilds a launcher removed after startup, and never alerts on a recovered check", async () => {
     const { context, directory } = await installation(); const bridge = await installLiveEffort(context);
@@ -336,6 +355,15 @@ describe("when a saved effort takes effect", () => {
     expect(effortTiming(1, 1)).toBe("Acknowledged by read-back in 1 connected session. That is an acknowledgment, not the value in effect; each session's own value is listed beside it. New sessions start with the saved effort.");
     expect(effortTiming(3, 1)).toBe("Applies at the next session. 1 of 3 connected sessions acknowledged it by read-back; an acknowledgment is not the value in effect.");
     expect(effortTiming(1, 0)).toBe("Applies at the next session. 0 of 1 connected session acknowledged it by read-back; an acknowledgment is not the value in effect.");
+  });
+
+  it("says in one line that an open Claude Code chat follows at its next message while its own label does not redraw", () => {
+    expect(CLAUDE_LABEL_NOTE).toBe("A Claude Code chat that is already open uses the new effort from its next message, but its own effort label does not redraw.");
+    expect(effortTiming(2, 2, 1)).toBe(effortTiming(2, 2) + " " + CLAUDE_LABEL_NOTE);
+    expect(effortTiming(3, 1, 2)).toBe(effortTiming(3, 1) + " " + CLAUDE_LABEL_NOTE);
+    // No Claude Code session, no note: Codex follows through its own read-back and the other wording stays unchanged.
+    expect(effortTiming(2, 2, 0)).toBe(effortTiming(2, 2));
+    expect(effortTiming(0, 0, 0)).toBe(NEXT_SESSION);
   });
 
   it.each([

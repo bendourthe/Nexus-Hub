@@ -78,7 +78,7 @@ The guard runs on Claude Code only and matches text.
 | Replay of an unexpired record after the relay applied a stricter value | Medium | Covered: the nonce set and the `tightened` hook; tested |
 | Padding or oversized records exhaust the relay | Low | Covered: 4 KB and 64-file caps, shape checks |
 | The signature scheme is not post-quantum | Info | Accepted: the records live minutes, stay on one machine and protect a local toggle; a tool hint cited the 2026-12-02 government advisory naming ML-DSA-87. Revisit when the extension's minimum Node offers a stable ML-DSA in `crypto`; not verified in this plan |
-| The panel page could post a confirmation by itself | Medium | Covered: the grant is signed only after `ui.confirm` (the host modal); the panel's own confirmation never signs (`fastMode.test.ts` asserts the modal is used even when the panel is visible) |
+| The panel page could post a confirmation by itself | Medium | Covered from v4.16.9: the panel card asks, and the answer counts only with the one-time id the host issued for that question; a stale or invented id is ignored, and the host window is used only when the panel is closed (`fastMode.test.ts`, `liveApprovals.test.ts`). Residual: broken or tampered panel code could answer; an agent or a file cannot |
 
 The independent read of the built channel is task 2.6; its record is `security-review-channel.md`.
 

@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 303
+**Open items**: 304
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 146 | 4 |
+| Deferred (DF) | 147 | 4 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6672,6 +6672,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Extended in v4.16.8 (2026-12-18)**: no model request was sent, so these remain human checks: the Fast read-back and billed speed in open Claude Code and Codex chats, a changed approval mode reaching a live Codex `turn/start`, the swap of the `:read-only`, `:workspace` and `:danger-full-access` profiles on that request, and the vendor's own effort label after a change. The seven human checks are in `development/v4.16.8-last-phase-evidence.md` under `## Human testing suggestions`; a check that sends a turn is billed and needs a recorded spend decision, and without one the read-back-only variant applies. The packaged 0.10.0 VSIX installed into an isolated VS Code profile, but the isolated launch was refused while a VS Code update held the setup mutex ("Code is currently being updated"), so the panel was not rendered in a real editor in this run; the panel view model is covered by `panel.test.ts` and `viewModel.test.ts`.
 
+**Extended in v4.16.9 (2026-12-19)**: owner checks after installing 0.10.1: reload each VS Code window (twice for a window that still runs the old relays, until the panel no longer asks for a reload); confirm the purple Codex tab button sits before the Codex history and refresh buttons; confirm a looser approval mode and Fast on in the panel card; then one billed Codex message to observe effort, Fast speed and the approval mode on a real `turn/start` (DF-209). Claude Code: the next request after a live change carries the new effort and `speed: "fast"`, but the Claude Code effort label does not redraw from outside (the Fast icon does).
+
 #### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
 
 **Source phase**: v4.16.7 Phase 2
@@ -6702,6 +6704,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: maintainer, with a recorded spend decision for any billed prompt (MT-36). **Suggested next step**: human check 6 in the final-phase evidence, then record the captured `turn/start` fields in `codex-approval-route.md`.
 
+**Narrowed in v4.16.9 (2026-12-19)**: a worker run with the real Codex 0.179 app-server and a client that follows `thread/settings/updated` observed the overlay: that client carried effort high, `service_tier` priority, approval `never` and sandbox `danger-full-access` into its next model request, and the permissions-profile overlay was seen, which closes the profile-swap half of this gap. Still open: no real Codex VS Code turn has been observed (see DF-209). Evidence: `development/v4.16.9-last-phase-evidence.md`.
+
 #### DF-208: The approval guard matches text and runs on Claude Code only
 
 **Source phase**: v4.16.8 Phases 2 and 3 security reviews
@@ -6721,3 +6725,13 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: (a) when one Codex thread is tightened by the relay, `tightened("codex")` drops the held grant that the other threads need on every `turn/start`, so they fall back to the client's stricter values until the person confirms again; when the experimental API is off, `overlayApproval` tightens requests without calling `tightened`, which differs from the `GrantReader` comment. Both fail in the safe direction (a stricter value, never a looser one). (b) `approval.effective` can combine a read-back sandbox with a policy taken from a request the vendor accepted but did not echo. Neither loosens anything; both can make the panel show a looser or stricter state than a fresh read-back would.
 
 **Owner**: settings extension maintainer. **Suggested next step**: forget the grant when the published target becomes stricter than the granted pair, or on a pick in the chat, not per thread; set "in effect" only when both the policy and the sandbox come from a vendor answer.
+
+#### DF-209: Whether the real Codex client replays its own old effort or tier on `turn/start` is unproven
+
+**Source phase**: v4.16.9 Phase 1
+
+**Plan reference**: [v4.16.9 plan](plans/v4.16.9-control-hub-live-fixes-after-owner-test.md), sub-task 1.1
+
+**Reason**: the owner's v4.16.8 test showed Codex approval mode and Fast doing nothing. The cause found was relays still running v4.16.7 code, fixed by the relay generation field. A worker run with the real Codex 0.179 app-server and a client that follows the relay's changes showed the new values reaching the next model request. Whether the real VS Code Codex client replays its own older effort or service tier on `turn/start` was not observed, because no real Codex turn has run on the owner's machine since the upgrade.
+
+**Owner**: maintainer, with a recorded spend decision for any billed prompt (MT-36). **Suggested next step**: after installing 0.10.1 and reloading every window twice, change effort and Fast in the panel, send one Codex message, and record the request fields with `hub-probe.js`; if the client replays its own values, overlay them in the relay like the approval fields.
