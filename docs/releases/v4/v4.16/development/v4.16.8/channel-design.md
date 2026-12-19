@@ -81,3 +81,12 @@ The guard runs on Claude Code only and matches text.
 | The panel page could post a confirmation by itself | Medium | Covered: the grant is signed only after `ui.confirm` (the host modal); the panel's own confirmation never signs (`fastMode.test.ts` asserts the modal is used even when the panel is visible) |
 
 The independent read of the built channel is task 2.6; its record is `security-review-channel.md`.
+
+## Changes After The Two Reviews
+
+- Lifetime, stated exactly: a record is accepted by a relay for 15 minutes after it was signed. An accepted value is then held in that relay's memory until a signed revoke of its kind, the relay applying a stricter value of that field itself, a pick made inside the chat (Claude Code mode, Fast, or a Codex permission change between two requests of one thread), or the end of the relay process. A relay that starts after the 15 minutes sees only an expired record.
+- The observed value the relay classifies against comes only from vendor answers: the `initialize` answer, `system` `init` and `status` messages, a start response, `thread/settings/updated`, a request the vendor accepted (its own, or the client's after a success response), never from a request that was refused or not yet answered.
+- A looser value is signed after the engine write succeeded; a stricter value (and Fast off) is published and ends the held grants before the write, so a failing write cannot leave a stricter request unheard or a looser grant behind.
+- The confirmation window names the exact vendor values; a mode is signed only when every provider's mapped values are known to the relay and the three Nexus modes stay in strictness order. The installed copy of the engine catalog is on the guard's path list.
+- The guard covers the whole installed extension folder, Windows short names and trailing dots under the hub folder, programs that write files without a shell verb, and settings edits that name the launcher value only in the old text.
+- Codex overlay on requests that carry one of the client's built-in permission profiles (`:read-only`, `:workspace`, `:danger-full-access`) swaps the profile in the same field; any other profile is left alone. See `codex-approval-route.md`.

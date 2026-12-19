@@ -32,6 +32,23 @@ export function sandboxName(policy: unknown): string | null {
   const type = object(policy) ? policy.type : undefined;
   return type === "readOnly" ? "read-only" : type === "workspaceWrite" ? "workspace-write" : type === "dangerFullAccess" ? "danger-full-access" : null;
 }
+/**
+ * The built-in permission profiles the Codex client itself sends (observed in the installed client, 26.1215.40051:
+ * `:read-only`, `:workspace`, `:danger-full-access`) and the sandbox each one means. Only these ids are ever read or
+ * written; any other profile is left alone. A profile and a sandbox policy cannot be combined in one request.
+ */
+const PROFILE_SANDBOX: Record<string, string> = { ":read-only": "read-only", ":workspace": "workspace-write", ":danger-full-access": "danger-full-access" };
+const PROFILE_FOR: Record<string, string> = Object.fromEntries(Object.entries(PROFILE_SANDBOX).map(([profile, sandbox]) => [sandbox, profile]));
+/** The approval policy and sandbox a Codex client request names (null when it omits one); a value with no known strictness reads "granular" or "external". */
+function clientApproval(method: string, request: Packet): { policy: string | null; sandbox: string | null } {
+  const policy = request.approvalPolicy;
+  const named = request.permissions !== undefined && request.permissions !== null;
+  const turn = method === "turn/start";
+  const sandbox = named ? (typeof request.permissions === "string" ? PROFILE_SANDBOX[request.permissions] ?? "external" : "external")
+    : turn ? (request.sandboxPolicy === undefined || request.sandboxPolicy === null ? null : sandboxName(request.sandboxPolicy) ?? "external")
+      : typeof request.sandbox === "string" ? request.sandbox : request.sandbox === undefined || request.sandbox === null ? null : "external";
+  return { policy: typeof policy === "string" ? policy : policy === undefined || policy === null ? null : "granular", sandbox };
+}
 const SANDBOX_POLICY: Record<string, Packet> = { "read-only": { type: "readOnly" }, "workspace-write": { type: "workspaceWrite" }, "danger-full-access": { type: "dangerFullAccess" } };
 
 /** The values Nexus wants for approvals, from the engine's own mapping (see `liveControl.ts`). */
@@ -137,6 +154,10 @@ export const WRAPPER_CONTRACT = {
     injectedRequests: ["thread/settings/update"],
     /** The only fields of `thread/settings/update` the wrapper sends, besides `threadId`. */
     settingsUpdateFields: ["effort", "serviceTier", "approvalPolicy", "sandboxPolicy"],
+    /** Client requests whose named fields are set from Nexus (approvals), under the precedence rule in `overlayApproval`. */
+    overlaidRequests: { "thread/start": ["approvalPolicy", "sandbox"], "thread/resume": ["approvalPolicy", "sandbox"], "turn/start": ["approvalPolicy", "sandboxPolicy"] },
+    /** `permissions` (a built-in profile id the client itself sent) is replaced, in the same field, by the profile for the Nexus sandbox. */
+    overlaidProfiles: [":read-only", ":workspace", ":danger-full-access"],
   },
   claude: {
     /** Changed once, at launch, through the documented `--settings` flag. */
@@ -185,7 +206,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; readback?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null }; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; readback?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -456,6 +477,48 @@ export class EffortProtocol {
       }
     }
   }
+  /**
+   * Overlay Nexus's approval values on one Codex client request (`thread/start`, `thread/resume`, `turn/start`).
+   * Precedence, per field: where the Nexus value is provably as strict as the client's, or stricter, it replaces the
+   * client's field (never looser without a grant); where it is looser, or the client's value has no known strictness
+   * (a granular policy, an external sandbox), the client's field stays unless a grant covers the Nexus pair, and then
+   * the Nexus value replaces it; where the client omits a field (Custom (config.toml)), the Nexus value is added only
+   * under a grant, otherwise Codex keeps reading its own file. A request that names one of the client's built-in
+   * permissions profiles gets the profile for the Nexus sandbox in the same field, never a sandbox policy beside it; a
+   * profile the relay does not know is left alone. Returns true when the request changed.
+   */
+  private pickedInChat(state: ThreadState): void {
+    const field = state.approval ??= newField();
+    field.manual = true; field.acked = false; field.note = "set in the chat";
+    this.hooks.tightened?.("codex");
+    this.codexState();
+  }
+  private overlayApproval(method: string, request: Packet): boolean {
+    const target = this.approvalDesired?.codex;
+    if (!target) { return false; }
+    const granted = this.approvalGranted.codex === `${target.approvalPolicy}|${target.sandbox}`;
+    let changed = false;
+    const clientPolicy = clientApproval(method, request).policy;
+    if (clientPolicy !== target.approvalPolicy) {
+      const replace = clientPolicy === null ? granted : !looser(CODEX_POLICY_RANK, clientPolicy, target.approvalPolicy) || granted;
+      if (replace) { request.approvalPolicy = target.approvalPolicy; changed = true; }
+    }
+    // `thread/start` and `thread/resume` name a sandbox mode; `turn/start` carries a sandbox policy object.
+    const turn = method === "turn/start";
+    const named = request.permissions !== undefined && request.permissions !== null;
+    if (named && (typeof request.permissions !== "string" || !(request.permissions in PROFILE_SANDBOX))) { return changed; }
+    const clientSandbox = clientApproval(method, request).sandbox;
+    if (clientSandbox !== target.sandbox) {
+      const replace = clientSandbox === null ? granted : !looser(CODEX_SANDBOX_RANK, clientSandbox, target.sandbox) || granted;
+      if (replace) {
+        if (named) { request.permissions = PROFILE_FOR[target.sandbox] ?? request.permissions; }
+        else if (turn) { request.sandboxPolicy = SANDBOX_POLICY[target.sandbox] ?? request.sandboxPolicy; }
+        else { request.sandbox = target.sandbox; }
+        changed = true;
+      }
+    }
+    return changed;
+  }
   /** What a start response or a `thread/settings/updated` read-back says about speed and approvals; the only source of "in effect". */
   private observeCodexSettings(thread: ThreadState, source: Packet): void {
     if (typeof source.approvalPolicy === "string") { thread.policy = source.approvalPolicy; thread.readback = true; } else if (source.approvalPolicy !== undefined) { thread.policy = "granular"; thread.readback = true; }
@@ -536,18 +599,40 @@ export class EffortProtocol {
       if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true }); }
       // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
       if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
-      if (this.provider === "codex" && method === "turn/start" && object(request) && typeof request.threadId === "string") {
-        this.requests.set(id, { method, thread: request.threadId, ...(typeof request.approvalPolicy === "string" ? { policy: request.approvalPolicy } : request.approvalPolicy !== undefined && request.approvalPolicy !== null ? { policy: "granular" } : {}), ...(sandboxName(request.sandboxPolicy) ? { sandbox: sandboxName(request.sandboxPolicy)! } : {}) });
-      }
     }
     this.observeClient(method, request);
-    if (!this.wanted || !object(request)) { this.native(line); return; }
-    if (request.ephemeral === true || (typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) { this.native(line); return; }
+    // Approvals (v4.16.8): the Codex client sends its own approval fields on every turn, which override a thread setting,
+    // so Nexus's value is overlaid on the request itself, under the precedence rule in `overlayApproval`.
+    let overlaid = false;
+    if (this.provider === "codex" && object(request) && typeof method === "string" && ["thread/start", "thread/resume", "turn/start"].includes(method) && request.ephemeral !== true && !(typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) {
+      const state = typeof request.threadId === "string" ? this.threads.get(request.threadId) : undefined;
+      // The client's own approval fields change between two requests of one thread only when the person picked another
+      // permission in the chat. That pick is theirs: it is left alone and it ends the held grant for Codex.
+      if (state && method === "turn/start") {
+        const now = clientApproval(method, request);
+        const before = state.lastClient;
+        if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && this.approvalDesired?.codex) { this.pickedInChat(state); }
+        state.lastClient = now;
+      }
+      if (!state?.approval?.manual) { overlaid = this.overlayApproval(method, request); }
+    }
+    if (this.provider === "codex" && method === "thread/settings/update" && object(request) && typeof request.threadId === "string" && (request.approvalPolicy !== undefined || request.sandboxPolicy !== undefined || request.permissions !== undefined)) {
+      const state = this.threads.get(request.threadId);
+      if (state && this.approvalDesired?.codex) { this.pickedInChat(state); }
+    }
+    // A turn's own approval fields count as the thread's value once the vendor answers success; record what is actually sent.
+    if ((typeof id === "string" || typeof id === "number") && this.provider === "codex" && method === "turn/start" && object(request) && typeof request.threadId === "string") {
+      const sandbox = typeof request.permissions === "string" ? PROFILE_SANDBOX[request.permissions] : sandboxName(request.sandboxPolicy);
+      this.requests.set(id, { method, thread: request.threadId, ...(typeof request.approvalPolicy === "string" ? { policy: request.approvalPolicy } : request.approvalPolicy !== undefined && request.approvalPolicy !== null ? { policy: "granular" } : {}), ...(sandbox ? { sandbox } : {}) });
+    }
+    const forward = (): void => this.native(overlaid ? JSON.stringify(packet) + ending(line) : line);
+    if (!this.wanted || !object(request)) { forward(); return; }
+    if (request.ephemeral === true || (typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) { forward(); return; }
     const mode = object(request.collaborationMode) && object(request.collaborationMode.settings) ? request.collaborationMode.settings : undefined;
     const selected = typeof request.model === "string" ? request.model : mode && typeof mode.model === "string" ? mode.model : typeof request.threadId === "string" ? this.threads.get(request.threadId)?.model : undefined;
     const mapped = this.mapped(this.wanted, selected);
-    if (!mapped) { this.native(line); return; }
-    let changed = false;
+    if (!mapped) { forward(); return; }
+    let changed = overlaid;
     // Native picker changes are session choices. Never rewrite their settings or turns.
     if (this.provider === "codex") {
       if (method === "thread/start" || method === "thread/resume" || method === "thread/fork") {

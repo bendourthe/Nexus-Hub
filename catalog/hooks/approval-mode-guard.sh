@@ -120,9 +120,11 @@ PROTECTED='(approvals\.json|approvals-counter.dat|runs/\.secret|runs/git-grants|
 # session-defaults.json carries fastMode for the relay; preferences.json carries default_fast: either one turns Fast on.
 FAST_FILES='(session-defaults\.json|nexus-hub/preferences\.json)'
 # v4.16.8: the live relay's trust paths and the editor launch settings that start it.
-LIVE_FILES='(live-effort/(control|runtime-|claude-|codex-)|live-effort/?([^A-Za-z0-9_/.-]|$)|live-approvals\.json|\.nexus-hub/scripts/lib/settings_control/catalog\.json|nexus-hub-settings[^[:space:]]*/out/(liveEffortProxy|grants)\.js)'
+LIVE_FILES='(live-effort/(control|runtime-|claude-|codex-)|live-effort/?([^A-Za-z0-9_/.-]|$)|live-effort[. ]+(/|$)|\.nexus-hub[^[:space:]]*~[0-9]|live-approvals\.json|\.nexus-hub/scripts/lib/settings_control/catalog\.json|nexus-hub\.nexus-hub-settings-)'
 # Writes a script can make without any of the shell verbs above (node, python, .NET), and a redirect to a bare file name.
-WRITE_APIS='(writeFileSync|writeFile|appendFile|copyFile|renameSync|unlinkSync|rmSync|os\.replace|os\.rename|os\.remove|shutil\.|WriteAllText|WriteAllBytes|\.write\()'
+WRITE_APIS='(writeFileSync|writeFile|appendFile|copyFile|copyFileSync|cpSync|linkSync|symlinkSync|renameSync|unlinkSync|rmSync|createWriteStream|os\.replace|os\.rename|os\.remove|shutil\.|WriteAllText|WriteAllBytes|\.write\()'
+# Programs that write a file without a verb from the list above (downloads, archives, links, in-place editors).
+WRITE_CMDS='(^|[^[:alnum:]_-])(curl|wget|link|mklink|fsutil|xcopy|robocopy|tar|unzip|rsync|7z|perl|patch)([^[:alnum:]_-]|$)'
 REDIRECT_ANY='(^|[^0-9&>])>>?([^&]|$)'
 LIVE_KEYS='(claudeCode\.claudeProcessWrapper|chatgpt\.cliExecutable)'
 MUTATION='(^|[^[:alnum:]_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^[:alnum:]_-]|$)'
@@ -149,6 +151,7 @@ if [ -n "$COMMAND" ]; then
   if grep -qiE "$LIVE_FILES" <<<"$CMD"; then
     if grep -qiE "$MUTATION" <<<"$CMD" \
       || grep -qiE "$WRITE_APIS" <<<"$CMD" \
+      || grep -qiE "$WRITE_CMDS" <<<"$CMD" \
       || grep -qiE "$REDIRECT_ANY" <<<"$CMD" \
       || grep -qiE 'sed[[:space:]]+-i' <<<"$CMD" \
       || grep -qiE "open\([^)]*['\"][wax+]" <<<"$CMD"; then
@@ -199,15 +202,20 @@ case "$TOOL_NAME" in
       # Dot segments, doubled slashes and an existing link are resolved first, so a spelled-out detour reads as the real path.
       TARGET_N=$TARGET
       if command -v realpath >/dev/null 2>&1; then TARGET_N=$(_norm "$(realpath -m -- "$TARGET" 2>/dev/null || printf '%s' "$TARGET")"); fi
-      if grep -qiE '(^|/)live-effort/(control|runtime-|claude-|codex-)' <<<"$TARGET_N" \
+      # A trailing dot or space on a folder name and a Windows short name (LIVE-E~1) reach the same folder.
+      TARGET_N=$(printf '%s' "$TARGET_N" | sed -E 's#[. ]+/#/#g; s#[. ]+$##')
+      if grep -qiE '(^|/)\.nexus-hub/.*~[0-9]' <<<"$TARGET_N" \
+        || grep -qiE '(^|/)nexus-hub\.nexus-hub-settings-[^/]*/' <<<"$TARGET_N" \
+        || grep -qiE '(^|/)live-effort/(control|runtime-|claude-|codex-)' <<<"$TARGET_N" \
         || grep -qiE '(^|/)live-effort/?$' <<<"$TARGET_N" \
         || grep -qiE '(^|/)live-approvals\.json$' <<<"$TARGET_N" \
         || grep -qiE '(^|/)\.nexus-hub/scripts/lib/settings_control/catalog\.json$' <<<"$TARGET_N" \
-        || { grep -qiE '/out/(liveEffortProxy|grants)\.js$' <<<"$TARGET_N" && grep -qiE 'nexus-hub-settings' <<<"$TARGET_N"; }; then
+        || false; then
         _block_live "refusing to write a file that decides whether the live relay believes a grant"
       fi
       # An editor settings file: refuse an edit that names the launch settings the relay starts from.
-      if grep -qiE '(^|/)settings\.json$' <<<"$TARGET" && grep -qiE "$LIVE_KEYS" <<<"$TOOL_TEXT"; then
+      TEXT_N=$(printf '%s' "${TOOL_TEXT//\\//}" | sed -E 's#//+#/#g')
+      if grep -qiE '(^|/)settings\.json$' <<<"$TARGET" && { grep -qiE "$LIVE_KEYS" <<<"$TOOL_TEXT" || grep -qiE "$LIVE_FILES" <<<"$TEXT_N"; }; then
         _block_live "refusing to write the editor setting that starts the live relay"
       fi
     fi

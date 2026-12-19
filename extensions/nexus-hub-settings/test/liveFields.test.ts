@@ -188,6 +188,122 @@ describe("Claude Code approval mode through the relay", () => {
   });
 });
 
+describe("Codex approval overlay on the client's own requests", () => {
+  const NEXUS_LOOSE = { revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } };
+  const NEXUS_STRICT = { revision: "a1", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } };
+  const last = (s: Session): Json => JSON.parse(s.native.at(-1)!) as Json;
+  const turn = (s: Session, params: Json): Json => { s.send({ id: 40, method: "turn/start", params: { threadId: "thread-1", input: [{ type: "text", text: "hi" }], ...params } }); return last(s); };
+
+  it("tightens a looser client policy and sandbox with no grant, and keeps every other field", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
+    const sent = turn(s, { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" }, effort: "low", cwd: "/work" });
+    expect(sent.params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" }, effort: "low", cwd: "/work", threadId: "thread-1" });
+  });
+
+  it("never loosens what the client's own picker chose without a grant, byte for byte", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, {});
+    const line = JSON.stringify({ id: 41, method: "turn/start", params: { threadId: "thread-1", input: [], approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } } }) + "\r\n";
+    s.bridge.fromClient(line);
+    expect(s.native.at(-1)).toBe(line);
+  });
+
+  it("replaces the client's fields with the Nexus value once a grant covers that exact pair", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
+    expect(turn(s, { approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } }).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    const other = codex(); other.bridge.setApproval(NEXUS_LOOSE, { codex: "never|workspace-write" });
+    expect(turn(other, { approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } }).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } });
+  });
+
+  it("adds the Nexus value where the client omits the fields (Custom config.toml) only under a grant", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, {});
+    expect(turn(s, {}).params).not.toHaveProperty("approvalPolicy");
+    const granted = codex(); granted.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
+    expect(turn(granted, {}).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+  });
+
+  it("keeps a granular policy and an external sandbox unless a grant covers the Nexus value", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
+    const kept = turn(s, { approvalPolicy: { granular: { sandbox_approval: true, rules: true, mcp_elicitations: true } }, sandboxPolicy: { type: "externalSandbox" } });
+    expect(kept.params).toMatchObject({ approvalPolicy: { granular: expect.anything() }, sandboxPolicy: { type: "externalSandbox" } });
+    const granted = codex(); granted.bridge.setApproval(NEXUS_STRICT, { codex: "on-request|workspace-write" });
+    expect(turn(granted, { approvalPolicy: { granular: { sandbox_approval: true, rules: true, mcp_elicitations: true } }, sandboxPolicy: { type: "externalSandbox" } }).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+  });
+
+  it("classifies each field on its own: a stricter policy is replaced while a stricter sandbox stays", () => {
+    const s = codex(); s.bridge.setApproval({ revision: "a1", codex: { approvalPolicy: "on-request", sandbox: "danger-full-access" } }, {});
+    expect(turn(s, { approvalPolicy: "never", sandboxPolicy: { type: "readOnly" } }).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } });
+  });
+
+  it("sets the policy and the sandbox mode name on thread/start and thread/resume, and skips utility threads and profiles", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
+    s.send({ id: 50, method: "thread/start", params: { model: "test", approvalPolicy: "never", sandbox: "danger-full-access" } });
+    expect(last(s).params).toMatchObject({ approvalPolicy: "on-request", sandbox: "workspace-write" });
+    s.send({ id: 51, method: "thread/resume", params: { threadId: "thread-1", approvalPolicy: "never" } });
+    expect(last(s).params).toMatchObject({ approvalPolicy: "on-request" });
+    const utility = JSON.stringify({ id: 52, method: "thread/start", params: { ephemeral: true, approvalPolicy: "never" } }) + "\n";
+    s.bridge.fromClient(utility); expect(s.native.at(-1)).toBe(utility);
+    // A profile the relay does not know stays; the approval policy is a separate field and still follows Nexus.
+    s.send({ id: 53, method: "turn/start", params: { threadId: "thread-1", input: [], permissions: "custom-profile", approvalPolicy: "never" } });
+    expect(last(s).params).toEqual({ threadId: "thread-1", input: [], permissions: "custom-profile", approvalPolicy: "on-request" });
+  });
+
+  it("swaps one of the client's built-in permission profiles for the profile of the Nexus sandbox, in the same field", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
+    const sent = turn(s, { approvalPolicy: "never", permissions: ":danger-full-access" });
+    expect(sent.params).toMatchObject({ approvalPolicy: "on-request", permissions: ":workspace" });
+    expect(sent.params).not.toHaveProperty("sandboxPolicy");
+    // A stricter profile than Nexus's stays unless a grant covers the pair.
+    const kept = codex(); kept.bridge.setApproval(NEXUS_LOOSE, {});
+    expect(turn(kept, { approvalPolicy: "on-request", permissions: ":read-only" }).params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });
+    const granted = codex(); granted.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
+    expect(turn(granted, { approvalPolicy: "on-request", permissions: ":read-only" }).params).toMatchObject({ approvalPolicy: "never", permissions: ":danger-full-access" });
+  });
+
+  it("changes only the fields the contract lists for each overlaid request", () => {
+    const contract = WRAPPER_CONTRACT.codex.overlaidRequests as Record<string, readonly string[]>;
+    expect(Object.keys(contract).sort()).toEqual(["thread/resume", "thread/start", "turn/start"]);
+    for (const [method, fields] of Object.entries(contract)) {
+      const s = codex(); s.bridge.setApproval({ revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } }, { codex: "never|danger-full-access" });
+      const params: Json = { threadId: "thread-1", model: "test", input: [], cwd: "/work", config: { a: 1 } };
+      s.send({ id: 70, method, params });
+      const after = (JSON.parse(s.native.at(-1)!) as Json).params as Json;
+      const changed = Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(params[key]));
+      expect(changed.sort()).toEqual([...fields].sort());
+    }
+  });
+
+  it("leaves a permission the person picks inside the chat alone from then on, and drops the held grant for it (review finding)", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
+    // The client's own picker (a preset) is overlaid on every turn while it does not change.
+    expect(turn(s, { approvalPolicy: "on-request", permissions: ":workspace" }).params).toMatchObject({ approvalPolicy: "never", permissions: ":danger-full-access" });
+    expect(turn(s, { approvalPolicy: "on-request", permissions: ":workspace" }).params).toMatchObject({ approvalPolicy: "never" });
+    // The person picks read-only in the chat: the client's fields change between two turns of the same thread.
+    const picked = turn(s, { approvalPolicy: "on-request", permissions: ":read-only" });
+    expect(picked.params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });
+    expect(s.tightened).toContain("codex");
+    expect(s.entry().approval).toMatchObject({ note: "set in the chat" });
+    // The held grant is gone: the same plain value waits for a new confirmation even after a new revision.
+    s.bridge.setApproval({ ...NEXUS_LOOSE, revision: "a2" }, {});
+    expect(turn(s, { approvalPolicy: "on-request", permissions: ":read-only" }).params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });
+  });
+
+  it("works without any shared effort and passes every other request through untouched", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
+    const other = JSON.stringify({ id: 60, method: "thread/list", params: { approvalPolicy: "never" } }) + "\n";
+    s.bridge.fromClient(other); expect(s.native.at(-1)).toBe(other);
+    const read = JSON.stringify({ id: 61, method: "turn/start", params: { threadId: "thread-1", input: [] } }) + "\n";
+    s.bridge.fromClient(read); expect(s.native.at(-1)).toBe(read);
+  });
+
+  it("records the thread's value only from what the vendor accepted, so a refused overlaid turn changes nothing", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
+    turn(s, { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    s.receive({ id: 40, error: { code: -32000, message: "refused" } });
+    s.bridge.setApproval({ revision: "a2", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } }, {});
+    expect(s.entry().approval).toMatchObject({ note: "waiting for confirmation" });
+  });
+});
+
 describe("Codex Fast through the relay", () => {
   it("sends serviceTier null for Fast off and takes the read-back from thread/settings/updated", () => {
     const s = codex(); s.bridge.setFast(false, false, "r1");

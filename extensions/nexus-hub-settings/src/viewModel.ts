@@ -309,8 +309,10 @@ export interface ApprovalsView {
 
 const APPROVAL_LABELS: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
 /** The plain success line after a mode was applied: the file keys and the editor key are both written. */
-export function appliedLine(value: ApprovalValue, outcome?: HostOutcome): string {
-  const tail = `New conversations start in ${APPROVAL_LABELS[value]}. Open conversations keep their current mode.`;
+export function appliedLine(value: ApprovalValue, outcome?: HostOutcome, relayed = false): string {
+  const tail = relayed
+    ? `New conversations start in ${APPROVAL_LABELS[value]}. Open conversations that Nexus controls follow it on their next turn; the others keep their current mode.`
+    : `New conversations start in ${APPROVAL_LABELS[value]}. Open conversations keep their current mode.`;
   return outcome ? `${outcomeText(outcome)} ${tail}` : `Applied. ${tail}`;
 }
 /** Which hosts a set wrote and which it did not, each with its reason. */
@@ -506,6 +508,20 @@ export function liveFieldLines(model: Pick<ViewModel, "liveEffort">): string[] {
   }
   for (const label of live.missing ?? []) { lines.push(`${label}: some open chats are not controlled by Nexus (opened before the relay or before the window reload). Reload the window to connect them.`); }
   return lines;
+}
+/**
+ * The hosts whose approval mode the relay applies, so their row says nothing: the relay is installed, the engine gave a
+ * value for the host, no chat of that host is outside Nexus's control, and no connected chat reports a refusal, a
+ * missing read-back or a wait for confirmation. Anything else keeps its line.
+ */
+export function appliedHosts(live: LiveEffortSummary | undefined, targets: ApprovalTargets): ("claude" | "codex")[] {
+  if (!live || live.error) { return []; }
+  const labels = { claude: "Claude Code", codex: "Codex" } as const;
+  return (["claude", "codex"] as const).filter((provider) => {
+    if (!live.installed?.includes(provider) || !targets[provider] || live.missing?.includes(labels[provider])) { return false; }
+    const rows = (live.sessions ?? []).filter((row) => row.provider === provider);
+    return rows.every((row) => row.approval?.acknowledged === true && !row.approval.note);
+  });
 }
 /** True when a connected chat holds a looser value that only a person's confirmation can apply. */
 export function waitingForConfirmation(model: Pick<ViewModel, "liveEffort">, field: "fast" | "approval"): boolean {

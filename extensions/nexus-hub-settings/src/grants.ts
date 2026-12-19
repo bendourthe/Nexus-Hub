@@ -59,7 +59,8 @@ function readSmall(file: string): unknown {
     if (!before.isFile() || before.size > MAX_FILE_BYTES) { return undefined; }
     descriptor = fs.openSync(file, "r");
     const opened = fs.fstatSync(descriptor);
-    if (!opened.isFile() || opened.size > MAX_FILE_BYTES || (before.ino !== 0 && opened.ino !== 0 && before.ino !== opened.ino)) { return undefined; }
+    // A second hard link would let another path stand in for the record, so a record has exactly one name.
+    if (!opened.isFile() || opened.nlink > 1 || opened.size > MAX_FILE_BYTES || (before.ino !== 0 && opened.ino !== 0 && before.ino !== opened.ino)) { return undefined; }
     const buffer = Buffer.alloc(opened.size);
     let read = 0;
     while (read < buffer.length) { const count = fs.readSync(descriptor, buffer, read, buffer.length - read, read); if (count <= 0) { break; } read += count; }
@@ -126,6 +127,8 @@ export class GrantAuthority {
     const revokes: { name: string; epoch: number }[] = [];
     for (const name of names) {
       if (!name.startsWith(`${this.pid}-`)) { continue; }
+      // A folder or a link where a record should be is removed whole; a record is read through one descriptor.
+      try { if (!fs.lstatSync(path.join(folder, name)).isFile()) { fs.rmSync(path.join(folder, name), { recursive: true, force: true }); continue; } } catch { continue; }
       const data = readSmall(path.join(folder, name));
       const payload = object(data) && object(data.payload) ? data.payload : undefined;
       const expired = typeof payload?.expiry !== "number" || payload.expiry <= this.now();
@@ -196,7 +199,9 @@ export class GrantReader {
     let names: string[] = [];
     // Revokes are listed first and capped on their own, so junk files named like grants cannot push a revoke out of view.
     try {
-      const own = fs.readdirSync(path.join(this.directory, "grants")).filter((name) => name.startsWith(`${this.clientPid}-`) && name.endsWith(".json"));
+      // Only the two names the host writes count, so junk entries (and folders) cannot use up the caps.
+      const shape = new RegExp(`^${this.clientPid}-(revoke-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json$`);
+      const own = fs.readdirSync(path.join(this.directory, "grants")).filter((name) => shape.test(name));
       names = [...own.filter((name) => name.includes("-revoke-")).slice(0, 16), ...own.filter((name) => !name.includes("-revoke-")).slice(0, MAX_FILES)];
     } catch { names = []; }
     const records: GrantPayload[] = [];

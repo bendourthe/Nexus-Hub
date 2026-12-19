@@ -66,7 +66,7 @@ describe("signed grants", () => {
     const other = generateKeyPairSync("ed25519");
     const payload: GrantPayload = { v: 1, kind: "fast", provider: "all", scope: "both", value: "on", direction: "looser", epoch: 1, nonce: "forged-1", issuedAt: clock, expiry: clock + 60_000, keyId: publicKeyId(other.publicKey.export({ type: "spki", format: "pem" }).toString()) };
     const canonical = JSON.stringify([payload.v, payload.kind, payload.provider, payload.scope, payload.value, payload.direction, payload.epoch, payload.nonce, payload.issuedAt, payload.expiry, payload.keyId]);
-    fs.writeFileSync(path.join(grantsFolder(), `${PID}-forged.json`), JSON.stringify({ payload, signature: sign(null, Buffer.from(canonical), other.privateKey).toString("base64") }));
+    fs.writeFileSync(path.join(grantsFolder(), `${PID}-00000000-0000-4000-8000-000000000001.json`), JSON.stringify({ payload, signature: sign(null, Buffer.from(canonical), other.privateKey).toString("base64") }));
     const held = reader();
     expect(held.refresh().fast).toBe(false);
     expect(held.refusal()).toBe("a record was signed with another key");
@@ -129,6 +129,22 @@ describe("signed grants", () => {
     expect(late.refresh().fast).toBe(false);
     // A copied grant dropped back after the revoke is refused by a relay that starts later.
     expect(held.refresh().fast).toBe(false);
+  });
+
+  it("is not blocked by junk entries or folders named like records (review finding)", () => {
+    const host = authority(); host.issue("fast", "all", "on");
+    for (let at = 0; at < 90; at += 1) { fs.mkdirSync(path.join(grantsFolder(), `${PID}-revoke-${at}.json`)); fs.mkdirSync(path.join(grantsFolder(), `${PID}-${at}.json`)); }
+    expect(reader().refresh().fast).toBe(true);
+    host.revoke("fast"); // the host removes the folders it finds under its own names and writes the revoke
+    expect(fs.readdirSync(grantsFolder()).some((name) => /^\d+-(revoke-)?\d+\.json$/.test(name))).toBe(false);
+    expect(reader().refresh().fast).toBe(false);
+  });
+
+  it("refuses a record that has a second hard link", () => {
+    const host = authority(); host.issue("fast", "all", "on");
+    const [name] = fs.readdirSync(grantsFolder());
+    try { fs.linkSync(path.join(grantsFolder(), name!), path.join(directory, "second-name.json")); } catch { return; }
+    expect(reader().refresh().fast).toBe(false);
   });
 
   it("refuses a link as a record and reads regular files through one descriptor", () => {

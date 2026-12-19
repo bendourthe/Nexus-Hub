@@ -38,6 +38,8 @@ export interface LiveEffortSummary {
   byProvider?: Partial<Record<Provider, number>>;
   /** Providers whose launch setting could not be installed this window, so no relay reaches them. */
   failed?: Provider[];
+  /** Providers whose relay is installed and configured in this window (it connects when a chat starts). */
+  installed?: Provider[];
   applied: number;
   /** One row per connected session, from the relay status records. Display data only: a same-user process can write them. */
   sessions?: LiveSessionRow[];
@@ -367,7 +369,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       const missing = available.filter((item) => unbridged.includes(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
       // A settings file that cannot be written is named: the default for new sessions was not saved there.
       error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];
-      return { connected, byProvider, failed: [...failedProviders], applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
+      return { connected, byProvider, failed: [...failedProviders], installed: available.map((item) => item.provider).filter((provider) => !failedProviders.has(provider)), applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
     },
   };
 }

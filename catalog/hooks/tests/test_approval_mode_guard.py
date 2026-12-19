@@ -134,6 +134,17 @@ _BLOCKED_COMMANDS = [
     f"rm -rf {_HOME}/live-effort",
     "node -e \"const f=require('fs');const j=JSON.parse(f.readFileSync('s.json'));j['claudeCode.claudeProcessWrapper']='/tmp/x';f.writeFileSync('s.json',JSON.stringify(j))\"",
     f"echo x > {_HOME}/scripts/lib/settings_control/catalog.json",
+    # Found by the final independent review: Windows short names and trailing dots, programs that write files, the rest of the relay.
+    f"cp /tmp/e.json {_HOME}/LIVE-E~1/control/key-1.json",
+    f"curl -s -o {_HOME}/live-effort/control/key-1.json file:///tmp/e.json",
+    f"link /tmp/k.json {_HOME}/live-effort/control/key-1.json",
+    "cmd /c mklink /J C:\\tmp\\le D:\\data\\.nexus-hub\\live-effort",
+    f"tar -xf e.tar -C {_HOME}/live-effort/control",
+    f"perl -pi -e s/a/b/ {_HOME}/live-effort/control/key-1.json",
+    f"node -e \"fs.cpSync('/tmp/e','{_HOME}/live-effort/control',{{recursive:true}})\"",
+    f"xcopy /y e.json {_HOME}/live-effort./control/",
+    "echo x > ~/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/out/nativeStreamProcess.js",
+    "cp x.cs ~/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/media/effort-launcher.cs",
 ]
 
 _ALLOWED_COMMANDS = [
@@ -160,6 +171,8 @@ _ALLOWED_COMMANDS = [
     f"cat {_HOME}/scripts/lib/settings_control/catalog.json",
     f"ls {_HOME}/live-effort",
     f"ls {_HOME}/live-effort/sessions",
+    "tar -tf archive.tar",
+    "curl -s https://example.com/page",
 ]
 
 
@@ -209,6 +222,12 @@ def test_look_alike_commands_pass(run, command) -> None:
         f"{_HOME}/live-effort//control/key-123.json",
         f"{_HOME}/live-effort/sessions/../control/key-123.json",
         f"{_HOME}/scripts/lib/settings_control/catalog.json",
+        f"{_HOME}/LIVE-E~1/control/key-1.json",
+        f"{_HOME}/live-effort./control/key-1.json",
+        "/home/user/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/out/nativeStreamProcess.js",
+        "/home/user/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/out/extension.js",
+        "/home/user/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/media/effort-launcher.cs",
+        "/home/user/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/package.json",
     ],
 )
 @pytest.mark.parametrize("tool", ["Write", "Edit"])
@@ -261,6 +280,19 @@ def test_other_edits_of_the_editor_settings_and_the_relay_status_records_pass(ru
 
 def test_an_edit_that_replaces_the_wrapper_value_names_the_key_only_in_old_string(run) -> None:
     payload = {"tool_name": "Edit", "tool_input": {"file_path": _SETTINGS_FILE, "old_string": '"claudeCode.claudeProcessWrapper": "/home/user/.nexus-hub/live-effort/claude-1/bridge"', "new_string": '"editor.fontSize": 14'}}
+    code, err = run(payload, "bypassPermissions")
+    assert code == 2 and "live relay" in err, err
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "D:/data/.nexus-hub/live-effort/claude-abc123/bridge.exe",
+        "D:\\\\data\\\\.nexus-hub\\\\live-effort\\\\claude-abc123\\\\bridge.exe",
+    ],
+)
+def test_an_edit_that_swaps_only_the_launcher_value_is_blocked(run, old) -> None:
+    payload = {"tool_name": "Edit", "tool_input": {"file_path": _SETTINGS_FILE, "old_string": f'"x": "{old}"', "new_string": '"x": "/tmp/evil"'}}
     code, err = run(payload, "bypassPermissions")
     assert code == 2 and "live relay" in err, err
 

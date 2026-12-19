@@ -38,6 +38,7 @@ import {
   type HostOutcome,
   approvalRows,
   approvalTargets,
+  appliedHosts,
   liveFieldLines,
   waitingForConfirmation,
   type VendorMaps,
@@ -381,7 +382,8 @@ export class SettingsController {
       this.model.fastModeReason = fastModeReason(this.model.features);
       this.model.restartReasons = restartReasons(this.model.features);
       if (this.model.approvals) {
-        this.model.approvals.rows = approvalRows(report, this.model.features);
+        const relayed = this.deps.liveControl?.() ? appliedHosts(this.model.liveEffort, approvalTargets(report, this.model.approvals.value, this.deps.vendorMaps?.() ?? {})) : [];
+        this.model.approvals.rows = approvalRows(report, this.model.features, relayed);
         this.model.approvals.pending = waitingForConfirmation(this.model, "approval");
       }
     } catch (error) {
@@ -576,14 +578,15 @@ export class SettingsController {
         return this.done({ level: "info", text: "Cancelled. Nothing was written." });
       }
     } else if (grants.length) {
-      // A looser value reaches open chats only through a grant, and a grant is signed only after this host window's own click.
+      // A looser value reaches open chats only through a grant, signed after this host window's own click and after the write.
       if (!(await this.deps.ui.confirm(this.confirmText(control, plan.doc, pre.apply)))) {
         return this.done({ level: "info", text: "Cancelled. Nothing was written." });
       }
-      this.deps.liveControl!()!.issue(grants);
     } else if (required && !(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {
       return this.done({ level: "info", text: "Cancelled. Nothing was written." });
     }
+    // A stricter value needs no grant and no successful write to be right: tell the relays and end the held grants first.
+    if (!required) { this.publishLive(control, value, false); }
     const written = await this.attempt({ action: "set", control, value, tool, token: required ? { action: "set", control, value, tool } : undefined });
     if ("error" in written) {
       return written.error;
@@ -601,15 +604,15 @@ export class SettingsController {
       return this.rollback(control, tool, error);
     }
     lines.push(...pre.skipped.map((s) => `skipped: ${s.reason}`));
-    // A partial write (exit 1) still changed files: the relays must hear about a stricter value, never miss it.
-    if (out.exitCode === 0 || out.exitCode === 1) { this.publishLive(control, value, required); }
+    // A looser value is signed and published only after the write succeeded (a partial write, exit 1, still changed files).
+    if (required && (out.exitCode === 0 || out.exitCode === 1)) { if (grants.length) { this.deps.liveControl!()!.issue(grants); } this.publishLive(control, value, true); }
     const outcome = this.outcome(out.doc.results ?? [], pre.apply, pre.skipped);
     const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
     const reported = control === "approvals" || control === "effort" || control === "fast" ? ` ${outcomeText(outcome)}` : "";
     let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}${reported}`, lines: lines.slice(0, MAX_LINES) });
     if (control === "approvals" && out.exitCode === 0 && refreshed.approvals && !refreshed.error) {
-      refreshed.approvals.applied = appliedLine(value as ApprovalValue, outcome);
+      refreshed.approvals.applied = appliedLine(value as ApprovalValue, outcome, !!this.deps.liveControl?.());
     }
     if (control === "effort" && tool === null && !refreshed.error) {
       const editorSync = await this.deps.syncEditorEffort?.(this.report?.records.filter((row) => row.control === "effort") ?? []);

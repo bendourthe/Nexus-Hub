@@ -37,6 +37,10 @@ No mode raises a limit, and no mode changes the repository, remote, branch, tag,
 
 A person sets the mode through `nexus-hub settings set approvals <mode>` (terminal) or the Nexus Hub settings panel. A weaker value (`auto` or `full-auto`) needs the settings engine's human-presence check and refuses when `NEXUS_RUNNER_LAUNCH=1`. A stricter value needs nobody. Brand-new installs start in `auto`; existing installs stay `manual` until a person picks a mode once.
 
+## Open chats
+
+Since v4.16.8 the Nexus Hub settings extension's relay also applies the mode to Claude Code and Codex chats that are already open, and overlays it on the approval fields the Codex client sends with its own requests, so new Codex chats follow it too. A stricter value applies at once; a looser one, or any change from a mode the relay cannot read, applies only after a grant signed in the extension host after a person's click in a window that names the exact values. A chat the relay does not control is shown as "not controlled by Nexus" and keeps its mode. Decision and residual risks: [`2026-12-18-live-relay-for-fast-and-approvals.md`](../decisions/proposed/policy/2026-12-18-live-relay-for-fast-and-approvals.md); design: `docs/releases/v4/v4.16/development/v4.16.8/channel-design.md`.
+
 ## Guard and seal
 
 What each protects, and what it does not:

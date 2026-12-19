@@ -186,6 +186,32 @@ describe("Codex through the compiled relay", () => {
     expect(params).toEqual({ threadId: "thread-1", serviceTier: "priority", approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
     expect(entry()).toMatchObject({ fast: { acknowledged: true }, approval: { acknowledged: true } });
     expect(session.stdout()).not.toContain("nexus-effort-");
+    // And back to Manual: stricter, so no grant is needed, and the read-back follows.
+    writeJson("live-approvals.json", { revision: "a2", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } });
+    await until(() => entry()?.approval?.effective === "on-request|workspace-write" ? true : undefined, "the stricter values read back");
+    const back = logged().filter((m) => m.method === "thread/settings/update").at(-1)!;
+    expect(back.params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+  }, 60000);
+
+  it("overlays the approval fields on the client's own thread/start and turn/start only under a grant, for new and open chats alike", async () => {
+    writeJson("live-approvals.json", { revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } });
+    const session = start("codex"); open(session, false); // no experimental API: only the overlay of the client's own requests can apply
+    await until(() => entry()?.approval?.note ? true : undefined, "the row");
+    // No grant: the client's own picker values reach the vendor untouched.
+    session.send({ id: 10, method: "turn/start", params: { threadId: "thread-1", input: [], approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } } });
+    await until(() => logged().find((m) => m.id === 10) ? true : undefined, "the first turn");
+    expect(logged().find((m) => m.id === 10)!.params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+    // The host signs after the person confirmed: the next turn and the next new thread carry the Nexus value.
+    authority!.issue("approval", "codex", "never|danger-full-access");
+    await quiet(1500); // the relay reads a new record at most 500 ms later
+    session.send({ id: 11, method: "turn/start", params: { threadId: "thread-1", input: [], approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } } });
+    await until(() => logged().find((m) => m.id === 11) ? true : undefined, "the overlaid turn");
+    expect(logged().find((m) => m.id === 11)!.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" }, threadId: "thread-1" });
+    session.send({ id: 12, method: "thread/start", params: { model: "gpt-test" } });
+    await until(() => logged().find((m) => m.id === 12) ? true : undefined, "the new thread");
+    expect(logged().find((m) => m.id === 12)!.params).toMatchObject({ model: "gpt-test", approvalPolicy: "never", sandbox: "danger-full-access" });
+    // No experimental request was needed or sent.
+    expect(logged().filter((m) => m.method === "thread/settings/update")).toEqual([]);
   }, 60000);
 
   it("sends nothing and says why when the client did not enable the experimental API", async () => {

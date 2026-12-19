@@ -104,9 +104,11 @@ $protected = '(approvals\.json|approvals-counter.dat|runs/\.secret|runs/git-gran
 # session-defaults.json carries fastMode for the relay; preferences.json carries default_fast: either one turns Fast on.
 $fastFiles = '(session-defaults\.json|nexus-hub/preferences\.json)'
 # v4.16.8: the live relay's trust paths and the editor launch settings that start it.
-$liveFiles = '(live-effort/(control|runtime-|claude-|codex-)|live-effort/?([^A-Za-z0-9_/.-]|$)|live-approvals\.json|\.nexus-hub/scripts/lib/settings_control/catalog\.json|nexus-hub-settings[^\s]*/out/(liveEffortProxy|grants)\.js)'
+$liveFiles = '(live-effort/(control|runtime-|claude-|codex-)|live-effort/?([^A-Za-z0-9_/.-]|$)|live-effort[. ]+(/|$)|\.nexus-hub[^\s]*~[0-9]|live-approvals\.json|\.nexus-hub/scripts/lib/settings_control/catalog\.json|nexus-hub\.nexus-hub-settings-)'
 # Writes a script can make without any of the shell verbs above (node, python, .NET), and a redirect to a bare file name.
-$writeApis = '(writeFileSync|writeFile|appendFile|copyFile|renameSync|unlinkSync|rmSync|os\.replace|os\.rename|os\.remove|shutil\.|WriteAllText|WriteAllBytes|\.write\()'
+$writeApis = '(writeFileSync|writeFile|appendFile|copyFile|copyFileSync|cpSync|linkSync|symlinkSync|renameSync|unlinkSync|rmSync|createWriteStream|os\.replace|os\.rename|os\.remove|shutil\.|WriteAllText|WriteAllBytes|\.write\()'
+# Programs that write a file without a verb from the list above (downloads, archives, links, in-place editors).
+$writeCmds = '(^|[^A-Za-z0-9_-])(curl|wget|link|mklink|fsutil|xcopy|robocopy|tar|unzip|rsync|7z|perl|patch)([^A-Za-z0-9_-]|$)'
 $redirectAny = '(^|[^0-9&>])>>?([^&]|$)'
 $liveKeys = '(claudeCode\.claudeProcessWrapper|chatgpt\.cliExecutable)'
 $mutation = '(^|[^A-Za-z0-9_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^A-Za-z0-9_-]|$)'
@@ -128,7 +130,7 @@ if ($command) {
         }
     }
     if ($cmd -match $liveFiles) {
-        if (($cmd -match $mutation) -or ($cmd -match $writeApis) -or ($cmd -match $redirectAny) -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]")) {
+        if (($cmd -match $mutation) -or ($cmd -match $writeApis) -or ($cmd -match $writeCmds) -or ($cmd -match $redirectAny) -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]")) {
             Stop-BlockedLive "this command changes a file that decides whether the live relay believes a grant"
         }
     }
@@ -164,11 +166,14 @@ if (($writeTools -contains $toolName) -and $filePath) {
     # Dot segments and doubled slashes are collapsed first, so a spelled-out detour reads as the real path.
     $targetN = $target
     try { $targetN = Get-Slashed ([System.IO.Path]::GetFullPath($filePath)) } catch { $targetN = $target }
-    if (($targetN -match '(^|/)live-effort/(control|runtime-|claude-|codex-)') -or ($targetN -match '(^|/)live-effort/?$') -or ($targetN -match '(^|/)live-approvals\.json$') -or ($targetN -match '(^|/)\.nexus-hub/scripts/lib/settings_control/catalog\.json$') -or (($targetN -match '/out/(liveEffortProxy|grants)\.js$') -and ($targetN -match 'nexus-hub-settings'))) {
+    # A trailing dot or space on a folder name and a Windows short name (LIVE-E~1) reach the same folder.
+    $targetN = (($targetN -replace '[. ]+/', '/') -replace '[. ]+$', '')
+    $textN = (($toolText -replace '\\', '/') -replace '/+', '/')
+    if (($targetN -match '(^|/)\.nexus-hub/.*~[0-9]') -or ($targetN -match '(^|/)nexus-hub\.nexus-hub-settings-[^/]*/') -or ($targetN -match '(^|/)live-effort/(control|runtime-|claude-|codex-)') -or ($targetN -match '(^|/)live-effort/?$') -or ($targetN -match '(^|/)live-approvals\.json$') -or ($targetN -match '(^|/)\.nexus-hub/scripts/lib/settings_control/catalog\.json$')) {
         Stop-BlockedLive "refusing to write a file that decides whether the live relay believes a grant"
     }
     # An editor settings file: refuse an edit that names the launch settings the relay starts from.
-    if (($target -match '(^|/)settings\.json$') -and ($toolText -match $liveKeys)) {
+    if (($target -match '(^|/)settings\.json$') -and (($toolText -match $liveKeys) -or ($textN -match $liveFiles))) {
         Stop-BlockedLive "refusing to write the editor setting that starts the live relay"
     }
 }
