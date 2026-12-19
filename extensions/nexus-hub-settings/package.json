@@ -166,7 +166,7 @@
         {
           "command": "nexusHubSettings.openCodexTab",
           "when": "nexusHubSettings.codexTabButton && isWorkspaceTrusted",
-          "group": "navigation@3"
+          "group": "navigation@0"
         },
         {
           "command": "nexusHubSettings.antigravityTab",
