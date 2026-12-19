@@ -15,6 +15,12 @@
 #     - runs `nexus-hub settings` with set, reset or remove-override for `fast`, or
 #       changes session-defaults.json or ~/.nexus-hub/preferences.json, which hold the
 #       Nexus Fast value (turning Fast on raises cost).
+#     - (v4.16.8) changes a file that decides whether the live relay believes a grant: the
+#       window's public key and the grants folder (live-effort/control), the relay config and
+#       launcher folders (live-effort/claude-* and codex-*), the installed relay runtime
+#       (live-effort/runtime-*), live-approvals.json, the installed relay script
+#       (out/liveEffortProxy.js, out/grants.js), or the editor launch settings
+#       claudeCode.claudeProcessWrapper and chatgpt.cliExecutable.
 #   A file-write tool aimed at one of those files is blocked the same way.
 #
 # This is a declared exception to docs/policy/permission-mode-contract.md: it does
@@ -47,12 +53,22 @@ _block_fast() {
   exit 2
 }
 
+# The live relay (v4.16.8): a looser Fast or approval value reaches open chats only through a grant signed in the
+# extension host, so an agent that could swap the public key, drop a record, point a launch setting at its own
+# program or edit the relay would defeat the check. These paths are blocked like the mode files.
+_block_live() {
+  _nexus_msg "BLOCKED: $1"
+  _nexus_msg "Change the live relay settings yourself in the Nexus Hub settings panel; an agent session may not."
+  exit 2
+}
+
 INPUT=$(cat)
 [ -n "$INPUT" ] || exit 0
 
 TOOL_NAME=""
 COMMAND=""
 FILE_PATH=""
+TOOL_TEXT=""
 PARSED=0
 
 _python() {
@@ -63,6 +79,7 @@ if command -v jq >/dev/null 2>&1 && printf '%s' "$INPUT" | jq -e 'type == "objec
   TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '(.tool_name // "") | if type == "string" then . else "" end' 2>/dev/null || true)
   COMMAND=$(printf '%s' "$INPUT" | jq -r '(.tool_input.command // "") | if type == "string" then . else "" end' 2>/dev/null || true)
   FILE_PATH=$(printf '%s' "$INPUT" | jq -r '(.tool_input.file_path // .tool_input.path // "") | if type == "string" then . else "" end' 2>/dev/null || true)
+  TOOL_TEXT=$(printf '%s' "$INPUT" | jq -r '[(.tool_input.content? // empty), (.tool_input.new_string? // empty), (.tool_input.old_string? // empty), (.tool_input.edits? | if type == "array" then .[] | ((.new_string? // empty), (.old_string? // empty)) else empty end)] | map(select(type == "string")) | join(" ")' 2>/dev/null | tr '\n' ' ' || true)
   PARSED=1
 else
   _PY=$(_python)
@@ -80,11 +97,14 @@ def s(v):
     return v if isinstance(v, str) else ""
 print(s(d.get("tool_name")))
 print(s(t.get("command")).replace("\n", " "))
-print(s(t.get("file_path")) or s(t.get("path")))' 2>/dev/null) && PARSED=1 || PARSED=0
+print(s(t.get("file_path")) or s(t.get("path")))
+edits = t.get("edits") if isinstance(t.get("edits"), list) else []
+print(" ".join([s(t.get("content")), s(t.get("new_string")), s(t.get("old_string"))] + [s(e.get(k)) for e in edits if isinstance(e, dict) for k in ("new_string", "old_string")]).replace("\n", " "))' 2>/dev/null) && PARSED=1 || PARSED=0
     if [ "$PARSED" = 1 ]; then
       TOOL_NAME=$(printf '%s\n' "$_OUT" | sed -n '1p')
       COMMAND=$(printf '%s\n' "$_OUT" | sed -n '2p')
       FILE_PATH=$(printf '%s\n' "$_OUT" | sed -n '3p')
+      TOOL_TEXT=$(printf '%s\n' "$_OUT" | sed -n '4p')
     fi
   fi
 fi
@@ -99,6 +119,12 @@ _norm() { printf '%s' "${1//\\//}"; }
 PROTECTED='(approvals\.json|approvals-counter.dat|runs/\.secret|runs/git-grants|settings-panel-token\.json)'
 # session-defaults.json carries fastMode for the relay; preferences.json carries default_fast: either one turns Fast on.
 FAST_FILES='(session-defaults\.json|nexus-hub/preferences\.json)'
+# v4.16.8: the live relay's trust paths and the editor launch settings that start it.
+LIVE_FILES='(live-effort/(control|runtime-|claude-|codex-)|live-effort/?([^A-Za-z0-9_/.-]|$)|live-approvals\.json|\.nexus-hub/scripts/lib/settings_control/catalog\.json|nexus-hub-settings[^[:space:]]*/out/(liveEffortProxy|grants)\.js)'
+# Writes a script can make without any of the shell verbs above (node, python, .NET), and a redirect to a bare file name.
+WRITE_APIS='(writeFileSync|writeFile|appendFile|copyFile|renameSync|unlinkSync|rmSync|os\.replace|os\.rename|os\.remove|shutil\.|WriteAllText|WriteAllBytes|\.write\()'
+REDIRECT_ANY='(^|[^0-9&>])>>?([^&]|$)'
+LIVE_KEYS='(claudeCode\.claudeProcessWrapper|chatgpt\.cliExecutable)'
 MUTATION='(^|[^[:alnum:]_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^[:alnum:]_-]|$)'
 
 if [ -n "$COMMAND" ]; then
@@ -118,6 +144,25 @@ if [ -n "$COMMAND" ]; then
       || grep -qiE 'sed[[:space:]]+-i' <<<"$CMD" \
       || grep -qiE "open\([^)]*['\"][wax+]" <<<"$CMD"; then
       _block_fast "this command changes a file that holds the Nexus Fast value"
+    fi
+  fi
+  if grep -qiE "$LIVE_FILES" <<<"$CMD"; then
+    if grep -qiE "$MUTATION" <<<"$CMD" \
+      || grep -qiE "$WRITE_APIS" <<<"$CMD" \
+      || grep -qiE "$REDIRECT_ANY" <<<"$CMD" \
+      || grep -qiE 'sed[[:space:]]+-i' <<<"$CMD" \
+      || grep -qiE "open\([^)]*['\"][wax+]" <<<"$CMD"; then
+      _block_live "this command changes a file that decides whether the live relay believes a grant"
+    fi
+  fi
+  if grep -qiE "$LIVE_KEYS" <<<"$CMD"; then
+    if grep -qiE "$MUTATION" <<<"$CMD" \
+      || grep -qiE "$WRITE_APIS" <<<"$CMD" \
+      || grep -qiE '>>?[[:space:]]*[^[:space:]]*\.json' <<<"$CMD" \
+      || grep -qiE 'sed[[:space:]]+-i' <<<"$CMD" \
+      || grep -qiE "open\([^)]*['\"][wax+]" <<<"$CMD" \
+      || grep -qiE '(config|settings)[[:space:]]+(update|set)|jq[[:space:]]' <<<"$CMD"; then
+      _block_live "this command changes the editor setting that starts the live relay"
     fi
   fi
   if grep -qiE 'approval_mode' <<<"$CMD" && grep -qiE '(init-default|init_default|\.write\(|(import|from)[[:space:]]+approval_mode)' <<<"$CMD"; then
@@ -150,6 +195,20 @@ case "$TOOL_NAME" in
         && { grep -qiE '(^|/)\.nexus-hub/' <<<"$TARGET" \
              || { [ -n "${NEXUS_HUB_HOME:-}" ] && case "$TARGET" in "$(_norm "$NEXUS_HUB_HOME")"/*) true ;; *) false ;; esac; }; }; then
         _block_fast "refusing to write a file that holds the Nexus Fast value"
+      fi
+      # Dot segments, doubled slashes and an existing link are resolved first, so a spelled-out detour reads as the real path.
+      TARGET_N=$TARGET
+      if command -v realpath >/dev/null 2>&1; then TARGET_N=$(_norm "$(realpath -m -- "$TARGET" 2>/dev/null || printf '%s' "$TARGET")"); fi
+      if grep -qiE '(^|/)live-effort/(control|runtime-|claude-|codex-)' <<<"$TARGET_N" \
+        || grep -qiE '(^|/)live-effort/?$' <<<"$TARGET_N" \
+        || grep -qiE '(^|/)live-approvals\.json$' <<<"$TARGET_N" \
+        || grep -qiE '(^|/)\.nexus-hub/scripts/lib/settings_control/catalog\.json$' <<<"$TARGET_N" \
+        || { grep -qiE '/out/(liveEffortProxy|grants)\.js$' <<<"$TARGET_N" && grep -qiE 'nexus-hub-settings' <<<"$TARGET_N"; }; then
+        _block_live "refusing to write a file that decides whether the live relay believes a grant"
+      fi
+      # An editor settings file: refuse an edit that names the launch settings the relay starts from.
+      if grep -qiE '(^|/)settings\.json$' <<<"$TARGET" && grep -qiE "$LIVE_KEYS" <<<"$TOOL_TEXT"; then
+        _block_live "refusing to write the editor setting that starts the live relay"
       fi
     fi
     ;;

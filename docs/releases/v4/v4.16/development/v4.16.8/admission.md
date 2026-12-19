@@ -52,3 +52,7 @@ Probes ran the installed Claude Code 2.1.353 binary and the installed Codex app-
 ## Do-Not-Invent Note
 
 Every field name above is quoted from the fetched schema or observed on a real process on 2026-12-18. Claude `apply_flag_settings` with `fastMode` and `get_settings` `effective.fastMode` are observed behavior of build 2.1.353; the SDK page documents `applyFlagSettings` but does not list the control subtype names.
+
+## Addendum: Where The Relay Learns The Current Claude Mode (2026-12-18, build 2.1.353)
+
+The `initialize` control response of the real native binary carries `current_permission_mode` (observed `"default"`) and `fast_mode_state` (observed `"off"`, with `fast_mode_disabled_reason` `"preference"`). Neither field is listed on the SDK reference page that was fetched, so both are observed behavior of this build, not documented. The relay reads the mode from `initialize` (observed), then from `system` `init` (documented) and `system` `status` (observed); a build that sends none leaves the mode unknown, and an unknown mode makes any change count as looser, so the relay then asks for a grant instead of guessing.

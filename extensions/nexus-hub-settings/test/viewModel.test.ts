@@ -326,7 +326,7 @@ describe("requested, acknowledged and effective effort", () => {
     const lines = effortEffectLines(withSessions([row({}), row({ effective: "medium", manual: true }), row({ acknowledged: false, effective: null })]));
     expect(lines[0]).toBe(`Claude Code: requested ${REQUESTED}; 2 of 3 sessions acknowledged it; in effect: 1 session High, 1 session Medium (your choice in the session), 1 session not reported yet.`);
     expect(lines.at(-1)).toContain("An acknowledgment is not the value in effect");
-    expect(lines.at(-1)).toContain("may show an older value");
+    expect(lines.at(-1)).toContain("shown by the vendor; Nexus cannot change it");
   });
   it("lists every differing group for many sessions and marks a stale one", () => {
     const rows = Array.from({ length: 30 }, (_, n) => row({ effective: n % 3 === 0 ? "low" : n % 3 === 1 ? "max" : "high", stale: n === 0 }));

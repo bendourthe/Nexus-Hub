@@ -1,5 +1,6 @@
 import { readRegularFileSync } from "./safeRead";
 import { startNativeStream } from "./nativeStreamProcess";
+import { GrantReader, controlDirectory, type Granted } from "./grants";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -10,6 +11,33 @@ type Packet = Record<string, unknown>;
 export type Provider = "claude" | "codex";
 const object = (value: unknown): value is Packet => !!value && typeof value === "object" && !Array.isArray(value);
 export const effort = (value: unknown): value is Effort => typeof value === "string" && (EFFORTS as readonly string[]).includes(value);
+
+/**
+ * Strictness order of the values the engine writes, strictest first. `test/approvalRank.test.ts` holds each list to
+ * the engine's own catalog (`scripts/lib/settings_control/catalog.json`), so this is not a second table that can
+ * drift. `untrusted` and `read-only` are the vendor's stricter values from the app-server schema; the engine never
+ * writes them. A value outside a list has no known strictness.
+ */
+export const CLAUDE_MODE_RANK: readonly string[] = ["default", "acceptEdits", "auto", "bypassPermissions"];
+export const CODEX_POLICY_RANK: readonly string[] = ["untrusted", "on-request", "never"];
+export const CODEX_SANDBOX_RANK: readonly string[] = ["read-only", "workspace-write", "danger-full-access"];
+/** True unless `desired` is provably as strict as `observed`: an unknown current value makes any change looser. */
+export function looser(order: readonly string[], observed: string | null | undefined, desired: string): boolean {
+  if (observed === desired) { return false; }
+  const to = order.indexOf(desired), from = observed ? order.indexOf(observed) : -1;
+  return to < 0 || from < 0 || to > from;
+}
+/** The Codex sandbox name for the policy object the app-server reports. */
+export function sandboxName(policy: unknown): string | null {
+  const type = object(policy) ? policy.type : undefined;
+  return type === "readOnly" ? "read-only" : type === "workspaceWrite" ? "workspace-write" : type === "dangerFullAccess" ? "danger-full-access" : null;
+}
+const SANDBOX_POLICY: Record<string, Packet> = { "read-only": { type: "readOnly" }, "workspace-write": { type: "workspaceWrite" }, "danger-full-access": { type: "dangerFullAccess" } };
+
+/** The values Nexus wants for approvals, from the engine's own mapping (see `liveControl.ts`). */
+export interface ApprovalDesired { claude?: string; codex?: { approvalPolicy: string; sandbox: string }; revision: string }
+/** One live field of one session: what Nexus asked, whether the vendor accepted it, and what a read-back shows. */
+export interface FieldEntry { requested: string | null; acknowledged: boolean; effective: string | null; note: string | null }
 
 /** A new value or explicit Apply action is an event; ordinary polling is not. */
 export function readEffortPreference(file: string): { value: Effort; revision: string } | null {
@@ -74,6 +102,9 @@ export interface SessionEntry {
   manual: boolean;
   stale: boolean;
   at: number;
+  /** Fast and the approval mode, with the same three states as effort. Absent when Nexus holds no value for them. */
+  fast?: FieldEntry;
+  approval?: FieldEntry;
 }
 export const MAX_SESSION_ENTRIES = 64;
 /** Idle sessions are read at most this often. */
@@ -104,12 +135,16 @@ export const WRAPPER_CONTRACT = {
     rewrittenResponses: { "config/read": ["result.config.model_reasoning_effort", "result.config.profiles.<active>.model_reasoning_effort"] },
     /** Requests the wrapper sends itself; their responses are consumed and never reach the client. */
     injectedRequests: ["thread/settings/update"],
+    /** The only fields of `thread/settings/update` the wrapper sends, besides `threadId`. */
+    settingsUpdateFields: ["effort", "serviceTier", "approvalPolicy", "sandboxPolicy"],
   },
   claude: {
     /** Changed once, at launch, through the documented `--settings` flag. */
     launchSettings: ["env.CLAUDE_CODE_EFFORT_LEVEL", "fastMode"],
     /** `get_settings` is also sent as a read-only check after a turn result and at most once a minute while idle. */
-    injectedRequests: ["apply_flag_settings", "get_settings"],
+    injectedRequests: ["apply_flag_settings", "get_settings", "set_permission_mode"],
+    /** The only keys of `apply_flag_settings.settings` the wrapper sends. `set_permission_mode` carries one `mode`. */
+    flagSettings: ["effortLevel", "ultracode", "fastMode"],
     /** The first `initialize` response is delayed, never altered, until the effort is read back or the cap passes. */
     heldResponses: ["initialize"],
   },
@@ -135,9 +170,31 @@ export function unknownProtocol(provider: Provider, packet: Packet): string | nu
   if (!version) { return `its userAgent states no version (${agent.slice(0, 80)})`; }
   return KNOWN_CODEX_MAJORS.includes(Number(version[1])) ? null : `app-server ${version[0]} is newer than the versions Nexus-Hub knows`;
 }
+const fieldViews = (fast: FieldState | undefined, approval: FieldState | undefined): { fast?: FieldEntry; approval?: FieldEntry } => ({ ...fieldViews1("fast", fast), ...fieldViews1("approval", approval) });
+function fieldViews1<K extends "fast" | "approval">(key: K, state: FieldState | undefined): Partial<Record<K, FieldEntry>> { const view = fieldView(state); return view ? { [key]: view } as Record<K, FieldEntry> : {}; }
 const ending = (line: string): string => /\r?\n$/.exec(line)?.[0] ?? "";
 
-interface Pending { revision?: string; type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply"; wanted: Effort | null; mapped: string | null; thread?: string }
+/** One live field (Fast or approval) of one session, as the relay tracks it. `attempted` stops a refused request from repeating. */
+interface FieldState { requested: string | null; acked: boolean; effective: string | null; note: string | null; manual: boolean; attempted: string }
+const newField = (): FieldState => ({ requested: null, acked: false, effective: null, note: null, manual: false, attempted: "" });
+const fieldView = (state: FieldState | undefined): FieldEntry | undefined => state && state.requested !== null ? { requested: state.requested, acknowledged: state.acked, effective: state.effective, note: state.note } : undefined;
+const fastWord = (on: boolean): string => on ? "on" : "off";
+const reasonText = (response: Packet): string => {
+  const error = object(response.error) ? response.error : undefined;
+  const text = typeof error?.message === "string" ? error.message : typeof response.error === "string" ? response.error : typeof response.message === "string" ? response.message : "the vendor refused it";
+  return text.slice(0, 120);
+};
+/** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
+interface ThreadState { model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; readback?: boolean }
+interface Pending {
+  revision?: string;
+  type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
+  wanted: Effort | null; mapped: string | null; thread?: string;
+  /** For the field requests: which live fields the request carries, and the values sent. */
+  fields?: ("fast" | "approval")[]; fast?: boolean; claudeMode?: string; codex?: { approvalPolicy: string; sandbox: string };
+}
+/** Notified when the relay applies a stricter value itself, so a held looser grant stops applying. */
+export interface ProtocolHooks { tightened?: (field: "fast" | "claude" | "codex") => void }
 
 /** Owns only effort fields and its own request IDs. Vendor requests and permissions remain intact. */
 export class EffortProtocol {
@@ -149,8 +206,22 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean }>();
-  private readonly threads = new Map<string, { model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number }>();
+  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; mode?: string; thread?: string; policy?: string; sandbox?: string }>();
+  private readonly threads = new Map<string, ThreadState>();
+  /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
+  private fastDesired: boolean | null = null;
+  private fastGranted = false;
+  private fastRevision = "";
+  private approvalDesired: ApprovalDesired | null = null;
+  private approvalGranted: { claude?: string; codex?: string } = {};
+  /** True when the Codex client enabled the experimental API at `initialize`; without it `thread/settings/update` is refused. */
+  private experimental = false;
+  private claudeFast = newField();
+  private claudeApproval = newField();
+  /** The permission mode the stream last reported for the one Claude Code session; null until one was seen. */
+  private claudeMode: string | null = null;
+  /** True while `claudeMode` came from the stream or the initialize answer; false after the relay's own acknowledged request or a client request. */
+  private claudeModeRead = false;
   /** The one Claude Code session behind this process. */
   private claude = { key: "session", effective: null as string | null, acked: false, manual: false, stale: false, at: 0, applied: false };
   /** An apply that arrived while a read-only check held the busy flag; it runs when the check ends. */
@@ -166,18 +237,18 @@ export class EffortProtocol {
   /** Set when the vendor speaks a protocol the wrapper does not know: from then on nothing is read, changed or sent. */
   private unknown: string | undefined;
 
-  constructor(private readonly provider: Provider, private readonly native: (line: string) => void, private readonly client: (line: string) => void, private readonly emitState: (state: LiveState) => void, private readonly now: () => number = Date.now) {}
+  constructor(private readonly provider: Provider, private readonly native: (line: string) => void, private readonly client: (line: string) => void, private readonly emitState: (state: LiveState) => void, private readonly now: () => number = Date.now, private readonly hooks: ProtocolHooks = {}) {}
 
   /** Adds the per-session entries to every state the relay publishes. */
   private report(state: LiveState): void { this.emitState({ ...state, ...this.snapshot() }); }
   private snapshot(): { entries?: Record<string, SessionEntry>; truncated?: boolean } {
     const all: [string, SessionEntry][] = [];
     if (this.provider === "claude") {
-      if (this.ready) { all.push([this.claude.key, { requested: this.wanted, acknowledged: this.claude.acked, effective: this.claude.effective, manual: this.claude.manual, stale: this.claude.stale, at: this.claude.at }]); }
+      if (this.ready) { all.push([this.claude.key, { requested: this.wanted, acknowledged: this.claude.acked, effective: this.claude.effective, manual: this.claude.manual, stale: this.claude.stale, at: this.claude.at, ...fieldViews(this.claudeFast, this.claudeApproval) }]); }
     } else {
       for (const [id, thread] of this.threads) {
         const mapped = this.wanted ? this.mapped(this.wanted, thread.model) : null;
-        all.push([entryKey(id), { requested: this.wanted, acknowledged: mapped !== null && thread.acked === mapped, effective: thread.effective ?? thread.applied ?? null, manual: this.manual.has(id), stale: !!thread.stale, at: thread.at ?? 0 }]);
+        all.push([entryKey(id), { requested: this.wanted, acknowledged: mapped !== null && thread.acked === mapped, effective: thread.effective ?? thread.applied ?? null, manual: this.manual.has(id), stale: !!thread.stale, at: thread.at ?? 0, ...fieldViews(thread.fast, thread.approval) }]);
       }
     }
     if (!all.length) { return {}; }
@@ -230,6 +301,7 @@ export class EffortProtocol {
       if (!this.pending.delete(id)) { return; }
       this.timers.delete(id); this.claudeBusy = false; this.releaseInitialize();
       if (request.type === "claude-check") { this.claude.stale = true; this.publishClaude(); this.resumeApply(); return; }
+      if (request.fields || request.type === "claude-field" || request.type === "claude-field-read") { this.fieldFailed(request, "the vendor did not answer"); return; }
       const thread = request.thread ? this.threads.get(request.thread) : undefined;
       if (thread) { thread.stale = true; }
       this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: request.mapped, sessions: this.provider === "claude" ? 1 : this.threads.size, error: "The native client did not acknowledge the live effort update." });
@@ -237,15 +309,143 @@ export class EffortProtocol {
     }, 5000);
     timer.unref?.(); this.timers.set(id, timer);
     const packet = this.provider === "claude"
-      ? { type: "control_request", request_id: id, request: request.type === "claude-read" || request.type === "claude-check" ? { subtype: "get_settings" } : { subtype: "apply_flag_settings", settings: { effortLevel: request.mapped, ultracode: request.wanted === "ultra" } } }
-      : { jsonrpc: "2.0", id, method: "thread/settings/update", params: { threadId: request.thread, effort: request.mapped } };
+      ? { type: "control_request", request_id: id, request: this.claudeRequest(request) }
+      : { jsonrpc: "2.0", id, method: "thread/settings/update", params: this.codexParams(request) };
     this.native(JSON.stringify(packet) + "\n");
   }
+  private claudeRequest(request: Pending): Packet {
+    if (request.type === "claude-read" || request.type === "claude-check" || request.type === "claude-field-read") { return { subtype: "get_settings" }; }
+    if (request.type === "claude-field") { return request.fields![0] === "fast" ? { subtype: "apply_flag_settings", settings: { fastMode: request.fast } } : { subtype: "set_permission_mode", mode: request.claudeMode }; }
+    return { subtype: "apply_flag_settings", settings: { effortLevel: request.mapped, ultracode: request.wanted === "ultra" } };
+  }
+  private codexParams(request: Pending): Packet {
+    if (request.type !== "codex-field") { return { threadId: request.thread, effort: request.mapped }; }
+    return {
+      threadId: request.thread,
+      ...(request.fields!.includes("fast") ? { serviceTier: request.fast ? this.fastTier : null } : {}),
+      ...(request.fields!.includes("approval") && request.codex ? { approvalPolicy: request.codex.approvalPolicy, sandboxPolicy: SANDBOX_POLICY[request.codex.sandbox] } : {}),
+    };
+  }
+  /** The service tier id that means Fast: the model catalog's own id when it offers one, else the value verified on 2026-12-18. */
+  private fastTier = "priority";
+
+  /** What Nexus wants for Fast. A looser value (on) is sent only while `granted`; a stricter one (off) never needs a grant. */
+  setFast(desired: boolean | null, granted: boolean, revision = ""): void {
+    if (this.unknown) { return; }
+    if (this.fastDesired === desired && this.fastGranted === granted && this.fastRevision === revision) { return; }
+    if (this.fastRevision !== revision) { this.claudeFast.manual = false; for (const thread of this.threads.values()) { if (thread.fast) { thread.fast.manual = false; } } }
+    this.fastDesired = desired; this.fastGranted = granted; this.fastRevision = revision;
+    if (desired === false) { this.hooks.tightened?.("fast"); }
+    this.apply();
+    this.publishFields();
+  }
+  /** What Nexus wants for the approval mode, and the exact looser values a person confirmed. */
+  setApproval(desired: ApprovalDesired | null, granted: { claude?: string; codex?: string }): void {
+    if (this.unknown) { return; }
+    const same = this.approvalDesired?.revision === desired?.revision && JSON.stringify(this.approvalDesired) === JSON.stringify(desired) && JSON.stringify(this.approvalGranted) === JSON.stringify(granted);
+    if (same) { return; }
+    if (this.approvalDesired?.revision !== desired?.revision) { this.claudeApproval.manual = false; for (const thread of this.threads.values()) { if (thread.approval) { thread.approval.manual = false; } } }
+    this.approvalDesired = desired; this.approvalGranted = { ...granted };
+    this.apply();
+    this.publishFields();
+  }
+  private publishFields(): void { if (this.provider === "claude") { this.publishClaude(); } else { this.codexState(); } }
+
+  /** The next Fast request for the Claude Code session, or null (with the reason kept in the field's note). */
+  private claudeFastNext(): Pending | null {
+    const field = this.claudeFast;
+    if (this.fastDesired === null) { field.requested = null; return null; }
+    field.requested = fastWord(this.fastDesired);
+    if (field.manual) { field.note = "set in the chat"; return null; }
+    if (this.fastDesired && !this.fastGranted) { field.note = "waiting for confirmation"; field.acked = false; return null; }
+    const key = `${this.fastDesired}|${this.fastRevision}`;
+    if (field.attempted === key) { return null; }
+    field.attempted = key; field.note = null; field.acked = false; field.effective = null;
+    return { type: "claude-field", fields: ["fast"], fast: this.fastDesired, wanted: this.wanted, mapped: null };
+  }
+  private claudeApprovalNext(): Pending | null {
+    const field = this.claudeApproval, target = this.approvalDesired?.claude;
+    if (!target) { field.requested = null; return null; }
+    field.requested = target;
+    if (field.manual) { field.note = "set in the chat"; return null; }
+    if (this.claudeMode === target) { field.acked = true; if (this.claudeModeRead) { field.effective = target; } field.note = null; field.attempted = `${target}|${this.approvalDesired!.revision}`; return null; }
+    const loosening = looser(CLAUDE_MODE_RANK, this.claudeMode, target);
+    if (loosening && this.approvalGranted.claude !== target) { field.note = "waiting for confirmation"; field.acked = false; return null; }
+    const key = `${target}|${this.approvalDesired!.revision}|${loosening ? "granted" : "stricter"}`;
+    if (field.attempted === key) { return null; }
+    field.attempted = key; field.note = null; field.acked = false; field.effective = null;
+    if (!loosening) { this.hooks.tightened?.("claude"); }
+    return { type: "claude-field", fields: ["approval"], claudeMode: target, wanted: this.wanted, mapped: null };
+  }
+  /** The next live-field request for one Codex thread, or null. Notes explain every skipped field. */
+  private codexFieldsNext(thread: string, state: ThreadState): Pending | null {
+    const fields: ("fast" | "approval")[] = [];
+    let fast: boolean | undefined, codex: { approvalPolicy: string; sandbox: string } | undefined;
+    const blocked = (field: FieldState, note: string): void => { field.note = note; field.acked = false; };
+    if (this.fastDesired !== null) {
+      const field = state.fast ??= newField();
+      field.requested = fastWord(this.fastDesired);
+      const key = `${this.fastDesired}|${this.fastRevision}`;
+      if (field.manual) { field.note = "set in the chat"; }
+      else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
+      else if (this.fastDesired && !this.fastGranted) { blocked(field, "waiting for confirmation"); }
+      else if (field.attempted !== key) { field.attempted = key; field.note = null; field.acked = false; field.effective = null; fields.push("fast"); fast = this.fastDesired; }
+    } else if (state.fast) { state.fast.requested = null; }
+    const target = this.approvalDesired?.codex;
+    if (target) {
+      const field = state.approval ??= newField();
+      field.requested = `${target.approvalPolicy}|${target.sandbox}`;
+      const loosening = looser(CODEX_POLICY_RANK, state.policy, target.approvalPolicy) || looser(CODEX_SANDBOX_RANK, state.sandbox, target.sandbox);
+      const key = `${field.requested}|${this.approvalDesired!.revision}|${loosening ? "granted" : "stricter"}`;
+      if (field.manual) { field.note = "set in the chat"; }
+      else if (state.policy === target.approvalPolicy && state.sandbox === target.sandbox) { field.acked = true; if (state.readback) { field.effective = field.requested; } field.note = null; field.attempted = key; }
+      else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
+      else if (loosening && this.approvalGranted.codex !== field.requested) { blocked(field, "waiting for confirmation"); }
+      else if (field.attempted !== key) { field.attempted = key; field.note = null; field.acked = false; field.effective = null; if (!loosening) { this.hooks.tightened?.("codex"); } fields.push("approval"); codex = target; }
+    } else if (state.approval) { state.approval.requested = null; }
+    return fields.length ? { type: "codex-field", fields, fast, codex, thread, wanted: this.wanted, mapped: null } : null;
+  }
+  private applyFields(): void {
+    if (this.provider === "claude") {
+      if (this.claudeBusy) { this.applyDeferred = true; return; }
+      const next = this.claudeFastNext() ?? this.claudeApprovalNext();
+      if (next) { this.applyDeferred = false; this.claudeBusy = true; this.send(next); }
+    } else {
+      for (const [thread, state] of this.threads) {
+        if (this.excludedThreads.has(thread) || [...this.pending.values()].some((p) => p.thread === thread)) { continue; }
+        const next = this.codexFieldsNext(thread, state);
+        if (next) { this.send(next); }
+      }
+    }
+    // The notes (waiting for confirmation, set in the chat, ...) change without any vendor answer: publish them.
+    const key = JSON.stringify(this.provider === "claude" ? [this.claudeFast, this.claudeApproval] : [...this.threads].map(([id, state]) => [id, state.fast, state.approval]));
+    if (key !== this.publishedFields) { this.publishedFields = key; this.publishFields(); }
+  }
+  private publishedFields = "";
+  /** After a field request ends: run the next one, or the deferred apply. */
+  private nextRequest(): void { if (this.applyDeferred) { this.applyDeferred = false; this.apply(); } else { this.applyFields(); } }
+  /** A field request failed or timed out: say why in the field's note and move on to the next request. */
+  private fieldFailed(request: Pending, reason: string): void {
+    const targets: FieldState[] = [];
+    const owner = request.thread ? this.threads.get(request.thread) : undefined;
+    for (const field of request.fields ?? []) { const state = this.provider === "claude" ? (field === "fast" ? this.claudeFast : this.claudeApproval) : field === "fast" ? owner?.fast : owner?.approval; if (state) { targets.push(state); } }
+    for (const state of targets) { state.acked = false; state.effective = null; state.note = `not changed: ${reason}`; }
+    if (this.provider === "claude") { this.claudeBusy = false; this.releaseInitialize(); this.publishClaude(); this.nextRequest(); } else { this.codexState(); this.applyFields(); }
+  }
+
   private apply(): void {
-    if (!this.ready || !this.wanted || this.unknown) { return; }
+    if (!this.ready || this.unknown) { return; }
+    const idle = this.provider !== "claude" || !this.claudeBusy;
+    this.applyEffort();
+    // A Claude Code effort request that just started owns the channel; the fields follow when it is answered.
+    if (idle && this.provider === "claude" && this.claudeBusy) { this.applyDeferred = true; return; }
+    this.applyFields();
+  }
+  private applyEffort(): void {
+    if (!this.wanted) { return; }
     if (this.provider === "claude") {
       const mapped = this.mapped(this.wanted);
-      if (this.claude.manual) { return; }
+      if (this.claude.manual || this.claude.applied) { return; }
       if (this.claudeBusy) { this.applyDeferred = true; return; }
       if (mapped) { this.applyDeferred = false; this.claudeBusy = true; this.send({ type: "claude-apply", wanted: this.wanted, mapped }); }
     } else {
@@ -256,6 +456,14 @@ export class EffortProtocol {
       }
     }
   }
+  /** What a start response or a `thread/settings/updated` read-back says about speed and approvals; the only source of "in effect". */
+  private observeCodexSettings(thread: ThreadState, source: Packet): void {
+    if (typeof source.approvalPolicy === "string") { thread.policy = source.approvalPolicy; thread.readback = true; } else if (source.approvalPolicy !== undefined) { thread.policy = "granular"; thread.readback = true; }
+    const sandbox = sandboxName(source.sandboxPolicy ?? source.sandbox);
+    if (sandbox) { thread.sandbox = sandbox; }
+    if (thread.fast && thread.fast.requested !== null && "serviceTier" in source && source.serviceTier !== undefined) { thread.fast.effective = fastWord(source.serviceTier === this.fastTier || source.serviceTier === "fast"); }
+    if (thread.approval && thread.approval.requested !== null && thread.policy && thread.sandbox) { thread.approval.effective = `${thread.policy}|${thread.sandbox}`; }
+  }
   /** A pick made inside a session, seen on the way to the native process. Nothing is changed or answered. */
   private observeClient(method: unknown, request: unknown): void {
     if (!object(request)) { return; }
@@ -264,6 +472,16 @@ export class EffortProtocol {
       this.claude.effective = request.settings.effortLevel; this.claude.at = this.now(); this.claude.stale = false;
       if (this.wanted && request.settings.effortLevel !== mapped) { this.claude.manual = true; }
       this.publishClaude();
+    }
+    if (this.provider === "claude" && method === "apply_flag_settings" && object(request.settings) && typeof request.settings.fastMode === "boolean") {
+      this.claudeFast.effective = fastWord(request.settings.fastMode);
+      if (this.fastDesired !== null && request.settings.fastMode !== this.fastDesired) { this.claudeFast.manual = true; this.claudeFast.note = "set in the chat"; this.hooks.tightened?.("fast"); }
+      this.publishClaude();
+    }
+    if (this.provider === "codex" && method === "initialize") { this.experimental = object(request.capabilities) && request.capabilities.experimentalApi === true; }
+    if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.serviceTier === "string") {
+      const state = this.threads.get(request.threadId);
+      if (state?.fast && this.fastDesired !== null && (request.serviceTier === this.fastTier) !== this.fastDesired) { state.fast.manual = true; state.fast.note = "set in the chat"; this.hooks.tightened?.("fast"); this.codexState(); }
     }
     // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`, or the
     // reasoning effort of its collaboration mode. `fromClient` reads both as the user's choice, so this records both.
@@ -283,6 +501,19 @@ export class EffortProtocol {
     else if (this.claude.acked) { this.claude.manual = true; }
   }
   private resumeApply(): void { if (this.applyDeferred) { this.applyDeferred = false; this.apply(); } }
+  /**
+   * The permission mode the stream or the client reported. A mode the user picked inside the chat while Nexus had
+   * already set its own is left alone and shown as "set in the chat".
+   */
+  private observeClaudeMode(mode: string, fromClient = false): void {
+    this.claudeMode = mode; this.claudeModeRead = !fromClient;
+    const field = this.claudeApproval, target = this.approvalDesired?.claude;
+    if (!target) { return; }
+    if (mode === target) { if (this.claudeModeRead) { field.effective = mode; } if (!fromClient) { field.acked = true; field.note = null; } return; }
+    field.effective = mode;
+    if (fromClient || (field.acked && !this.claudeBusy)) { field.manual = true; field.note = "set in the chat"; this.hooks.tightened?.("claude"); }
+    else if (!this.claudeBusy) { this.applyFields(); }
+  }
   /** A read-only look at the session's own settings; it shares the busy flag with an apply. */
   private check(): void {
     if (this.provider !== "claude" || !this.ready || !this.wanted || this.unknown || this.claudeBusy || this.pending.size) { return; }
@@ -303,6 +534,11 @@ export class EffortProtocol {
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
       if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true }); }
+      // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
+      if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
+      if (this.provider === "codex" && method === "turn/start" && object(request) && typeof request.threadId === "string") {
+        this.requests.set(id, { method, thread: request.threadId, ...(typeof request.approvalPolicy === "string" ? { policy: request.approvalPolicy } : request.approvalPolicy !== undefined && request.approvalPolicy !== null ? { policy: "granular" } : {}), ...(sandboxName(request.sandboxPolicy) ? { sandbox: sandboxName(request.sandboxPolicy)! } : {}) });
+      }
     }
     this.observeClient(method, request);
     if (!this.wanted || !object(request)) { this.native(line); return; }
@@ -330,6 +566,8 @@ export class EffortProtocol {
     if (!object(packet)) { this.client(line); return; }
     this.lastTraffic = this.now();
     if (this.provider === "claude" && packet.type === "system" && packet.subtype === "init" && typeof packet.session_id === "string") { this.claude.key = entryKey(packet.session_id); }
+    // `system` `init` documents `permissionMode`; build 2.1.353 also sends it in `system` `status` after a change.
+    if (this.provider === "claude" && packet.type === "system" && (packet.subtype === "init" || packet.subtype === "status") && typeof packet.permissionMode === "string") { this.observeClaudeMode(packet.permissionMode); this.publishClaude(); }
     const response = this.provider === "claude" && object(packet.response) ? packet.response : packet;
     const id = this.provider === "claude" ? response.request_id : packet.id;
     const own = typeof id === "string" ? this.pending.get(id) : undefined;
@@ -337,6 +575,7 @@ export class EffortProtocol {
       this.pending.delete(id);
       clearTimeout(this.timers.get(id)); this.timers.delete(id);
       if (response.error || response.subtype === "error") {
+        if (own.fields || own.type === "claude-field-read") { this.fieldFailed(own, reasonText(response)); return; }
         this.claudeBusy = false;
         if (own.type === "claude-check") { this.claude.stale = true; this.publishClaude(); this.resumeApply(); return; }
         const failedThread = own.thread ? this.threads.get(own.thread) : undefined;
@@ -344,6 +583,36 @@ export class EffortProtocol {
         this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: own.mapped, error: "The native client refused a live effort update." });
         this.releaseInitialize();
         if (this.superseded(own)) { this.apply(); }
+        return;
+      }
+      if (own.type === "claude-field") {
+        if (own.fields![0] === "fast") { this.send({ ...own, type: "claude-field-read" }); return; }
+        this.claudeBusy = false;
+        const echoed = object(response.response) ? response.response.mode : undefined;
+        this.claudeApproval.acked = echoed === own.claudeMode;
+        this.claudeApproval.note = echoed === own.claudeMode ? null : "the vendor did not echo the mode";
+        // The vendor said it changed the mode: that is now the observed value, so a later plain file is judged against it.
+        if (echoed === own.claudeMode && own.claudeMode && this.claudeMode !== own.claudeMode) { this.claudeMode = own.claudeMode; this.claudeModeRead = false; }
+        this.publishClaude(); this.nextRequest();
+        return;
+      }
+      if (own.type === "claude-field-read") {
+        this.claudeBusy = false;
+        const effective = object(response.response) && object(response.response.effective) ? response.response.effective.fastMode : undefined;
+        this.claudeFast.acked = true;
+        this.claudeFast.effective = typeof effective === "boolean" ? fastWord(effective) : this.claudeFast.effective;
+        this.claudeFast.note = typeof effective === "boolean" ? null : "acknowledged; the vendor gave no read-back";
+        this.publishClaude(); this.nextRequest();
+        return;
+      }
+      if (own.type === "codex-field") {
+        const owner = own.thread ? this.threads.get(own.thread) : undefined;
+        if (owner) {
+          for (const field of own.fields ?? []) { const state = field === "fast" ? owner.fast : owner.approval; if (state) { state.acked = true; state.note = null; } }
+          // The vendor accepted the update: its values are now the observed ones, so a later plain file is judged against them.
+          if (own.codex && (own.fields ?? []).includes("approval")) { owner.policy = own.codex.approvalPolicy; owner.sandbox = own.codex.sandbox; owner.readback = false; }
+        }
+        this.codexState(); this.applyFields();
         return;
       }
       if (own.type === "claude-apply") { this.send({ ...own, type: "claude-read" }); return; }
@@ -359,7 +628,7 @@ export class EffortProtocol {
         const settings = object(response.response) && object(response.response.applied) ? response.response.applied : {};
         const applied = settings.effort === own.mapped && settings.ultracode === (own.wanted === "ultra");
         if (!this.superseded(own)) { this.claude.acked = applied; this.claude.applied = applied; this.recordClaudeEffective(response, own.mapped); }
-        if (!this.superseded(own)) { this.report({ provider: this.provider, requested: this.wanted, mapped: own.mapped, applied, sessions: 1, ...applied ? {} : { error: "The native effort did not match the saved preference." } }); this.releaseInitialize(); }
+        if (!this.superseded(own)) { this.report({ provider: this.provider, requested: this.wanted, mapped: own.mapped, applied, sessions: 1, ...applied ? {} : { error: "The native effort did not match the saved preference." } }); this.releaseInitialize(); this.applyFields(); }
         else { this.apply(); }
       } else {
         const acked = own.thread ? this.threads.get(own.thread) : undefined;
@@ -376,8 +645,11 @@ export class EffortProtocol {
       if (this.threads.has(packet.params.threadId) && !this.excludedThreads.has(packet.params.threadId)) {
         // The effort in `thread/settings/updated` is an undocumented source: it is accepted only when the field is present.
         const previous = this.threads.get(packet.params.threadId);
-        this.threads.set(packet.params.threadId, { ...previous, model: typeof settings.model === "string" ? settings.model : previous?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined, ...(typeof settings.effort === "string" ? { effective: settings.effort } : {}), stale: false, at: this.now() });
+        const updated: ThreadState = { ...previous, model: typeof settings.model === "string" ? settings.model : previous?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined, ...(typeof settings.effort === "string" ? { effective: settings.effort } : {}), stale: false, at: this.now() };
+        this.observeCodexSettings(updated, settings);
+        this.threads.set(packet.params.threadId, updated);
         this.codexState();
+        this.applyFields();
       }
     }
     if (this.provider === "codex" && ["thread/closed", "thread/archived", "thread/deleted"].includes(String(packet.method)) && object(packet.params) && typeof packet.params.threadId === "string") {
@@ -392,7 +664,19 @@ export class EffortProtocol {
     }
     if (original && (typeof id === "string" || typeof id === "number")) {
       this.requests.delete(id);
-      if (original.method === "initialize" && !response.error && response.subtype !== "error") { this.ready = true; }
+      const refused = !!response.error || response.subtype === "error";
+      if (!refused && original.method === "set_permission_mode" && original.mode) { this.observeClaudeMode(original.mode, true); this.publishClaude(); }
+      if (!refused && original.method === "turn/start" && original.thread) {
+        const thread = this.threads.get(original.thread);
+        if (thread && (original.policy || original.sandbox)) { if (original.policy) { thread.policy = original.policy; } if (original.sandbox) { thread.sandbox = original.sandbox; } thread.readback = false; }
+      }
+      if (original.method === "initialize" && !response.error && response.subtype !== "error") {
+        this.ready = true;
+        // Observed on build 2.1.353: the initialize response carries `current_permission_mode` and `fast_mode_state`.
+        const info = this.provider === "claude" && object(response.response) ? response.response : undefined;
+        if (info && typeof info.current_permission_mode === "string") { this.claudeMode = info.current_permission_mode; this.claudeModeRead = true; }
+        if (info && (info.fast_mode_state === "on" || info.fast_mode_state === "off")) { this.claudeFast.effective = info.fast_mode_state; }
+      }
       if (this.provider === "codex" && object(packet.result)) {
         const result = packet.result;
         if (original.method === "config/read" && object(result.config)) {
@@ -405,10 +689,16 @@ export class EffortProtocol {
         }
         if (["thread/start", "thread/resume", "thread/fork"].includes(original.method) && object(result.thread) && typeof result.thread.id === "string") {
           if (original.ephemeral) { this.threads.delete(result.thread.id); this.excludedThreads.add(result.thread.id); }
-          else { this.threads.set(result.thread.id, { model: typeof result.model === "string" ? result.model : original.model, applied: typeof result.reasoningEffort === "string" ? result.reasoningEffort : undefined, ...(typeof result.reasoningEffort === "string" ? { effective: result.reasoningEffort } : {}), at: this.now() }); this.codexState(); }
+          else {
+            const started: ThreadState = { model: typeof result.model === "string" ? result.model : original.model, applied: typeof result.reasoningEffort === "string" ? result.reasoningEffort : undefined, ...(typeof result.reasoningEffort === "string" ? { effective: result.reasoningEffort } : {}), at: this.now() };
+            this.observeCodexSettings(started, result);
+            this.threads.set(result.thread.id, started); this.codexState();
+          }
         }
         if (original.method === "model/list" && Array.isArray(result.data)) {
           for (const model of result.data) {
+            // The model catalog names the tier that means Fast (observed: id "priority", name "Fast").
+            if (object(model) && Array.isArray(model.serviceTiers)) { const tier = model.serviceTiers.find((item) => object(item) && typeof item.id === "string" && (item.id === "priority" || item.id === "fast" || String(item.name).trim().toLowerCase() === "fast")); if (object(tier) && typeof tier.id === "string") { this.fastTier = tier.id; } }
             if (object(model) && typeof model.model === "string" && Array.isArray(model.supportedReasoningEfforts)) {
               this.models.set(model.model, model.supportedReasoningEfforts.filter(object).map((entry) => entry.reasoningEffort).filter((level): level is string => typeof level === "string"));
             }
@@ -527,6 +817,27 @@ export function relayLines(source: NodeJS.ReadableStream, onLine: (line: string)
   source.on("end", finish); source.on("close", finish);
 }
 
+/** The Fast value and revision the extension host keeps in the session defaults file; null when none is set. */
+export function readFastDefault(file: string): { value: boolean; revision: string } | null {
+  try {
+    const data: unknown = JSON.parse(readRegularFileSync(file, { maxBytes: 16384, refuseSymlink: true, refusal: "The session defaults file is redirected or too large." }));
+    return object(data) && typeof data.fastMode === "boolean" ? { value: data.fastMode, revision: typeof data.fastRevision === "string" ? data.fastRevision.slice(0, 80) : "" } : null;
+  } catch { return null; }
+}
+const approvalWord = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z-]{1,40}$/.test(value);
+/** The approval values the extension host derived from the engine after a person chose a mode; null when absent or malformed. */
+export function readApprovalTargets(file: string): ApprovalDesired | null {
+  try {
+    const data: unknown = JSON.parse(readRegularFileSync(file, { maxBytes: 4096, refuseSymlink: true, refusal: "The approval targets file is redirected or too large." }));
+    if (!object(data) || typeof data.revision !== "string" || data.revision.length > 80) { return null; }
+    const codex = object(data.codex) && approvalWord(data.codex.approvalPolicy) && approvalWord(data.codex.sandbox) ? { approvalPolicy: data.codex.approvalPolicy, sandbox: data.codex.sandbox } : undefined;
+    const claude = approvalWord(data.claude) ? data.claude : undefined;
+    return claude || codex ? { revision: data.revision, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) } : null;
+  } catch { return null; }
+}
+export const APPROVAL_TARGETS_FILE = "live-approvals.json";
+const SESSION_DEFAULTS_NAME = ["session", "defaults.json"].join("-");
+
 /** With `passThrough`, the native client receives its original arguments and both streams are piped unchanged. */
 export function runProxy(config: ProxyConfig, originalArgs: string[], passThrough = false): void {
   let args = [...originalArgs];
@@ -543,11 +854,14 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const clientPid = Number(env.NEXUS_EFFORT_CLIENT_PID); delete env.NEXUS_EFFORT_CLIENT_PID;
   let privateSettings: string | undefined;
+  const grants = new GrantReader(controlDirectory(path.dirname(config.statusDirectory)), clientPid);
   if (!passThrough && config.provider === "claude" && args.includes("stream-json")) {
     try {
       const preference = readEffortPreference(config.preferences);
       let fastMode: boolean | undefined;
-      try { const value: unknown = JSON.parse(fs.readFileSync(path.join(path.dirname(config.preferences), "session-defaults.json"), "utf8")); if (object(value) && typeof value.fastMode === "boolean") { fastMode = value.fastMode; } } catch { /* Unset speed preserves native launch settings. */ }
+      // Fast off is a stricter value and always passes; Fast on passes only with a grant a person confirmed (a plain file is not enough).
+      const fileFast = readFastDefault(path.join(path.dirname(config.preferences), SESSION_DEFAULTS_NAME));
+      if (fileFast && (!fileFast.value || grants.refresh().fast)) { fastMode = fileFast.value; }
       if (preference || fastMode !== undefined) {
         if (preference) { env.CLAUDE_CODE_EFFORT_LEVEL = ""; }
         args = claudeLaunchArgs(args, (content) => {
@@ -579,7 +893,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
     const protocol = new EffortProtocol(config.provider, (line) => child.stdin.write(line), (line) => process.stdout.write(line), (state) => {
       status = JSON.stringify({ ...state, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, startedAt, updatedAt: Date.now() }); retries = 40;
       clearTimeout(statusTimer); publishStatus();
-    });
+    }, Date.now, { tightened: (field) => { if (field === "fast") { grants.forgetFast(); } else { grants.forgetApproval(field); } } });
     try {
       if (config.modelsCache) {
         const data: unknown = JSON.parse(readRegularFileSync(config.modelsCache, { maxBytes: 4_000_000, refusal: "The model metadata is unavailable or too large." })); const models = new Map<string, string[]>();
@@ -594,9 +908,18 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
       protocol.setEffort(preference?.value ?? null, preference?.revision);
     };
     const eventFile = path.join(path.dirname(config.preferences), "effort-apply.json");
-    reread();
+    const sessionFile = path.join(path.dirname(config.preferences), SESSION_DEFAULTS_NAME), approvalFile = path.join(path.dirname(config.preferences), APPROVAL_TARGETS_FILE);
+    // Fast and approvals: the plain files say what Nexus wants; only a verified grant lets a looser value through.
+    const syncLive = (): void => {
+      const granted: Granted = grants.refresh();
+      const fast = readFastDefault(sessionFile);
+      protocol.setFast(fast?.value ?? null, granted.fast, fast?.revision ?? "");
+      protocol.setApproval(readApprovalTargets(approvalFile), { claude: granted.claude, codex: granted.codex });
+    };
+    reread(); syncLive();
     const poller = setInterval(() => protocol.poll(), 15000); poller.unref();
-    child.once("exit", () => clearInterval(poller));
+    const liveTimer = setInterval(syncLive, 500); liveTimer.unref();
+    child.once("exit", () => { clearInterval(poller); clearInterval(liveTimer); });
     for (const file of [config.preferences, eventFile]) { fs.watchFile(file, { interval: 250, persistent: false }, reread); }
     relayLines(process.stdin, (line) => protocol.fromClient(line), (bytes) => child.stdin.write(bytes), () => { fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); child.stdin.end(); });
     relayLines(child.stdout, (line) => protocol.fromNative(line), (bytes) => process.stdout.write(bytes), () => undefined);

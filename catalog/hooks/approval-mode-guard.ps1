@@ -8,7 +8,10 @@
     for approvals or posture, a write through approval_mode.py, a change to
     approvals.json, approvals-counter.dat, runs/.secret or settings-panel-token.json,
     or setting NEXUS_SETTINGS_PANEL_NONCE. A file-write tool aimed at one of those
-    files is blocked the same way.
+    files is blocked the same way. Since v4.16.8 it also blocks a change to what decides
+    whether the live relay believes a grant: live-effort/control, live-effort/claude-*,
+    codex-* and runtime-*, live-approvals.json, out/liveEffortProxy.js and out/grants.js,
+    and the editor settings claudeCode.claudeProcessWrapper and chatgpt.cliExecutable.
 
     This is a declared exception to docs/policy/permission-mode-contract.md: it does
     NOT step aside under permission_mode "bypassPermissions", because it protects the
@@ -46,6 +49,16 @@ function Stop-BlockedFast {
     exit 2
 }
 
+# The live relay (v4.16.8): a looser Fast or approval value reaches open chats only through a grant signed in the
+# extension host, so an agent that could swap the public key, drop a record, point a launch setting at its own
+# program or edit the relay would defeat the check. These paths are blocked like the mode files.
+function Stop-BlockedLive {
+    param([string]$Message)
+    Write-NexusMessage "BLOCKED: $Message"
+    Write-NexusMessage "Change the live relay settings yourself in the Nexus Hub settings panel; an agent session may not."
+    exit 2
+}
+
 if (-not [Console]::IsInputRedirected) { exit 0 }
 # Hook payloads are UTF-8 whatever the console code page is: decode the raw handle.
 $hookUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -58,6 +71,7 @@ if (-not $inputText) { exit 0 }
 $toolName = ""
 $command = ""
 $filePath = ""
+$toolText = ""
 $parsed = $false
 try {
     $payload = $inputText | ConvertFrom-Json -ErrorAction Stop
@@ -69,6 +83,12 @@ try {
             if ($toolInput.command -is [string]) { $command = $toolInput.command }
             if ($toolInput.file_path -is [string] -and $toolInput.file_path) { $filePath = $toolInput.file_path }
             elseif ($toolInput.path -is [string]) { $filePath = $toolInput.path }
+            $texts = @()
+            if ($toolInput.content -is [string]) { $texts += $toolInput.content }
+            if ($toolInput.new_string -is [string]) { $texts += $toolInput.new_string }
+            if ($toolInput.old_string -is [string]) { $texts += $toolInput.old_string }
+            if ($toolInput.edits -is [System.Array]) { foreach ($edit in $toolInput.edits) { if ($edit -is [pscustomobject]) { if ($edit.new_string -is [string]) { $texts += $edit.new_string }; if ($edit.old_string -is [string]) { $texts += $edit.old_string } } } }
+            $toolText = ($texts -join " ") -replace "[\r\n]+", " "
         }
     }
 } catch { $parsed = $false }
@@ -83,6 +103,12 @@ function Get-Slashed { param([string]$Value) return ($Value -replace '\\', '/') 
 $protected = '(approvals\.json|approvals-counter.dat|runs/\.secret|runs/git-grants|settings-panel-token\.json)'
 # session-defaults.json carries fastMode for the relay; preferences.json carries default_fast: either one turns Fast on.
 $fastFiles = '(session-defaults\.json|nexus-hub/preferences\.json)'
+# v4.16.8: the live relay's trust paths and the editor launch settings that start it.
+$liveFiles = '(live-effort/(control|runtime-|claude-|codex-)|live-effort/?([^A-Za-z0-9_/.-]|$)|live-approvals\.json|\.nexus-hub/scripts/lib/settings_control/catalog\.json|nexus-hub-settings[^\s]*/out/(liveEffortProxy|grants)\.js)'
+# Writes a script can make without any of the shell verbs above (node, python, .NET), and a redirect to a bare file name.
+$writeApis = '(writeFileSync|writeFile|appendFile|copyFile|renameSync|unlinkSync|rmSync|os\.replace|os\.rename|os\.remove|shutil\.|WriteAllText|WriteAllBytes|\.write\()'
+$redirectAny = '(^|[^0-9&>])>>?([^&]|$)'
+$liveKeys = '(claudeCode\.claudeProcessWrapper|chatgpt\.cliExecutable)'
 $mutation = '(^|[^A-Za-z0-9_-])(rm|rmdir|del|erase|mv|move|move-item|cp|copy|copy-item|ren|rename|rename-item|remove-item|set-content|add-content|out-file|new-item|clear-content|tee|truncate|dd|install|ni|ri|mi|sc|ac|shred|unlink|ln|chmod|attrib|icacls|write_text|write_bytes)([^A-Za-z0-9_-]|$)'
 
 if ($command) {
@@ -99,6 +125,16 @@ if ($command) {
     if (($cmd -match $fastFiles) -or (($cmd -match 'preferences\.json') -and ($cmd -match '(\.nexus-hub|NEXUS_HUB_HOME)'))) {
         if (($cmd -match $mutation) -or ($cmd -match ">>?\s*\S*($fastFiles|preferences\.json)") -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]")) {
             Stop-BlockedFast "this command changes a file that holds the Nexus Fast value"
+        }
+    }
+    if ($cmd -match $liveFiles) {
+        if (($cmd -match $mutation) -or ($cmd -match $writeApis) -or ($cmd -match $redirectAny) -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]")) {
+            Stop-BlockedLive "this command changes a file that decides whether the live relay believes a grant"
+        }
+    }
+    if ($cmd -match $liveKeys) {
+        if (($cmd -match $mutation) -or ($cmd -match $writeApis) -or ($cmd -match '>>?\s*\S*\.json') -or ($cmd -match 'sed\s+-i') -or ($cmd -match "open\([^)]*['""][wax+]") -or ($cmd -match '(config|settings)\s+(update|set)|jq\s')) {
+            Stop-BlockedLive "this command changes the editor setting that starts the live relay"
         }
     }
     if (($cmd -match 'approval_mode') -and ($cmd -match '(init-default|init_default|\.write\(|(import|from)\s+approval_mode)')) {
@@ -124,6 +160,16 @@ if (($writeTools -contains $toolName) -and $filePath) {
     }
     if (($target -match '(^|/)(session-defaults\.json|preferences\.json)$') -and $inHome) {
         Stop-BlockedFast "refusing to write a file that holds the Nexus Fast value"
+    }
+    # Dot segments and doubled slashes are collapsed first, so a spelled-out detour reads as the real path.
+    $targetN = $target
+    try { $targetN = Get-Slashed ([System.IO.Path]::GetFullPath($filePath)) } catch { $targetN = $target }
+    if (($targetN -match '(^|/)live-effort/(control|runtime-|claude-|codex-)') -or ($targetN -match '(^|/)live-effort/?$') -or ($targetN -match '(^|/)live-approvals\.json$') -or ($targetN -match '(^|/)\.nexus-hub/scripts/lib/settings_control/catalog\.json$') -or (($targetN -match '/out/(liveEffortProxy|grants)\.js$') -and ($targetN -match 'nexus-hub-settings'))) {
+        Stop-BlockedLive "refusing to write a file that decides whether the live relay believes a grant"
+    }
+    # An editor settings file: refuse an edit that names the launch settings the relay starts from.
+    if (($target -match '(^|/)settings\.json$') -and ($toolText -match $liveKeys)) {
+        Stop-BlockedLive "refusing to write the editor setting that starts the live relay"
     }
 }
 

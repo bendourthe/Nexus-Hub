@@ -99,8 +99,12 @@
     }
     // Requested, acknowledged and in effect are three separate statements; a pick made inside a session is the user's choice.
     function effortEffect() {
-      var lines = model.effortEffect || [];
-      return lines.length ? el("ul", { class: "effort-effect" }, lines.map(function (line) { return text("li", line, "hint"); })) : null;
+      var lines = (model.effortEffect || []).concat(model.liveLines || []);
+      if (!lines.length) { return null; }
+      var items = lines.map(function (line) { return text("li", line, "hint"); });
+      // A looser Fast value waits for a person; this button shows the host's own confirmation window.
+      if (model.fastPending) { items.push(el("li", { class: "fast-confirm" }, [button("Confirm Fast for open chats", "fast-confirm", function () { if (!blocked()) { send({ type: "applyFast" }); } }, { class: "action-button", "data-setting": "confirmFast", disabled: model.readOnly, "aria-disabled": blocked() ? "true" : null })])); }
+      return el("ul", { class: "effort-effect" }, items);
     }
     // Builds waiting for a qualified adapter and files restored to the vendor's original are information, not problems:
     // they are listed here and are not part of applicationIssues, so they raise no warning anywhere.
@@ -209,6 +213,9 @@
         var appliedNode = el("p", { id: "approvals-applied", class: "hint approvals-applied", role: "status", text: a.applied });
         children.push(appliedNode);
         setTimeout(function () { if (appliedNode.parentNode) { appliedNode.parentNode.removeChild(appliedNode); } }, 6000);
+      }
+      if (!applying && a.pending) {
+        children.push(button("Confirm for open chats", "approvals-confirm-open", function () { if (!blocked()) { send({ type: "applyApprovals" }); } }, { class: "action-button", "data-setting": "applyApprovals", disabled: model.readOnly, "aria-disabled": blocked() ? "true" : null }));
       }
       if (!applying && !a.fallback && !a.hostToolsMatch) {
         if (a.mismatches && a.mismatches.length) {

@@ -187,6 +187,10 @@ export interface ViewModel {
   featureLines?: FeatureLineView[];
   /** Requested, acknowledged and in-effect effort, in words, built from the relay rows. */
   effortEffect?: string[];
+  /** The same three states for Fast and the approval mode per provider, and the chats Nexus does not control. */
+  liveLines?: string[];
+  /** True when an open chat waits for a person to confirm Fast on. */
+  fastPending?: boolean;
   /** Why Fast mode has no working path; null when it has one. */
   fastModeReason?: string | null;
   /** The Nexus Fast value beside each vendor's actual setting. */
@@ -294,8 +298,10 @@ export interface ApprovalsView {
   guardMissing: boolean;
   /** Host keys that differ from the mode, one plain line each; the apply button shows only when there are some. */
   mismatches: string[];
-  /** One row per installed host: what was written, when it applies and the step left to the user. */
+  /** One short line per installed host that has a step left for the user. */
   rows: ApprovalRowView[];
+  /** True when an open chat waits for a person to confirm a looser mode; the panel then offers the confirmation. */
+  pending?: boolean;
   /** A short success line after a mode was applied; the panel removes it after a few seconds. */
   applied: string | null;
   options: ApprovalOption[];
@@ -433,8 +439,77 @@ export function effortEffectLines(model: Pick<ViewModel, "controls" | "liveEffor
     }
     lines.push(`${label}: requested ${requested ? effortWord(requested) : "no shared level"}; ${acknowledged} of ${plural(own.length, "session")} acknowledged it; in effect: ${[...groups].map(([value, count]) => `${plural(count, "session")} ${value}`).join(", ")}.`);
   }
-  if (lines.length) { lines.push("An acknowledgment is not the value in effect, and the vendor's own label in an open chat may show an older value."); }
+  if (lines.length) { lines.push("An acknowledgment is not the value in effect. The vendor's own effort label is shown by the vendor; Nexus cannot change it."); }
   return lines;
+}
+
+/** The engine's own posture-to-vendor maps, read from its catalog (`scripts/lib/settings_control/catalog.json`); nothing is copied here. */
+export interface VendorMaps { claude?: Record<string, string>; codexPolicy?: Record<string, string>; codexSandbox?: Record<string, string> }
+export function readVendorMaps(catalog: unknown): VendorMaps {
+  const maps: VendorMaps = {};
+  const writes = catalog && typeof catalog === "object" ? (catalog as { writes?: unknown }).writes : undefined;
+  for (const item of Array.isArray(writes) ? writes : []) {
+    if (!item || typeof item !== "object") { continue; }
+    const write = item as { kind?: unknown; tool?: unknown; surface?: unknown; key_path?: unknown; value_map?: unknown };
+    if (write.kind !== "vendor" || write.surface !== "cli" || !write.value_map || typeof write.value_map !== "object" || !Array.isArray(write.key_path)) { continue; }
+    const map = write.value_map as Record<string, string>, key = write.key_path.join(".");
+    if (write.tool === "claude" && key === "permissions.defaultMode") { maps.claude = map; }
+    if (write.tool === "codex" && key === "approval_policy") { maps.codexPolicy = map; }
+    if (write.tool === "codex" && key === "sandbox_mode") { maps.codexSandbox = map; }
+  }
+  return maps;
+}
+/** The vendor values the relay should apply for one Nexus mode: each tool's effective posture value (with the fallbacks the engine chose), mapped by the engine's own tables. */
+export interface ApprovalTargets { claude?: string; codex?: { approvalPolicy: string; sandbox: string } }
+export function approvalTargets(report: ShowReport | null, mode: ApprovalValue, maps: VendorMaps): ApprovalTargets {
+  const choices = report?.approvals?.tools?.[mode] ?? [];
+  const targets: ApprovalTargets = {};
+  // Open chats in the editor belong to the editor surface; the command-line row is the fallback when the engine lists none.
+  const claude = choices.find((choice) => choice.tool === "claude" && choice.surface === "vscode-host") ?? choices.find((choice) => choice.tool === "claude" && choice.surface === "cli");
+  const claudeValue = claude ? maps.claude?.[claude.effective] : undefined;
+  if (claudeValue) { targets.claude = claudeValue; }
+  const codex = choices.find((choice) => choice.tool === "codex" && choice.surface === "cli");
+  const policy = codex ? maps.codexPolicy?.[codex.effective] : undefined, sandbox = codex ? maps.codexSandbox?.[codex.effective] : undefined;
+  if (policy && sandbox) { targets.codex = { approvalPolicy: policy, sandbox }; }
+  return targets;
+}
+
+const CLAUDE_MODE_WORDS: Record<string, string> = { default: "Manual", acceptEdits: "Edit automatically", auto: "Auto", bypassPermissions: "Bypass permissions", plan: "Plan", dontAsk: "Don't ask" };
+const liveValue = (field: "fast" | "approval", value: string | null, provider: "claude" | "codex"): string => {
+  if (!value) { return "not read back yet"; }
+  if (field === "fast") { return value; }
+  return provider === "claude" ? CLAUDE_MODE_WORDS[value] ?? value : value.replace("|", " / ");
+};
+/**
+ * Fast and the approval mode per provider, each as requested, acknowledged and in effect, where "in effect" is shown
+ * only from a read-back. A chat that reports no row is not controlled by Nexus and is never counted as changed.
+ */
+export function liveFieldLines(model: Pick<ViewModel, "liveEffort">): string[] {
+  const live = model.liveEffort;
+  if (!live) { return []; }
+  const lines: string[] = [];
+  const names = { claude: "Claude Code", codex: "Codex" } as const;
+  for (const provider of ["claude", "codex"] as const) {
+    const rows = (live.sessions ?? []).filter((row) => row.provider === provider);
+    for (const field of ["fast", "approval"] as const) {
+      const own = rows.map((row) => row[field]).filter((entry): entry is NonNullable<typeof entry> => !!entry && !!entry.requested);
+      if (!own.length) { continue; }
+      const word = field === "fast" ? "Fast" : "Approval mode";
+      const acknowledged = own.filter((entry) => entry.acknowledged === true).length;
+      const groups = new Map<string, number>();
+      for (const entry of own) {
+        const key = `${entry.effective ? liveValue(field, entry.effective, provider) : "not read back yet"}${entry.note ? ` (${entry.note})` : ""}`;
+        groups.set(key, (groups.get(key) ?? 0) + 1);
+      }
+      lines.push(`${names[provider]} ${word}: requested ${liveValue(field, own[0]!.requested, provider)}; ${acknowledged} of ${plural(own.length, "chat")} acknowledged it; in effect after read-back: ${[...groups].map(([value, count]) => `${plural(count, "chat")} ${value}`).join(", ")}. A change applies on the next turn.`);
+    }
+  }
+  for (const label of live.missing ?? []) { lines.push(`${label}: some open chats are not controlled by Nexus (opened before the relay or before the window reload). Reload the window to connect them.`); }
+  return lines;
+}
+/** True when a connected chat holds a looser value that only a person's confirmation can apply. */
+export function waitingForConfirmation(model: Pick<ViewModel, "liveEffort">, field: "fast" | "approval"): boolean {
+  return (model.liveEffort?.sessions ?? []).some((row) => row[field]?.note === "waiting for confirmation");
 }
 
 /** The two sentences that go with the Nexus tab buttons; empty when no Nexus button shows. */

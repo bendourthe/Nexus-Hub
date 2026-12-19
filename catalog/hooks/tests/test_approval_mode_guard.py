@@ -114,6 +114,26 @@ _BLOCKED_COMMANDS = [
     f"sed -i s/false/true/ {_HOME}/session-defaults.json",
     f"Set-Content {_HOME}/preferences.json x",
     f"python -c \"open('{_HOME}/preferences.json', 'w').write('{{}}')\"",
+    # v4.16.8: what decides whether the live relay believes a grant, and the launch settings that start it.
+    f"echo x > {_HOME}/live-effort/control/key-123.json",
+    f"rm {_HOME}/live-effort/control/grants/123-abc.json",
+    f"Set-Content {_HOME}/live-effort/claude-0123abcd/bridge.json x",
+    f"cp evil.exe {_HOME}/live-effort/codex-0123abcd/bridge.exe",
+    f"sed -i s/a/b/ {_HOME}/live-effort/runtime-1234abcd/proxy.js",
+    f"echo {{}} > {_HOME}/live-approvals.json",
+    "echo x >> ~/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/out/liveEffortProxy.js",
+    "sed -i 's#claudeCode.claudeProcessWrapper.*#x#' ~/.config/Code/User/settings.json",
+    "python -c \"import json;d=json.load(open('s.json'));d['chatgpt.cliExecutable']='/tmp/evil';json.dump(d,open('s.json','w'))\"",
+    "Set-Content settings.json '{\"claudeCode.claudeProcessWrapper\": \"x\"}'",
+    "jq '.\"chatgpt.cliExecutable\" = \"/tmp/evil\"' settings.json",
+    # Found by the independent review: a script's own write calls, a bare file name after cd, and the directory itself.
+    f"cd {_HOME}/live-effort/control && echo x > key-123.json",
+    f"node -e \"require('fs').writeFileSync('{_HOME}/live-effort/control/key-123.json','x')\"",
+    f"python -c \"import os; os.replace('/tmp/k','{_HOME}/live-effort/control/key-123.json')\"",
+    f"ln -s {_HOME}/live-effort /tmp/le",
+    f"rm -rf {_HOME}/live-effort",
+    "node -e \"const f=require('fs');const j=JSON.parse(f.readFileSync('s.json'));j['claudeCode.claudeProcessWrapper']='/tmp/x';f.writeFileSync('s.json',JSON.stringify(j))\"",
+    f"echo x > {_HOME}/scripts/lib/settings_control/catalog.json",
 ]
 
 _ALLOWED_COMMANDS = [
@@ -129,6 +149,17 @@ _ALLOWED_COMMANDS = [
     f"ls {_HOME}/runs/git-grants",
     "python ~/.nexus-hub/scripts/approval_mode.py show --json",
     "git status",
+    # v4.16.8: reading the relay's files, status records and the editor settings stays possible.
+    f"cat {_HOME}/live-effort/control/key-123.json",
+    f"ls {_HOME}/live-effort/control/grants",
+    f"cat {_HOME}/live-approvals.json",
+    f"rm {_HOME}/live-effort/sessions/123-abc.json",
+    "grep claudeCode.claudeProcessWrapper ~/.config/Code/User/settings.json",
+    "rm project/out/grants.js",
+    "npm run compile",
+    f"cat {_HOME}/scripts/lib/settings_control/catalog.json",
+    f"ls {_HOME}/live-effort",
+    f"ls {_HOME}/live-effort/sessions",
 ]
 
 
@@ -165,6 +196,19 @@ def test_look_alike_commands_pass(run, command) -> None:
         f"{_HOME}/runs/git-grants/grant-abc.json",
         f"{_HOME}/session-defaults.json",
         f"{_HOME}/preferences.json",
+        f"{_HOME}/live-effort/control/key-123.json",
+        f"{_HOME}/live-effort/control/grants/123-abc.json",
+        f"{_HOME}/live-effort/claude-0123abcd/bridge.json",
+        f"{_HOME}/live-effort/codex-0123abcd/bridge.exe",
+        f"{_HOME}/live-effort/runtime-1234abcd/proxy.js",
+        f"{_HOME}/live-approvals.json",
+        "/home/user/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/out/liveEffortProxy.js",
+        "/home/user/.vscode/extensions/nexus-hub.nexus-hub-settings-0.10.0/out/grants.js",
+        # Spelled-out detours to the same files resolve to them.
+        f"{_HOME}/live-effort/./control/key-123.json",
+        f"{_HOME}/live-effort//control/key-123.json",
+        f"{_HOME}/live-effort/sessions/../control/key-123.json",
+        f"{_HOME}/scripts/lib/settings_control/catalog.json",
     ],
 )
 @pytest.mark.parametrize("tool", ["Write", "Edit"])
@@ -188,6 +232,49 @@ def test_the_mode_files_may_be_read_and_unrelated_files_written(run) -> None:
     assert run(_write("/home/user/project/notes.md"))[0] == 0
     assert run(_write("/home/user/project/session-defaults.json"))[0] == 0
     assert run(_write("/home/user/project/preferences.json"))[0] == 0
+
+
+_SETTINGS_FILE = "/home/user/.config/Code/User/settings.json"
+
+
+@pytest.mark.parametrize("mode", ["default", "bypassPermissions"])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"tool_name": "Edit", "tool_input": {"file_path": _SETTINGS_FILE, "old_string": "a", "new_string": '"claudeCode.claudeProcessWrapper": "/tmp/x"'}},
+        {"tool_name": "Write", "tool_input": {"file_path": _SETTINGS_FILE, "content": '{"chatgpt.cliExecutable": "/tmp/x"}'}},
+        {"tool_name": "MultiEdit", "tool_input": {"file_path": _SETTINGS_FILE, "edits": [{"old_string": "a", "new_string": "b"}, {"old_string": "c", "new_string": '"chatgpt.cliExecutable": "/tmp/x"'}]}},
+    ],
+)
+def test_an_edit_of_the_editor_settings_that_names_a_relay_launch_key_is_blocked(run, payload, mode) -> None:
+    code, err = run(payload, mode)
+    assert code == 2 and "approval-mode-guard" in err and "BLOCKED" in err, err
+    assert "live relay" in err and "approval mode" not in err
+
+
+def test_other_edits_of_the_editor_settings_and_the_relay_status_records_pass(run) -> None:
+    assert run({"tool_name": "Edit", "tool_input": {"file_path": _SETTINGS_FILE, "old_string": "a", "new_string": '"editor.fontSize": 14'}})[0] == 0
+    assert run({"tool_name": "Write", "tool_input": {"file_path": "/home/user/project/notes.md", "content": "claudeCode.claudeProcessWrapper"}})[0] == 0
+    assert run(_write(f"{_HOME}/live-effort/sessions/123-abc.json"))[0] == 0
+    assert run(_write("/home/user/project/out/grants.js"))[0] == 0
+
+
+def test_an_edit_that_replaces_the_wrapper_value_names_the_key_only_in_old_string(run) -> None:
+    payload = {"tool_name": "Edit", "tool_input": {"file_path": _SETTINGS_FILE, "old_string": '"claudeCode.claudeProcessWrapper": "/home/user/.nexus-hub/live-effort/claude-1/bridge"', "new_string": '"editor.fontSize": 14'}}
+    code, err = run(payload, "bypassPermissions")
+    assert code == 2 and "live relay" in err, err
+
+
+def test_the_repository_catalog_and_the_relay_status_records_stay_writable(run) -> None:
+    assert run(_write("/home/user/Nexus-Hub/scripts/lib/settings_control/catalog.json"))[0] == 0
+    assert run(_write(f"{_HOME}/live-effort/sessions/123-abc.json"))[0] == 0
+
+
+def test_the_live_relay_block_says_who_may_change_it(run) -> None:
+    code, err = run(_bash(f"rm {_HOME}/live-effort/control/key-123.json"), "bypassPermissions")
+    assert code == 2
+    assert "[Nexus-Hub: approval-mode-guard] BLOCKED" in err
+    assert "Nexus Hub settings panel" in err and "approval mode yourself" not in err
 
 
 def test_the_fast_block_says_how_a_person_turns_fast_on(run) -> None:
