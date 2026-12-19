@@ -9,13 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.7 更新内容
+## v4.16.8 更新内容
 
-- 新的 Claude Code 和 Codex 会话支持快速模式：在 Nexus Hub Settings 0.9.0 中开启，或运行 `nexus-hub settings set fast on`，并确认它可能增加用量或费用。只写入厂商文档中说明的设置项，智能体无法替您开启。
-- 当 VS Code 中装有 Google Antigravity 扩展时，Gemini Usage Monitor 0.2.0 现在也会安装到 VS Code；如果之后才添加该扩展，请运行 `nexus-hub upgrade`。
-- 设置面板为每个工具显示一行审批信息：Nexus Hub 写入了什么、何时生效，以及还需要您完成的步骤。
+- 快速模式和审批模式现在可以通过 Nexus 中继应用到已经打开的对话和新对话（Nexus Hub Settings 0.10.0）。每个对话都会显示请求值、厂商确认值和实际生效值。
+- 更宽松的审批模式或快速模式，只有在扩展宿主弹出的确认窗口列出确切取值并经您点击后才会应用；该窗口会签发有效期 15 分钟的授权，智能体无法替您点击。
+- Codex 标签页按钮在浅色和深色主题下都显示 Codex 图标，审批选择器下方的文字每个工具最多一行短句。
 
-[版本详情与早期版本](CHANGELOG.md#4167---2026-12-18)
+[版本详情与早期版本](CHANGELOG.md#4168---2026-12-19)
 
 ## 安装
 
