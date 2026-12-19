@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Nexus Hub panel now asks for a window reload while a relay of an earlier release is still running. A Codex app-server or a Claude Code chat keeps the relay code it started with, so after an upgrade a window could show its chats as connected while they never applied Fast or approvals. Every relay status record now carries a `relay` generation number, and a record without the current number names its provider in the existing "Reload the window to connect them" line.
+- A Codex chat whose client follows the relay's own approval change (it applies each `thread/settings/updated` to its state) is no longer shown as "set in the chat", and the held confirmation for it is no longer dropped.
+- The effort line in the panel says that an open Claude Code chat uses the new effort from its next message while its own effort label does not redraw.
+
 ## [4.16.8] - 2026-12-19
 
 This release adds three opt-in surfaces to Nexus Hub Settings 0.10.0, documented below: the approval relay for open and new chats, the signed confirmation behind every looser change, and Fast in open chats.
