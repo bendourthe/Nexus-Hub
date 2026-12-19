@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.8] - 2026-12-19
+
 This release adds three opt-in surfaces to Nexus Hub Settings 0.10.0, documented below: the approval relay for open and new chats, the signed confirmation behind every looser change, and Fast in open chats.
 
 ### live-relay-approvals

@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.7 -->
+<!-- nexus-hub-version: 4.16.8 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.7
+## What's New in v4.16.8
 
-- Fast mode for new Claude Code and Codex sessions: turn it on in Nexus Hub Settings 0.9.0 or with `nexus-hub settings set fast on`, after confirming it may raise usage or cost. Only the vendors' documented keys are written, and an agent cannot turn it on for you.
-- Gemini Usage Monitor 0.2.0 now installs into VS Code when the Google Antigravity extension is there; run `nexus-hub upgrade` if you add that extension later.
-- The settings panel shows one approval row per tool: what Nexus Hub wrote, when it applies, and the step left to you.
+- Fast and the approval mode now reach chats that are already open and new chats, through the Nexus relay (Nexus Hub Settings 0.10.0). Each chat shows what was requested, what the vendor acknowledged and what is in effect.
+- A looser approval mode, or Fast, is applied only after a confirmation window in the extension host that names the exact values; the window signs a 15-minute grant, and an agent cannot click it.
+- The Codex tab button shows the Codex image in both themes, and the text under the approval selector is at most one short line per tool.
 
-[Release details and earlier versions](CHANGELOG.md#4167---2026-12-18)
+[Release details and earlier versions](CHANGELOG.md#4168---2026-12-19)
 
 ## Installation
 
