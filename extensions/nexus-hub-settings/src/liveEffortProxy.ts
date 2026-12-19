@@ -349,6 +349,8 @@ export class EffortProtocol {
   }
   /** The service tier id that means Fast: the model catalog's own id when it offers one, else the value verified on 2026-12-18. */
   private fastTier = "priority";
+  /** One test for "this service tier means Fast", used by the read-back and by a pick made in the chat. */
+  private isFastTier(tier: unknown): boolean { return tier === this.fastTier || tier === "fast"; }
 
   /** What Nexus wants for Fast. A looser value (on) is sent only while `granted`; a stricter one (off) never needs a grant. */
   setFast(desired: boolean | null, granted: boolean, revision = ""): void {
@@ -378,8 +380,10 @@ export class EffortProtocol {
     if (this.fastDesired === null) { field.requested = null; return null; }
     field.requested = fastWord(this.fastDesired);
     if (field.manual) { field.note = "set in the chat"; return null; }
-    if (this.fastDesired && !this.fastGranted) { field.note = "waiting for confirmation"; field.acked = false; return null; }
     const key = `${this.fastDesired}|${this.fastRevision}`;
+    // Fast is already on according to the vendor (the `initialize` answer or a read-back): no confirmation is needed.
+    if (this.fastDesired && !this.fastGranted && field.effective === "on") { field.acked = true; field.note = null; field.attempted = key; return null; }
+    if (this.fastDesired && !this.fastGranted) { field.note = "waiting for confirmation"; field.acked = false; return null; }
     if (field.attempted === key) { return null; }
     field.attempted = key; field.note = null; field.acked = false; field.effective = null;
     return { type: "claude-field", fields: ["fast"], fast: this.fastDesired, wanted: this.wanted, mapped: null };
@@ -408,8 +412,9 @@ export class EffortProtocol {
       field.requested = fastWord(this.fastDesired);
       const key = `${this.fastDesired}|${this.fastRevision}`;
       if (field.manual) { field.note = "set in the chat"; }
-      else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
+      else if (this.fastDesired && !this.fastGranted && field.effective === "on") { field.acked = true; field.note = null; field.attempted = key; }
       else if (this.fastDesired && !this.fastGranted) { blocked(field, "waiting for confirmation"); }
+      else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
       else if (field.attempted !== key) { field.attempted = key; field.note = null; field.acked = false; field.effective = null; fields.push("fast"); fast = this.fastDesired; }
     } else if (state.fast) { state.fast.requested = null; }
     const target = this.approvalDesired?.codex;
@@ -420,8 +425,8 @@ export class EffortProtocol {
       const key = `${field.requested}|${this.approvalDesired!.revision}|${loosening ? "granted" : "stricter"}`;
       if (field.manual) { field.note = "set in the chat"; }
       else if (state.policy === target.approvalPolicy && state.sandbox === target.sandbox) { field.acked = true; if (state.readback) { field.effective = field.requested; } field.note = null; field.attempted = key; }
-      else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
       else if (loosening && this.approvalGranted.codex !== field.requested) { blocked(field, "waiting for confirmation"); }
+      else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
       else if (field.attempted !== key) { field.attempted = key; field.note = null; field.acked = false; field.effective = null; if (!loosening) { this.hooks.tightened?.("codex"); } fields.push("approval"); codex = target; }
     } else if (state.approval) { state.approval.requested = null; }
     return fields.length ? { type: "codex-field", fields, fast, codex, thread, wanted: this.wanted, mapped: null } : null;
@@ -524,7 +529,7 @@ export class EffortProtocol {
     if (typeof source.approvalPolicy === "string") { thread.policy = source.approvalPolicy; thread.readback = true; } else if (source.approvalPolicy !== undefined) { thread.policy = "granular"; thread.readback = true; }
     const sandbox = sandboxName(source.sandboxPolicy ?? source.sandbox);
     if (sandbox) { thread.sandbox = sandbox; }
-    if (thread.fast && thread.fast.requested !== null && "serviceTier" in source && source.serviceTier !== undefined) { thread.fast.effective = fastWord(source.serviceTier === this.fastTier || source.serviceTier === "fast"); }
+    if (thread.fast && thread.fast.requested !== null && "serviceTier" in source && source.serviceTier !== undefined) { thread.fast.effective = fastWord(this.isFastTier(source.serviceTier)); }
     if (thread.approval && thread.approval.requested !== null && thread.policy && thread.sandbox) { thread.approval.effective = `${thread.policy}|${thread.sandbox}`; }
   }
   /** A pick made inside a session, seen on the way to the native process. Nothing is changed or answered. */
@@ -537,14 +542,15 @@ export class EffortProtocol {
       this.publishClaude();
     }
     if (this.provider === "claude" && method === "apply_flag_settings" && object(request.settings) && typeof request.settings.fastMode === "boolean") {
-      this.claudeFast.effective = fastWord(request.settings.fastMode);
+      // Not yet read back by the vendor, so not "in effect".
+      this.claudeFast.effective = null;
       if (this.fastDesired !== null && request.settings.fastMode !== this.fastDesired) { this.claudeFast.manual = true; this.claudeFast.note = "set in the chat"; this.hooks.tightened?.("fast"); }
       this.publishClaude();
     }
     if (this.provider === "codex" && method === "initialize") { this.experimental = object(request.capabilities) && request.capabilities.experimentalApi === true; }
     if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.serviceTier === "string") {
       const state = this.threads.get(request.threadId);
-      if (state?.fast && this.fastDesired !== null && (request.serviceTier === this.fastTier) !== this.fastDesired) { state.fast.manual = true; state.fast.note = "set in the chat"; this.hooks.tightened?.("fast"); this.codexState(); }
+      if (state?.fast && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired) { state.fast.manual = true; state.fast.note = "set in the chat"; this.hooks.tightened?.("fast"); this.codexState(); }
     }
     // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`, or the
     // reasoning effort of its collaboration mode. `fromClient` reads both as the user's choice, so this records both.

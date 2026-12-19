@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 300
+**Open items**: 303
 
 ## v4.16.0
 
@@ -11,9 +11,9 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 144 | 3 |
+| Deferred (DF) | 146 | 4 |
 | Bugs / regressions (BG) | 7 | 15 |
-| Warnings (WN) | 66 | 0 |
+| Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
 | Quality-gate gaps (QG) | 21 | 0 |
 
@@ -2997,6 +2997,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Narrowed in v4.16.7 (2026-12-18)**: the permission-modes page (https://learn.chatgpt.com/docs/permission-modes, fetched 2026-12-18) documents a Custom (config.toml) choice. The Codex approval row now tells the user to select it and says Nexus Hub cannot select it. Still open: whether Codex reads the file in an open chat once Custom is chosen (human check 3 in the v4.16.7 last-phase evidence).
 
+**Narrowed in v4.16.8 (2026-12-18)**: the relay now overlays Nexus's `approvalPolicy` and sandbox on the Codex client's own `thread/start`, `thread/resume` and `turn/start`, so new Codex chats in VS Code follow the Nexus mode (a looser value only after a signed grant). Evidence: `development/v4.16.8/codex-approval-route.md`, `liveFields.test.ts`, `liveRelayEndToEnd.test.ts`. Still open: the overlay was not observed against a live `turn/start` from the real client (DF-207), and an already-open Codex chat gets the change only when the client enabled the experimental API (DF-206). The picker still ignores `config.toml`; Custom (config.toml) is still the user's own choice.
+
 - **Migrated from**: v4.15#DF-109 on 2026-12-08 (reason: vendor-feature)
 - **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: open-not-performable; carried under the recorded v4.15 migration grant (vendor-feature)
 
@@ -3063,6 +3065,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Suggested next step**: re-check the vendors' documentation at each capability-matrix review; move the row to layer 2 when a documented control with a read-back exists.
 
 **v4.16.7 note (2026-12-18)**: v4.16.7 sub-task 1.5 (Fast in open sessions through the relay, T005) was not built. It needs a recorded approval naming the wider relay contract and a security review of the `WRAPPER_CONTRACT` change before any code. v4.16.7 covers new sessions only.
+
+**Narrowed in v4.16.8 (2026-12-18)**: v4.16.7 T005 is superseded and built. The relay changes Fast in open sessions: Claude Code through `apply_flag_settings` `fastMode` with the `get_settings` `effective.fastMode` read-back (observed on build 2.1.353), Codex through `thread/settings/update` `serviceTier` with the `thread/settings/updated` read-back (observed on app-server 0.179.0-alpha.5.1). The earlier reason (a re-sent `initialize`) no longer applies. Turning Fast on needs a grant signed after a person's click; two independent security reviews found no high finding. Evidence: `development/v4.16.8/admission.md`, `security-review.md`. Still open: an open Codex chat is changed only when the client enabled the experimental API (DF-206), and neither provider's billed speed was observed (MT-36).
 
 - **Migrated from**: v4.15#DF-114 on 2026-12-08 (reason: vendor-feature)
 - **Migration evidence**: v4.15.13 reconciliation re-check 2026-12-06/07: open-not-performable; carried under the recorded v4.15 migration grant (vendor-feature)
@@ -6636,16 +6640,6 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: a second-machine check together with DF-49.
 
-#### DF-205: Claude Code tightening lever is held for its own approval
-
-**Source phase**: v4.16.7 Phase 3
-
-**Plan reference**: [v4.16.7 plan](plans/v4.16.7-control-hub-fast-mode-gemini-monitor-and-approval-rows.md), sub-task 3.3 (T012, left unticked)
-
-**Reason**: the lever writes the Claude Code permission rules key, so it needs its own recorded approval and an independent security review of that lever; the decision record keeps option B and `development/v4.16.7/tightening.md` records the hold. No code was written.
-
-**Suggested next step**: record the approval, run the security review named in `tightening.md`, then build with a fresh-session observation.
-
 #### BG-30: compress-output returns allow for every Bash command when compression is on
 
 **Source phase**: v4.16.7 Phase 3 security review
@@ -6676,6 +6670,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Suggested next step**: the five human checks in `development/v4.16.7-last-phase-evidence.md`; Fast check 1 sends paid requests and needs a recorded spend decision first.
 
+**Extended in v4.16.8 (2026-12-18)**: no model request was sent, so these remain human checks: the Fast read-back and billed speed in open Claude Code and Codex chats, a changed approval mode reaching a live Codex `turn/start`, the swap of the `:read-only`, `:workspace` and `:danger-full-access` profiles on that request, and the vendor's own effort label after a change. The seven human checks are in `development/v4.16.8-last-phase-evidence.md` under `## Human testing suggestions`; a check that sends a turn is billed and needs a recorded spend decision, and without one the read-back-only variant applies. The packaged 0.10.0 VSIX installed into an isolated VS Code profile, but the isolated launch was refused while a VS Code update held the setup mutex ("Code is currently being updated"), so the panel was not rendered in a real editor in this run; the panel view model is covered by `panel.test.ts` and `viewModel.test.ts`.
+
 #### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
 
 **Source phase**: v4.16.7 Phase 2
@@ -6685,3 +6681,43 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: `test_existing_settings_lose_the_completion_gate_stop_entry`, `test_existing_settings_receive_each_managed_hook_once`, `test_powershell_filtered_install_matches_bash` and `test_powershell_workspace_install_groups_undetected_platforms` stop on "WindowsApps\python.exe is not recognized" before any extension step, and `tests/ci/test_ci_audit_adapters.py` cannot import `tests.fixtures.gh_stub` there, although the fixture exists on develop. CI on the integration pull request runs them.
 
 **Suggested next step**: give the host a real Python on PATH ahead of the Store alias, then rerun both locally.
+
+#### DF-206: An open Codex chat is not changed when the client did not enable the experimental API
+
+**Source phase**: v4.16.8 Phase 1 (admission outcome BLK-codex-experimental)
+
+**Plan reference**: [v4.16.8 plan](plans/v4.16.8-control-hub-live-fast-approvals-and-codex-icon.md), sub-task 1.1 (T001)
+
+**Reason**: `thread/settings/update` is marked experimental and the app-server refuses it with "thread/settings/update requires experimentalApi capability" unless the client's `initialize` enabled the capability. The relay records what the client's own `initialize` said and does not rewrite it (negotiating the capability would widen the relay contract). When the client did not enable it, the relay sends no `thread/settings/update`, the panel row names the reason, and a change reaches that chat only through the overlay of the client's next `thread/start`, `thread/resume` or `turn/start`. A change to an already-open Codex chat can therefore wait for that chat's next turn.
+
+**Owner**: settings extension maintainer. **Suggested next step**: measure, in the human checks, whether the installed Codex client enables the capability; if it does not, decide whether to negotiate it at `initialize` as a recorded relay-contract widening with its own security review.
+
+#### DF-207: No live Codex turn was observed and the profile swap is unobserved
+
+**Source phase**: v4.16.8 Phase 3 (sub-task 3.3)
+
+**Plan reference**: [v4.16.8 plan](plans/v4.16.8-control-hub-live-fast-approvals-and-codex-icon.md), sub-task 3.3 (T014)
+
+**Reason**: the field set of each preset's `turn/start` was read from the installed client's code and the stable schema, not from a captured turn, because a turn needs a model request and no phase may send one. The overlay swaps a built-in profile (`:read-only`, `:workspace`, `:danger-full-access`) for the profile that matches the Nexus sandbox in the same field, using the three ids the client itself sends. An id the app-server refuses would show as a refused turn, never as a loosened chat. Evidence: `development/v4.16.8/codex-approval-route.md`.
+
+**Owner**: maintainer, with a recorded spend decision for any billed prompt (MT-36). **Suggested next step**: human check 6 in the final-phase evidence, then record the captured `turn/start` fields in `codex-approval-route.md`.
+
+#### DF-208: The approval guard matches text and runs on Claude Code only
+
+**Source phase**: v4.16.8 Phases 2 and 3 security reviews
+
+**Plan reference**: [v4.16.8 plan](plans/v4.16.8-control-hub-live-fast-approvals-and-codex-icon.md), sub-task 2.3 (T007)
+
+**Reason**: the guard blocks a Claude Code tool call that writes the window's public key, the grants folder, the relay config and launcher folders, the installed relay runtime and script, the engine catalog and the editor launch settings. It reads command text and write-tool paths. Accepted residual risk, listed in the decision record `2026-12-18-live-relay-for-fast-and-approvals.md`: a path built in pieces, a script that writes it, an agent running inside Codex (no guard runs there), a process outside a guarded tool call, and a link target the PowerShell sibling does not resolve. Whoever can write the public-key file can sign grants.
+
+**Owner**: security owner. **Suggested next step**: none beyond the documented limit unless an authenticated, host-issued confirmation signal appears (see DF-19); re-run the independent security review before any widening of the relay contract.
+
+#### WN-108: The relay forgets a Codex grant per provider, and an approval can read "in effect" from a mixed source
+
+**Source phase**: v4.16.8 Phase 4 independent review
+
+**Plan reference**: [v4.16.8 plan](plans/v4.16.8-control-hub-live-fast-approvals-and-codex-icon.md), sub-task 4.7 (T024)
+
+**Reason**: (a) when one Codex thread is tightened by the relay, `tightened("codex")` drops the held grant that the other threads need on every `turn/start`, so they fall back to the client's stricter values until the person confirms again; when the experimental API is off, `overlayApproval` tightens requests without calling `tightened`, which differs from the `GrantReader` comment. Both fail in the safe direction (a stricter value, never a looser one). (b) `approval.effective` can combine a read-back sandbox with a policy taken from a request the vendor accepted but did not echo. Neither loosens anything; both can make the panel show a looser or stricter state than a fresh read-back would.
+
+**Owner**: settings extension maintainer. **Suggested next step**: forget the grant when the published target becomes stricter than the granted pair, or on a pick in the chat, not per thread; set "in effect" only when both the policy and the sandbox come from a vendor answer.

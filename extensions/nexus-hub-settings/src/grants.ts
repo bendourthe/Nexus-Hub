@@ -105,6 +105,7 @@ export class GrantAuthority {
   }
   /** Sign one grant after a person confirmed it. Never call this from a path that has not shown the confirmation. */
   issue(kind: GrantKind, provider: GrantProvider, value: string, scope: GrantScope = "both"): GrantPayload {
+    this.purge();
     const record = this.record(kind, provider, value, scope, GRANT_TTL_MS);
     writeAtomic(path.join(this.directory, "grants", `${this.pid}-${record.payload.nonce}.json`), JSON.stringify(record));
     return record.payload;

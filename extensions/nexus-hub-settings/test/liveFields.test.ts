@@ -333,6 +333,29 @@ describe("Codex Fast through the relay", () => {
     expect(s.entry().fast).toMatchObject({ note: "the Codex client did not enable the experimental API", acknowledged: false });
   });
 
+  it("still offers the confirmation for a looser value when the Codex client did not enable the experimental API (review finding)", () => {
+    const s = codex(false); s.bridge.setFast(true, false, "r1");
+    s.bridge.setApproval({ revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } }, {});
+    expect(updates(s)).toHaveLength(0);
+    expect(s.entry().fast).toMatchObject({ note: "waiting for confirmation" });
+    expect(s.entry().approval).toMatchObject({ note: "waiting for confirmation" });
+  });
+
+  it("does not ask again for Fast when the vendor already reports it on (review finding)", () => {
+    const s = codex(); s.bridge.setFast(true, true, "r1"); codexAnswer(s, updates(s)[0]!);
+    s.receive({ method: "thread/settings/updated", params: { threadId: "thread-1", threadSettings: { model: "test", serviceTier: "priority" } } });
+    s.bridge.setFast(true, false, "r2");
+    expect(s.entry().fast).toMatchObject({ requested: "on", acknowledged: true, effective: "on", note: null });
+    const c = session("claude");
+    c.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
+    c.receive({ type: "control_response", response: { request_id: "init", subtype: "success", response: { current_permission_mode: "default", fast_mode_state: "on" } } });
+    c.bridge.setFast(true, false, "r1");
+    expect(c.entry().fast).toMatchObject({ requested: "on", acknowledged: true, effective: "on", note: null });
+    expect(c.sent().some((packet) => packet.request?.subtype === "apply_flag_settings")).toBe(false);
+    const off = claude(); off.bridge.setFast(true, false, "r1");
+    expect(off.entry().fast).toMatchObject({ note: "waiting for confirmation" });
+  });
+
   it("leaves a thread alone when its client sends its own speed", () => {
     const s = codex(); s.bridge.setFast(true, true, "r1"); codexAnswer(s, updates(s)[0]!);
     s.send({ id: 9, method: "turn/start", params: { threadId: "thread-1", input: [], serviceTier: "default" } });
