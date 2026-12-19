@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import { GrantAuthority, controlDirectory } from "../src/grants";
+import { RELAY_GENERATION } from "../src/liveEffortProxy";
 
 const probe = createRequire(import.meta.url)("../scripts/hub-probe.js") as { collect(o: { home: string; platform?: string; env?: Record<string, string> }): any; render(r: unknown): string };
 
@@ -150,6 +151,8 @@ describe("Claude Code through the compiled relay", () => {
     await until(() => entry()?.approval?.acknowledged === true && entry()?.fast?.acknowledged === true ? true : undefined, "both acknowledged");
     expect(entry()?.approval?.effective).toBeNull();
     expect(entry()?.fast?.effective).toBeNull();
+    // Every status record names the relay generation that wrote it, so a window can tell a relay left over from an earlier release.
+    expect(status()?.relay).toBe(RELAY_GENERATION);
   }, 60000);
 
   it("never applies a grant signed for another window", async () => {

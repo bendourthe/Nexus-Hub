@@ -137,7 +137,7 @@ describe("Fast mode through the engine", () => {
     const model = await controller.handle({ type: "setFastMode", value: true });
 
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect((confirm.mock.calls[0]![0] as { detail: string }).detail).toContain("may increase usage or cost");
+    expect((confirm.mock.calls[0]![0] as { detail: string }).detail).toContain("Costs more");
     const written = bridge.actions.find((spec) => !spec.dryRun)!;
     expect(written).toMatchObject({ action: "set", control: "fast", value: "on", token: { action: "set", control: "fast", value: "on", tool: null } });
     expect(model.notice?.text).toContain("Fast mode saved.");
@@ -199,15 +199,24 @@ describe("Fast mode through the engine", () => {
     expect(bridge.actions).toEqual([]);
   });
 
-  it("signs a Fast grant only after the host's own window was confirmed, naming the open chats", async () => {
+  it("signs a Fast grant only after the panel card is answered with its own one-time id, naming the open chats", async () => {
     engine(true);
     const live = liveControl(); const panelConfirm = vi.fn(() => true);
     const controller = make({ liveControl: () => live, panelConfirm });
     await controller.handle({ type: "ready" });
-    await controller.handle({ type: "setFastMode", value: true });
-    // The host modal (ui.confirm) is used even when the panel is visible: a message from the page alone never signs.
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect((confirm.mock.calls[0]![0] as { detail: string }).detail).toContain("open chat");
+    let seen: { id: string; footer: string } | undefined;
+    controller.onChange((m) => { if (m.confirm && !seen) { seen = m.confirm; } });
+    const pending = controller.handle({ type: "setFastMode", value: true });
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    // The owner chose the panel card over the host window (2026-12-19); the host window is not shown while the panel is open.
+    expect(confirm).not.toHaveBeenCalled();
+    expect(seen!.footer).toContain("open chat");
+    // An answer with any other id is ignored: nothing is written or signed.
+    await controller.handle({ type: "confirm", id: "0000000000000000", accepted: true });
+    expect(live.issue).not.toHaveBeenCalled();
+    expect(bridge.actions.every((spec) => spec.dryRun === true)).toBe(true);
+    await controller.handle({ type: "confirm", id: seen!.id, accepted: true });
+    await pending;
     expect(live.issue).toHaveBeenCalledWith([{ kind: "fast", provider: "all", value: "on" }]);
     expect(bridge.actions.find((spec) => !spec.dryRun)).toMatchObject({ control: "fast", value: "on" });
   });

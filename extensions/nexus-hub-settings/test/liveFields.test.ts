@@ -287,6 +287,38 @@ describe("Codex approval overlay on the client's own requests", () => {
     expect(turn(s, { approvalPolicy: "on-request", permissions: ":read-only" }).params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });
   });
 
+  it("does not read a client that follows the relay's own change as a pick in the chat (observed with the real app-server, 2026-12-19)", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
+    turn(s, { approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+    s.receive({ id: 40, result: {} });
+    // A person confirmed the looser value: the relay updates the open thread and the app-server reports the new values.
+    s.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
+    codexAnswer(s, updates(s).at(-1)!);
+    s.receive({ method: "thread/settings/updated", params: { threadId: "thread-1", threadSettings: { model: "test", approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } } } });
+    // The real client applies that notification to its own state, so its next turn carries the new values: it follows, it did not pick.
+    const followed = turn(s, { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    expect(followed.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    expect(s.tightened).not.toContain("codex");
+    expect(s.entry().approval).toMatchObject({ requested: "never|danger-full-access", note: null });
+    expect(s.entry().approval!.note).toBeNull();
+    // The held grant is still there: the next change to a new looser revision of the same pair needs no new confirmation.
+    s.bridge.setApproval({ ...NEXUS_LOOSE, revision: "a2" }, { codex: "never|danger-full-access" });
+    expect(s.entry().approval).toMatchObject({ note: null });
+    expect(turn(s, { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } }).params).toMatchObject({ approvalPolicy: "never" });
+  });
+
+  it("still reads a change away from the thread's own values as a pick in the chat", () => {
+    const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
+    turn(s, { approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+    s.receive({ id: 40, result: {} });
+    s.receive({ method: "thread/settings/updated", params: { threadId: "thread-1", threadSettings: { model: "test", approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } } } });
+    // Neither the previous turn's values nor the thread's own: the person chose read-only.
+    const picked = turn(s, { approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } });
+    expect(picked.params).toMatchObject({ approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } });
+    expect(s.tightened).toContain("codex");
+    expect(s.entry().approval).toMatchObject({ note: "set in the chat" });
+  });
+
   it("works without any shared effort and passes every other request through untouched", () => {
     const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
     const other = JSON.stringify({ id: 60, method: "thread/list", params: { approvalPolicy: "never" } }) + "\n";
