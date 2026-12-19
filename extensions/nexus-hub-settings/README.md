@@ -138,7 +138,7 @@ Nexus Hub adds its own title-bar buttons, so opening Codex or Antigravity in an 
 - **Open Codex in a Tab (Nexus Hub):** shows wherever the loaded Codex manifest declares `chatgpt.newCodexPanel` (or the `chatgpt.conversationEditor` editor), the "Open Codex in a new tab" preference is on, and Codex's own title-bar button is not already routed to a tab. The result is confirmed through the editor tab API; a route that shows no conversation editor within three seconds falls back to the next route, then to the Codex side bar with one notice. On a listed build the existing manifest edit stays and only one button shows.
 - **Open Antigravity in a Tab (Nexus Hub) and Return Antigravity to the Side Bar (Nexus Hub):** show only when the Antigravity extension registers `antigravity.moveBetweenEditorAndSidebar`. The vendor does not document that command, so it is used only behind a run-time check. When it is absent the panel says Manual and tells you to move the view to the secondary side bar. The tab is not restored after a window reload.
 
-Codex's own button still opens the side bar. The editor lets you hide it from the title bar's right-click menu where it offers Hide.
+The Nexus Codex button shows the Codex mark (a cloud with a terminal prompt), not OpenAI's blossom. Codex's own "Open Codex Sidebar" button belongs to the Codex extension and still opens the side bar. The editor lets you hide it from the title bar's right-click menu where it offers Hide.
 
 ## Restore Agent Split
 

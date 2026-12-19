@@ -83,7 +83,10 @@
         "command": "nexusHubSettings.openCodexTab",
         "title": "Open Codex in a Tab (Nexus Hub)",
         "category": "Nexus Hub",
-        "icon": "$(multiple-windows)"
+        "icon": {
+          "light": "media/codex-tab-light.svg",
+          "dark": "media/codex-tab-dark.svg"
+        }
       },
       {
         "command": "nexusHubSettings.antigravityTab",

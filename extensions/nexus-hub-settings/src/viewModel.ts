@@ -452,83 +452,51 @@ export function tabNotesFor(buttons: { codex: boolean; antigravity: boolean }): 
  */
 export const APPROVAL_OBSERVATIONS: Readonly<Partial<Record<Host, string>>> = {};
 
-/** One approval row per installed host: what Nexus Hub wrote, when it applies, and the step left to the user. */
+/** One approval row per installed host that has a step for the user: one short line, never a paragraph. */
 export interface ApprovalRowView {
   host: string;
   label: string;
-  /** What Nexus Hub wrote for this host, in plain words (the file and key), or why it wrote nothing. */
-  wrote: string;
-  /** When the written setting applies. */
-  applies: string;
-  /** The exact step that remains for the user. */
-  remaining: string;
+  /** The user's next step in at most 100 characters, naming the tool. */
+  line: string;
   /** When it applies, in the words of the feature states ("Next session", "Manual"). */
   timing: string;
   /** The dated observation for this host, or null: the row never reads "observed" without one. */
   observed: string | null;
 }
 
-interface ApprovalText { wrote: string; applies: string; remaining: string; tool: string }
-const APPROVAL_TEXT: Record<Host, ApprovalText> = {
-  claude: {
-    tool: "claude",
-    wrote: "claudeCode.initialPermissionMode (editor settings) and permissions.defaultMode (~/.claude/settings.json)",
-    applies: "New conversations start in the mode. An open conversation keeps its mode.",
-    remaining: "Open a new conversation to use the mode. After choosing a stricter mode, restart open conversations: they keep the looser one.",
-  },
-  codex: {
-    tool: "codex",
-    wrote: "approval_policy and sandbox_mode (~/.codex/config.toml, the command-line file)",
-    applies: "Codex in the editor reads those keys only while its permissions control is set to Custom (config.toml).",
-    remaining: "In the Codex permissions control, select \"Custom (config.toml)\" once. Nexus Hub cannot select it.",
-  },
-  cursor: {
-    tool: "cursor-cli",
-    wrote: "approvalMode (~/.cursor/cli-config.json, the Cursor command-line file, where it exists)",
-    applies: "New Cursor command-line sessions. The editor's own agent does not read it.",
-    remaining: "Set the mode in the host: Cursor documents no file setting for the editor's agent.",
-  },
-  antigravity: {
-    tool: "antigravity-cli",
-    wrote: "agentMode and toolPermission (~/.gemini/antigravity-cli/settings.json, the Antigravity command-line file, where it exists)",
-    applies: "New Antigravity command-line sessions. The editor's own agent does not read it.",
-    remaining: "Set the mode in the host: Antigravity documents no file setting for the editor's agent.",
-  },
+/** The longest line a row may show. */
+export const APPROVAL_LINE_MAX = 100;
+const APPROVAL_STEP: Record<Host, { tool: string; step: string }> = {
+  claude: { tool: "claude", step: "open chats keep their mode; start a new chat." },
+  codex: { tool: "codex", step: "select Custom (config.toml) in Codex once." },
+  cursor: { tool: "cursor-cli", step: "set the mode in Cursor itself." },
+  antigravity: { tool: "antigravity-cli", step: "set the mode in Antigravity itself." },
 };
+const clip = (value: string): string => value.length <= APPROVAL_LINE_MAX ? value : value.slice(0, APPROVAL_LINE_MAX - 3).trimEnd() + "...";
 
-/** What the row says was written, taken from what the engine read back from the file, not from the mode that was selected. */
-function wroteText(label: string, where: string, record: ShowRecord | undefined, mode: ModeChoice | undefined): string {
-  const wrote = mode ? `${mode.label} through ${where}` : where;
-  if (!record) { return `${wrote}.`; }
-  if (record.state === "tool-not-installed" || record.state === "not-settable") {
-    return `Nothing: ${label}'s command-line file was not changed (${record.state === "tool-not-installed" ? "not installed" : "cannot be set"}).`;
-  }
-  if (record.state === "cannot-detect") { return `Nothing: the file could not be read (${label}).`; }
-  if (record.state === "overridden-by") { return `${wrote}; overridden by ${record.layer ?? "another setting"}.`; }
-  if (mode && record.value !== mode.effective) { return `Not applied: the file holds ${record.value ?? "no value (the tool default)"}, not ${mode.label} (${label}).`; }
-  return `${wrote}.`;
-}
-
-/** The rows for the hosts this editor has. A host without its extension has no row; an unknown manual step reads "set it in the host". */
-export function approvalRows(report: ShowReport, features: FeatureStates | undefined): ApprovalRowView[] {
+/**
+ * The rows for the hosts this editor has. A host with no step left for the user has no row, and the line never claims a
+ * state the engine did not read back; an unknown manual step reads "Set it in the host."
+ */
+export function approvalRows(report: ShowReport, features: FeatureStates | undefined, applied: readonly string[] = []): ApprovalRowView[] {
   const states = features?.approvals ?? {};
-  return (Object.keys(states) as Host[]).filter((host) => host in APPROVAL_TEXT).map((host): ApprovalRowView => {
-    const text = APPROVAL_TEXT[host];
+  const rows: ApprovalRowView[] = [];
+  for (const host of Object.keys(states) as Host[]) {
+    const known = APPROVAL_STEP[host];
+    if (!known || applied.includes(host)) { continue; }
     const label = hostLabel(host);
-    const record = report.records.find((row) => row.control === "posture" && row.tool === text.tool && row.surface === "cli");
+    const record = report.records.find((row) => row.control === "posture" && row.tool === known.tool && row.surface === "cli");
     const state = states[host]!;
-    const timing = TIMING_WORDS[state.headline];
-    const observed = APPROVAL_OBSERVATIONS[host] ?? null;
-    const mode = report.approvals?.tools?.[report.approvals.value]?.find((choice) => choice.tool === text.tool && choice.surface === "cli");
-    return {
-      host, label,
-      wrote: wroteText(label, text.wrote, record, mode),
-      applies: text.applies,
-      remaining: state.headline === "unavailable" ? `${state.paths[0]?.reason || "Set it in the host."}` : text.remaining,
-      timing,
-      observed,
-    };
-  });
+    const mode = report.approvals?.tools?.[report.approvals.value]?.find((choice) => choice.tool === known.tool && choice.surface === "cli");
+    let line = `${label}: ${known.step}`;
+    if (state.headline === "unavailable") { line = `${label}: ${state.paths[0]?.reason || "Set it in the host."}`; }
+    else if (record?.state === "tool-not-installed" || record?.state === "not-settable") { continue; }
+    else if (record?.state === "overridden-by") { line = `${label}: overridden by ${record.layer ?? "another setting"}.`; }
+    else if (record?.state === "cannot-detect") { line = `${label}: the file could not be read.`; }
+    else if (mode && record && record.value != null && record.value !== mode.effective) { line = `${label}: the file holds ${record.value}, not ${mode.label}.`; }
+    rows.push({ host, label, line: clip(line), timing: TIMING_WORDS[state.headline], observed: APPROVAL_OBSERVATIONS[host] ?? null });
+  }
+  return rows;
 }
 
 function surfaceLabel(tool: string, surface: string): string {

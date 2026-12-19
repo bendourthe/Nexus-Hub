@@ -171,8 +171,7 @@
       var statusNode = el("p", { id: "approvals-status", class: "hint", role: "status", "aria-live": "polite", text: applying && drafts.approvals !== undefined ? "Applying..." : status });
       var rowsNode = a.rows && a.rows.length ? el("ul", { id: "approvals-rows", class: "approvals-rows hint" }, a.rows.map(function (row) {
         return el("li", { class: "approval-host-row", "data-host": row.host }, [
-          text("strong", row.label + " (" + row.timing + (row.observed ? ", observed " + row.observed : "") + "): "),
-          text("span", "Wrote: " + row.wrote + " " + row.applies + " Your step: " + row.remaining),
+          text("span", row.line + (row.observed ? " (observed " + row.observed + ")" : "")),
         ]);
       })) : null;
       var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title", "aria-describedby": "approvals-status" });
