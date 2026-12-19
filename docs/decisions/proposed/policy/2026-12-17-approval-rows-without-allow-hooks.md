@@ -2,6 +2,8 @@
 
 Status: proposed - approvals stay on documented vendor settings; no hook answers a vendor permission request with allow, no patch sets a vendor picker, and a Claude Code tightening lever is not built until its own approval and security review exist
 
+Superseded in part by [2026-12-18-live-relay-for-fast-and-approvals.md](2026-12-18-live-relay-for-fast-and-approvals.md): an open conversation no longer keeps its mode where the relay controls it, and the held tightening lever (option A, DF-205) is replaced by the relay route. The rejection of hooks that answer allow and of a patch of the vendor picker stands. The history below is unchanged.
+
 Summary: why Nexus Hub will not answer a host's permission request with "allow", what each host follows instead, and why the optional "ask in open sessions too" lever for Claude Code is held back. Read it before proposing a hook that decides a permission request, a patch of a vendor permission picker, or a settings write that touches Claude Code permission rules.
 
 ## Problem

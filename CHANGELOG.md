@@ -9,6 +9,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.8] - 2026-12-19
+
+This release adds three opt-in surfaces to Nexus Hub Settings 0.10.0, documented below: the approval relay for open and new chats, the signed confirmation behind every looser change, and Fast in open chats.
+
+### live-relay-approvals
+
+- Activation: run `nexus-hub upgrade`, reload the VS Code window, open new chats (a chat opened before the reload is shown as "not controlled by Nexus"), then pick an approval mode in the Nexus Hub Settings panel. A stricter mode applies at once; a looser one waits for the confirmation described under `signed-grants`.
+- Validation: `nexus-hub settings show` lists `approvals` with the effective value, and the panel lists each open Claude Code and Codex chat with requested, acknowledged and in effect; "in effect" appears only after the vendor's own read-back.
+- Rollback: pick Manual in the panel (a stricter value, applied with no window), or run `Nexus-Hub: Undo vendor changes` from the command palette, which resets `claudeCode.claudeProcessWrapper` and `chatgpt.cliExecutable` to their earlier values.
+- Authority: does NOT answer a vendor permission request with allow, does NOT change a chat the relay does not control (a terminal session, a chat opened before the reload, an older relay), and does NOT change an already-open Codex chat unless the Codex client enabled its experimental API (otherwise that chat follows on its next request). The approval guard runs on Claude Code only and matches text.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.8/docs/policy/approval-modes.md
+
+### signed-grants
+
+- Activation: choose a looser approval mode, or turn Fast on, in the panel; the extension host then shows its own confirmation window that names the exact values and the number of open chats, and signs a grant only after you click it.
+- Validation: run `npx vitest run test/grants.test.ts test/liveApprovals.test.ts` in `extensions/nexus-hub-settings`; a missing, expired, tampered or revoked grant is refused, and a declined window changes nothing (no file, no chat, no grant).
+- Rollback: choose a stricter value (it ends every held confirmation at once), or reload the window; the signing key lives only in the extension host's memory and its public half is removed when the host ends.
+- Authority: does NOT let an agent confirm for you (no hook, tool call or panel page can sign), but whoever can write the public-key file can substitute a key, and an agent inside Codex or a process outside a guarded tool call is outside the guard; see the decision record.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.8/docs/decisions/proposed/policy/2026-12-18-live-relay-for-fast-and-approvals.md
+
+### live-relay-fast
+
+- Activation: turn Fast on in the panel and confirm the window that names the open chats; the relay then sends Fast to open Claude Code chats (`apply_flag_settings` with `fastMode`) and Codex chats (`thread/settings/update` with `serviceTier`).
+- Validation: each open chat row reads "in effect" for Fast after the vendor read-back (`get_settings` for Claude Code, `thread/settings/updated` for Codex); a chat that sends no read-back stays at "acknowledged".
+- Rollback: turn Fast off in the panel (no window; it applies at once) or run `nexus-hub settings set fast off` in a terminal.
+- Authority: does NOT make a model support Fast, pay for it, or prove billed speed (that stays a human check, MT-36), and does NOT change a chat set by hand inside the chat.
+- Docs: https://github.com/bendourthe/Nexus-Hub/blob/v4.16.8/docs/policy/vendor-capability-matrix.md
+
+### Added
+
+- The Nexus relay changes Fast and the approval mode in chats that are already open, and overlays the approval fields on the Codex client's own `thread/start`, `thread/resume` and `turn/start`, so new Codex chats in VS Code follow Nexus (Nexus Hub Settings 0.10.0). Each chat shows requested, acknowledged and in effect for effort, Fast and the approval mode.
+- Signed grants: the extension host holds an Ed25519 key in memory, shows a confirmation for every looser change and signs a 15-minute grant; the relay holds only the public key and verifies it.
+- The approval guard (shell and PowerShell siblings) also blocks an agent tool call that writes the public key, the grants folder, the relay config, the launcher, the installed relay runtime and script, the engine catalog or the editor launch settings.
+
+### Changed
+
+- The Codex tab button shows the Codex image in the light and dark themes.
+- The text under the approval selector is at most one short line per tool and appears only when you have a step to take.
+- A stricter value is published and ends held confirmations before the engine write; a looser value is signed only after the write succeeded.
+
+### Known gaps
+
+- DF-206 (an open Codex chat needs the experimental API), DF-207 (no live Codex turn observed), DF-208 (the guard matches text on Claude Code only) and WN-108 are new; DF-145 and DF-140 are narrowed, DF-205 is closed as superseded by the relay route and MT-36 lists the live checks still owed.
+
 ## [4.16.7] - 2026-12-18
 
 This release adds two opt-in surfaces, documented below: the Fast mode switch and the Gemini Usage Monitor install into VS Code.

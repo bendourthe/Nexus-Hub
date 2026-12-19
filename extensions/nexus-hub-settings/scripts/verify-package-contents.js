@@ -19,6 +19,8 @@ const STATIC_REQUIRED = [
   "media/logo.png",
   "media/claude-icon.svg",
   "media/codex-icon.svg",
+  "media/codex-tab-light.svg",
+  "media/codex-tab-dark.svg",
   "media/icon.svg",
   "fonts/nexus-hub-icons.woff2",
   "qualified-builds.json",

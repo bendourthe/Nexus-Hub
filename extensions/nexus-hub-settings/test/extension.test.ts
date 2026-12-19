@@ -72,6 +72,29 @@ describe("activation", () => {
       live.mockRestore();
     }
   });
+  it("publishes this window's grant key only where a relay is installed, and removes it with the window", async () => {
+    const native = vi.spyOn(nativeUi, "installNativeUi").mockResolvedValue(undefined);
+    const control = path.join(scratch, "no-install", "live-effort", "control", `key-${process.pid}.json`);
+    const live = vi.spyOn(liveEffort, "installLiveEffort").mockResolvedValue(undefined);
+    const first = context();
+    try {
+      await activate(first as never);
+      expect(fs.existsSync(control)).toBe(false); // no relay installed: nothing can be granted
+      live.mockResolvedValue({ directory: path.join(scratch, "sessions"), stalled: [], summary: async () => ({ connected: 0, applied: 0, reloadRequired: false }) });
+      const second = context();
+      await activate(second as never);
+      const key = JSON.parse(fs.readFileSync(control, "utf8")) as { pid: number; publicKey: string };
+      expect(key.pid).toBe(process.pid);
+      expect(key.publicKey).toContain("PUBLIC KEY");
+      expect(fs.readFileSync(control, "utf8")).not.toContain("PRIVATE KEY");
+      second.subscriptions.forEach((item) => item.dispose());
+      expect(fs.existsSync(control)).toBe(false);
+      first.subscriptions.forEach((item) => item.dispose());
+    } finally {
+      native.mockRestore();
+      live.mockRestore();
+    }
+  });
   it("registers the Nexus tab button commands at run time", async () => {
     await activate(context() as never);
     for (const id of ["nexusHubSettings.openCodexTab", "nexusHubSettings.antigravityTab", "nexusHubSettings.antigravityTabReturn"]) { expect(stub.commands.has(id), id).toBe(true); }

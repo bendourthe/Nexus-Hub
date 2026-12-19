@@ -644,6 +644,25 @@ it("draws the feature states with timing in words, source and reason, and the th
   expect(features.textContent).toContain("not restored after a window reload");
   expect(app.querySelector(".effort-effect")!.textContent).toContain("1 session Medium (your choice in the session)");
 });
+it("draws Fast and approval states per provider, names chats Nexus does not control, and offers the host's confirmation only where a chat waits", () => {
+  const lines = ["Claude Code Fast: requested on; 0 of 1 chat acknowledged it; in effect after read-back: 1 chat not read back yet (waiting for confirmation). A change applies on the next turn.", "Codex: some open chats are not controlled by Nexus (opened before the relay or before the window reload). Reload the window to connect them."];
+  panel.render(fresh({ liveLines: lines, fastPending: true }));
+  const text = app.querySelector(".effort-effect")!.textContent!;
+  expect(text).toContain("waiting for confirmation");
+  expect(text).toContain("not controlled by Nexus");
+  button("Confirm Fast for open chats").click();
+  expect(posted.at(-1)).toEqual({ type: "applyFast" });
+  panel.render(fresh({ liveLines: lines, fastPending: false }));
+  expect([...app.querySelectorAll("button")].some((node) => node.textContent === "Confirm Fast for open chats")).toBe(false);
+});
+it("offers the approval confirmation for open chats only while one waits, and posts one plain message", () => {
+  const withApprovals = (pending: boolean): ViewModel => { const model = fresh({}); model.approvals = { ...approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, true)!, rows: [], pending }; return model; };
+  panel.render(withApprovals(false));
+  expect([...app.querySelectorAll("button")].some((node) => node.textContent === "Confirm for open chats")).toBe(false);
+  panel.render(withApprovals(true));
+  button("Confirm for open chats").click();
+  expect(posted.at(-1)).toEqual({ type: "applyApprovals" });
+});
 it("disables Restart with its reason instead of explaining after a click", () => {
   panel.render(fresh({ codexAvailable: true, editorCapabilities: { extensionSettings: true, fastMode: true }, restartReasons: { codex: "This editor does not provide Developer: Restart Extension Host." } }));
   const button = app.querySelector<HTMLButtonElement>("[aria-label='Restart Codex']")!;

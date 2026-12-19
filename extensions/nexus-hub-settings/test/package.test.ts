@@ -186,7 +186,12 @@ describe("process launches", () => {
     const commands = manifest.contributes.commands as { command: string; title: string; icon?: string }[];
     const title = manifest.contributes.menus["editor/title"] as { command: string; when: string; group: string }[];
     const byId = Object.fromEntries(commands.map((item) => [item.command, item]));
-    expect(byId["nexusHubSettings.openCodexTab"]).toMatchObject({ title: "Open Codex in a Tab (Nexus Hub)", icon: "$(multiple-windows)" });
+    expect(byId["nexusHubSettings.openCodexTab"]).toMatchObject({ title: "Open Codex in a Tab (Nexus Hub)", icon: { light: "media/codex-tab-light.svg", dark: "media/codex-tab-dark.svg" } });
+    // Both theme files ship, are real SVGs, and use opposite fills so the mark is visible on each theme.
+    const light = fs.readFileSync(path.join(ext, "media", "codex-tab-light.svg"), "utf8"), dark = fs.readFileSync(path.join(ext, "media", "codex-tab-dark.svg"), "utf8");
+    expect(light).toMatch(/^<svg /); expect(dark).toMatch(/^<svg /);
+    expect(light).toContain('fill="#424242"'); expect(dark).toContain('fill="#e8e8e8"');
+    expect(verify.STATIC_REQUIRED).toEqual(expect.arrayContaining(["media/codex-tab-light.svg", "media/codex-tab-dark.svg"]));
     expect(title.find((item) => item.command === "nexusHubSettings.openCodexTab")).toMatchObject({ when: "nexusHubSettings.codexTabButton && isWorkspaceTrusted", group: expect.stringMatching(/^navigation/) });
     // The vendor manifest edit contributes nexusHubSettings.openCodex on listed builds, so this manifest must not.
     expect(commands.map((item) => item.command)).not.toContain("nexusHubSettings.openCodex");
@@ -194,7 +199,7 @@ describe("process launches", () => {
     expect(title.find((item) => item.command === "nexusHubSettings.antigravityTabReturn")?.when).toBe("nexusHubSettings.antigravityTabButton && isJetskiSidebarHidden && isWorkspaceTrusted");
     expect(byId["nexusHubSettings.antigravityTab"]!.title).toBe("Open Antigravity in a Tab (Nexus Hub)");
     expect(byId["nexusHubSettings.antigravityTabReturn"]!.title).toBe("Return Antigravity to the Side Bar (Nexus Hub)");
-    for (const id of ["openCodexTab", "antigravityTab", "antigravityTabReturn"]) { expect(byId[`nexusHubSettings.${id}`]!.icon).toMatch(/^\$\([a-z-]+\)$/); }
+    for (const id of ["antigravityTab", "antigravityTabReturn"]) { expect(byId[`nexusHubSettings.${id}`]!.icon).toMatch(/^\$\([a-z-]+\)$/); }
   });
 
   it("never reads the interpreter or the command line from PATH or a workspace", () => {

@@ -6,14 +6,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { initializeInstallationDefaults, type InitializationResult } from "./installationDefaults";
-import { installLiveEffort, resetWrapperSettings } from "./liveEffort";
+import { createLiveControl, installLiveEffort, resetWrapperSettings, type LiveControl } from "./liveEffort";
 import { CliBridge, installRoot } from "./cliBridge";
 import { ConfirmRequest, SettingsController, UiLike } from "./controller";
 import { profileNameFromStorage } from "./editorWrites";
 import { syncEditorEffort } from "./editorEffort";
 import { SettingsViewProvider } from "./settingsView";
 import { COMPACT_COMMAND, EFFORT_LABELS, RESOLVE_COMMAND, SET_EFFORT_COMMAND, SettingsStatusBar } from "./statusBar";
-import { ViewModel, attentionReport } from "./viewModel";
+import { ViewModel, attentionReport, readVendorMaps, type VendorMaps } from "./viewModel";
 import { openCodexHistory } from "./codexHistory";
 import { requestEffortApply } from "./liveEffortProxy";
 import { allowVendorChanges, installNativeUi, remainingVendorChanges, retryUndoVendorChanges, undoVendorChanges, vendorChangesOff, type NativeUiHandle } from "./vendorUi";
@@ -304,6 +304,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   if (vscode.workspace.isTrusted && fs.existsSync(path.join(hub, "VERSION"))) { initializeDefaults(hub); }
   const sessionFile = path.join(hub, SESSION_DEFAULTS_FILE);
   let liveEffort: Awaited<ReturnType<typeof installLiveEffort>>;
+  // The signer for live Fast and approval changes: it exists only while a relay is installed, and its key lives in this window's memory.
+  let liveControl: LiveControl | undefined;
+  const ensureLiveControl = (): void => { if (liveEffort && !liveControl) { try { liveControl = createLiveControl(hub); } catch { liveControl = undefined; } } };
+  context.subscriptions.push({ dispose: () => { liveControl?.dispose(); liveControl = undefined; } });
+  const vendorMaps = (): VendorMaps => { try { return readVendorMaps(JSON.parse(fs.readFileSync(path.join(hub, "scripts", "lib", "settings_control", "catalog.json"), "utf8")) as unknown); } catch { return {}; } };
   let nativeUi: Awaited<ReturnType<typeof installNativeUi>>;
   // Vendor restores and pending builds are written here as well as shown; the channel is created on first use.
   let channel: vscode.OutputChannel | undefined;
@@ -359,6 +364,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     },
     bridge,
     liveEffort: async () => liveEffort?.summary(),
+    liveControl: () => liveControl,
+    vendorMaps,
     tabButtons: () => lastButtons,
     features: async (probeContext) => {
       const states = await featureProbe.refresh({ ...probeContext, codexTabs: readSessionDefaults(sessionFile).codexTabs });
@@ -451,6 +458,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
       const firstSubscription = context.subscriptions.length;
       if (!liveEffort) {
         liveEffort = await installLiveEffort(context);
+        ensureLiveControl();
         if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
       }
       if (disposed) { context.subscriptions.slice(firstSubscription).forEach(item => item.dispose()); return; }
@@ -464,6 +472,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   await vscode.commands.executeCommand("setContext", "nexusHubSettings.enabled", true);
   context.subscriptions.push({dispose: () => { void Promise.resolve(vscode.commands.executeCommand("setContext", "nexusHubSettings.enabled", false)).catch(() => undefined); }});
   liveEffort = await installLiveEffort(context);
+  ensureLiveControl();
   if (liveEffort) { watch(new vscode.RelativePattern(vscode.Uri.file(liveEffort.directory), "*.json")); }
   nativeUi = await installNativeUi(context, { background: true, announce: (kind, lines) => { if (!disposed) { announce(kind, lines); } }, log: (line) => { if (!disposed) { report([line]); } } });
   if (!disposed) {

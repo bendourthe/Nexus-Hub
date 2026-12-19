@@ -7,7 +7,7 @@ import { validateMessage } from "../src/messages";
 import { summarize } from "../src/statusBar";
 import type { ActionDoc, ExplainData, ShowReport } from "../src/types";
 import { resolveFeatureStates } from "../src/featureState";
-import { APPROVAL_OBSERVATIONS, APPROVAL_STOPS, ViewModel, approvalRows, approvalsConfirmText, approvalsConfirmView, approvalsView, buildModel } from "../src/viewModel";
+import { APPROVAL_LINE_MAX, APPROVAL_OBSERVATIONS, APPROVAL_STOPS, ViewModel, approvalRows, approvalsConfirmText, approvalsConfirmView, approvalsView, buildModel } from "../src/viewModel";
 import { approvalsReport, explains, layers, showReport } from "./fixtures";
 import { stub } from "./vscode-stub";
 
@@ -81,35 +81,36 @@ describe("approval rows", () => {
   const states = (editor: string, extensions: Record<string, unknown>, show: unknown[] = installed) => resolveFeatureStates({ editor, commands: ["chatgpt.newCodexPanel"], extensions, show });
   const everyone = { claude: extension("anthropic.claude-code", ["claudeCode.initialPermissionMode"]), codex: extension("openai.chatgpt", [], ["chatgpt.newCodexPanel"]), antigravity: extension("google.google-antigravity") };
 
-  it.each([["manual", "Manual"], ["auto", "Auto"], ["full-auto", "Fully automated"]] as const)("states what was written and the step left for the %s mode, once per host", (value) => {
+  it.each([["manual", "Manual"], ["auto", "Auto"], ["full-auto", "Fully automated"]] as const)("shows at most one short line per host for the %s mode", (value) => {
     const base = report("auto");
     base.approvals = { ...base.approvals!, value, requested: value };
     base.records = base.records.map((row) => (row.control === "posture" && row.tool === "claude" && row.surface === "cli" ? { ...row, value: base.approvals!.tools![value]!.find((c) => c.tool === "claude" && c.surface === "cli")!.effective } : row));
     const rows = approvalRows(base, states("Visual Studio Code", everyone));
     expect(rows.map((row) => row.host)).toEqual(["claude", "codex", "antigravity"]);
     for (const row of rows) {
-      expect(row.wrote).toBeTruthy();
-      expect(row.applies).toBeTruthy();
-      expect(row.remaining).toBeTruthy();
+      expect(row.line.length).toBeGreaterThan(0);
+      expect(row.line.length).toBeLessThanOrEqual(APPROVAL_LINE_MAX);
+      expect(row.line).not.toContain("\n");
     }
-    const claude = rows.find((row) => row.host === "claude")!;
-    expect(claude.wrote).toContain("permissions.defaultMode");
-    expect(claude.applies).toContain("open conversation keeps its mode");
-    if (value !== "full-auto") { expect(claude.wrote).toContain(value === "manual" ? "Manual" : "Auto"); }
+    expect(rows.find((row) => row.host === "claude")!.line).toBe("Claude Code: open chats keep their mode; start a new chat.");
   });
 
-  it("names Custom (config.toml) in the Codex row and says Nexus Hub cannot select it", () => {
+  it("names Custom (config.toml) in the Codex line", () => {
     const codex = approvalRows(report("auto"), states("Visual Studio Code", everyone)).find((row) => row.host === "codex")!;
-    expect(codex.remaining).toBe("In the Codex permissions control, select \"Custom (config.toml)\" once. Nexus Hub cannot select it.");
-    expect(codex.applies).toContain("Custom (config.toml)");
+    expect(codex.line).toBe("Codex: select Custom (config.toml) in Codex once.");
   });
 
-  it("reads set it in the host for Antigravity without inventing a place, and has no row for an absent extension", () => {
+  it("reads set the mode in Antigravity itself without inventing a place, and has no row for an absent extension", () => {
     const rows = approvalRows(report("auto"), states("Antigravity IDE", { antigravity: extension("google.google-antigravity") }, []));
     expect(rows.map((row) => row.host)).toEqual(["antigravity"]);
-    expect(rows[0]!.remaining).toContain("Set the mode in the host");
+    expect(rows[0]!.line).toBe("Antigravity: set the mode in Antigravity itself.");
     expect(approvalRows(report("auto"), states("Visual Studio Code", {}, []))).toEqual([]);
     expect(approvalRows(report("auto"), undefined)).toEqual([]);
+  });
+
+  it("shows no row for a host the relay applies", () => {
+    const rows = approvalRows(report("auto"), states("Visual Studio Code", everyone), ["claude", "codex"]);
+    expect(rows.map((row) => row.host)).toEqual(["antigravity"]);
   });
 
   it("never reads observed without a recorded observation", () => {
@@ -117,47 +118,46 @@ describe("approval rows", () => {
     for (const row of approvalRows(report("auto"), states("Visual Studio Code", everyone))) {
       expect(row.observed).toBeNull();
       expect(JSON.stringify(row)).not.toMatch(/observed":"/);
-      expect(`${row.wrote} ${row.applies} ${row.remaining}`).not.toMatch(/observed/i);
+      expect(row.line).not.toMatch(/observed/i);
     }
   });
 
-  it("says nothing was written for a tool that is not installed or cannot be set", () => {
+  it("shows no line for a tool that is not installed or cannot be set", () => {
     const base = report("auto");
-    const rows = approvalRows(base, states("Visual Studio Code", everyone));
-    expect(rows.find((row) => row.host === "codex")!.wrote).not.toContain("Nothing:");
+    expect(approvalRows(base, states("Visual Studio Code", everyone)).find((row) => row.host === "codex")).toBeDefined();
     base.records = base.records.map((row) => (row.control === "posture" && row.tool === "codex" ? { ...row, state: "tool-not-installed" as const } : row));
-    expect(approvalRows(base, states("Visual Studio Code", everyone)).find((row) => row.host === "codex")!.wrote).toContain("Nothing:");
+    expect(approvalRows(base, states("Visual Studio Code", everyone)).find((row) => row.host === "codex")).toBeUndefined();
   });
 });
 
 describe("approval row text follows the file", () => {
   const states = () => resolveFeatureStates({ editor: "Visual Studio Code", commands: [], extensions: { claude: { id: "anthropic.claude-code", version: "1", keys: ["claudeCode.initialPermissionMode"], commands: [] } }, show: [{ control: "posture", tool: "claude", state: "in-effect" }] });
-  const claudeRow = (patch: Partial<ShowReport["records"][number]>): string => {
+  const claudeRow = (patch: Partial<ShowReport["records"][number]>): string | undefined => {
     const base = report("auto");
     const effective = base.approvals!.tools!.auto!.find((c) => c.tool === "claude" && c.surface === "cli")!.effective;
     base.records = base.records.map((row) => (row.control === "posture" && row.tool === "claude" && row.surface === "cli" ? { ...row, state: "in-effect" as const, value: effective, layer: null, ...patch } : row));
-    return approvalRows(base, states()).find((row) => row.host === "claude")!.wrote;
+    return approvalRows(base, states()).find((row) => row.host === "claude")?.line;
   };
 
-  it("says Wrote when the file holds the selected mode", () => {
-    expect(claudeRow({})).toMatch(/^Auto through .*permissions\.defaultMode/);
+  it("shows the plain step when the file holds the selected mode", () => {
+    expect(claudeRow({})).toBe("Claude Code: open chats keep their mode; start a new chat.");
   });
 
-  it("says Not applied when the file holds another value", () => {
-    expect(claudeRow({ value: "accept-edits" })).toContain("Not applied: the file holds accept-edits");
+  it("says the file holds another value", () => {
+    expect(claudeRow({ value: "accept-edits" })).toContain("the file holds accept-edits");
   });
 
-  it("says Nothing when the file could not be read", () => {
-    expect(claudeRow({ state: "cannot-detect", value: null })).toBe("Nothing: the file could not be read (Claude Code).");
+  it("says the file could not be read", () => {
+    expect(claudeRow({ state: "cannot-detect", value: null })).toBe("Claude Code: the file could not be read.");
   });
 
   it("names the layer that overrides what was written", () => {
-    expect(claudeRow({ state: "overridden-by", layer: "managed settings", value: "manual" })).toMatch(/^Auto through .*; overridden by managed settings\.$/);
+    expect(claudeRow({ state: "overridden-by", layer: "managed settings", value: "manual" })).toBe("Claude Code: overridden by managed settings.");
   });
 
-  it("keeps Nothing for a tool that is not installed or cannot be set", () => {
-    expect(claudeRow({ state: "tool-not-installed", value: null })).toContain("not installed");
-    expect(claudeRow({ state: "not-settable", value: null })).toContain("cannot be set");
+  it("shows no line for a tool that is not installed or cannot be set", () => {
+    expect(claudeRow({ state: "tool-not-installed", value: null })).toBeUndefined();
+    expect(claudeRow({ state: "not-settable", value: null })).toBeUndefined();
   });
 });
 

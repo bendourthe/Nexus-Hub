@@ -10,7 +10,8 @@ import {
   precheckEditorWrites,
   restoreEditorWrites,
 } from "./editorWrites";
-import type { LiveEffortSummary } from "./liveEffort";
+import type { GrantSpec, LiveControl, LiveEffortSummary } from "./liveEffort";
+import { CLAUDE_MODE_RANK, CODEX_POLICY_RANK, CODEX_SANDBOX_RANK } from "./liveEffortProxy";
 import type { UiEffortSummary } from "./vendorUi";
 import type { FeatureStates } from "./featureState";
 import type { SessionDefaults } from "./sessionDefaults";
@@ -36,6 +37,11 @@ import {
   outcomeText,
   type HostOutcome,
   approvalRows,
+  approvalTargets,
+  appliedHosts,
+  liveFieldLines,
+  waitingForConfirmation,
+  type VendorMaps,
   tabNotesFor,
   capabilitiesFor,
   featureLines,
@@ -87,6 +93,10 @@ export interface ControllerDeps {
   platform: string;
   codexAvailable?: () => boolean;
   liveEffort?: () => Promise<LiveEffortSummary | undefined>;
+  /** The extension host's grant signer and approval-target publisher; absent where no relay is installed. */
+  liveControl?: () => LiveControl | undefined;
+  /** The engine's own posture-to-vendor tables, read from its catalog. */
+  vendorMaps?: () => VendorMaps;
   uiEffort?: () => UiEffortSummary | undefined;
   applyAll?: () => Promise<void>;
   upgrade?: () => Promise<void>;
@@ -108,6 +118,7 @@ export interface ControllerDeps {
 }
 
 const MAX_LINES = 14;
+const APPROVAL_LABEL_TEXT: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
 const SAVED_STATUSES = ["written", "unchanged", "removed", "deleted"];
 
 const STATUS_TEXT: Record<string, string> = {
@@ -300,6 +311,18 @@ export class SettingsController {
           if (!this.deps.isTrusted() || !nexus) { return this.reload(null, false); }
           return this.doSet("fast", nexus, null);
         }
+        case "applyApprovals": {
+          // A looser mode the relay is holding back, or one a window reload forgot: one confirmation, then one grant.
+          const live = this.deps.liveControl?.(), mode = this.model.approvals?.value;
+          if (!this.deps.isTrusted() || !live || !mode) { return this.reload(null, false); }
+          const grants = this.grantsFor("approvals", mode);
+          if (!grants.length) { return this.reload({ level: "info", text: "No open chat can follow this mode: the engine reported no value for it." }, false); }
+          const request = { message: "Apply the approval mode to open chats?", detail: `${APPROVAL_LABEL_TEXT[mode]} may be looser than what some open chats use now.\n\n${this.openNote("The mode", "its mode")}\n${this.liveValues(mode)}`, confirmLabel: "Apply to open chats" };
+          if (!(await this.deps.ui.confirm(request))) { return this.reload({ level: "info", text: "Cancelled. No chat was changed." }, false); }
+          live.issue(grants);
+          live.publishApprovals(approvalTargets(this.report, mode, this.deps.vendorMaps?.() ?? {}));
+          return this.reload({ level: "info", text: "Requested the approval mode for open chats. It applies on their next turn." }, false);
+        }
         case "setCodexTabs":
           if (this.deps.isTrusted()) { await this.deps.setCodexTabs?.(message.value); }
           return this.reload(null, false);
@@ -354,10 +377,14 @@ export class SettingsController {
       this.model.editorCapabilities = capabilitiesFor(this.deps.editorAppName?.() ?? "", this.model.features);
       this.model.featureLines = featureLines(this.model.features);
       this.model.effortEffect = effortEffectLines(this.model);
+      this.model.liveLines = liveFieldLines(this.model);
+      this.model.fastPending = waitingForConfirmation(this.model, "fast");
       this.model.fastModeReason = fastModeReason(this.model.features);
       this.model.restartReasons = restartReasons(this.model.features);
       if (this.model.approvals) {
-        this.model.approvals.rows = approvalRows(report, this.model.features);
+        const relayed = this.deps.liveControl?.() ? appliedHosts(this.model.liveEffort, approvalTargets(report, this.model.approvals.value, this.deps.vendorMaps?.() ?? {})) : [];
+        this.model.approvals.rows = approvalRows(report, this.model.features, relayed);
+        this.model.approvals.pending = waitingForConfirmation(this.model, "approval");
       }
     } catch (error) {
       this.report = null;
@@ -413,11 +440,11 @@ export class SettingsController {
     lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} ${w.remove ? "removed" : "= " + JSON.stringify(w.value)}`));
     const tools = [...new Set([...(doc.results ?? []).filter((r) => !["not-settable", "tool-not-installed", "refused", "skipped"].includes(r.status)).map((r) => r.tool), ...editor.map((w) => w.tool)])];
     if (control === "fast") {
-      const detail = ["Fast mode may increase usage or cost: it raises the price per token and, on a subscription, draws on usage credits. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`), "", "It applies to NEW sessions only. A session that is already running keeps its speed."].join("\n");
+      const detail = ["Fast mode may increase usage or cost: it raises the price per token and, on a subscription, draws on usage credits. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`), "", this.openNote("Fast mode", "its speed")].join("\n");
       return { message: "Turn on Fast mode?", detail, confirmLabel: "Turn on Fast mode" };
     }
     if (control === "approvals" && this.model.approvals) {
-      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n"), confirmLabel: "Apply change", panel: approvalsConfirmView(this.model.approvals, doc.value as ApprovalValue, lines) };
+      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n") + (this.deps.liveControl?.() ? "\n\n" + this.openNote("The mode", "its mode") + (this.liveValues(doc.value as string) ? "\n" + this.liveValues(doc.value as string) : "") : ""), confirmLabel: "Apply change", panel: approvalsConfirmView(this.model.approvals, doc.value as ApprovalValue, lines) };
     }
     const parts = ["This change lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
     if (control === "posture") {
@@ -431,6 +458,57 @@ export class SettingsController {
     }
     parts.push("", "A session that is already running keeps its current mode.");
     return { message: "Lower a safety barrier?", detail: parts.join("\n"), confirmLabel: "Apply change" };
+  }
+
+  /** One sentence on open chats, from what the relays report: only chats Nexus controls change, on their next turn. */
+  private openNote(what: string, keeps: string): string {
+    const control = this.deps.liveControl?.() ? this.model.liveEffort?.connected ?? 0 : 0;
+    if (!this.deps.liveControl?.()) { return `It applies to NEW sessions only. A session that is already running keeps ${keeps}.`; }
+    return `${what} applies to NEW sessions and to ${control} open chat${control === 1 ? "" : "s"} that Nexus controls, on their next turn. A chat Nexus does not control (opened before the window reload, or started in a terminal) keeps ${keeps}.`;
+  }
+
+  /**
+   * The engine's catalog is a file an agent could edit, and a modal that names only "Manual" would then sign another
+   * value. So a mode is signed only when every mapped value is one the relay knows and the three modes stay in
+   * strictness order; the confirmation window names the exact values.
+   */
+  private targetsAgree(): { claude: boolean; codex: boolean } {
+    const maps = this.deps.vendorMaps?.() ?? {};
+    const order: ApprovalValue[] = ["manual", "auto", "full-auto"];
+    const ranks = (pick: (mode: ApprovalValue) => number): number[] => order.map(pick);
+    const claude = ranks((mode) => { const v = approvalTargets(this.report, mode, maps).claude; return v === undefined ? -1 : CLAUDE_MODE_RANK.indexOf(v); });
+    const policy = ranks((mode) => { const v = approvalTargets(this.report, mode, maps).codex?.approvalPolicy; return v === undefined ? -1 : CODEX_POLICY_RANK.indexOf(v); });
+    const sandbox = ranks((mode) => { const v = approvalTargets(this.report, mode, maps).codex?.sandbox; return v === undefined ? -1 : CODEX_SANDBOX_RANK.indexOf(v); });
+    // A provider the engine lists no value for is absent; a listed one must be known and never looser for a stricter mode.
+    const sorted = (values: number[]): boolean => values.every((value) => value === -1) || values.every((value, at) => value >= 0 && (at === 0 || value >= values[at - 1]!));
+    return { claude: sorted(claude), codex: sorted(policy) && sorted(sandbox) };
+  }
+  /** What open chats will be sent, in the vendor's own words, for the confirmation window. */
+  private liveValues(value: string): string {
+    const specs = this.grantsFor("approvals", value);
+    if (!specs.length) { return ""; }
+    return "Exact values sent to open chats: " + specs.map((spec) => spec.provider === "claude" ? `Claude Code permission mode ${spec.value}` : `Codex approval policy and sandbox ${spec.value.split("|").join(" and ")}`).join("; ") + ".";
+  }
+
+  /** The looser values a person is confirming, as signed grants. Empty when nothing needs one. */
+  private grantsFor(control: string, value: string): GrantSpec[] {
+    if (control === "fast" && value === "on") { return [{ kind: "fast", provider: "all", value: "on" }]; }
+    if (control !== "approvals") { return []; }
+    const agree = this.targetsAgree();
+    const found = approvalTargets(this.report, value as ApprovalValue, this.deps.vendorMaps?.() ?? {});
+    const targets = { ...(agree.claude ? { claude: found.claude } : {}), ...(agree.codex ? { codex: found.codex } : {}) };
+    return [...targets.claude ? [{ kind: "approval" as const, provider: "claude" as const, value: targets.claude }] : [], ...targets.codex ? [{ kind: "approval" as const, provider: "codex" as const, value: `${targets.codex.approvalPolicy}|${targets.codex.sandbox}` }] : []];
+  }
+
+  /** After a successful write: publish the approval targets, and end held grants of a kind when the value got stricter. */
+  private publishLive(control: string, value: string, loosened: boolean): void {
+    const live = this.deps.liveControl?.();
+    if (!live) { return; }
+    if (control === "approvals") {
+      live.publishApprovals(approvalTargets(this.report, value as ApprovalValue, this.deps.vendorMaps?.() ?? {}));
+      if (!loosened) { live.revoke("approval"); }
+    }
+    if (control === "fast" && value === "off") { live.revoke("fast"); }
   }
 
   private confirmed(request: ConfirmRequest): Promise<boolean> {
@@ -494,13 +572,21 @@ export class SettingsController {
     // The approval mode always shows its summary window when the panel is open (a mode that is not weaker needs only one click);
     // the token is still sent only when the engine required a confirmation.
     const summary = control === "approvals" && !required && this.deps.panelConfirm?.() === true ? this.confirmText(control, plan.doc, pre.apply).panel : undefined;
+    const grants = required && this.deps.liveControl?.() ? this.grantsFor(control, value) : [];
     if (summary) {
       if (!(await this.askInPanel(summary))) {
+        return this.done({ level: "info", text: "Cancelled. Nothing was written." });
+      }
+    } else if (grants.length) {
+      // A looser value reaches open chats only through a grant, signed after this host window's own click and after the write.
+      if (!(await this.deps.ui.confirm(this.confirmText(control, plan.doc, pre.apply)))) {
         return this.done({ level: "info", text: "Cancelled. Nothing was written." });
       }
     } else if (required && !(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {
       return this.done({ level: "info", text: "Cancelled. Nothing was written." });
     }
+    // A stricter value needs no grant and no successful write to be right: tell the relays and end the held grants first.
+    if (!required) { this.publishLive(control, value, false); }
     const written = await this.attempt({ action: "set", control, value, tool, token: required ? { action: "set", control, value, tool } : undefined });
     if ("error" in written) {
       return written.error;
@@ -518,13 +604,15 @@ export class SettingsController {
       return this.rollback(control, tool, error);
     }
     lines.push(...pre.skipped.map((s) => `skipped: ${s.reason}`));
+    // A looser value is signed and published only after the write succeeded (a partial write, exit 1, still changed files).
+    if (required && (out.exitCode === 0 || out.exitCode === 1)) { if (grants.length) { this.deps.liveControl!()!.issue(grants); } this.publishLive(control, value, true); }
     const outcome = this.outcome(out.doc.results ?? [], pre.apply, pre.skipped);
     const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
     const reported = control === "approvals" || control === "effort" || control === "fast" ? ` ${outcomeText(outcome)}` : "";
     let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}${reported}`, lines: lines.slice(0, MAX_LINES) });
     if (control === "approvals" && out.exitCode === 0 && refreshed.approvals && !refreshed.error) {
-      refreshed.approvals.applied = appliedLine(value as ApprovalValue, outcome);
+      refreshed.approvals.applied = appliedLine(value as ApprovalValue, outcome, !!this.deps.liveControl?.());
     }
     if (control === "effort" && tool === null && !refreshed.error) {
       const editorSync = await this.deps.syncEditorEffort?.(this.report?.records.filter((row) => row.control === "effort") ?? []);

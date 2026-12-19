@@ -1,4 +1,5 @@
 import * as fs from "node:fs/promises";
+import * as fsSync from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -6,7 +7,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
-import { effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
+import { APPROVAL_TARGETS_FILE, effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
+import { GrantAuthority, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
+import type { ApprovalTargets } from "./viewModel";
 import { pruneRuntime } from "./runtimeRetention";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
 import { connectionCheckIssue } from "./viewModel";
@@ -15,6 +18,8 @@ const execute = promisify(execFile);
 const digest = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
 const owned = (root: string, file: unknown): file is string => typeof file === "string" && path.relative(root, file) !== "" && !path.relative(root, file).startsWith("..") && !path.isAbsolute(path.relative(root, file));
 const exists = async (file: string): Promise<boolean> => { try { return (await fs.stat(file)).isFile(); } catch { return false; } };
+/** Fast or the approval mode of one session: requested, acknowledged, in effect (read-back only), and why not. */
+export interface LiveFieldRow { requested: string | null; acknowledged: boolean | null; effective: string | null; note: string | null }
 /** One connected session or thread. A field the relay did not record, such as one from an older relay, is null. */
 export interface LiveSessionRow {
   provider: Provider;
@@ -24,6 +29,8 @@ export interface LiveSessionRow {
   effective: string | null;
   manual: boolean | null;
   stale: boolean | null;
+  fast?: LiveFieldRow | null;
+  approval?: LiveFieldRow | null;
 }
 export interface LiveEffortSummary {
   connected: number;
@@ -31,6 +38,8 @@ export interface LiveEffortSummary {
   byProvider?: Partial<Record<Provider, number>>;
   /** Providers whose launch setting could not be installed this window, so no relay reaches them. */
   failed?: Provider[];
+  /** Providers whose relay is installed and configured in this window (it connects when a chat starts). */
+  installed?: Provider[];
   applied: number;
   /** One row per connected session, from the relay status records. Display data only: a same-user process can write them. */
   sessions?: LiveSessionRow[];
@@ -51,6 +60,12 @@ export function effortTiming(connected: number, applied: number): string {
 }
 const text = (value: unknown, max = 40): string | null => typeof value === "string" && value ? value.slice(0, max) : null;
 const flag = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
+const fieldRow = (value: unknown): LiveFieldRow | null => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) { return null; }
+  const item = value as Record<string, unknown>;
+  const requested = text(item.requested, 60);
+  return requested ? { requested, acknowledged: flag(item.acknowledged), effective: text(item.effective, 60), note: text(item.note, 140) } : null;
+};
 /** The rows of one status record. Status records are display data: a process running as the user can write them, so nothing here is a security fact. */
 export function sessionRows(state: { provider?: Provider; requested?: unknown; applied?: unknown; entries?: unknown }): LiveSessionRow[] {
   const provider = state.provider as Provider;
@@ -58,7 +73,7 @@ export function sessionRows(state: { provider?: Provider; requested?: unknown; a
   const rows = entries.slice(0, 64).flatMap(([key, entry]): LiveSessionRow[] => {
     if (!/^[A-Za-z0-9-]{1,40}$/.test(key) || !entry || typeof entry !== "object") { return []; }
     const item = entry as Record<string, unknown>;
-    return [{ provider, session: key.slice(0, 8), requested: text(item.requested), acknowledged: flag(item.acknowledged), effective: text(item.effective), manual: flag(item.manual), stale: flag(item.stale) }];
+    return [{ provider, session: key.slice(0, 8), requested: text(item.requested), acknowledged: flag(item.acknowledged), effective: text(item.effective), manual: flag(item.manual), stale: flag(item.stale), ...(fieldRow(item.fast) ? { fast: fieldRow(item.fast) } : {}), ...(fieldRow(item.approval) ? { approval: fieldRow(item.approval) } : {}) }];
   });
   if (rows.length) { return rows; }
   return [{ provider, session: null, requested: text(state.requested), acknowledged: flag(state.applied), effective: null, manual: null, stale: null }];
@@ -316,7 +331,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
         if (!/^\d+-[a-f0-9-]+\.json$/.test(file)) { continue; }
         try {
           const metadata = await fs.stat(path.join(statuses, file));
-          if (!metadata.isFile() || metadata.size > 16384) { continue; }
+          if (!metadata.isFile() || metadata.size > 65536) { continue; }
           const state = JSON.parse(await fs.readFile(path.join(statuses, file), "utf8")) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string; entries?: unknown };
           if (state.clientPid !== process.pid || !available.some((item) => item.provider === state.provider)) { continue; }
           if (!Number.isInteger(state.pid) || !Number.isInteger(state.childPid) || state.pid! <= 0 || state.childPid! <= 0) { continue; }
@@ -354,7 +369,41 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       const missing = available.filter((item) => unbridged.includes(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
       // A settings file that cannot be written is named: the default for new sessions was not saved there.
       error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];
-      return { connected, byProvider, failed: [...failedProviders], applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
+      return { connected, byProvider, failed: [...failedProviders], installed: available.map((item) => item.provider).filter((provider) => !failedProviders.has(provider)), applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
     },
+  };
+}
+
+/** One looser value a person is about to confirm. `value` is `on` for Fast, a Claude mode, or `<policy>|<sandbox>` for Codex. */
+export interface GrantSpec { kind: GrantKind; provider: GrantProvider; value: string }
+/**
+ * The extension host's side of the live channel. `issue` signs grants and must be called only after the host's own
+ * confirmation modal returned a click; nothing the panel page sends reaches it. The private key lives in this
+ * object's memory and is never written.
+ */
+export interface LiveControl {
+  issue(grants: GrantSpec[]): void;
+  /** End every grant of one kind: a stricter value was chosen. */
+  revoke(kind: GrantKind): void;
+  /** Tell the relays which approval values Nexus wants (a plain file; a looser value still needs a grant). */
+  publishApprovals(targets: ApprovalTargets | null): void;
+  dispose(): void;
+}
+export function createLiveControl(hub: string, pid: number = process.pid): LiveControl {
+  const authority = new GrantAuthority(controlDirectory(path.join(hub, "live-effort")), pid);
+  authority.start();
+  const file = path.join(hub, APPROVAL_TARGETS_FILE);
+  return {
+    issue(grants): void { for (const grant of grants) { authority.issue(grant.kind, grant.provider, grant.value); } },
+    revoke(kind): void { authority.revoke(kind); },
+    publishApprovals(targets): void {
+      const temporary = `${file}.${randomUUID()}.tmp`;
+      try {
+        if (!targets || (!targets.claude && !targets.codex)) { fsSync.rmSync(file, { force: true }); return; }
+        fsSync.writeFileSync(temporary, JSON.stringify({ revision: randomUUID(), ...(targets.claude ? { claude: targets.claude } : {}), ...(targets.codex ? { codex: targets.codex } : {}) }), { flag: "wx" });
+        fsSync.renameSync(temporary, file);
+      } finally { try { fsSync.unlinkSync(temporary); } catch { /* The atomic move consumed it. */ } }
+    },
+    dispose(): void { authority.stop(); },
   };
 }
