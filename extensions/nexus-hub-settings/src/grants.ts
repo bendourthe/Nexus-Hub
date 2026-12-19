@@ -55,12 +55,12 @@ export const controlDirectory = (liveEffortDirectory: string): string => path.jo
 function readSmall(file: string): unknown {
   let descriptor: number | undefined;
   try {
-    const before = fs.lstatSync(file);
-    if (!before.isFile() || before.size > MAX_FILE_BYTES) { return undefined; }
-    descriptor = fs.openSync(file, "r");
+    // Open first (non-blocking, so a FIFO cannot hang the read), then check the descriptor and the path name it was opened by.
+    descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
     const opened = fs.fstatSync(descriptor);
-    // A second hard link would let another path stand in for the record, so a record has exactly one name.
-    if (!opened.isFile() || opened.nlink > 1 || opened.size > MAX_FILE_BYTES || (before.ino !== 0 && opened.ino !== 0 && before.ino !== opened.ino)) { return undefined; }
+    const named = fs.lstatSync(file);
+    // A link as the last path part, a swapped file, or a second hard link would let another path stand in for the record.
+    if (!named.isFile() || !opened.isFile() || opened.nlink > 1 || opened.size > MAX_FILE_BYTES || (named.ino !== 0 && opened.ino !== 0 && named.ino !== opened.ino)) { return undefined; }
     const buffer = Buffer.alloc(opened.size);
     let read = 0;
     while (read < buffer.length) { const count = fs.readSync(descriptor, buffer, read, buffer.length - read, read); if (count <= 0) { break; } read += count; }

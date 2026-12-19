@@ -480,7 +480,7 @@ const CLAUDE_MODE_WORDS: Record<string, string> = { default: "Manual", acceptEdi
 const liveValue = (field: "fast" | "approval", value: string | null, provider: "claude" | "codex"): string => {
   if (!value) { return "not read back yet"; }
   if (field === "fast") { return value; }
-  return provider === "claude" ? CLAUDE_MODE_WORDS[value] ?? value : value.replace("|", " / ");
+  return provider === "claude" ? CLAUDE_MODE_WORDS[value] ?? value : value.split("|").join(" / ");
 };
 /**
  * Fast and the approval mode per provider, each as requested, acknowledged and in effect, where "in effect" is shown

@@ -487,7 +487,7 @@ export class SettingsController {
   private liveValues(value: string): string {
     const specs = this.grantsFor("approvals", value);
     if (!specs.length) { return ""; }
-    return "Exact values sent to open chats: " + specs.map((spec) => spec.provider === "claude" ? `Claude Code permission mode ${spec.value}` : `Codex approval policy and sandbox ${spec.value.replace("|", " and ")}`).join("; ") + ".";
+    return "Exact values sent to open chats: " + specs.map((spec) => spec.provider === "claude" ? `Claude Code permission mode ${spec.value}` : `Codex approval policy and sandbox ${spec.value.split("|").join(" and ")}`).join("; ") + ".";
   }
 
   /** The looser values a person is confirming, as signed grants. Empty when nothing needs one. */
