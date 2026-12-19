@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
-import { APPROVAL_TARGETS_FILE, effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
+import { APPROVAL_TARGETS_FILE, RELAY_GENERATION, effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
 import { GrantAuthority, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
 import type { ApprovalTargets } from "./viewModel";
 import { pruneRuntime } from "./runtimeRetention";
@@ -51,13 +51,16 @@ export interface LiveEffortSummary {
 }
 export const NEXT_SESSION = "Applies at the next session.";
 /** Honest timing: without a read-back from a connected session, a saved default is a next-session change. */
-export function effortTiming(connected: number, applied: number): string {
+export function effortTiming(connected: number, applied: number, claudeConnected = 0): string {
   const sessions = `${connected} connected session${connected === 1 ? "" : "s"}`;
+  // A Claude Code chat shows the effort it was opened with until its own picker is used, while its next request follows Nexus (observed 2026-12-19).
+  const label = claudeConnected > 0 ? ` ${CLAUDE_LABEL_NOTE}` : "";
   // An acknowledgment says the session accepted the request; the value in effect is reported separately.
-  if (connected > 0 && applied >= connected) { return `Acknowledged by read-back in ${sessions}. That is an acknowledgment, not the value in effect; each session's own value is listed beside it. New sessions start with the saved effort.`; }
-  if (connected > 0) { return `${NEXT_SESSION} ${applied} of ${sessions} acknowledged it by read-back; an acknowledgment is not the value in effect.`; }
+  if (connected > 0 && applied >= connected) { return `Acknowledged by read-back in ${sessions}. That is an acknowledgment, not the value in effect; each session's own value is listed beside it. New sessions start with the saved effort.${label}`; }
+  if (connected > 0) { return `${NEXT_SESSION} ${applied} of ${sessions} acknowledged it by read-back; an acknowledgment is not the value in effect.${label}`; }
   return NEXT_SESSION;
 }
+export const CLAUDE_LABEL_NOTE = "A Claude Code chat that is already open uses the new effort from its next message, but its own effort label does not redraw.";
 const text = (value: unknown, max = 40): string | null => typeof value === "string" && value ? value.slice(0, max) : null;
 const flag = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
 const fieldRow = (value: unknown): LiveFieldRow | null => {
@@ -324,6 +327,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       let connected = 0, applied = 0, error = setupError;
       const sessions: LiveSessionRow[] = [];
       const seen = new Set<Provider>();
+      const outdated = new Set<Provider>();
       const byProvider: Partial<Record<Provider, number>> = {};
       let requested: unknown;
       try { requested = (JSON.parse(await fs.readFile(path.join(hub, "preferences.json"), "utf8")) as { default_effort?: unknown }).default_effort; } catch { /* The settings engine reports an unreadable preference. */ }
@@ -332,11 +336,13 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
         try {
           const metadata = await fs.stat(path.join(statuses, file));
           if (!metadata.isFile() || metadata.size > 65536) { continue; }
-          const state = JSON.parse(await fs.readFile(path.join(statuses, file), "utf8")) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string; entries?: unknown };
+          const state = JSON.parse(await fs.readFile(path.join(statuses, file), "utf8")) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string; entries?: unknown; relay?: unknown };
           if (state.clientPid !== process.pid || !available.some((item) => item.provider === state.provider)) { continue; }
           if (!Number.isInteger(state.pid) || !Number.isInteger(state.childPid) || state.pid! <= 0 || state.childPid! <= 0) { continue; }
           process.kill(state.pid!, 0); process.kill(state.childPid!, 0);
           seen.add(state.provider!);
+          // A relay of an earlier release keeps its old code until its window reloads: it is not a connection this build controls.
+          if (!(typeof state.relay === "number" && state.relay >= RELAY_GENERATION)) { outdated.add(state.provider!); }
           const count = Number.isInteger(state.sessions) && state.sessions! > 0 && state.sessions! <= 10000 ? state.sessions! : 0;
           connected += count;
           byProvider[state.provider!] = (byProvider[state.provider!] ?? 0) + count;
@@ -366,10 +372,11 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
         }
       }
       if (inspectFailures >= INSPECT_REPORT_AFTER) { error ??= connectionCheckIssue(inspectFailure); }
-      const missing = available.filter((item) => unbridged.includes(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
+      // A provider is also missing while one of its relays is older than this build: the panel then asks for a window reload.
+      const missing = available.filter((item) => unbridged.includes(item.provider) || outdated.has(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
       // A settings file that cannot be written is named: the default for new sessions was not saved there.
       error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];
-      return { connected, byProvider, failed: [...failedProviders], installed: available.map((item) => item.provider).filter((provider) => !failedProviders.has(provider)), applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied), ...error ? { error } : {} };
+      return { connected, byProvider, failed: [...failedProviders], installed: available.map((item) => item.provider).filter((provider) => !failedProviders.has(provider)), applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied, byProvider.claude ?? 0), ...error ? { error } : {} };
     },
   };
 }

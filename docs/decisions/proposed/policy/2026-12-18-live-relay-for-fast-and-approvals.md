@@ -51,3 +51,15 @@ Accepted residual risks, in plain words:
 - The signature scheme is classical (Ed25519). The records live minutes and stay on one machine, so the exposure is small; revisit when the extension's minimum Node offers a stable post-quantum signature.
 
 Review result (2026-12-18): two independent reads. The first, at the end of Phase 2, found one high issue (a stale observed mode let a plain file send a looser value) and several medium and low ones; all were fixed and are held by tests (`security-review-channel.md`). The second, over the whole change, found no critical or high issue and three medium ones (guard bypasses on Windows names and file-writing programs, an unguarded rest of the relay, and a held Codex grant that overrode a later stricter pick in the chat) plus lows; all were fixed and are held by tests (`security-review.md`). A third, general review of the final diff at the end of Phase 4 found the signed-grant rule intact and two medium defects in the relay's messages to the panel (a Codex change was not offered for confirmation when the client had not enabled the experimental API, and a Fast request asked for a confirmation although the vendor already reported Fast on); both are fixed and held by tests, and the lower findings are recorded as known gap WN-108. The remaining risks are the ones listed above, plus DF-206 (an open Codex chat needs the experimental API) and DF-207 (no live Codex turn observed).
+
+## Amendment 2026-12-19: confirmation in the panel
+
+The owner decided on 2026-12-19, after a plain explanation of the trade-off, that a looser approval mode or Fast on is confirmed in the Nexus panel card instead of the editor host's window. The host window is used only when the panel is closed. A confirmation counts only when it carries a one-time id that the extension host issued for that exact question; a stale or invented id is ignored, and the host still signs the grant only after it receives a matching answer.
+
+This slightly lowers the rule in the 2026-12-18 review that only the host window signs a grant. The residual risk is that broken or tampered panel code could answer a question. An agent tool call or a file still cannot, because neither can obtain the id the host issued. Tests: `fastMode.test.ts` and `liveApprovals.test.ts`.
+
+### Alternatives considered
+
+- **Keep the host window only.** Rejected by the owner: the window text was unreadable and sat far from the control, and the owner accepted the small residual risk after the explanation.
+- **Confirm in the panel with no one-time id.** Rejected: any message from the panel page would then sign a grant.
+- **Doing nothing.** Leaves the unreadable window in place.

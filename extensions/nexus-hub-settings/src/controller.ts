@@ -160,6 +160,8 @@ function bridgeCard(error: unknown, command: string): ErrorCard {
   return { title: "The Nexus-Hub command failed", message: error instanceof Error ? error.message : String(error), command, fix: "Reload the window and try again." };
 }
 
+const FAST_COST = "Costs more: a higher price per token, and on a subscription it uses usage credits.";
+
 export class SettingsController {
   private model: ViewModel;
   private report: ShowReport | null = null;
@@ -317,8 +319,10 @@ export class SettingsController {
           if (!this.deps.isTrusted() || !live || !mode) { return this.reload(null, false); }
           const grants = this.grantsFor("approvals", mode);
           if (!grants.length) { return this.reload({ level: "info", text: "No open chat can follow this mode: the engine reported no value for it." }, false); }
-          const request = { message: "Apply the approval mode to open chats?", detail: `${APPROVAL_LABEL_TEXT[mode]} may be looser than what some open chats use now.\n\n${this.openNote("The mode", "its mode")}\n${this.liveValues(mode)}`, confirmLabel: "Apply to open chats" };
-          if (!(await this.deps.ui.confirm(request))) { return this.reload({ level: "info", text: "Cancelled. No chat was changed." }, false); }
+          const open = this.openLine(mode);
+          const card = this.model.approvals ? { ...approvalsConfirmView(this.model.approvals, mode, []), title: `Apply ${APPROVAL_LABEL_TEXT[mode]} to open chats`, confirmLabel: "Apply to open chats", footer: open } : undefined;
+          const request = { message: "Apply the approval mode to open chats?", detail: `${APPROVAL_LABEL_TEXT[mode]} may be looser than what some open chats use now.\n${open}`, confirmLabel: "Apply to open chats", ...(card ? { panel: card } : {}) };
+          if (!(await this.confirmed(request))) { return this.reload({ level: "info", text: "Cancelled. No chat was changed." }, false); }
           live.issue(grants);
           live.publishApprovals(approvalTargets(this.report, mode, this.deps.vendorMaps?.() ?? {}));
           return this.reload({ level: "info", text: "Requested the approval mode for open chats. It applies on their next turn." }, false);
@@ -440,11 +444,15 @@ export class SettingsController {
     lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} ${w.remove ? "removed" : "= " + JSON.stringify(w.value)}`));
     const tools = [...new Set([...(doc.results ?? []).filter((r) => !["not-settable", "tool-not-installed", "refused", "skipped"].includes(r.status)).map((r) => r.tool), ...editor.map((w) => w.tool)])];
     if (control === "fast") {
-      const detail = ["Fast mode may increase usage or cost: it raises the price per token and, on a subscription, draws on usage credits. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`), "", this.openNote("Fast mode", "its speed")].join("\n");
-      return { message: "Turn on Fast mode?", detail, confirmLabel: "Turn on Fast mode" };
+      const open = this.openNote("Fast mode", "its speed");
+      const detail = [FAST_COST, "", `Open chats: ${open}`].join("\n");
+      const panel = { title: "Turn on Fast mode", summary: "Faster replies from Claude Code and Codex.", confirmLabel: "Turn on", pros: ["Replies arrive faster."], cons: [FAST_COST], rows: [], manual: [], why: [], footer: open, sections: [{ label: "Files and keys", lines }] };
+      return { message: "Turn on Fast mode?", detail, confirmLabel: "Turn on Fast mode", panel };
     }
     if (control === "approvals" && this.model.approvals) {
-      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, doc.value as ApprovalValue) + "\n\n" + lines.map((l) => `  - ${l}`).join("\n") + (this.deps.liveControl?.() ? "\n\n" + this.openNote("The mode", "its mode") + (this.liveValues(doc.value as string) ? "\n" + this.liveValues(doc.value as string) : "") : ""), confirmLabel: "Apply change", panel: approvalsConfirmView(this.model.approvals, doc.value as ApprovalValue, lines) };
+      const value = doc.value as ApprovalValue, open = this.openLine(value);
+      const panel = approvalsConfirmView(this.model.approvals, value, lines);
+      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, value) + (open ? "\n" + open : ""), confirmLabel: "Apply change", panel: open ? { ...panel, footer: open } : panel };
     }
     const parts = ["This change lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
     if (control === "posture") {
@@ -461,10 +469,16 @@ export class SettingsController {
   }
 
   /** One sentence on open chats, from what the relays report: only chats Nexus controls change, on their next turn. */
-  private openNote(what: string, keeps: string): string {
+  private openNote(_what: string, keeps: string): string {
     const control = this.deps.liveControl?.() ? this.model.liveEffort?.connected ?? 0 : 0;
-    if (!this.deps.liveControl?.()) { return `It applies to NEW sessions only. A session that is already running keeps ${keeps}.`; }
-    return `${what} applies to NEW sessions and to ${control} open chat${control === 1 ? "" : "s"} that Nexus controls, on their next turn. A chat Nexus does not control (opened before the window reload, or started in a terminal) keeps ${keeps}.`;
+    if (!this.deps.liveControl?.()) { return `New chats only; open chats keep ${keeps}.`; }
+    return `applies to new chats and, on their next turn, to ${control} open chat${control === 1 ? "" : "s"} Nexus controls. Chats opened before the last window reload keep ${keeps}.`;
+  }
+  /** The one "Open chats" line of an approval confirmation, or empty when no relay runs. */
+  private openLine(value: string): string {
+    if (!this.deps.liveControl?.()) { return ""; }
+    const sent = this.liveValues(value);
+    return `Open chats: ${this.openNote("The mode", "their mode")}${sent ? " " + sent : ""}`;
   }
 
   /**
@@ -487,7 +501,7 @@ export class SettingsController {
   private liveValues(value: string): string {
     const specs = this.grantsFor("approvals", value);
     if (!specs.length) { return ""; }
-    return "Exact values sent to open chats: " + specs.map((spec) => spec.provider === "claude" ? `Claude Code permission mode ${spec.value}` : `Codex approval policy and sandbox ${spec.value.split("|").join(" and ")}`).join("; ") + ".";
+    return "Values sent: " + specs.map((spec) => spec.provider === "claude" ? `Claude Code ${spec.value}` : `Codex ${spec.value.split("|").join(", ")}`).join("; ") + ".";
   }
 
   /** The looser values a person is confirming, as signed grants. Empty when nothing needs one. */
@@ -578,8 +592,9 @@ export class SettingsController {
         return this.done({ level: "info", text: "Cancelled. Nothing was written." });
       }
     } else if (grants.length) {
-      // A looser value reaches open chats only through a grant, signed after this host window's own click and after the write.
-      if (!(await this.deps.ui.confirm(this.confirmText(control, plan.doc, pre.apply)))) {
+      // A looser value reaches open chats only through a grant, signed after a person's click and after the write. The
+      // owner chose the panel card (2026-12-19): its answer must carry the one-time id the host issued for this question.
+      if (!(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {
         return this.done({ level: "info", text: "Cancelled. Nothing was written." });
       }
     } else if (required && !(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {

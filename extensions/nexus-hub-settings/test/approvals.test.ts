@@ -59,13 +59,15 @@ describe("approvals view model", () => {
     expect(approvalsView(base)!.guardMissing).toBe(true);
   });
 
-  it("builds a confirmation that lists every stop, tools that cannot be set, and the residual risk", () => {
+  it("builds a short confirmation: the mode, the stops on one line, and the tools to set by hand", () => {
     const view = approvalsView(report("auto"))!;
     const text = approvalsConfirmText(view, "full-auto");
-    for (const stop of APPROVAL_STOPS) { expect(text).toContain(stop); }
-    expect(text).toContain("Tools whose posture cannot be set:");
-    expect(text).toContain("can forge run state");
-    expect(text).toContain("A session that is already running keeps its current mode.");
+    expect(text.startsWith("Fully automated: ")).toBe(true);
+    expect(text).toContain("Still stops: the re-push limit (3), the deletion rule");
+    expect(text).toContain("Set it yourself: ");
+    // The owner found the long list unreadable: a handful of lines, no nested lists.
+    expect(text.split("\n").length).toBeLessThanOrEqual(6);
+    expect(text).not.toContain("  - ");
   });
 
   it("adds the mode to the status tooltip", () => {
@@ -339,7 +341,7 @@ describe("approvals controller flow", () => {
     const next = await controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
     const request = confirm.mock.calls[0]![0] as { detail: string };
     expect(request.detail).toContain("Still stops:");
-    expect(request.detail).toContain("can forge run state");
+    expect(request.detail).toContain("Fully automated: ");
     expect(bridge.actions.map((a) => [a.dryRun ?? false, a.token ? "token" : "none"])).toEqual([[true, "none"], [false, "token"]]);
     expect(next.notice?.text).toMatch(/^Approval mode saved\. Saved for: .+\.( Not changed: .+\.)?$/);
   });

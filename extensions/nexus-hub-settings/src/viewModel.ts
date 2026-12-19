@@ -682,19 +682,16 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
 
 /** The confirmation shown before a weaker mode is written: every stop, every tool that cannot be set, the residual risk. */
 export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue): string {
+  // A few labeled lines only: the owner found the full list unreadable. The panel card keeps the detail behind "Why".
   const option = view.options.find((item) => item.value === value);
-  const parts = [`Nexus-Hub will set the approval mode to ${APPROVAL_LABELS[value]}.`, option?.outcome ?? "", "", "Still stops:", ...APPROVAL_STOPS.map((line) => `  - ${line}`)];
-  const unsettable = (option?.toolLines ?? []).filter((line) => line.includes("cannot be set"));
-  if (unsettable.length > 0) {
-    parts.push("", "Tools whose posture cannot be set:", ...unsettable.map((line) => `  - ${line}`));
-  }
-  const notes = (option?.toolLines ?? []).filter((line) => line.startsWith("Note: ") || line.startsWith("Mode note: "));
-  if (notes.length > 0) {
-    parts.push("", ...notes);
-  }
-  parts.push("", "What this does not prevent: a process running as you, on a host without the guard or outside its reach, can forge run state.", "A session that is already running keeps its current mode.");
+  const manual = (option?.toolRows ?? []).filter((row) => !row.settable).map((row) => row.label);
+  const parts = [`${APPROVAL_LABELS[value]}: ${APPROVAL_OUTCOMES[value]}`, "", `Still stops: ${STOPS_SHORT}`];
+  if (manual.length > 0) { parts.push(`Set it yourself: ${manual.join(", ")}.`); }
+  if ((option?.toolLines ?? []).includes(BYPASS_TOGGLE_NOTE)) { parts.push(BYPASS_TOGGLE_SHORT); }
   return parts.join("\n");
 }
+const STOPS_SHORT = "the re-push limit (3), the deletion rule, and any change to the repository, branch, tag or version.";
+const BYPASS_TOGGLE_SHORT = 'Claude Code in VS Code: bypass needs "Allow dangerously skip permissions", which you turn on yourself; Nexus-Hub never sets that toggle.';
 
 const PROS_CONS: Record<ApprovalValue, { pros: string[]; cons: string[] }> = {
   manual: { pros: ["You approve every action.", "Safest for unfamiliar work."], cons: ["Many prompts; runs pause until you answer."] },

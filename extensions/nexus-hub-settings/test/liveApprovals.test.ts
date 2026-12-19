@@ -71,20 +71,37 @@ describe("the approval mode through the relay, from the host", () => {
     maps = readVendorMaps(catalog); liveEffort = summary(); panelOpen = false;
   });
 
-  it("asks once in the host window with the exact values, then signs grants for both providers and publishes the targets", async () => {
-    panelOpen = true;
+  it("asks once in the host window when the panel is closed, with the exact values, then signs grants and publishes the targets", async () => {
     const controller = make(); await controller.handle({ type: "ready" });
     await controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
     expect(confirm).toHaveBeenCalledTimes(1);
     const detail = (confirm.mock.calls[0]![0] as { detail: string }).detail;
-    expect(detail).toContain("Exact values sent to open chats: Claude Code permission mode");
-    expect(detail).toContain("Codex approval policy and sandbox never and danger-full-access");
-    expect(detail).toContain("2 open chats that Nexus controls");
+    expect(detail).toContain("Values sent: Claude Code ");
+    expect(detail).toContain("Codex never, danger-full-access");
+    expect(detail).toContain("2 open chats Nexus controls");
+    expect(detail.split("\n").length).toBeLessThanOrEqual(7);
     expect(live.issue).toHaveBeenCalledTimes(1);
     expect(live.issue.mock.calls[0]![0]).toEqual([{ kind: "approval", provider: "claude", value: "auto" }, { kind: "approval", provider: "codex", value: "never|danger-full-access" }]);
     // The editor surface falls back to Auto while the bypass toggle is off, and the grant names that fallback, not the label.
     expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "auto", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } });
     expect(live.revoke).not.toHaveBeenCalled();
+    expect(bridge.sealed).toBe("full-auto");
+  });
+
+  it("uses the panel card when the panel is open, and signs the grants only after the answer that carries its id", async () => {
+    panelOpen = true;
+    const controller = make(); await controller.handle({ type: "ready" });
+    let seen: { id: string; footer: string } | undefined;
+    controller.onChange((m) => { if (m.confirm && !seen) { seen = m.confirm; } });
+    const pending = controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(seen!.footer).toContain("2 open chats Nexus controls");
+    await controller.handle({ type: "confirm", id: "0000000000000000", accepted: true });
+    expect(live.issue).not.toHaveBeenCalled();
+    await controller.handle({ type: "confirm", id: seen!.id, accepted: true });
+    await pending;
+    expect(live.issue).toHaveBeenCalledTimes(1);
     expect(bridge.sealed).toBe("full-auto");
   });
 
@@ -145,7 +162,7 @@ describe("the approval mode through the relay, from the host", () => {
     const controller = make(); await controller.handle({ type: "ready" });
     await controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
     expect(live.issue.mock.calls.flatMap((call) => call[0] as { provider: string }[]).filter((grant) => grant.provider === "claude")).toEqual([]);
-    expect((confirm.mock.calls[0]?.[0] as { detail?: string } | undefined)?.detail ?? "").not.toContain("Claude Code permission mode");
+    expect((confirm.mock.calls[0]?.[0] as { detail?: string } | undefined)?.detail ?? "").not.toContain("Values sent: Claude Code");
   });
 
   it("confirms a held looser mode for open chats on request: one window, then grants and a fresh target", async () => {
@@ -158,7 +175,7 @@ describe("the approval mode through the relay, from the host", () => {
     expect(validateMessage({ type: "applyApprovals", mode: "auto" }, ready).ok).toBe(false);
     await controller.handle({ type: "applyApprovals" });
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect((confirm.mock.calls[0]![0] as { detail: string }).detail).toContain("Exact values sent to open chats");
+    expect((confirm.mock.calls[0]![0] as { detail: string }).detail).toContain("Values sent: ");
     expect(live.issue).toHaveBeenCalledTimes(1);
     expect(live.publishApprovals).toHaveBeenCalledTimes(1);
   });

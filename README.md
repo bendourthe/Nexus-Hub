@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.8 -->
+<!-- nexus-hub-version: 4.16.9 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.8
+## What's New in v4.16.9
 
-- Fast and the approval mode now reach chats that are already open and new chats, through the Nexus relay (Nexus Hub Settings 0.10.0). Each chat shows what was requested, what the vendor acknowledged and what is in effect.
-- A looser approval mode, or Fast, is applied only after a confirmation window in the extension host that names the exact values; the window signs a 15-minute grant, and an agent cannot click it.
-- The Codex tab button shows the Codex image in both themes, and the text under the approval selector is at most one short line per tool.
+- If a relay of an earlier release is still running after an upgrade, the Nexus panel now asks you to reload the window instead of showing its chats as connected (Nexus Hub Settings 0.10.1).
+- The Codex tab button is purple and comes before the Codex history and refresh buttons.
+- A looser approval mode or Fast is confirmed in the panel card in a few labeled lines; the host window opens only when the panel is closed.
 
-[Release details and earlier versions](CHANGELOG.md#4168---2026-12-19)
+[Release details and earlier versions](CHANGELOG.md#4169---2026-12-19)
 
 ## Installation
 

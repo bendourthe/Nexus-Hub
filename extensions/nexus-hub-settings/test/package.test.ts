@@ -190,9 +190,13 @@ describe("process launches", () => {
     // Both theme files ship, are real SVGs, and use opposite fills so the mark is visible on each theme.
     const light = fs.readFileSync(path.join(ext, "media", "codex-tab-light.svg"), "utf8"), dark = fs.readFileSync(path.join(ext, "media", "codex-tab-dark.svg"), "utf8");
     expect(light).toMatch(/^<svg /); expect(dark).toMatch(/^<svg /);
-    expect(light).toContain('fill="#424242"'); expect(dark).toContain('fill="#e8e8e8"');
+    expect(light).toContain('fill="#6357CC"'); expect(dark).toContain('fill="#7B72E5"');
     expect(verify.STATIC_REQUIRED).toEqual(expect.arrayContaining(["media/codex-tab-light.svg", "media/codex-tab-dark.svg"]));
-    expect(title.find((item) => item.command === "nexusHubSettings.openCodexTab")).toMatchObject({ when: "nexusHubSettings.codexTabButton && isWorkspaceTrusted", group: expect.stringMatching(/^navigation/) });
+    expect(title.find((item) => item.command === "nexusHubSettings.openCodexTab")).toMatchObject({ when: "nexusHubSettings.codexTabButton && isWorkspaceTrusted", group: "navigation@0" });
+    // The owner wants history and refresh to the right of the tab button, so it sorts before them.
+    for (const command of ["nexusHubSettings.codexHistory", "nexusHubSettings.refreshCodexTab"]) {
+      expect(Number(title.find((item) => item.command === command)!.group.split("@")[1])).toBeGreaterThan(0);
+    }
     // The vendor manifest edit contributes nexusHubSettings.openCodex on listed builds, so this manifest must not.
     expect(commands.map((item) => item.command)).not.toContain("nexusHubSettings.openCodex");
     expect(title.find((item) => item.command === "nexusHubSettings.antigravityTab")?.when).toBe("nexusHubSettings.antigravityTabButton && !isJetskiSidebarHidden && isWorkspaceTrusted");
