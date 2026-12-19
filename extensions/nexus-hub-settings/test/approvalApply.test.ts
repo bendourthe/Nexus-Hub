@@ -180,18 +180,23 @@ describe("the apply button and the host note in the panel", () => {
     expect([...app.querySelectorAll("button")].some((b) => b.textContent === "Apply to host tools")).toBe(false);
   });
 
-  it("draws one row per host between the status and the choices", async () => {
+  it("draws one short line per host between the status and the choices", async () => {
     const rows = [
-      { host: "codex", label: "Codex", wrote: "approval_policy (~/.codex/config.toml).", applies: "Only with Custom (config.toml).", remaining: "Select Custom (config.toml) once.", timing: "Manual", observed: null },
-      { host: "cursor", label: "Cursor", wrote: "Nothing.", applies: "Not applicable.", remaining: "Set the mode in the host.", timing: "Manual", observed: null },
+      { host: "codex", label: "Codex", line: "Codex: select Custom (config.toml) in Codex once.", timing: "Manual", observed: null },
+      { host: "cursor", label: "Cursor", line: "Cursor: set the mode in Cursor itself.", timing: "Manual", observed: null },
     ];
     panel.render(await modelFor({ hostToolsMatch: true, rows }));
     const list = app.querySelector("#approvals-rows")!;
     expect([...list.querySelectorAll("li")].map((li) => li.getAttribute("data-host"))).toEqual(["codex", "cursor"]);
-    expect(list.querySelector("[data-host='codex']")!.textContent).toContain("Your step: Select Custom (config.toml) once.");
-    expect(list.textContent).not.toMatch(/observed/i);
+    expect(list.querySelector("[data-host='codex']")!.textContent).toBe("Codex: select Custom (config.toml) in Codex once.");
+    expect(list.textContent).not.toMatch(/observed|Wrote:|Your step/i);
     expect(app.querySelector("#approvals-status")!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(list.compareDocumentPosition(app.querySelector("#approvals")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("draws no list at all when no host has a step", async () => {
+    panel.render(await modelFor({ hostToolsMatch: true, rows: [] }));
+    expect(app.querySelector("#approvals-rows")).toBeNull();
   });
 });
 

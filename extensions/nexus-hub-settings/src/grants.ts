@@ -1,0 +1,240 @@
+import { createHash, createPublicKey, generateKeyPairSync, randomUUID, sign as signBytes, verify as verifyBytes, type KeyObject } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+/**
+ * Signed grants (v4.16.8). A person's confirmation in the extension host becomes a short signed record that the relay
+ * can verify but not create. The private key exists only in the memory of the extension host that signs; the relay
+ * reads only the public key. Nothing here imports the editor API: the relay runs outside the editor and loads this
+ * file from its own runtime folder.
+ *
+ * What a grant is: permission to apply ONE looser value (Fast on, or one approval mode for one provider) to the open
+ * and new sessions of the window that signed it, until it expires or a later revoke. A stricter value and Fast off
+ * need no grant. Whoever can write the public-key file can substitute a key and sign grants; that residual risk is
+ * recorded in `docs/decisions/proposed/policy/2026-12-18-live-relay-for-fast-and-approvals.md`.
+ */
+
+export type GrantKind = "fast" | "approval";
+export type GrantProvider = "claude" | "codex" | "all";
+export type GrantScope = "open" | "new" | "both";
+export const GRANT_TTL_MS = 15 * 60_000;
+export const REVOKE_TTL_MS = 24 * 60 * 60_000;
+export const CONTROL_FOLDER = "control";
+const MAX_FILE_BYTES = 4096;
+const MAX_FILES = 64;
+
+/** The signed fields, in the one order the signature covers. */
+export interface GrantPayload {
+  v: 1;
+  kind: GrantKind | "revoke";
+  provider: GrantProvider;
+  scope: GrantScope;
+  /** `on` for Fast; a Claude permission mode; or `<approvalPolicy>|<sandbox>` for Codex. Empty for a revoke. */
+  value: string;
+  direction: "looser" | "revoke";
+  /** Rises with every record the host signs; a revoke ends every grant with a lower or equal epoch. */
+  epoch: number;
+  nonce: string;
+  issuedAt: number;
+  expiry: number;
+  keyId: string;
+}
+export interface GrantRecord { payload: GrantPayload; signature: string }
+interface KeyFile { v: 1; pid: number; keyId: string; publicKey: string; startedAt: number }
+
+const canonical = (p: GrantPayload): string => JSON.stringify([p.v, p.kind, p.provider, p.scope, p.value, p.direction, p.epoch, p.nonce, p.issuedAt, p.expiry, p.keyId]);
+const idOf = (publicPem: string): string => createHash("sha256").update(publicPem).digest("hex").slice(0, 24);
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const keyFileName = (pid: number): string => `key-${pid}.json`;
+export const controlDirectory = (liveEffortDirectory: string): string => path.join(liveEffortDirectory, CONTROL_FOLDER);
+
+/**
+ * A small regular file, read through one open descriptor: the size and kind are checked on the descriptor that is read,
+ * so a swap between the check and the read cannot hand back another file, and a link as the last path part is refused.
+ */
+function readSmall(file: string): unknown {
+  let descriptor: number | undefined;
+  try {
+    // Open first (non-blocking, so a FIFO cannot hang the read), then check the descriptor and the path name it was opened by.
+    descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+    const opened = fs.fstatSync(descriptor);
+    const named = fs.lstatSync(file);
+    // A link as the last path part, a swapped file, or a second hard link would let another path stand in for the record.
+    if (!named.isFile() || !opened.isFile() || opened.nlink > 1 || opened.size > MAX_FILE_BYTES || (named.ino !== 0 && opened.ino !== 0 && named.ino !== opened.ino)) { return undefined; }
+    const buffer = Buffer.alloc(opened.size);
+    let read = 0;
+    while (read < buffer.length) { const count = fs.readSync(descriptor, buffer, read, buffer.length - read, read); if (count <= 0) { break; } read += count; }
+    return JSON.parse(buffer.subarray(0, read).toString("utf8"));
+  } catch { return undefined; } finally { if (descriptor !== undefined) { try { fs.closeSync(descriptor); } catch { /* Already closed. */ } } }
+}
+function writeAtomic(file: string, content: string): void {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try { fs.writeFileSync(temporary, content, { flag: "wx", mode: 0o600 }); fs.renameSync(temporary, file); }
+  finally { try { fs.unlinkSync(temporary); } catch { /* The atomic move consumed it. */ } }
+}
+
+/**
+ * The extension host side. Holds the private key in memory only; `start` publishes the public key, `issue` signs a
+ * grant, `revoke` ends every grant issued so far, `stop` removes the key and the records.
+ */
+export class GrantAuthority {
+  private readonly privateKey: KeyObject;
+  private readonly publicPem: string;
+  private readonly keyId: string;
+  private epoch = Date.now();
+
+  constructor(private readonly directory: string, private readonly pid: number = process.pid, private readonly now: () => number = Date.now) {
+    const pair = generateKeyPairSync("ed25519");
+    this.privateKey = pair.privateKey;
+    this.publicPem = pair.publicKey.export({ type: "spki", format: "pem" }).toString();
+    this.keyId = idOf(this.publicPem);
+  }
+  get id(): string { return this.keyId; }
+  /** Publish the public key and remove records left by an earlier run of this window. */
+  start(): void {
+    fs.mkdirSync(path.join(this.directory, "grants"), { recursive: true });
+    this.purge();
+    const body: KeyFile = { v: 1, pid: this.pid, keyId: this.keyId, publicKey: this.publicPem, startedAt: this.now() };
+    writeAtomic(path.join(this.directory, keyFileName(this.pid)), JSON.stringify(body));
+  }
+  private record(kind: GrantPayload["kind"], provider: GrantProvider, value: string, scope: GrantScope, ttl: number): GrantRecord {
+    const issuedAt = this.now();
+    const payload: GrantPayload = { v: 1, kind, provider, scope, value, direction: kind === "revoke" ? "revoke" : "looser", epoch: ++this.epoch, nonce: randomUUID(), issuedAt, expiry: issuedAt + ttl, keyId: this.keyId };
+    const signature = signBytes(null, Buffer.from(canonical(payload)), this.privateKey).toString("base64");
+    return { payload, signature };
+  }
+  /** Sign one grant after a person confirmed it. Never call this from a path that has not shown the confirmation. */
+  issue(kind: GrantKind, provider: GrantProvider, value: string, scope: GrantScope = "both"): GrantPayload {
+    this.purge();
+    const record = this.record(kind, provider, value, scope, GRANT_TTL_MS);
+    writeAtomic(path.join(this.directory, "grants", `${this.pid}-${record.payload.nonce}.json`), JSON.stringify(record));
+    return record.payload;
+  }
+  /** End every grant of one kind signed so far (the `value` of the record). Written when a stricter value is chosen. */
+  revoke(kind: GrantKind): GrantPayload {
+    const record = this.record("revoke", "all", kind, "both", REVOKE_TTL_MS);
+    writeAtomic(path.join(this.directory, "grants", `${this.pid}-revoke-${record.payload.nonce}.json`), JSON.stringify(record));
+    this.purge(kind);
+    return record.payload;
+  }
+  /**
+   * Remove this window's expired records. After a revoke, also remove the grants of that kind (the revoke ends them)
+   * and older revokes of that kind, so the newest revoke of each kind stays for a relay that starts late.
+   */
+  private purge(afterRevoke?: GrantKind): void {
+    const folder = path.join(this.directory, "grants");
+    let names: string[] = [];
+    try { names = fs.readdirSync(folder); } catch { return; }
+    const revokes: { name: string; epoch: number }[] = [];
+    for (const name of names) {
+      if (!name.startsWith(`${this.pid}-`)) { continue; }
+      // A folder or a link where a record should be is removed whole; a record is read through one descriptor.
+      try { if (!fs.lstatSync(path.join(folder, name)).isFile()) { fs.rmSync(path.join(folder, name), { recursive: true, force: true }); continue; } } catch { continue; }
+      const data = readSmall(path.join(folder, name));
+      const payload = object(data) && object(data.payload) ? data.payload : undefined;
+      const expired = typeof payload?.expiry !== "number" || payload.expiry <= this.now();
+      if (payload?.kind === "revoke" && !expired) { if (payload.value === afterRevoke) { revokes.push({ name, epoch: typeof payload.epoch === "number" ? payload.epoch : 0 }); } continue; }
+      if (expired || (afterRevoke !== undefined && payload?.kind === afterRevoke)) { try { fs.unlinkSync(path.join(folder, name)); } catch { /* Already removed. */ } }
+    }
+    revokes.sort((a, b) => b.epoch - a.epoch);
+    for (const old of revokes.slice(1)) { try { fs.unlinkSync(path.join(folder, old.name)); } catch { /* Already removed. */ } }
+  }
+  stop(): void {
+    try { fs.unlinkSync(path.join(this.directory, keyFileName(this.pid))); } catch { /* Not published. */ }
+    const folder = path.join(this.directory, "grants");
+    try { for (const name of fs.readdirSync(folder)) { if (name.startsWith(`${this.pid}-`)) { try { fs.unlinkSync(path.join(folder, name)); } catch { /* Already removed. */ } } } } catch { /* No folder. */ }
+  }
+}
+
+/** What the relay may rely on right now. Held in memory only. */
+export interface Granted { fast: boolean; claude?: string; codex?: string; epoch: number }
+
+/** Why the last read refused something; shown in the panel so a refusal is never silent. */
+export interface GrantRefusal { reason: string }
+
+/**
+ * The relay side. Reads the window's public key at every refresh (a window restart re-keys without reopening chats,
+ * see `channel-design.md`), verifies each record's signature, expiry, key id and nonce, and keeps an accepted looser
+ * value in memory until a revoke, the process ends, or the relay applies a stricter value itself.
+ */
+export class GrantReader {
+  private readonly used = new Set<string>();
+  private readonly revokedUpTo: Record<GrantKind, number> = { fast: 0, approval: 0 };
+  private fast: { epoch: number } | undefined;
+  private readonly approvals = new Map<"claude" | "codex", { value: string; epoch: number }>();
+  private lastRefusal: string | undefined;
+  constructor(private readonly directory: string, private readonly clientPid: number, private readonly now: () => number = Date.now) {}
+
+  private publicKey(): { key: KeyObject; id: string } | undefined {
+    if (!Number.isInteger(this.clientPid) || this.clientPid <= 0) { return undefined; }
+    const data = readSmall(path.join(this.directory, keyFileName(this.clientPid)));
+    if (!object(data) || data.v !== 1 || data.pid !== this.clientPid || typeof data.publicKey !== "string" || data.publicKey.length > 1000) { return undefined; }
+    try {
+      const key = createPublicKey(data.publicKey);
+      if (key.asymmetricKeyType !== "ed25519") { return undefined; }
+      return { key, id: idOf(data.publicKey) };
+    } catch { return undefined; }
+  }
+  private check(data: unknown, key: { key: KeyObject; id: string }): GrantPayload | undefined {
+    if (!object(data) || !object(data.payload) || typeof data.signature !== "string" || data.signature.length > 200) { return undefined; }
+    const p = data.payload;
+    const text = (name: string, max = 200): string | undefined => typeof p[name] === "string" && (p[name] as string).length <= max ? p[name] as string : undefined;
+    const number = (name: string): number | undefined => typeof p[name] === "number" && Number.isFinite(p[name]) ? p[name] as number : undefined;
+    const payload: Partial<GrantPayload> = { v: p.v as 1, kind: text("kind") as GrantPayload["kind"], provider: text("provider") as GrantProvider, scope: text("scope") as GrantScope, value: text("value"), direction: text("direction") as GrantPayload["direction"], epoch: number("epoch"), nonce: text("nonce", 64), issuedAt: number("issuedAt"), expiry: number("expiry"), keyId: text("keyId", 64) };
+    if (payload.v !== 1 || !["fast", "approval", "revoke"].includes(payload.kind ?? "") || !["claude", "codex", "all"].includes(payload.provider ?? "") || !["open", "new", "both"].includes(payload.scope ?? "") || payload.value === undefined || !["looser", "revoke"].includes(payload.direction ?? "") || payload.epoch === undefined || !payload.nonce || payload.issuedAt === undefined || payload.expiry === undefined || !payload.keyId) { this.lastRefusal = "a record has the wrong shape"; return undefined; }
+    const full = payload as GrantPayload;
+    if (full.keyId !== key.id) { this.lastRefusal = "a record was signed with another key"; return undefined; }
+    let valid = false;
+    try { valid = verifyBytes(null, Buffer.from(canonical(full)), key.key, Buffer.from(data.signature, "base64")); } catch { valid = false; }
+    if (!valid) { this.lastRefusal = "a record has a signature that does not verify"; return undefined; }
+    if (full.expiry <= this.now()) { this.lastRefusal = "a record has expired"; return undefined; }
+    if (full.expiry - full.issuedAt > REVOKE_TTL_MS) { this.lastRefusal = "a record lasts longer than any record may"; return undefined; }
+    if ((full.kind === "revoke") !== (full.direction === "revoke") || (full.kind === "revoke" && full.provider !== "all")) { this.lastRefusal = "a record's kind and direction disagree"; return undefined; }
+    return full;
+  }
+
+  /** Read every record once. Returns what is granted now. */
+  refresh(): Granted {
+    const key = this.publicKey();
+    if (!key) { this.clear(); return this.granted(); }
+    let names: string[] = [];
+    // Revokes are listed first and capped on their own, so junk files named like grants cannot push a revoke out of view.
+    try {
+      // Only the two names the host writes count, so junk entries (and folders) cannot use up the caps.
+      const shape = new RegExp(`^${this.clientPid}-(revoke-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json$`);
+      const own = fs.readdirSync(path.join(this.directory, "grants")).filter((name) => shape.test(name));
+      names = [...own.filter((name) => name.includes("-revoke-")).slice(0, 16), ...own.filter((name) => !name.includes("-revoke-")).slice(0, MAX_FILES)];
+    } catch { names = []; }
+    const records: GrantPayload[] = [];
+    for (const name of names) {
+      const payload = this.check(readSmall(path.join(this.directory, "grants", name)), key);
+      if (payload) { records.push(payload); }
+    }
+    records.sort((a, b) => a.epoch - b.epoch);
+    for (const payload of records) {
+      if (payload.kind === "revoke" && (payload.value === "fast" || payload.value === "approval")) { this.revokedUpTo[payload.value] = Math.max(this.revokedUpTo[payload.value], payload.epoch); }
+    }
+    for (const payload of records) {
+      if (payload.kind === "revoke" || this.used.has(payload.nonce)) { continue; }
+      this.used.add(payload.nonce);
+      if (payload.epoch <= this.revokedUpTo[payload.kind]) { this.lastRefusal = "a record was revoked"; continue; }
+      if (payload.kind === "fast" && payload.value === "on") { this.fast = { epoch: payload.epoch }; }
+      if (payload.kind === "approval" && (payload.provider === "claude" || payload.provider === "codex")) { this.approvals.set(payload.provider, { value: payload.value, epoch: payload.epoch }); }
+    }
+    this.dropRevoked();
+    return this.granted();
+  }
+  private dropRevoked(): void {
+    if (this.fast && this.fast.epoch <= this.revokedUpTo.fast) { this.fast = undefined; }
+    for (const [provider, held] of this.approvals) { if (held.epoch <= this.revokedUpTo.approval) { this.approvals.delete(provider); } }
+  }
+  private clear(): void { this.fast = undefined; this.approvals.clear(); }
+  granted(): Granted { return { fast: !!this.fast, claude: this.approvals.get("claude")?.value, codex: this.approvals.get("codex")?.value, epoch: Math.max(this.revokedUpTo.fast, this.revokedUpTo.approval) }; }
+  /** The relay applied a stricter value itself, so a held looser value no longer applies. */
+  forgetFast(): void { this.fast = undefined; }
+  forgetApproval(provider: "claude" | "codex"): void { this.approvals.delete(provider); }
+  refusal(): string | undefined { return this.lastRefusal; }
+}
+
+/** For tests: the key id of a PEM, so a record can be built by hand. */
+export const publicKeyId = idOf;

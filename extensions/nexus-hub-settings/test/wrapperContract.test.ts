@@ -92,6 +92,51 @@ describe.each(["codex-session.json", "claude-session.json"])("transcript %s", (n
   });
 });
 
+describe.each(["codex-session.json", "claude-session.json"])("live Fast and approvals on transcript %s", (name) => {
+  const source = transcript(name);
+  const run = () => {
+    const native: string[] = [], client: string[] = [];
+    const protocol = new EffortProtocol(source.provider, (line) => native.push(line), (line) => client.push(line), () => undefined);
+    // A stricter value and Fast off: the only values that need no grant. The codex transcript's client enables nothing experimental.
+    protocol.setFast(false, false, "r1");
+    protocol.setApproval({ revision: "a1", claude: "default", codex: { approvalPolicy: "on-request", sandbox: "read-only" } }, {});
+    const steps = source.lines.map((entry) => {
+      const before = { native: native.length, client: client.length };
+      if (entry.from === "client") { protocol.fromClient(entry.line); } else { protocol.fromNative(entry.line); }
+      return { ...entry, toNative: native.slice(before.native), toClient: client.slice(before.client) };
+    });
+    return { steps, native, client };
+  };
+
+  it("forwards every client line byte-identical and every vendor line untouched; only listed requests are injected", () => {
+    const { steps } = run();
+    for (const step of steps) {
+      if (step.from === "client") {
+        const forwarded = step.toNative.filter((line) => !injected(line, source.provider));
+        expect(forwarded).toEqual([step.line]);
+        expect(step.toClient).toEqual([]);
+      } else {
+        expect(step.toNative.every((line) => injected(line, source.provider))).toBe(true);
+        expect(step.toClient).toEqual([step.line]);
+      }
+    }
+  });
+
+  it("sends only the fields the contract lists", () => {
+    const { native } = run();
+    for (const line of native.filter((entry) => injected(entry, source.provider))) {
+      const packet = parse(line)!;
+      if (source.provider === "claude") {
+        const request = packet.request as Json;
+        if (request.subtype === "apply_flag_settings") { for (const key of Object.keys(request.settings)) { expect(WRAPPER_CONTRACT.claude.flagSettings as readonly string[]).toContain(key); } }
+        if (request.subtype === "set_permission_mode") { expect(Object.keys(request).sort()).toEqual(["mode", "subtype"]); }
+      } else {
+        for (const key of Object.keys(packet.params)) { expect(["threadId", ...WRAPPER_CONTRACT.codex.settingsUpdateFields]).toContain(key); }
+      }
+    }
+  });
+});
+
 describe("protocol version check", () => {
   it("knows the documented initialize responses and names why another one is unknown", () => {
     expect(unknownProtocol("codex", { id: 1, result: { userAgent: "codex_vscode/0.173.0-alpha.4.1 (Windows 11; x86_64)" } })).toBeNull();

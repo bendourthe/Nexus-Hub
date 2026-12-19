@@ -2,7 +2,7 @@
   "name": "nexus-hub-settings",
   "displayName": "Nexus Hub",
   "description": "Set one shared effort preference and control the main Nexus-Hub protections from a compact settings panel",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": "nexus-hub",
   "icon": "icon.png",
   "repository": {
@@ -83,7 +83,10 @@
         "command": "nexusHubSettings.openCodexTab",
         "title": "Open Codex in a Tab (Nexus Hub)",
         "category": "Nexus Hub",
-        "icon": "$(multiple-windows)"
+        "icon": {
+          "light": "media/codex-tab-light.svg",
+          "dark": "media/codex-tab-dark.svg"
+        }
       },
       {
         "command": "nexusHubSettings.antigravityTab",

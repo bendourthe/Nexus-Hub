@@ -187,6 +187,10 @@ export interface ViewModel {
   featureLines?: FeatureLineView[];
   /** Requested, acknowledged and in-effect effort, in words, built from the relay rows. */
   effortEffect?: string[];
+  /** The same three states for Fast and the approval mode per provider, and the chats Nexus does not control. */
+  liveLines?: string[];
+  /** True when an open chat waits for a person to confirm Fast on. */
+  fastPending?: boolean;
   /** Why Fast mode has no working path; null when it has one. */
   fastModeReason?: string | null;
   /** The Nexus Fast value beside each vendor's actual setting. */
@@ -294,8 +298,10 @@ export interface ApprovalsView {
   guardMissing: boolean;
   /** Host keys that differ from the mode, one plain line each; the apply button shows only when there are some. */
   mismatches: string[];
-  /** One row per installed host: what was written, when it applies and the step left to the user. */
+  /** One short line per installed host that has a step left for the user. */
   rows: ApprovalRowView[];
+  /** True when an open chat waits for a person to confirm a looser mode; the panel then offers the confirmation. */
+  pending?: boolean;
   /** A short success line after a mode was applied; the panel removes it after a few seconds. */
   applied: string | null;
   options: ApprovalOption[];
@@ -303,8 +309,10 @@ export interface ApprovalsView {
 
 const APPROVAL_LABELS: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
 /** The plain success line after a mode was applied: the file keys and the editor key are both written. */
-export function appliedLine(value: ApprovalValue, outcome?: HostOutcome): string {
-  const tail = `New conversations start in ${APPROVAL_LABELS[value]}. Open conversations keep their current mode.`;
+export function appliedLine(value: ApprovalValue, outcome?: HostOutcome, relayed = false): string {
+  const tail = relayed
+    ? `New conversations start in ${APPROVAL_LABELS[value]}. Open conversations that Nexus controls follow it on their next turn; the others keep their current mode.`
+    : `New conversations start in ${APPROVAL_LABELS[value]}. Open conversations keep their current mode.`;
   return outcome ? `${outcomeText(outcome)} ${tail}` : `Applied. ${tail}`;
 }
 /** Which hosts a set wrote and which it did not, each with its reason. */
@@ -433,8 +441,91 @@ export function effortEffectLines(model: Pick<ViewModel, "controls" | "liveEffor
     }
     lines.push(`${label}: requested ${requested ? effortWord(requested) : "no shared level"}; ${acknowledged} of ${plural(own.length, "session")} acknowledged it; in effect: ${[...groups].map(([value, count]) => `${plural(count, "session")} ${value}`).join(", ")}.`);
   }
-  if (lines.length) { lines.push("An acknowledgment is not the value in effect, and the vendor's own label in an open chat may show an older value."); }
+  if (lines.length) { lines.push("An acknowledgment is not the value in effect. The vendor's own effort label is shown by the vendor; Nexus cannot change it."); }
   return lines;
+}
+
+/** The engine's own posture-to-vendor maps, read from its catalog (`scripts/lib/settings_control/catalog.json`); nothing is copied here. */
+export interface VendorMaps { claude?: Record<string, string>; codexPolicy?: Record<string, string>; codexSandbox?: Record<string, string> }
+export function readVendorMaps(catalog: unknown): VendorMaps {
+  const maps: VendorMaps = {};
+  const writes = catalog && typeof catalog === "object" ? (catalog as { writes?: unknown }).writes : undefined;
+  for (const item of Array.isArray(writes) ? writes : []) {
+    if (!item || typeof item !== "object") { continue; }
+    const write = item as { kind?: unknown; tool?: unknown; surface?: unknown; key_path?: unknown; value_map?: unknown };
+    if (write.kind !== "vendor" || write.surface !== "cli" || !write.value_map || typeof write.value_map !== "object" || !Array.isArray(write.key_path)) { continue; }
+    const map = write.value_map as Record<string, string>, key = write.key_path.join(".");
+    if (write.tool === "claude" && key === "permissions.defaultMode") { maps.claude = map; }
+    if (write.tool === "codex" && key === "approval_policy") { maps.codexPolicy = map; }
+    if (write.tool === "codex" && key === "sandbox_mode") { maps.codexSandbox = map; }
+  }
+  return maps;
+}
+/** The vendor values the relay should apply for one Nexus mode: each tool's effective posture value (with the fallbacks the engine chose), mapped by the engine's own tables. */
+export interface ApprovalTargets { claude?: string; codex?: { approvalPolicy: string; sandbox: string } }
+export function approvalTargets(report: ShowReport | null, mode: ApprovalValue, maps: VendorMaps): ApprovalTargets {
+  const choices = report?.approvals?.tools?.[mode] ?? [];
+  const targets: ApprovalTargets = {};
+  // Open chats in the editor belong to the editor surface; the command-line row is the fallback when the engine lists none.
+  const claude = choices.find((choice) => choice.tool === "claude" && choice.surface === "vscode-host") ?? choices.find((choice) => choice.tool === "claude" && choice.surface === "cli");
+  const claudeValue = claude ? maps.claude?.[claude.effective] : undefined;
+  if (claudeValue) { targets.claude = claudeValue; }
+  const codex = choices.find((choice) => choice.tool === "codex" && choice.surface === "cli");
+  const policy = codex ? maps.codexPolicy?.[codex.effective] : undefined, sandbox = codex ? maps.codexSandbox?.[codex.effective] : undefined;
+  if (policy && sandbox) { targets.codex = { approvalPolicy: policy, sandbox }; }
+  return targets;
+}
+
+const CLAUDE_MODE_WORDS: Record<string, string> = { default: "Manual", acceptEdits: "Edit automatically", auto: "Auto", bypassPermissions: "Bypass permissions", plan: "Plan", dontAsk: "Don't ask" };
+const liveValue = (field: "fast" | "approval", value: string | null, provider: "claude" | "codex"): string => {
+  if (!value) { return "not read back yet"; }
+  if (field === "fast") { return value; }
+  return provider === "claude" ? CLAUDE_MODE_WORDS[value] ?? value : value.split("|").join(" / ");
+};
+/**
+ * Fast and the approval mode per provider, each as requested, acknowledged and in effect, where "in effect" is shown
+ * only from a read-back. A chat that reports no row is not controlled by Nexus and is never counted as changed.
+ */
+export function liveFieldLines(model: Pick<ViewModel, "liveEffort">): string[] {
+  const live = model.liveEffort;
+  if (!live) { return []; }
+  const lines: string[] = [];
+  const names = { claude: "Claude Code", codex: "Codex" } as const;
+  for (const provider of ["claude", "codex"] as const) {
+    const rows = (live.sessions ?? []).filter((row) => row.provider === provider);
+    for (const field of ["fast", "approval"] as const) {
+      const own = rows.map((row) => row[field]).filter((entry): entry is NonNullable<typeof entry> => !!entry && !!entry.requested);
+      if (!own.length) { continue; }
+      const word = field === "fast" ? "Fast" : "Approval mode";
+      const acknowledged = own.filter((entry) => entry.acknowledged === true).length;
+      const groups = new Map<string, number>();
+      for (const entry of own) {
+        const key = `${entry.effective ? liveValue(field, entry.effective, provider) : "not read back yet"}${entry.note ? ` (${entry.note})` : ""}`;
+        groups.set(key, (groups.get(key) ?? 0) + 1);
+      }
+      lines.push(`${names[provider]} ${word}: requested ${liveValue(field, own[0]!.requested, provider)}; ${acknowledged} of ${plural(own.length, "chat")} acknowledged it; in effect after read-back: ${[...groups].map(([value, count]) => `${plural(count, "chat")} ${value}`).join(", ")}. A change applies on the next turn.`);
+    }
+  }
+  for (const label of live.missing ?? []) { lines.push(`${label}: some open chats are not controlled by Nexus (opened before the relay or before the window reload). Reload the window to connect them.`); }
+  return lines;
+}
+/**
+ * The hosts whose approval mode the relay applies, so their row says nothing: the relay is installed, the engine gave a
+ * value for the host, no chat of that host is outside Nexus's control, and no connected chat reports a refusal, a
+ * missing read-back or a wait for confirmation. Anything else keeps its line.
+ */
+export function appliedHosts(live: LiveEffortSummary | undefined, targets: ApprovalTargets): ("claude" | "codex")[] {
+  if (!live || live.error) { return []; }
+  const labels = { claude: "Claude Code", codex: "Codex" } as const;
+  return (["claude", "codex"] as const).filter((provider) => {
+    if (!live.installed?.includes(provider) || !targets[provider] || live.missing?.includes(labels[provider])) { return false; }
+    const rows = (live.sessions ?? []).filter((row) => row.provider === provider);
+    return rows.every((row) => row.approval?.acknowledged === true && !row.approval.note);
+  });
+}
+/** True when a connected chat holds a looser value that only a person's confirmation can apply. */
+export function waitingForConfirmation(model: Pick<ViewModel, "liveEffort">, field: "fast" | "approval"): boolean {
+  return (model.liveEffort?.sessions ?? []).some((row) => row[field]?.note === "waiting for confirmation");
 }
 
 /** The two sentences that go with the Nexus tab buttons; empty when no Nexus button shows. */
@@ -452,83 +543,51 @@ export function tabNotesFor(buttons: { codex: boolean; antigravity: boolean }): 
  */
 export const APPROVAL_OBSERVATIONS: Readonly<Partial<Record<Host, string>>> = {};
 
-/** One approval row per installed host: what Nexus Hub wrote, when it applies, and the step left to the user. */
+/** One approval row per installed host that has a step for the user: one short line, never a paragraph. */
 export interface ApprovalRowView {
   host: string;
   label: string;
-  /** What Nexus Hub wrote for this host, in plain words (the file and key), or why it wrote nothing. */
-  wrote: string;
-  /** When the written setting applies. */
-  applies: string;
-  /** The exact step that remains for the user. */
-  remaining: string;
+  /** The user's next step in at most 100 characters, naming the tool. */
+  line: string;
   /** When it applies, in the words of the feature states ("Next session", "Manual"). */
   timing: string;
   /** The dated observation for this host, or null: the row never reads "observed" without one. */
   observed: string | null;
 }
 
-interface ApprovalText { wrote: string; applies: string; remaining: string; tool: string }
-const APPROVAL_TEXT: Record<Host, ApprovalText> = {
-  claude: {
-    tool: "claude",
-    wrote: "claudeCode.initialPermissionMode (editor settings) and permissions.defaultMode (~/.claude/settings.json)",
-    applies: "New conversations start in the mode. An open conversation keeps its mode.",
-    remaining: "Open a new conversation to use the mode. After choosing a stricter mode, restart open conversations: they keep the looser one.",
-  },
-  codex: {
-    tool: "codex",
-    wrote: "approval_policy and sandbox_mode (~/.codex/config.toml, the command-line file)",
-    applies: "Codex in the editor reads those keys only while its permissions control is set to Custom (config.toml).",
-    remaining: "In the Codex permissions control, select \"Custom (config.toml)\" once. Nexus Hub cannot select it.",
-  },
-  cursor: {
-    tool: "cursor-cli",
-    wrote: "approvalMode (~/.cursor/cli-config.json, the Cursor command-line file, where it exists)",
-    applies: "New Cursor command-line sessions. The editor's own agent does not read it.",
-    remaining: "Set the mode in the host: Cursor documents no file setting for the editor's agent.",
-  },
-  antigravity: {
-    tool: "antigravity-cli",
-    wrote: "agentMode and toolPermission (~/.gemini/antigravity-cli/settings.json, the Antigravity command-line file, where it exists)",
-    applies: "New Antigravity command-line sessions. The editor's own agent does not read it.",
-    remaining: "Set the mode in the host: Antigravity documents no file setting for the editor's agent.",
-  },
+/** The longest line a row may show. */
+export const APPROVAL_LINE_MAX = 100;
+const APPROVAL_STEP: Record<Host, { tool: string; step: string }> = {
+  claude: { tool: "claude", step: "open chats keep their mode; start a new chat." },
+  codex: { tool: "codex", step: "select Custom (config.toml) in Codex once." },
+  cursor: { tool: "cursor-cli", step: "set the mode in Cursor itself." },
+  antigravity: { tool: "antigravity-cli", step: "set the mode in Antigravity itself." },
 };
+const clip = (value: string): string => value.length <= APPROVAL_LINE_MAX ? value : value.slice(0, APPROVAL_LINE_MAX - 3).trimEnd() + "...";
 
-/** What the row says was written, taken from what the engine read back from the file, not from the mode that was selected. */
-function wroteText(label: string, where: string, record: ShowRecord | undefined, mode: ModeChoice | undefined): string {
-  const wrote = mode ? `${mode.label} through ${where}` : where;
-  if (!record) { return `${wrote}.`; }
-  if (record.state === "tool-not-installed" || record.state === "not-settable") {
-    return `Nothing: ${label}'s command-line file was not changed (${record.state === "tool-not-installed" ? "not installed" : "cannot be set"}).`;
-  }
-  if (record.state === "cannot-detect") { return `Nothing: the file could not be read (${label}).`; }
-  if (record.state === "overridden-by") { return `${wrote}; overridden by ${record.layer ?? "another setting"}.`; }
-  if (mode && record.value !== mode.effective) { return `Not applied: the file holds ${record.value ?? "no value (the tool default)"}, not ${mode.label} (${label}).`; }
-  return `${wrote}.`;
-}
-
-/** The rows for the hosts this editor has. A host without its extension has no row; an unknown manual step reads "set it in the host". */
-export function approvalRows(report: ShowReport, features: FeatureStates | undefined): ApprovalRowView[] {
+/**
+ * The rows for the hosts this editor has. A host with no step left for the user has no row, and the line never claims a
+ * state the engine did not read back; an unknown manual step reads "Set it in the host."
+ */
+export function approvalRows(report: ShowReport, features: FeatureStates | undefined, applied: readonly string[] = []): ApprovalRowView[] {
   const states = features?.approvals ?? {};
-  return (Object.keys(states) as Host[]).filter((host) => host in APPROVAL_TEXT).map((host): ApprovalRowView => {
-    const text = APPROVAL_TEXT[host];
+  const rows: ApprovalRowView[] = [];
+  for (const host of Object.keys(states) as Host[]) {
+    const known = APPROVAL_STEP[host];
+    if (!known || applied.includes(host)) { continue; }
     const label = hostLabel(host);
-    const record = report.records.find((row) => row.control === "posture" && row.tool === text.tool && row.surface === "cli");
+    const record = report.records.find((row) => row.control === "posture" && row.tool === known.tool && row.surface === "cli");
     const state = states[host]!;
-    const timing = TIMING_WORDS[state.headline];
-    const observed = APPROVAL_OBSERVATIONS[host] ?? null;
-    const mode = report.approvals?.tools?.[report.approvals.value]?.find((choice) => choice.tool === text.tool && choice.surface === "cli");
-    return {
-      host, label,
-      wrote: wroteText(label, text.wrote, record, mode),
-      applies: text.applies,
-      remaining: state.headline === "unavailable" ? `${state.paths[0]?.reason || "Set it in the host."}` : text.remaining,
-      timing,
-      observed,
-    };
-  });
+    const mode = report.approvals?.tools?.[report.approvals.value]?.find((choice) => choice.tool === known.tool && choice.surface === "cli");
+    let line = `${label}: ${known.step}`;
+    if (state.headline === "unavailable") { line = `${label}: ${state.paths[0]?.reason || "Set it in the host."}`; }
+    else if (record?.state === "tool-not-installed" || record?.state === "not-settable") { continue; }
+    else if (record?.state === "overridden-by") { line = `${label}: overridden by ${record.layer ?? "another setting"}.`; }
+    else if (record?.state === "cannot-detect") { line = `${label}: the file could not be read.`; }
+    else if (mode && record && record.value != null && record.value !== mode.effective) { line = `${label}: the file holds ${record.value}, not ${mode.label}.`; }
+    rows.push({ host, label, line: clip(line), timing: TIMING_WORDS[state.headline], observed: APPROVAL_OBSERVATIONS[host] ?? null });
+  }
+  return rows;
 }
 
 function surfaceLabel(tool: string, surface: string): string {

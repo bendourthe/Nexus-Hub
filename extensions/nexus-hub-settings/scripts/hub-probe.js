@@ -97,6 +97,8 @@ function launchRows(home, platform) {
   return rows;
 }
 
+/** Fast or approval of one session, as three separate statements; `effective` is "not recorded" until a read-back set it. */
+const liveField = (value) => value && typeof value === "object" ? `requested ${field(value.requested)}, acknowledged ${field(value.acknowledged)}, effective ${field(value.effective)}${value.note ? `, note ${field(value.note)}` : ""}` : undefined;
 function relayRows(home) {
   const directory = path.join(home, ".nexus-hub", "live-effort", "sessions");
   let names = [];
@@ -110,7 +112,7 @@ function relayRows(home) {
       provider: field(record.provider), requested: field(record.requested), acknowledged: record.applied === undefined ? NOT_RECORDED : String(record.applied === true),
       effective: entries.length ? NOT_RECORDED : field(record.effective), manual: field(record.manual), stale: field(record.stale),
       sessions: field(record.sessions), started: record.startedAt ? new Date(Number(record.startedAt)).toISOString() : NOT_RECORDED,
-      entries: entries.slice(0, 20).map(([key, entry]) => ({ session: short(key), requested: field(entry?.requested), acknowledged: field(entry?.acknowledged), effective: field(entry?.effective), manual: field(entry?.manual), stale: field(entry?.stale) })),
+      entries: entries.slice(0, 20).map(([key, entry]) => ({ session: short(key), requested: field(entry?.requested), acknowledged: field(entry?.acknowledged), effective: field(entry?.effective), manual: field(entry?.manual), stale: field(entry?.stale), ...(liveField(entry?.fast) ? { fast: liveField(entry.fast) } : {}), ...(liveField(entry?.approval) ? { approval: liveField(entry.approval) } : {}) })),
     });
   }
   return { directory: "found", rows, skipped };
@@ -180,7 +182,7 @@ function render(report) {
   out.push("", `Relay status records (${report.relay.directory}${report.relay.skipped ? `, ${report.relay.skipped} malformed skipped` : ""})`);
   for (const row of report.relay.rows) {
     out.push(`  ${row.provider} | requested ${row.requested} | acknowledged ${row.acknowledged} | effective ${row.effective} | manual ${row.manual} | stale ${row.stale} | sessions ${row.sessions} | started ${row.started}`);
-    for (const entry of row.entries) { out.push(`    ${entry.session} | requested ${entry.requested} | acknowledged ${entry.acknowledged} | effective ${entry.effective} | manual ${entry.manual} | stale ${entry.stale}`); }
+    for (const entry of row.entries) { out.push(`    ${entry.session} | requested ${entry.requested} | acknowledged ${entry.acknowledged} | effective ${entry.effective} | manual ${entry.manual} | stale ${entry.stale}`); if (entry.fast) { out.push(`      fast | ${entry.fast}`); } if (entry.approval) { out.push(`      approval | ${entry.approval}`); } }
   }
   out.push("", `Latest value in effect from vendor session records (${report.sessions.note}${report.sessions.skipped ? `, ${report.sessions.skipped} malformed lines skipped` : ""})`);
   if (!report.sessions.rows.length) { out.push(`  ${NOT_FOUND}`); }

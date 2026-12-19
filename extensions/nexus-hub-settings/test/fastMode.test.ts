@@ -103,12 +103,14 @@ describe("Fast mode through the engine", () => {
   let derived: boolean[];
   let session: { fastMode: boolean | null; fastRevision: string; codexTabs: boolean };
 
-  const make = (): SettingsController => new SettingsController({
+  const make = (extra: Partial<ConstructorParameters<typeof SettingsController>[0]> = {}): SettingsController => new SettingsController({
     bridge, ui: { confirm: confirm as never, openExternal: vi.fn() as never },
     inspect: (key) => layers(key), isTrusted: () => true, project: () => "C:\\work\\project", profile: () => "Default", platform: "windows",
     sessionDefaults: () => ({ ...session }),
     setFastMode: async (value) => { derived.push(value); session = { ...session, fastMode: value }; },
+    ...extra,
   });
+  const liveControl = () => ({ issue: vi.fn(), revoke: vi.fn(), publishApprovals: vi.fn(), dispose: vi.fn() });
 
   /** The engine's `set`: a dry run plans a write, a real run saves the Nexus value in the report. */
   function engine(cost: boolean): void {
@@ -195,6 +197,43 @@ describe("Fast mode through the engine", () => {
     await controller.handle({ type: "ready" });
     await controller.handle({ type: "applyFast" });
     expect(bridge.actions).toEqual([]);
+  });
+
+  it("signs a Fast grant only after the host's own window was confirmed, naming the open chats", async () => {
+    engine(true);
+    const live = liveControl(); const panelConfirm = vi.fn(() => true);
+    const controller = make({ liveControl: () => live, panelConfirm });
+    await controller.handle({ type: "ready" });
+    await controller.handle({ type: "setFastMode", value: true });
+    // The host modal (ui.confirm) is used even when the panel is visible: a message from the page alone never signs.
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect((confirm.mock.calls[0]![0] as { detail: string }).detail).toContain("open chat");
+    expect(live.issue).toHaveBeenCalledWith([{ kind: "fast", provider: "all", value: "on" }]);
+    expect(bridge.actions.find((spec) => !spec.dryRun)).toMatchObject({ control: "fast", value: "on" });
+  });
+
+  it("signs nothing and writes nothing when the person declines the host window", async () => {
+    engine(true); confirm.mockResolvedValue(false);
+    const live = liveControl();
+    const controller = make({ liveControl: () => live });
+    await controller.handle({ type: "ready" });
+    const model = await controller.handle({ type: "setFastMode", value: true });
+    expect(live.issue).not.toHaveBeenCalled();
+    expect(live.revoke).not.toHaveBeenCalled();
+    expect(bridge.actions.every((spec) => spec.dryRun === true)).toBe(true);
+    expect(derived).toEqual([]);
+    expect(model.notice?.text).toContain("Cancelled");
+  });
+
+  it("turns Fast off with no window and no grant, and ends the Fast grants still held", async () => {
+    engine(true);
+    const live = liveControl();
+    const controller = make({ liveControl: () => live });
+    await controller.handle({ type: "ready" });
+    await controller.handle({ type: "setFastMode", value: false });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(live.issue).not.toHaveBeenCalled();
+    expect(live.revoke).toHaveBeenCalledWith("fast");
   });
 
   it("disables the switch with the engine's reason when the engine is unavailable", async () => {
