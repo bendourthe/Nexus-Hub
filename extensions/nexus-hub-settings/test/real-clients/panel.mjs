@@ -1,0 +1,65 @@
+// Nexus panel helpers: instrumentation, reads and clicks inside the settings webview.
+import { sleep } from "./lib.mjs";
+
+/** Count render messages and DOM replacements from now on; returns nothing. Idempotent. */
+export async function instrument(frame) {
+  await frame.evaluate(() => {
+    if (window.__rig) { return; }
+    const rig = (window.__rig = { renders: [], mutations: 0, clicks: [], detachedClicks: 0 });
+    window.addEventListener("message", (e) => { if (e.data && e.data.type === "render") { rig.renders.push(Date.now()); } }, true);
+    const app = document.getElementById("app") || document.body;
+    new MutationObserver((list) => { rig.mutations += list.length; }).observe(app, { childList: true });
+    // A click needs mousedown and mouseup on the same node: record whether the node mousedown hit is still attached at mouseup.
+    let down = null;
+    window.addEventListener("mousedown", (e) => { down = e.target; }, true);
+    window.addEventListener("mouseup", (e) => { if (down && !down.isConnected) { rig.detachedClicks++; } down = null; }, true);
+  });
+}
+export const rigStats = (frame) => frame.evaluate(() => ({ renders: window.__rig.renders.slice(), mutations: window.__rig.mutations, detachedClicks: window.__rig.detachedClicks }));
+
+export const effortState = (frame) => frame.evaluate(() => {
+  const radios = [...document.querySelectorAll('button[data-setting="effort"]')];
+  return { selected: radios.find((r) => r.getAttribute("aria-checked") === "true")?.getAttribute("data-value") || null, ariaDisabled: radios.some((r) => r.getAttribute("aria-disabled") === "true"), effortEffect: [...document.querySelectorAll(".effort-effect li, .vendor-state li")].map((x) => x.textContent.trim()).slice(0, 12) };
+});
+export const fastState = (frame) => frame.evaluate(() => { const b = document.querySelector('button[data-setting="fast"]'); return b ? { checked: b.getAttribute("aria-checked"), ariaDisabled: b.getAttribute("aria-disabled") } : null; });
+export const approvalState = (frame) => frame.evaluate(() => {
+  const radios = [...document.querySelectorAll('button[data-setting="approvals"]')];
+  return { selected: radios.find((r) => r.getAttribute("aria-checked") === "true")?.getAttribute("data-value") || null, values: radios.map((r) => r.getAttribute("data-value")), status: document.getElementById("approvals-status")?.textContent || null, rows: [...document.querySelectorAll("#approvals-rows li")].map((x) => x.textContent.trim()), applied: document.getElementById("approvals-applied")?.textContent || null, hasConfirmDialog: !!document.querySelector(".confirm-dialog"), confirmParent: document.querySelector(".confirm-dialog")?.closest("section")?.className || null, confirmOpenChats: !!document.querySelector('[data-setting="applyApprovals"]') };
+});
+export const confirmState = (frame) => frame.evaluate(() => { const d = document.querySelector(".confirm-dialog"); if (!d) { return null; } const r = d.getBoundingClientRect(); const s = d.closest("section"); const sr = s?.getBoundingClientRect(); return { title: d.querySelector(".confirm-title")?.textContent, summary: d.querySelector(".confirm-summary")?.textContent, insideSection: s?.getAttribute("aria-labelledby") || null, sectionHeading: s?.querySelector("h2")?.textContent || null, rect: [r.x, r.y, r.width, r.height].map(Math.round), sectionRect: sr ? [sr.x, sr.y, sr.width, sr.height].map(Math.round) : null, buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) }; });
+export const panelText = (frame, n = 1800) => frame.evaluate((k) => document.body.innerText.slice(0, k), n);
+
+/** Real mouse click at the center of an element's box: it is hit-tested like a person's click. */
+export async function realClick(page, frame, selector, holdMs = 70) {
+  // A render can replace the node between the lookup and the measurement; look again a few times, as a person's pointer would simply land on the new node.
+  let box = null;
+  for (let attempt = 0; attempt < 5 && !box; attempt++) { box = await frame.locator(selector).first().boundingBox().catch(() => null); if (!box) { await sleep(60); } }
+  if (!box) { return false; }
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down(); await sleep(holdMs); await page.mouse.up();
+  return true;
+}
+
+/** Where the Fast confirmation card is drawn: it must sit right under the Fast switch, inside the effort section, never in Approval mode. */
+export const fastCardPlacement = (frame) => frame.evaluate(() => {
+  const dialog = document.querySelector(".confirm-dialog");
+  if (!dialog) { return null; }
+  const row = dialog.previousElementSibling;
+  const rect = (n) => { const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
+  return {
+    title: dialog.querySelector(".confirm-title")?.textContent || null,
+    insideEffortSection: !!dialog.closest(".effort-section"),
+    insideApprovals: !!dialog.closest(".approvals-section"),
+    followsFastRow: !!row && row.classList.contains("session-row") && !!row.querySelector('[data-setting="fast"]'),
+    dialogRect: rect(dialog), fastRowRect: row ? rect(row) : null,
+    visibleText: [...dialog.children].filter((n) => n.tagName !== "DETAILS" && !n.classList.contains("confirm-actions")).map((n) => n.textContent.trim()),
+  };
+});
+
+/** Text a person must never read in the panel: status essays, per-tool lines and "do this by hand" steps. Returns every match. */
+export const forbiddenPanelText = (frame) => frame.evaluate(() => {
+  const patterns = [/Next session/i, /in its own setting/i, /requested (low|medium|high|extra high|max|ultra)/i, /acknowledged/i, /in effect/i, /select Custom/i, /\bin Codex once\b/i, /Set it yourself/i, /Saved for/i, /Acting as/i, /does not redraw/i, /your choice in the session/i, /Run Nexus-Hub/i, /Reload the window/i, /set the mode in .* itself/i];
+  // The drawn page only: the visually hidden live region announces the last notice to screen readers and is not drawn.
+  const text = (document.getElementById("app") || document.body).innerText;
+  return patterns.flatMap((p) => { const m = p.exec(text); return m ? [m[0]] : []; });
+});

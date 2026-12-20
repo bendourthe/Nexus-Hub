@@ -51,16 +51,13 @@ export interface LiveEffortSummary {
 }
 export const NEXT_SESSION = "Applies at the next session.";
 /** Honest timing: without a read-back from a connected session, a saved default is a next-session change. */
-export function effortTiming(connected: number, applied: number, claudeConnected = 0): string {
+export function effortTiming(connected: number, applied: number, _claudeConnected = 0): string {
   const sessions = `${connected} connected session${connected === 1 ? "" : "s"}`;
-  // A Claude Code chat shows the effort it was opened with until its own picker is used, while its next request follows Nexus (observed 2026-12-19).
-  const label = claudeConnected > 0 ? ` ${CLAUDE_LABEL_NOTE}` : "";
   // An acknowledgment says the session accepted the request; the value in effect is reported separately.
-  if (connected > 0 && applied >= connected) { return `Acknowledged by read-back in ${sessions}. That is an acknowledgment, not the value in effect; each session's own value is listed beside it. New sessions start with the saved effort.${label}`; }
-  if (connected > 0) { return `${NEXT_SESSION} ${applied} of ${sessions} acknowledged it by read-back; an acknowledgment is not the value in effect.${label}`; }
+  if (connected > 0 && applied >= connected) { return `Acknowledged by read-back in ${sessions}. That is an acknowledgment, not the value in effect; each session's own value is listed beside it. New sessions start with the saved effort.`; }
+  if (connected > 0) { return `${NEXT_SESSION} ${applied} of ${sessions} acknowledged it by read-back; an acknowledgment is not the value in effect.`; }
   return NEXT_SESSION;
 }
-export const CLAUDE_LABEL_NOTE = "A Claude Code chat that is already open uses the new effort from its next message, but its own effort label does not redraw.";
 const text = (value: unknown, max = 40): string | null => typeof value === "string" && value ? value.slice(0, max) : null;
 const flag = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
 const fieldRow = (value: unknown): LiveFieldRow | null => {

@@ -208,7 +208,9 @@
     "test:coverage": "vitest run --coverage",
     "package": "vsce package --no-dependencies",
     "generate-icons": "node scripts/generate-icon-font.js",
-    "verify:package": "node scripts/verify-package-contents.js"
+    "verify:package": "node scripts/verify-package-contents.js",
+    "test:real-clients:setup": "node test/real-clients/setup.mjs",
+    "test:real-clients": "node test/real-clients/run.mjs"
   },
   "devDependencies": {
     "@types/node": "20.19.43",

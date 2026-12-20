@@ -67,6 +67,8 @@ export function panelModel(model: ViewModel): Record<string, unknown> {
   const source: Record<string, unknown> = { ...model, attention: attentionReport(model) };
   const view: Record<string, unknown> = {};
   for (const key of PANEL_FIELDS) { if (source[key] !== undefined) { view[key] = source[key]; } }
+  // The one fact the page keeps from relay status: which providers have chats Nexus Hub does not control.
+  if (model.liveEffort?.missing?.length) { view.notControlled = [...model.liveEffort.missing]; }
   if (model.approvals) {
     const approvals: Record<string, unknown> = { ...model.approvals };
     for (const key of APPROVAL_FIELDS_UNSHOWN) { delete approvals[key]; }

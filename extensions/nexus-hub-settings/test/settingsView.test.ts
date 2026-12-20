@@ -132,8 +132,11 @@ describe("the view provider", () => {
     push({ ...withLive, liveEffort: { ...withLive.liveEffort!, sessions: [] } } as typeof model);
     push(withLive);
     expect(webview.postMessage.mock.calls.length).toBe(count);
+    expect(sent).not.toHaveProperty("notControlled");
+    push({ ...withLive, liveEffort: { ...withLive.liveEffort!, missing: ["Codex"] } } as typeof model);
+    expect((webview.postMessage.mock.calls.at(-1)?.[0] as unknown as { model: Record<string, unknown> }).model.notControlled).toEqual(["Codex"]);
     push({ ...withLive, busy: true });
-    expect(webview.postMessage.mock.calls.length).toBe(count + 1);
+    expect(webview.postMessage.mock.calls.length).toBe(count + 2);
   });
 
   it("validates every message and forwards only valid ones to the controller", async () => {

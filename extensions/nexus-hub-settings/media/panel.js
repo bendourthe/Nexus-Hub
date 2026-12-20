@@ -65,6 +65,8 @@
         if (key === "effort" && message.value === preferences().effort) { delete drafts.effort; continue; }
         if (key === "approvals" && model.approvals && message.value === model.approvals.value && model.approvals.hostToolsMatch !== false) { delete drafts.approvals; continue; }
         dispatch(message);
+        // The draft now waits for this request's own busy cycle, not one of the request before it.
+        if (draftMeta[key]) { draftMeta[key].seenBusy = false; draftMeta[key].at = Date.now(); }
         return;
       }
     }
@@ -367,6 +369,12 @@
       }
       return el("section", { class: "notice attention", "data-level": "warn", "aria-labelledby": "attention-title" }, children);
     }
+    // One plain line, only when it is true: chats that started before the relay could be reached are not changed by Nexus Hub.
+    function notControlled() {
+      var names = model.notControlled;
+      if (!names || !names.length) { return null; }
+      return text("p", names.join(" and ") + " chats started before the last window reload are not controlled by Nexus Hub.", "notice failure-line");
+    }
     function announce() {
       var missing = model.controls.length && !model.error && GUARDS.some(function (spec) { return !control(spec[0]); });
       var n = model.notice || (missing ? { level: "warn", text: ENGINE_UPDATE } : null);
@@ -399,7 +407,7 @@
       } else {
         if (model.readOnly) { children.push(text("p", "Trust this workspace to change settings.", "read-only")); }
         if (GUARDS.some(function (spec) { return !control(spec[0]); })) { children.push(el("p", { class: "notice engine-update", "data-level": "warn", text: ENGINE_UPDATE })); }
-        children.push(notice(), attentionBanner(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null }), refreshButton()])]));
+        children.push(notice(), attentionBanner(), notControlled(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null }), refreshButton()])]));
       }
       var dialog = null;
       if (model.confirm) {

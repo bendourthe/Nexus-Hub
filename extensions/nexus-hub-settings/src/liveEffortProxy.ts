@@ -174,14 +174,14 @@ export const WRAPPER_CONTRACT = {
   },
 } as const;
 /**
- * The relay generation this build writes into every status record (v4.16.9). A relay process keeps the code it started
+ * The relay generation this build writes into every status record (generation 2: Codex Fast tier overlay, first-turn effort, Claude Code label redraw and pinned-effort report). A relay process keeps the code it started
  * with: a Codex app-server lives as long as its window, and a Claude Code chat as long as the chat. After an upgrade a
  * window can therefore still hold relays of the previous release until it reloads, and those never apply a newer
  * feature (observed 2026-12-19: every Codex app-server of the owner's windows ran the v4.16.7 relay, which has no Fast
  * or approval handling). A status record without this number, or with a lower one, comes from such a process. Raise it
  * whenever a release changes what a running relay can do.
  */
-export const RELAY_GENERATION = 1;
+export const RELAY_GENERATION = 2;
 /** The longest the first Claude `initialize` response is held, in total, before it is released untouched. */
 export const INITIALIZE_HOLD_CAP_MS = 6000;
 /** Codex app-server versions whose protocol the wrapper knows. Another major version passes through unchanged. */
@@ -292,7 +292,13 @@ export class EffortProtocol {
     const kept = all.slice(0, MAX_SESSION_ENTRIES);
     return { entries: Object.fromEntries(kept), ...(all.length > kept.length ? { truncated: true } : {}) };
   }
-  private publishClaude(): void { this.report({ provider: "claude", requested: this.wanted, applied: this.claude.applied, mapped: this.wanted ? this.mapped(this.wanted) : null, sessions: Number(this.ready) }); }
+  /** What failed when a pinned effort differs from the shared one; empty when nothing pins it or the pin equals the shared value. */
+  private pinFailure(): { error?: string } {
+    const mapped = this.wanted ? this.mapped(this.wanted) : null;
+    if (this.claudePin === null || mapped === null || mapped === this.claudePin) { return {}; }
+    return { error: `Claude Code keeps ${this.claudePin} in this chat: an effort level is set in its environment or settings. New chats follow the panel.` };
+  }
+  private publishClaude(): void { this.report({ provider: "claude", requested: this.wanted, applied: this.claude.applied, mapped: this.wanted ? this.mapped(this.wanted) : null, sessions: Number(this.ready), ...this.pinFailure() }); }
 
   /** Set once at launch: the effort a pin forces in this chat, when the relay could not blank it (see `claudeEffortPin`). */
   setClaudePin(pin: string | null): void { this.claudePin = pin; }
@@ -491,8 +497,9 @@ export class EffortProtocol {
       if (this.claude.manual || this.claude.applied) { return; }
       if (this.claudePin !== null) {
         // The vendor accepts the request and reads it back, yet keeps the pinned value for every request: say so, never "in effect".
-        this.claude.effective = this.claudePin; this.claude.acked = false; this.claude.applied = false; this.claude.at = this.now();
-        this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped, sessions: 1, error: `Claude Code keeps ${this.claudePin} in this chat: an effort level is set in its environment or settings. New chats follow the panel.` });
+        const same = mapped === this.claudePin;
+        this.claude.effective = this.claudePin; this.claude.acked = same; this.claude.applied = same; this.claude.at = this.now();
+        this.publishClaude();
         this.releaseInitialize();
         return;
       }

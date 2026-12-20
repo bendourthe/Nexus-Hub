@@ -310,6 +310,21 @@ describe("workspace, busy and focus handling", () => {
     panel.render(fresh());
     expect(posted.at(-1)).toEqual({ type: "set", control: "effort", value: "low", tool: null });
   });
+  it("keeps a sent choice shown through a stale idle render until its own request has run", () => {
+    panel.render(fresh());
+    pick("medium");
+    panel.render(fresh({ busy: true }));
+    pick("max");
+    panel.render(fresh({ busy: true }));
+    panel.render(fresh());
+    expect(posted.at(-1)).toEqual({ type: "set", control: "effort", value: "max", tool: null });
+    // A background re-read ends before the request of "max" starts: the stop stays on max.
+    panel.render(fresh({ notice: { level: "info", text: "x" } }));
+    expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("max");
+    panel.render(fresh({ busy: true }));
+    panel.render(fresh());
+    expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("high");
+  });
   it("redraws only when the shown model changed, and not under a pressed pointer", () => {
     panel.render(fresh());
     const first = app.querySelector("[role='radio']")!;
@@ -685,6 +700,12 @@ describe("the Fast confirmation card", () => {
     expect(document.activeElement?.getAttribute("data-focus")).toBe("session:fast");
     expect(app.querySelector(".approvals-section")!.hasAttribute("inert")).toBe(false);
   });
+});
+it("says in one plain line which providers have chats Nexus Hub does not control, and nothing when all are", () => {
+  panel.render(fresh({ notControlled: ["Claude Code", "Codex"] } as Partial<ViewModel>));
+  expect(app.querySelector(".failure-line")?.textContent).toBe("Claude Code and Codex chats started before the last window reload are not controlled by Nexus Hub.");
+  panel.render(fresh({ notControlled: [] } as Partial<ViewModel>));
+  expect(app.querySelector(".failure-line")).toBeNull();
 });
 it("offers the approval confirmation for open chats only while one waits, and posts one plain message", () => {
   const withApprovals = (pending: boolean): ViewModel => { const model = fresh({}); model.approvals = { ...approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, true)!, rows: [], pending }; return model; };

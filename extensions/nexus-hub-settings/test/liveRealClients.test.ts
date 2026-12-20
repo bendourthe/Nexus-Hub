@@ -56,6 +56,17 @@ describe("an effort pinned in the chat's environment", () => {
     expect(Object.values(state.entries!)[0]).toMatchObject({ requested: "low", acknowledged: false, effective: "medium" });
   });
 
+  it("keeps saying what failed on every later status, and says nothing when the pin equals the shared value", () => {
+    const s = claude(); s.bridge.setClaudePin("medium"); s.bridge.setEffort("low");
+    s.bridge.setFast(false, false, "r1");
+    answer(s, {});
+    expect(s.states.at(-1)!.error).toContain("keeps medium");
+    const same = claude(); same.bridge.setClaudePin("medium"); same.bridge.setEffort("medium");
+    expect(same.states.at(-1)!.error).toBeUndefined();
+    expect(same.states.at(-1)!.applied).toBe(true);
+    expect(Object.values(same.states.at(-1)!.entries!)[0]).toMatchObject({ acknowledged: true, effective: "medium" });
+  });
+
   it("still applies Fast, which a pin does not affect", () => {
     const s = claude(); s.bridge.setClaudePin("medium"); s.bridge.setEffort("low"); s.bridge.setFast(false, false, "r1");
     expect(s.sent().at(-1)).toMatchObject({ request: { subtype: "apply_flag_settings", settings: { fastMode: false } } });
