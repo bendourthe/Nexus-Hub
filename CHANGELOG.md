@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Claude Code: after an effort change was read back, the relay writes one `session_metadata` line to the chat's client so the effort label redraws.
 - Claude Code: when an effort is pinned through `CLAUDE_CODE_EFFORT_LEVEL` in the chat's environment or settings and the launch could not blank it, the relay no longer reports the new effort as acknowledged or in effect; it reports the pinned value and says what failed.
 
+### Changed
+
+- Nexus Hub Settings is version 0.10.2. The real-client gate `npm run test:real-clients` is the required pre-release check for panel, relay and launcher changes (decision record `docs/decisions/proposed/process/2026-12-20-real-client-gate-before-panel-relay-releases.md`). The relay generation is 2, so a window that still runs an older relay is named in the panel's reload line.
+
 ### Added
 
 - `npm run test:real-clients` (extension folder): a repeatable local gate that drives a portable VS Code with the real Claude Code and Codex extensions against a local fake model server, with real mouse clicks, and checks the model requests and screenshots for each live setting. It downloads vendor binaries, so it is not part of CI; run it before every release that changes the panel or the relay. See `extensions/nexus-hub-settings/test/real-clients/README.md`.
