@@ -33,7 +33,7 @@ export const panelText = (frame, n = 1800) => frame.evaluate((k) => document.bod
 export async function realClick(page, frame, selector, holdMs = 70) {
   // A render can replace the node between the lookup and the measurement; look again a few times, as a person's pointer would simply land on the new node.
   let box = null;
-  for (let attempt = 0; attempt < 5 && !box; attempt++) { box = await frame.locator(selector).first().boundingBox().catch(() => null); if (!box) { await sleep(60); } }
+  for (let attempt = 0; attempt < 5 && !box; attempt++) { box = await frame.locator(selector).first().boundingBox({ timeout: 4000 }).catch(() => null); if (!box) { await sleep(60); } }
   if (!box) { return false; }
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down(); await sleep(holdMs); await page.mouse.up();

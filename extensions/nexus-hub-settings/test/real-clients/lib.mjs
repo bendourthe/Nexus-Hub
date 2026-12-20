@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
@@ -100,6 +100,15 @@ export function ensureTap() {
   fs.writeFileSync(marker, new Date().toISOString());
 }
 
+/** The Python 3 the settings engine runs with. The rig's home is empty, so the engine cannot find one in the usual install folders: it is named in the rig's VS Code settings instead. */
+export function findPython() {
+  if (process.env.NEXUS_REAL_CLIENTS_PYTHON) { return process.env.NEXUS_REAL_CLIENTS_PYTHON; }
+  const found = spawnSync("python", ["-c", "import sys; print(sys.executable)"], { windowsHide: true, encoding: "utf8" });
+  const exe = (found.stdout || "").trim().split(/\r?\n/).pop();
+  if (found.status !== 0 || !exe || !fs.existsSync(exe)) { throw new Error("No Python 3 found on PATH. Install one or set NEXUS_REAL_CLIENTS_PYTHON to its python.exe."); }
+  return exe;
+}
+
 /** Idempotent seed of the rig's own config: VS Code settings, Claude onboarding state, Codex provider. */
 export function seed() {
   if (!fs.existsSync(path.join(HUB, "scripts", "nexus_hub_cli.py"))) { installHub(); }
@@ -112,6 +121,7 @@ export function seed() {
     "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
     "workbench.startupEditor": "none", "security.workspace.trust.enabled": false, "workbench.tips.enabled": false,
     "window.restoreWindows": "none", "claudeCode.disableLoginPrompt": true, "chatgpt.openOnStartup": false,
+    "nexusHubSettings.pythonPath": findPython(),
     "window.commandCenter": false, "window.dialogStyle": "custom", "workbench.secondarySideBar.defaultVisibility": "hidden",
   }, null, 2));
   fs.writeFileSync(path.join(CLAUDE_DIR, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, customApiKeyResponses: { approved: ["dummy"], rejected: [] }, theme: "dark", projects: { [WORKSPACE]: { hasTrustDialogAccepted: true } } }));

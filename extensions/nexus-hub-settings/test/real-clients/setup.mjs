@@ -7,7 +7,13 @@ import { spawnSync } from "node:child_process";
 import { HERE, RIG, rigEnv, HOME } from "./lib.mjs";
 
 const versions = JSON.parse(fs.readFileSync(path.join(HERE, "versions.json"), "utf8"));
-const run = (command, args, options = {}) => spawnSync(command, args, { windowsHide: true, encoding: "utf8", ...options });
+// A shell is needed only for the .cmd launchers (npm, code.cmd); those get one command string, as Node requires.
+const quote = (value) => (/[\s"]/.test(value) ? `"${value}"` : value);
+const run = (command, args, options = {}) => options.shell
+  ? spawnSync([quote(command), ...args.map(quote)].join(" "), { windowsHide: true, encoding: "utf8", ...options })
+  : spawnSync(command, args, { windowsHide: true, encoding: "utf8", ...options });
+// The tar that ships with Windows; the one on PATH may be GNU tar, which reads "C:" as a host name.
+const windowsTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
 const log = (line) => console.log(`[setup] ${line}`);
 
 async function download(url, file) {
@@ -36,7 +42,7 @@ if (!fs.existsSync(code)) {
   const zip = path.join(RIG, "dl", "vscode.zip");
   await download(`https://update.code.visualstudio.com/commit:${versions.vscode.commit}/win32-x64-archive/stable`, zip);
   fs.mkdirSync(path.join(RIG, "vscode"), { recursive: true });
-  const extracted = run("tar", ["-xf", zip, "-C", path.join(RIG, "vscode")]);
+  const extracted = run(windowsTar, ["-xf", zip, "-C", path.join(RIG, "vscode")]);
   if (extracted.status !== 0 || !fs.existsSync(code)) { throw new Error(`could not extract VS Code: ${extracted.stderr}`); }
 }
 fs.mkdirSync(path.join(RIG, "vscode", "data"), { recursive: true });
@@ -46,12 +52,14 @@ fs.mkdirSync(HOME, { recursive: true });
 for (const key of ["claude", "codex"]) {
   const { id, version, target } = versions[key];
   const [publisher, name] = id.split(".");
-  const installedFolder = path.join(RIG, "vscode", "data", "extensions", `${id}-${version}-${target}`);
-  if (fs.existsSync(installedFolder)) { log(`${id} ${version} is installed`); continue; }
+  // The marketplace package installs as "<id>-<version>" and a locally built one as "<id>-<version>-<target>"; both are found.
+  const installedFolder = () => fs.readdirSync(path.join(RIG, "vscode", "data", "extensions"), { withFileTypes: true }).some((entry) => entry.isDirectory() && entry.name.toLowerCase().startsWith(`${id}-${version}`.toLowerCase()));
+  fs.mkdirSync(path.join(RIG, "vscode", "data", "extensions"), { recursive: true });
+  if (installedFolder()) { log(`${id} ${version} is installed`); continue; }
   const vsix = path.join(RIG, "dl", `${id}-${version}.vsix`);
   await download(`https://marketplace.visualstudio.com/_apis/public/gallery/publishers/${publisher}/vsextensions/${name}/${version}/vspackage?targetPlatform=${target}`, vsix);
   const result = run(path.join(RIG, "vscode", "bin", "code.cmd"), ["--install-extension", vsix, "--force"], { shell: true, env: rigEnv() });
-  if (result.status !== 0 || !fs.existsSync(installedFolder)) { throw new Error(`could not install ${id}: ${result.stdout}${result.stderr}`); }
+  if (result.status !== 0 || !installedFolder()) { throw new Error(`could not install ${id}: ${result.stdout}${result.stderr}`); }
   log(`installed ${id} ${version}`);
 }
 

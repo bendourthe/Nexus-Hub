@@ -44,7 +44,9 @@ export async function panelScenario(page, out) {
     const target = STOPS[i % STOPS.length]; const last = sampler[sampler.length - 1];
     const rec = { i, target, t: Date.now() - t0, selectedBefore: last?.sel, ariaDisabledAtClick: last?.dis };
     rec.hit = await realClick(page, nexus, `button[data-setting="effort"][data-value="${target}"]`);
-    clicks.push(rec); await sleep(1500);
+    clicks.push(rec);
+    if (clicks.slice(-3).length === 3 && clicks.slice(-3).every((c) => !c.hit)) { throw new Error("the effort stops cannot be clicked (three lookups in a row found no control)"); }
+    await sleep(1500);
   }
   // The last choice must reach the engine's file; allow the host queue time to drain and record how long it took.
   const drainStart = Date.now();

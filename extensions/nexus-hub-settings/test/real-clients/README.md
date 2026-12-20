@@ -9,7 +9,7 @@ Unit tests drive the panel and the relay with stand-ins. Every defect of v4.16.9
 ## Run it
 
 1. In `extensions/nexus-hub-settings`, once: `npm ci`.
-2. Once per machine: `npm run test:real-clients:setup`. It downloads a portable VS Code at the commit in `versions.json`, the two vendor extensions at the versions in `versions.json`, and Playwright, all into the cache folder. Nothing is installed into your own VS Code, profile or Python. It warns when the Python on PATH has no `tomlkit` module (run `python -m pip install tomlkit`).
+2. Once per machine: `npm run test:real-clients:setup`. It downloads a portable VS Code at the commit in `versions.json`, the two vendor extensions at the versions in `versions.json`, and Playwright, all into the cache folder. Nothing is installed into your own VS Code, profile or Python. It warns when the Python on PATH has no `tomlkit` module (run `python -m pip install tomlkit`). The settings engine runs with the Python found on PATH (or `NEXUS_REAL_CLIENTS_PYTHON`), which the gate names in the cache's own VS Code settings because the cache's home folder is empty.
 3. Each time: `npm run test:real-clients` (all scenarios, about 25 minutes) or `npm run test:real-clients -- codex` (one of `claude`, `codex`, `panel`, `pinned-blanked`, `pinned-relay`). It compiles, packages the VSIX, installs it into the portable VS Code, copies this checkout's engine scripts into the cache's own hub, runs the scenarios and prints `PASS` or `FAIL` per check. The exit code is non-zero when a check fails.
 
 The cache folder is `%LOCALAPPDATA%\nexus-hub-real-clients` unless `NEXUS_REAL_CLIENTS_CACHE` names another one. It never lives in the repository.
@@ -24,7 +24,7 @@ The cache folder is `%LOCALAPPDATA%\nexus-hub-real-clients` unless `NEXUS_REAL_C
 
 ## Isolation
 
-The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the Nexus hub all point inside the cache folder. The model API base URLs point at the local fake server and the keys are dummies, so no model is called and nothing is paid. The scripts kill only processes that live in the cache folder.
+The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the Nexus hub all point inside the cache folder. The model API base URLs point at the local fake server and the keys are dummies, so no model is called and nothing is paid. The scripts kill only processes that live in the cache folder. No call waits for ever: a control that cannot be found fails the scenario with `shots/error-<scenario>.png`, and a scenario has a 25 minute limit.
 
 ## Files
 

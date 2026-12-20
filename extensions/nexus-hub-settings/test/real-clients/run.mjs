@@ -9,7 +9,7 @@ import { HERE, RIG, HUB, HOME, REPO, rigEnv, installHub } from "./lib.mjs";
 const extension = path.resolve(HERE, "..", "..");
 const scenario = process.argv[2] || "all";
 const run = (command, args, options = {}) => {
-  const result = spawnSync(command, args, { windowsHide: true, encoding: "utf8", shell: true, ...options });
+  const result = spawnSync([command, ...args].join(" "), { windowsHide: true, encoding: "utf8", shell: true, ...options });
   if (result.status !== 0) { throw new Error(`${command} ${args.join(" ")} failed:\n${result.stdout}\n${result.stderr}`); }
   return result;
 };

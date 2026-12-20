@@ -1,7 +1,7 @@
 // usage: node go.mjs claude|codex|panel|all   (results: results/<name>.json, shots/*.png)
 import fs from "node:fs";
 import path from "node:path";
-import { CLAUDE_DIR, HUB, seed, startFake, launchCode, killPids, killRigProcesses, sleep, RIG } from "./lib.mjs";
+import { CLAUDE_DIR, HUB, seed, startFake, launchCode, killPids, killRigProcesses, sleep, RIG, screenshot } from "./lib.mjs";
 import { resetState } from "./drive.mjs";
 
 const which = process.argv[2] || "all";
@@ -37,12 +37,16 @@ for (const name of list) {
     fs.writeFileSync(path.join(HUB, "preferences.json"), JSON.stringify({ default_effort: "high" }, null, 2));
   }
   const out = { startedAt: new Date().toISOString(), scenario: name };
+  let activePage = null;
   const app = headless.has(name) ? { close: async () => undefined } : await launchCode();
   try {
     const page = headless.has(name) ? null : await app.firstWindow();
-    if (page) { await sleep(12000); }
-    await (await scenarios[name]())(page, out);
-  } catch (error) { out.error = String(error?.stack || error); console.error(out.error); }
+    // No call may wait for ever: a missing control must fail the scenario with a screenshot, not hang the gate.
+    if (page) { page.setDefaultTimeout(20000); await sleep(12000); }
+    activePage = page;
+    const limit = new Promise((_, reject) => { setTimeout(() => reject(new Error(`scenario ${name} exceeded 25 minutes`)), 25 * 60 * 1000).unref(); });
+    await Promise.race([(async () => (await scenarios[name]())(page, out))(), limit]);
+  } catch (error) { out.error = String(error?.stack || error); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
   finally { fs.writeFileSync(path.join(RIG, "results", `${name}${tag}.json`), JSON.stringify(out, null, 2)); for (const [src, dst] of [["requests.jsonl", `${name}${tag}-requests.jsonl`]]) { try { fs.copyFileSync(path.join(RIG, "logs", src), path.join(RIG, "results", dst)); } catch { /* none written */ } } await app.close().catch(() => {}); killPids(); try { fs.rmSync(path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true, force: true }); fs.cpSync(path.join(RIG, "logs", "tap"), path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true }); } catch { /* no tap */ } }
 }
 
