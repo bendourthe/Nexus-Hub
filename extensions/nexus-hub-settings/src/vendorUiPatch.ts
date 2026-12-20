@@ -210,6 +210,42 @@ const CODEX_26_1209_21055: CodexProfile = {
     "head": "eBus(e,t,n){"
   }
 };
+// Proposed by scripts/vendor_qualify.py from the marketplace package for darwin-arm64; reviewed before merge.
+const CODEX_26_1209_22210: CodexProfile = {
+  "host": "j",
+  "conn": "m",
+  "tail": ".registerCommand(\"chatgpt.resetNuxState\",async()=>{await u.reset(),await a.resetNuxState()}))}",
+  "panel": {
+    "original": "async createNewPanel(){let t=E1(\"/extension/panel/new\"),r=mt.window.activeTextEditor?.viewColumn??mt.ViewColumn.Active;await mt.commands.executeCommand(\"vscode.openWith\",t,e.customEditorViewType,{viewColumn:r,preserveFocus:!1,preview:!1})}",
+    "unique": "async createNewPanel(){let t=E1(\"/extension/panel/new?nexus=\"+(0,cst.randomUUID)()),r=mt.window.activeTextEditor?.viewColumn??mt.ViewColumn.Active;await mt.commands.executeCommand(\"vscode.openWith\",t,e.customEditorViewType,{viewColumn:r,preserveFocus:!1,preview:!1})}"
+  },
+  "webviewNames": {
+    "webview": "r",
+    "panel": "t",
+    "sidebar": "o",
+    "dispose": "n",
+    "local": "i",
+    "message": "l",
+    "watchdog": "s",
+    "subscription": "a",
+    "html": "await B2(this.extensionUri,r,this.webviewMetaTags(r))"
+  },
+  "webview": {
+    "anchor": "return eb[127]!==t_||eb[128]!==ex||eb[129]!==tC||eb[130]!==eT||eb[131]!==tI||eb[132]!==tk||eb[133]!==tx?(ev={modelSettings:tC,setDefaultModelAndReasoningEffort:tI,async setModelAndReasoningEffortForNextTurn(e,t){let n=t_(e);(0,j.OS)(eT,ex,n),await tx({model:n,reasoningEffort:t})},setModelAndReasoningEffort:tk}",
+    "calls": "nexusUseEffortBridge(tC,tk,eV,ex);nexusUseDefaultsBridge(tC,tk,eV,ex,async(nexusModel,nexusLevel,nexusOptions)=>{if(nexusOptions?.threadSettings&&Object.keys(nexusOptions.threadSettings).length)return false;const nexusResolved=t_(nexusModel);(0,j.OS)(eT,ex,nexusResolved);await tx({model:nexusResolved,reasoningEffort:nexusLevel})},ej);",
+    "hook": {
+      "react": "d",
+      "query": "nexusUseModelCatalog"
+    },
+    "tracker": {
+      "react": "d",
+      "init": "nexusInitVscode()",
+      "vscode": "nexusVscode"
+    },
+    "prelude": "let nexusVscode;function nexusInitVscode(){nexusVscode??=n(\"QxyQ\").F}function nexusUseModelCatalog(options){return(0,D.Ym)(options)}",
+    "head": "eBus(e,t,n){"
+  }
+};
 // vendor-qualify:profiles
 
 /** A vendor can have several qualified builds. An unknown file hash is always refused (see `patchedUiSource`). */
@@ -228,6 +264,7 @@ export const UI_RECIPES: Readonly<Record<UiVendor, readonly UiRecipe[]>> = {
     { version: "26.1120.50957", files: { "out/extension.js": "0d442f72231e0e93e3479d74a7e8b9f3dccb0f4054762be3a57b14fc9aea1590", "webview/assets/app-initial-31f2b6f9e90d.js": "9b993c01370f5d79edebb956d0debc9ef35eeee65185ae847e9e1917ea965e51" }, codex: CODEX_26_1120 },
     { version: "26.1204.51411", files: {"out/extension.js": "d2214bfcfe5f313cc175500079e67f7d0b930d5b41d74c48779c3dcbc5fd28bb", "webview/assets/async/273440.26237b1fdd.js": "f72919d7cc3b56a42c39584e9438ae4a404935fe2753258286180d6f117a9ed8"}, codex: CODEX_26_1204_51411 },
     { version: "26.1209.21055", files: {"out/extension.js": "c4607e3a50df4415635b71e3cc1ea4a4e05cde03d1afd7a332b670fdc1e9aca8", "webview/assets/async/786525.a28be8ce6a.js": "d420f3890e072f136f2bed8c781507aef9a183268897b101275acbe462e3e353"}, codex: CODEX_26_1209_21055 },
+    { version: "26.1209.22210", files: {"out/extension.js": "1026aacdd1aec244de7df1f9905670cb18db5cb05a67ebf57d54829f3fa5e973", "webview/assets/async/271542.d54789ed68.js": "c764baa34eae5df805aaf94c7f478d1fbd31e0d6b8382b1b67103341538e4506"}, codex: CODEX_26_1209_22210 },
     // vendor-qualify:codex-recipes
   ],
 };
