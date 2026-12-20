@@ -60,6 +60,21 @@ export function buildHtml(parts: HtmlParts): string {
 </html>`;
 }
 
+/** The fields `media/panel.js` reads. Anything else (relay status, feature lines, session rows) never reaches the page, so a status write that changes nothing the page shows sends the same model again. */
+const PANEL_FIELDS = ["readOnly", "busy", "error", "controls", "notice", "attention", "approvals", "confirm", "preferences", "sessionDefaults", "editorCapabilities", "fastModeReason", "fastPending", "codexAvailable", "restartReasons", "usageAlerts", "usageAlertProviders", "hubVersion"] as const;
+const APPROVAL_FIELDS_UNSHOWN = ["rows", "text", "applied", "mismatches", "reason"] as const;
+export function panelModel(model: ViewModel): Record<string, unknown> {
+  const source: Record<string, unknown> = { ...model, attention: attentionReport(model) };
+  const view: Record<string, unknown> = {};
+  for (const key of PANEL_FIELDS) { if (source[key] !== undefined) { view[key] = source[key]; } }
+  if (model.approvals) {
+    const approvals: Record<string, unknown> = { ...model.approvals };
+    for (const key of APPROVAL_FIELDS_UNSHOWN) { delete approvals[key]; }
+    view.approvals = approvals;
+  }
+  return view;
+}
+
 export class SettingsViewProvider implements vscode.WebviewViewProvider {
   static readonly viewType = "nexusHubSettings.view";
 
@@ -83,8 +98,13 @@ export class SettingsViewProvider implements vscode.WebviewViewProvider {
     const uri = (name: string): string => webview.asWebviewUri(vscode.Uri.joinPath(media, name)).toString();
     webview.html = buildHtml({ cspSource: webview.cspSource, nonce: newNonce(), scriptUri: uri("panel.js"), styleUri: uri("panel.css"), logoUri: uri("logo.png") });
 
+    let lastPosted = "";
     const post = (model: ViewModel): void => {
-      void webview.postMessage({ type: "render", model: { ...model, attention: attentionReport(model) } });
+      const view = panelModel(model);
+      const key = JSON.stringify(view);
+      if (key === lastPosted) { return; }
+      lastPosted = key;
+      void webview.postMessage({ type: "render", model: view });
     };
     const subscription = this.controller.onChange(post);
     const received = webview.onDidReceiveMessage(async (raw: unknown) => {

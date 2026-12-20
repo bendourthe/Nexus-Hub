@@ -116,11 +116,12 @@ describe("the panel banner", () => {
     expect(posted).toContainEqual({ type: "resolve" });
   });
 
-  it("shows numbered steps and no Resolve button when no repair is known", () => {
+  it("names what failed in one short line, with no Resolve button when no repair is known and no manual steps", () => {
     const { app } = render(model([row("internal", "in-effect", "high")], "secret_scan"));
     const banner = app.querySelector("section.attention")!;
     expect(banner.querySelector("button")).toBeNull();
-    expect(banner.querySelectorAll("ol.attention-steps li")).toHaveLength(3);
+    expect(banner.querySelector("ol.attention-steps")).toBeNull();
+    expect(banner.querySelectorAll("li")).toHaveLength(1);
   });
 
   it("is absent when the report is empty", () => {

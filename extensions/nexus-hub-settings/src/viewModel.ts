@@ -271,6 +271,8 @@ export interface PostureToolRow {
 /** What the panel's in-panel confirmation draws; the id ties the answer to this one question. */
 export interface ConfirmView {
   id: string;
+  /** The control that asked; the panel draws the card next to it. Absent means the approval mode. */
+  origin?: "fast" | "approvals";
   title: string;
   summary: string;
   confirmLabel: string;
