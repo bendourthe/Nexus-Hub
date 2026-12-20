@@ -9,13 +9,14 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.9 更新内容
+## v4.16.10 更新内容
 
-- 升级后如果仍有早期版本的中继在运行，Nexus 面板现在会提示您重新加载窗口，而不再把这些对话显示为已连接（Nexus Hub Settings 0.10.1）。
-- Codex 标签页按钮改为紫色，并排在 Codex 历史记录和刷新按钮之前。
-- 更宽松的审批模式或快速模式现在在面板卡片中用几行带标签的文字确认；只有面板关闭时才会弹出宿主窗口。
+- Nexus 面板现在会保留每一次点击：在真实环境中对强度档位连续点击 60 次，60 次都会立即显示，最后一次选择会被保存（Nexus Hub Settings 0.10.2）。
+- 确认卡片显示在对应控件旁边，面板不再显示冗长的状态说明或需要手动完成的步骤。
+- Codex 快速模式和首轮强度现在会进入模型请求，Claude Code 的强度标签在面板中更改后会重新绘制。
+- 新增真实 VS Code 测试（`npm run test:real-clients`），在面板或中继发布前检查以上内容。
 
-[版本详情与早期版本](CHANGELOG.md#4169---2026-12-19)
+[版本详情与早期版本](CHANGELOG.md#41610---2026-12-20)
 
 ## 安装
 

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.10] - 2026-12-20
+
+This release adds no opt-in surface and changes no opt-in capability: it fixes the Nexus Hub Settings panel and relay found in a real-VS-Code test of 0.10.1 (extension 0.10.2) and adds a repository test gate for them. No capability usage gate entry applies.
+
 ### Fixed
 
 - Nexus Hub Settings panel: a click on the effort stops, the approval modes or any switch is no longer dropped while the panel is working. The choice shows at once, in place, and the latest choice per control is sent when the current request ends (the real-client rig measured 32 of 60 clicks lost). A background re-read no longer marks the panel busy, only a change of what the page draws redraws it, and a redraw waits while the pointer is pressed.
