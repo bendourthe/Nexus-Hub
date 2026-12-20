@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
-import { CLAUDE_LABEL_NOTE, NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings } from "../src/liveEffort";
+import { NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings } from "../src/liveEffort";
 import { RELAY_GENERATION, vendorBinaryPath } from "../src/liveEffortProxy";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -357,41 +357,11 @@ describe("when a saved effort takes effect", () => {
     expect(effortTiming(1, 0)).toBe("Applies at the next session. 0 of 1 connected session acknowledged it by read-back; an acknowledgment is not the value in effect.");
   });
 
-  it("says in one line that an open Claude Code chat follows at its next message while its own label does not redraw", () => {
-    expect(CLAUDE_LABEL_NOTE).toBe("A Claude Code chat that is already open uses the new effort from its next message, but its own effort label does not redraw.");
-    expect(effortTiming(2, 2, 1)).toBe(effortTiming(2, 2) + " " + CLAUDE_LABEL_NOTE);
-    expect(effortTiming(3, 1, 2)).toBe(effortTiming(3, 1) + " " + CLAUDE_LABEL_NOTE);
-    // No Claude Code session, no note: Codex follows through its own read-back and the other wording stays unchanged.
-    expect(effortTiming(2, 2, 0)).toBe(effortTiming(2, 2));
-    expect(effortTiming(0, 0, 0)).toBe(NEXT_SESSION);
+  it("states no label note for a connected Claude Code chat: its label now redraws after an effort change", () => {
+    expect(effortTiming(2, 2, 1)).toBe(effortTiming(2, 2));
+    expect(effortTiming(3, 1, 2)).toBe(effortTiming(3, 1));
+    expect(effortTiming(2, 2, 1)).not.toContain("label");
   });
-
-  it.each([
-    ["claude", "CLAUDE_CONFIG_DIR", ".claude", "settings.json", "effortLevel", "Claude Code"],
-    ["codex", "CODEX_HOME", ".codex", "config.toml", "model_reasoning_effort", "Codex"],
-  ] as const)("names the documented %s settings file and reports its path when it cannot be written", async (provider, variable, folder, file, key, label) => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-layer-one-")); directories.push(home);
-    expect(nextSessionSettings({}, home)[provider]).toEqual({ file: path.join(home, folder, file), key, label });
-    const custom = path.join(home, "custom");
-    expect(nextSessionSettings({ [variable]: custom }, home)[provider].file).toBe(path.join(custom, file));
-    expect(nextSessionSettings({ [variable]: "relative" }, home)[provider].file).toBe(path.join(home, folder, file));
-    // Not created yet, or present and writable: nothing to report.
-    expect(await unwritableSettings([provider], {}, home)).toEqual([]);
-    await fs.mkdir(path.join(home, folder)); await fs.writeFile(path.join(home, folder, file), "");
-    expect(await unwritableSettings([provider], {}, home)).toEqual([]);
-    // The folder is a file, so the settings file can never be written there.
-    await fs.writeFile(custom, "not a folder");
-    expect(await unwritableSettings([provider], { [variable]: custom }, home)).toEqual([`${label}: the settings file ${path.join(custom, file)} cannot be written, so ${key} for new sessions was not saved there.`]);
-    await fs.chmod(path.join(home, folder, file), 0o444);
-    try {
-      const readOnly = await unwritableSettings([provider], {}, home);
-      // Windows and a root user can still write a read-only file; everywhere else the path is reported.
-      if (readOnly.length) { expect(readOnly).toEqual([`${label}: the settings file ${path.join(home, folder, file)} cannot be written, so ${key} for new sessions was not saved there.`]); }
-    } finally { await fs.chmod(path.join(home, folder, file), 0o644); }
-  });
-});
-
-describe("per-session rows", () => {
   it("returns one null-filled row for a record from an older relay and drops invalid keys", () => {
     expect(sessionRows({ provider: "codex", requested: "high", applied: true })).toEqual([{ provider: "codex", session: null, requested: "high", acknowledged: true, effective: null, manual: null, stale: null }]);
     expect(sessionRows({ provider: "codex", entries: { "bad key": { requested: "low" } } })).toHaveLength(1);

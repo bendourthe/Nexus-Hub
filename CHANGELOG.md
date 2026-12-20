@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Nexus Hub Settings panel: a click on the effort stops, the approval modes or any switch is no longer dropped while the panel is working. The choice shows at once, in place, and the latest choice per control is sent when the current request ends (the real-client rig measured 32 of 60 clicks lost). A background re-read no longer marks the panel busy, only a change of what the page draws redraws it, and a redraw waits while the pointer is pressed.
+- The Fast confirmation card now appears under the Fast switch, not inside Approval mode.
+- The panel no longer draws status lines under the effort slider, per-tool Fast lines, per-host approval lines, the success line after an apply, the coverage footer or the Details block, and no line that asks for a step by hand. A failure shows as one short line. Confirmation cards show the title, a one-line summary, pros and cons and the buttons; the rest is collapsed.
+- Codex Fast now reaches open and new chats: while a confirmation for Fast on is held, the relay sets `serviceTier` on the client's own `thread/start`, `thread/resume` and `turn/start`, which the vendor client sends as `null` and so reset the tier after every update.
+- Codex first turn: the vendor client's own default effort on a thread's first turn, or a repeat of its previous value, is no longer recorded as the user's choice. The first turn carries the shared effort, and only a value that differs from the client's previous turn and from the shared value stops the relay.
+- Claude Code: after an effort change was read back, the relay writes one `session_metadata` line to the chat's client so the effort label redraws.
+- Claude Code: when an effort is pinned through `CLAUDE_CODE_EFFORT_LEVEL` in the chat's environment or settings and the launch could not blank it, the relay no longer reports the new effort as acknowledged or in effect; it reports the pinned value and says what failed.
+
+### Changed
+
+- Nexus Hub Settings is version 0.10.2. The real-client gate `npm run test:real-clients` is the required pre-release check for panel, relay and launcher changes (decision record `docs/decisions/proposed/process/2026-12-20-real-client-gate-before-panel-relay-releases.md`). The relay generation is 2, so a window that still runs an older relay is named in the panel's reload line.
+
+### Added
+
+- `npm run test:real-clients` (extension folder): a repeatable local gate that drives a portable VS Code with the real Claude Code and Codex extensions against a local fake model server, with real mouse clicks, and checks the model requests and screenshots for each live setting. It downloads vendor binaries, so it is not part of CI; run it before every release that changes the panel or the relay. See `extensions/nexus-hub-settings/test/real-clients/README.md`.
+
 ## [4.16.9] - 2026-12-19
 
 This release adds no opt-in surface and changes no opt-in capability: it fixes the Nexus Hub Settings 0.10.0 panel and relay found in the owner test of v4.16.8 (extension 0.10.1). No capability usage gate entry applies.

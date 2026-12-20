@@ -18,11 +18,19 @@
     var app = doc.getElementById("app");
     var model = null;
     var pending = false;
+    // A choice made while the panel is busy is kept (latest per control) and sent when the current request ends.
+    var queue = {};
+    var queuedAt = {};
     var drafts = {};
+    var draftMeta = {};
+    var lastKey = "";
+    var pointerDown = 0;
+    var deferred = null;
     var announced = "";
     var detailsOpen = false;
     var effortDetailsOpen = false;
     var shownConfirm = "";
+    var shownOrigin = "";
     var answeredConfirm = "";
     var confirmOpen = {};
     function el(tag, attrs, children) {
@@ -37,12 +45,40 @@
       return node;
     }
     function text(tag, value, cls) { return el(tag, { text: value, class: cls }); }
-    function blocked() { return !model || model.readOnly || model.busy || pending; }
-    function send(message) {
+    function blocked() { return !model || model.readOnly; }
+    function busyNow() { return !!(model && model.busy) || pending; }
+    function dispatch(message) { pending = true; post(message); }
+    // Never drop a choice: while a request runs, keep the latest one per control and send it when the request ends.
+    function send(message, key) {
       if (blocked()) { return; }
-      pending = true;
-      app.querySelectorAll("select, button[data-setting]").forEach(function (control) { control.setAttribute("aria-disabled", "true"); });
-      post(message);
+      if (busyNow()) { queue[key || [message.type, message.control, message.provider, message.tool].filter(Boolean).join(":")] = message; return; }
+      dispatch(message);
+    }
+    function flush() {
+      if (!model || model.readOnly || busyNow()) { return; }
+      var keys = Object.keys(queue);
+      while (keys.length) {
+        var key = keys.shift();
+        var message = queue[key];
+        delete queue[key];
+        // A choice that equals what the engine already holds needs no request.
+        if (key === "effort" && message.value === preferences().effort) { delete drafts.effort; continue; }
+        if (key === "approvals" && model.approvals && message.value === model.approvals.value && model.approvals.hostToolsMatch !== false) { delete drafts.approvals; continue; }
+        dispatch(message);
+        // The draft now waits for this request's own busy cycle, not one of the request before it.
+        if (draftMeta[key]) { draftMeta[key].seenBusy = false; draftMeta[key].at = Date.now(); }
+        return;
+      }
+    }
+    function setDraft(key, value) { drafts[key] = value; draftMeta[key] = { at: Date.now(), seenBusy: false }; }
+    function settleDrafts() {
+      Object.keys(drafts).forEach(function (key) {
+        var meta = draftMeta[key] || { at: 0, seenBusy: true };
+        if (model.busy) { meta.seenBusy = true; return; }
+        if (queue[key]) { return; }
+        var held = key === "effort" ? preferences().effort : model.approvals && model.approvals.value;
+        if (held === drafts[key] || meta.seenBusy || Date.now() - meta.at > 20000) { delete drafts[key]; delete draftMeta[key]; }
+      });
     }
     function control(id) { return (model.controls || []).find(function (item) { return item.id === id; }); }
     function effective(row) { return row.state === "overridden-by" ? row.layerValue : row.value; }
@@ -63,75 +99,15 @@
       return node;
     }
     function refreshButton() {
-      return button("Refresh", "refresh", function () { if (!model.busy && !pending) { post({ type: "refresh" }); } }, { class: "refresh", "aria-disabled": model.busy || pending ? "true" : null });
+      return button("Refresh", "refresh", function () { if (!busyNow()) { post({ type: "refresh" }); } }, { class: "refresh", "aria-disabled": busyNow() ? "true" : null });
     }
     function header() {
       return el("header", {}, [el("div", { class: "brand" }, [el("img", { src: app.getAttribute("data-logo"), alt: "", width: "32", height: "32" }), text("h1", "Nexus Hub")])]);
     }
-    function effortDetails() {
-      var errors = (model.applicationIssues || model.uiEffort && model.uiEffort.errors || []).slice();
-      if (!model.applicationIssues && model.liveEffort && model.liveEffort.error) { errors.unshift(model.liveEffort.error); }
-      var node = el("details", { class: "settings-details", open: effortDetailsOpen || null }, [
-        el("summary", { text: "Details", "data-focus": "details" }),
-        text("p", "New sessions use the global effort level. Changing it also updates supported connected sessions. Manual session choices stay until the next global change or Apply to all."),
-        compatibility(),
-        errors.length ? el("ul", { class: "connection-errors" }, errors.map(function (error) { return text("li", error); })) : null,
-        featureState(),
-        vendorState(),
-        text("p", "Enabled guardrails apply on the next hook run, including full-access mode. Coverage requires platform hooks."),
-        text("p", "Refresh rereads settings and retries synchronization after external changes."),
-        refreshButton(),
-      ]);
-      node.addEventListener("toggle", function () { effortDetailsOpen = node.open; });
-      return node;
-    }
-    // What each control can do on each host on this build, one line per path with its source and reason. Text states the timing in words.
-    function featureState() {
-      var groups = model.featureLines || [];
-      if (!groups.length) { return null; }
-      var notes = (model.tabNotes || []).map(function (note) { return text("p", note, "hint"); });
-      return el("div", { class: "feature-state" }, [].concat(groups.map(function (group) {
-        var items = group.unchecked ? [text("li", "Could not check.", "hint")] : group.hosts.map(function (host) {
-          return el("li", {}, [text("span", host.label + ": " + host.words + ".", "feature-headline"), el("ul", {}, host.paths.map(function (path) { return text("li", path.timing + " (" + path.source + "): " + path.reason, "hint"); }))]);
-        });
-        return el("div", { class: "feature-group" }, [text("p", group.label, "feature-label"), el("ul", { class: "feature-hosts" }, items)]);
-      }), notes));
-    }
-    // Requested, acknowledged and in effect are three separate statements; a pick made inside a session is the user's choice.
-    function effortEffect() {
-      var lines = (model.effortEffect || []).concat(model.liveLines || []);
-      if (!lines.length) { return null; }
-      var items = lines.map(function (line) { return text("li", line, "hint"); });
-      // A looser Fast value waits for a person; this button shows the host's own confirmation window.
-      if (model.fastPending) { items.push(el("li", { class: "fast-confirm" }, [button("Confirm Fast for open chats", "fast-confirm", function () { if (!blocked()) { send({ type: "applyFast" }); } }, { class: "action-button", "data-setting": "confirmFast", disabled: model.readOnly, "aria-disabled": blocked() ? "true" : null })])); }
-      return el("ul", { class: "effort-effect" }, items);
-    }
-    // Builds waiting for a qualified adapter and files restored to the vendor's original are information, not problems:
-    // they are listed here and are not part of applicationIssues, so they raise no warning anywhere.
-    function vendorState() {
-      var state = model.uiEffort || {};
-      var lines = [];
-      // When the saved effort takes effect: a live change is stated only where a connected session read it back.
-      if (model.liveEffort && model.liveEffort.timing) { lines.push(model.liveEffort.timing); }
-      if (state.vendorChangesOff) { lines.push("Vendor changes are off in this editor. Run Nexus-Hub: Undo vendor changes to turn them back on."); }
-      (state.vendorChangesOff ? [] : state.pending || []).forEach(function (line) { lines.push(line); });
-      (state.notes || []).forEach(function (line) { lines.push(line); });
-      return lines.length ? el("ul", { class: "vendor-state" }, lines.map(function (line) { return text("li", line, "hint"); })) : null;
-    }
-    // The vendor's own Fast setting beside the Nexus switch. A differing value gets an explicit apply action; nothing is written on its own.
-    function fastDetails() {
-      var fast = model.fast;
-      if (!fast || !fast.rows || !fast.rows.length) { return null; }
-      return el("ul", { class: "fast-state effort-effect" }, fast.rows.map(function (row) {
-        var children = [text("span", row.note + " " + row.timing + ".", "hint")];
-        if (row.differs) { children.push(button("Apply Nexus value", "fast-apply:" + row.host, function () { if (!blocked()) { send({ type: "applyFast" }); } }, { class: "action-button", "data-setting": "applyFast", "data-host": row.host, "aria-label": "Apply the Nexus Fast value to " + row.label, disabled: model.readOnly, "aria-disabled": blocked() ? "true" : null })); }
-        return el("li", { class: "fast-row", "data-host": row.host }, children);
-      }));
-    }
     function effortSection(summary) {
       var c = control("effort");
       if (!c) { return null; }
-      var current = model.busy && drafts.effort !== undefined ? drafts.effort : summary.effort;
+      var current = drafts.effort !== undefined ? drafts.effort : summary.effort;
       var labels = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra" };
       var choices = c.choices.filter(function (value) { return Object.prototype.hasOwnProperty.call(labels, value); });
       var selected = choices.indexOf(current);
@@ -140,9 +116,11 @@
       choices.forEach(function (value, index) {
         var radio = button("", "effort:" + value, function () {
           if (blocked() || !c.canApply || value === current) { return; }
-          drafts.effort = value;
-          send({ type: "set", control: "effort", value: value, tool: null });
-        }, { role: "radio", class: "effort-choice", "data-setting": "effort", "data-value": value, "aria-label": labels[value], "aria-checked": value === current ? "true" : "false", tabindex: index === (selected < 0 ? 0 : selected) ? "0" : "-1", disabled: model.readOnly || !c.canApply, "aria-disabled": model.busy || pending ? "true" : null });
+          setDraft("effort", value);
+          paintChoice(group, "effort", value);
+          current = value;
+          send({ type: "set", control: "effort", value: value, tool: null }, "effort");
+        }, { role: "radio", class: "effort-choice", "data-setting": "effort", "data-value": value, "aria-label": labels[value], "aria-checked": value === current ? "true" : "false", tabindex: index === (selected < 0 ? 0 : selected) ? "0" : "-1", disabled: model.readOnly || !c.canApply });
         radio.appendChild(el("span", { class: "effort-dot", "aria-hidden": "true" }));
         radio.appendChild(text("span", labels[value], "effort-label"));
         radio.addEventListener("keydown", function (event) {
@@ -159,36 +137,48 @@
       return el("section", { class: "settings-section effort-section", "aria-labelledby": "effort-title" }, [
         el("div", { class: "section-heading" }, [el("h2", { id: "effort-title", text: "Global effort level" }), button("Apply to all", "applyAll", function () { send({ type: "applyAll" }); }, { class: "action-button", "data-setting": "applyAll", "aria-disabled": blocked() || !current ? "true" : null })]),
         group,
-        effortEffect(),
         sessionToggle("fast", "Fast mode", model.sessionDefaults && model.sessionDefaults.fastMode, "setFastMode", "May increase usage or cost.", !model.editorCapabilities || model.editorCapabilities.fastMode),
-        fastDetails(),
-        effortDetails(),
-      ]);
+      ].concat(fastExtras()));
+    }
+    // The Fast card (when Fast asked) and the button that confirms Fast for open chats sit right under the Fast switch.
+    function fastExtras() {
+      var extras = [];
+      var card = model.confirm && model.confirm.origin === "fast" ? confirmDialog() : null;
+      if (card) { extras.push(card); }
+      if (model.fastPending && !card) { extras.push(el("div", { class: "fast-confirm" }, [button("Confirm Fast for open chats", "fast-confirm", function () { send({ type: "applyFast" }); }, { class: "action-button", "data-setting": "confirmFast", disabled: model.readOnly })])); }
+      return extras;
+    }
+    // Shows a chosen radio at once, in place, so the control under the pointer is never replaced.
+    function paintChoice(group, kind, value) {
+      var buttons = Array.from(group.querySelectorAll("button[data-value]"));
+      var at = -1;
+      buttons.forEach(function (node, index) {
+        var on = node.getAttribute("data-value") === value;
+        if (on) { at = index; }
+        node.setAttribute("aria-checked", on ? "true" : "false");
+        node.setAttribute("tabindex", on ? "0" : "-1");
+      });
+      if (kind === "effort" && at >= 0) { group.style.setProperty("--effort-fill", at / Math.max(1, buttons.length - 1) * 100 + "%"); }
     }
     function approvalsSection() {
       var a = model.approvals;
       if (!a) { return null; }
       var selected = a.fallback ? "" : a.guardMissing ? a.requested : a.value;
-      if (model.busy && drafts.approvals !== undefined) { selected = drafts.approvals; }
-      var applying = !!model.busy || pending;
-      var status = a.fallback ? "Acting as Manual: " + a.reason + ". Choose Manual to confirm it, or pick another mode." : a.text;
-      var statusNode = el("p", { id: "approvals-status", class: "hint", role: "status", "aria-live": "polite", text: applying && drafts.approvals !== undefined ? "Applying..." : status });
-      var rowsNode = a.rows && a.rows.length ? el("ul", { id: "approvals-rows", class: "approvals-rows hint" }, a.rows.map(function (row) {
-        return el("li", { class: "approval-host-row", "data-host": row.host }, [
-          text("span", row.line + (row.observed ? " (observed " + row.observed + ")" : "")),
-        ]);
-      })) : null;
-      var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title", "aria-describedby": "approvals-status" });
+      if (drafts.approvals !== undefined) { selected = drafts.approvals; }
+      var applying = busyNow();
+      var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title" });
       a.options.forEach(function (option, index) {
         var checked = option.value === selected;
         var label = option.value === "full-auto" && a.guardMissing ? option.label + " (runs as Auto here: no guard)" : option.label;
         var choice = button("", "approval:" + option.value, function () {
           if (blocked()) { return; }
-          drafts.approvals = option.value;
-          send({ type: "set", control: "approvals", value: option.value, tool: null });
+          setDraft("approvals", option.value);
+          paintChoice(group, "approvals", option.value);
+          send({ type: "set", control: "approvals", value: option.value, tool: null }, "approvals");
         }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (!selected && index === 0) ? "0" : "-1", "aria-describedby": "approval-outcome-" + option.value });
-        choice.appendChild(text("span", applying && drafts.approvals === option.value ? label + " - Applying..." : label, "approval-label"));
-        if (applying) { choice.setAttribute("aria-disabled", "true"); if (drafts.approvals === option.value) { choice.setAttribute("data-applying", "true"); } }
+        var applyingThis = applying && drafts.approvals === option.value;
+        choice.appendChild(text("span", applyingThis ? label + " - Applying..." : label, "approval-label"));
+        if (applyingThis) { choice.setAttribute("data-applying", "true"); }
         choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
         choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
         choice.addEventListener("keydown", function (event) {
@@ -204,24 +194,15 @@
         group.appendChild(choice);
       });
       var tools = (a.options.find(function (option) { return option.value === (selected || a.value); }) || a.options[0]).toolLines || [];
-      var children = [el("h2", { id: "approvals-title", text: "Approval mode" }), statusNode];
-      if (rowsNode) { children.push(rowsNode); }
-      var dialog = confirmDialog();
+      var children = [el("h2", { id: "approvals-title", text: "Approval mode" })];
+      var dialog = model.confirm && model.confirm.origin !== "fast" ? confirmDialog() : null;
       if (dialog) { children.push(dialog); group.setAttribute("inert", ""); }
       children.push(group);
-      if (!applying && a.applied) {
-        var appliedNode = el("p", { id: "approvals-applied", class: "hint approvals-applied", role: "status", text: a.applied });
-        children.push(appliedNode);
-        setTimeout(function () { if (appliedNode.parentNode) { appliedNode.parentNode.removeChild(appliedNode); } }, 6000);
-      }
       if (!applying && a.pending) {
-        children.push(button("Confirm for open chats", "approvals-confirm-open", function () { if (!blocked()) { send({ type: "applyApprovals" }); } }, { class: "action-button", "data-setting": "applyApprovals", disabled: model.readOnly, "aria-disabled": blocked() ? "true" : null }));
+        children.push(button("Confirm for open chats", "approvals-confirm-open", function () { send({ type: "applyApprovals" }); }, { class: "action-button", "data-setting": "applyApprovals", disabled: model.readOnly }));
       }
       if (!applying && !a.fallback && !a.hostToolsMatch) {
-        if (a.mismatches && a.mismatches.length) {
-          children.push(el("ul", { id: "approvals-mismatches", class: "hint" }, a.mismatches.map(function (line) { return text("li", line); })));
-        }
-        children.push(button("Apply to host tools", "approvals-apply", function () { if (!blocked()) { send({ type: "set", control: "approvals", value: a.value, tool: null }); } }, { class: "action-button", "aria-disabled": model.busy || pending ? "true" : null }));
+        children.push(button("Apply to host tools", "approvals-apply", function () { send({ type: "set", control: "approvals", value: a.value, tool: null }, "approvals"); }, { class: "action-button" }));
       }
       if (tools.length) {
         children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
@@ -274,11 +255,12 @@
         });
         table = el("table", { class: "confirm-table" }, [el("caption", { class: "visually-hidden", text: "Mode and backup mode for each tool" }), el("thead", {}, [head]), el("tbody", {}, body)]);
       }
-      var manual = (c.manual || []).length ? text("p", "Set it yourself: " + c.manual.join(", "), "hint confirm-manual") : null;
-      var whyNode = (c.why || []).length ? confirmDetails("why", "Why", el("ul", {}, c.why.map(function (line) { return text("li", line); }))) : null;
-      var sections = (c.sections || []).filter(function (section) { return section.lines && section.lines.length; }).map(function (section) {
-        return confirmDetails(section.label, section.label, el("ul", {}, section.lines.map(function (line) { return text("li", line); })));
-      });
+      // Everything beyond the title, the one-line summary, the pros and cons and the buttons is collapsed.
+      var more = [];
+      (c.why || []).forEach(function (line) { more.push(line); });
+      if (c.footer) { more.push(c.footer); }
+      (c.sections || []).forEach(function (section) { (section.lines || []).forEach(function (line) { more.push(line); }); });
+      var moreNode = more.length ? confirmDetails("more", "Details", el("ul", {}, more.map(function (line) { return text("li", line); }))) : null;
       var cancel = button("Cancel", "confirm:cancel", function () { answer(false); }, { class: "confirm-button" });
       var apply = button(c.confirmLabel || "Apply", "confirm:apply", function () { answer(true); }, { class: "confirm-button confirm-primary" });
       var dialog = el("div", { class: "confirm-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "confirm-title", "aria-describedby": "confirm-summary", tabindex: "-1", "data-confirm": c.id }, [
@@ -286,12 +268,9 @@
         text("p", c.summary, "confirm-summary"),
         points,
         table,
-        manual,
-        whyNode,
-        text("p", c.footer, "hint confirm-running"),
-      ].concat(sections, [
+        moreNode,
         el("div", { class: "confirm-actions" }, [cancel, apply]),
-      ]));
+      ]);
       dialog.querySelector(".confirm-title").setAttribute("id", "confirm-title");
       dialog.querySelector(".confirm-summary").setAttribute("id", "confirm-summary");
       dialog.addEventListener("keydown", function (event) {
@@ -365,14 +344,6 @@
       if (!rows.length) { return null; }
       return el("section", { class: "settings-section guardrails-section", "aria-labelledby": "guardrails-title" }, [el("h2", { id: "guardrails-title", text: "Guardrails" }), el("ul", { class: "setting-list" }, rows)]);
     }
-    function compatibility() {
-      var node = el("footer", { class: "compatibility" }, [
-        text("p", "Automatic effort: Claude Code, Codex, and qualified Cursor Agent builds."),
-        text("p", "Manual effort: GitHub Copilot and Antigravity native agents. Cursor Auto and models without effort controls keep their native behavior."),
-        text("p", "Older Codex clients map Max and Ultra to Extra high."),
-      ]);
-      return node;
-    }
     function notice() {
       if (!model.notice) { return null; }
       var n = model.notice;
@@ -390,17 +361,19 @@
     function attentionBanner() {
       var report = model.attention;
       if (!report || !report.issues || !report.issues.length) { return null; }
-      var children = [el("h2", { id: "attention-title", text: "Needs attention" }), el("ul", { class: "attention-issues" }, report.issues.map(function (issue) { return text("li", issue); }))];
+      var children = [el("h2", { id: "attention-title", text: "Needs attention" }), el("ul", { class: "attention-issues" }, report.issues.slice(0, 1).map(function (issue) { return text("li", issue); }))];
       if (report.repair) {
         children.push(el("div", { class: "attention-actions" }, [
           button("Resolve", "resolve", function () { send({ type: "resolve" }); }, { class: "action-button", "data-setting": "resolve", "aria-disabled": blocked() ? "true" : null }),
-          text("span", "Re-applies the " + report.repair.effort + " effort level and checks again.", "hint"),
         ]));
       }
-      if (report.steps && report.steps.length) {
-        children.push(el("ol", { class: "attention-steps" }, report.steps.map(function (step) { return text("li", step); })));
-      }
       return el("section", { class: "notice attention", "data-level": "warn", "aria-labelledby": "attention-title" }, children);
+    }
+    // One plain line, only when it is true: chats that started before the relay could be reached are not changed by Nexus Hub.
+    function notControlled() {
+      var names = model.notControlled;
+      if (!names || !names.length) { return null; }
+      return text("p", names.join(" and ") + " chats started before the last window reload are not controlled by Nexus Hub.", "notice failure-line");
     }
     function announce() {
       var missing = model.controls.length && !model.error && GUARDS.some(function (spec) { return !control(spec[0]); });
@@ -412,12 +385,19 @@
       if (n) { var region = doc.getElementById(n.level === "error" ? "live-alert" : "live-status"); if (region) { region.textContent = n.text; } }
     }
     function render(next) {
+      // A press that is still down keeps its control: the newest model is drawn right after the release.
+      if (pointerDown && Date.now() - pointerDown < 1500) { deferred = next; return; }
+      deferred = null;
+      pending = false;
+      var key = JSON.stringify(next);
+      // Only a change of what the panel shows redraws it; relay status writes that change nothing end here.
+      if (model && key === lastKey) { model = next; settleDrafts(); flush(); return; }
+      lastKey = key;
       var focused = doc.activeElement && app.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-focus") : null;
       var hadConfirm = !!(model && model.confirm);
       model = next;
-      pending = false;
       if (model.confirm && shownConfirm !== model.confirm.id) { confirmOpen = {}; answeredConfirm = ""; }
-      if (!model.busy) { delete drafts.effort; delete drafts.approvals; }
+      settleDrafts();
       app.setAttribute("aria-busy", model.busy ? "true" : "false");
       var children = [header()];
       if (model.error) {
@@ -427,30 +407,47 @@
       } else {
         if (model.readOnly) { children.push(text("p", "Trust this workspace to change settings.", "read-only")); }
         if (GUARDS.some(function (spec) { return !control(spec[0]); })) { children.push(el("p", { class: "notice engine-update", "data-level": "warn", text: ENGINE_UPDATE })); }
-        children.push(notice(), attentionBanner(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null })])]));
+        children.push(notice(), attentionBanner(), notControlled(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null }), refreshButton()])]));
       }
       var dialog = null;
       if (model.confirm) {
-        children.forEach(function (node) { if (node && !(node.classList && node.classList.contains("approvals-section"))) { node.setAttribute("inert", ""); } });
+        // Only the section that asked stays usable; it locks its own other controls.
+        children.forEach(function (node) { if (node && !(node.querySelector && node.querySelector(".confirm-dialog"))) { node.setAttribute("inert", ""); } });
+        children.forEach(function (node) {
+          if (!node || !node.querySelector || !node.querySelector(".confirm-dialog")) { return; }
+          Array.from(node.children).forEach(function (child) { if (!child.classList.contains("confirm-dialog")) { child.setAttribute("inert", ""); } });
+        });
       }
       app.replaceChildren.apply(app, children.filter(Boolean));
       if (model.confirm) { dialog = app.querySelector(".confirm-dialog"); }
       if (dialog) {
         var fresh = shownConfirm !== model.confirm.id;
         shownConfirm = model.confirm.id;
+        shownOrigin = model.confirm.origin || "approvals";
         var again = !fresh && focused && Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused; });
         if (again) { again.focus(); }
         else { dialog.focus({ preventScroll: true }); }
         if (fresh && typeof dialog.scrollIntoView === "function") { dialog.scrollIntoView({ block: "nearest" }); }
       } else if (hadConfirm || shownConfirm) {
         shownConfirm = "";
-        var origin = app.querySelector("[data-focus^='approval:'][aria-checked='true']") || app.querySelector("[data-focus^='approval:']");
+        var origin = shownOrigin === "fast" ? app.querySelector("[data-focus='session:fast']") : app.querySelector("[data-focus^='approval:'][aria-checked='true']") || app.querySelector("[data-focus^='approval:']");
         if (origin) { origin.focus(); }
       } else if (focused) {
-        var target = Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused && !node.disabled; }) || app.querySelector("[data-focus='details']") || app.querySelector("[data-focus='refresh']");
+        var target = Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused && !node.disabled; }) || app.querySelector("[data-focus='refresh']");
         if (target) { target.focus(); }
       }
       announce();
+      flush();
+    }
+    if (doc.addEventListener) {
+      doc.addEventListener("pointerdown", function () { pointerDown = Date.now(); }, true);
+      var released = function () {
+        pointerDown = 0;
+        // After the click handlers of this press have run.
+        setTimeout(function () { if (deferred && !pointerDown) { render(deferred); } }, 0);
+      };
+      doc.addEventListener("pointerup", released, true);
+      doc.addEventListener("pointercancel", released, true);
     }
     function onMessage(message) { if (message && message.type === "render" && message.model && Array.isArray(message.model.controls)) { render(message.model); } }
     return { render: render, onMessage: onMessage, drafts: drafts };

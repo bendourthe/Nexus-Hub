@@ -3,6 +3,7 @@ import { startNativeStream } from "./nativeStreamProcess";
 import { GrantReader, controlDirectory, type Granted } from "./grants";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
@@ -155,7 +156,7 @@ export const WRAPPER_CONTRACT = {
     /** The only fields of `thread/settings/update` the wrapper sends, besides `threadId`. */
     settingsUpdateFields: ["effort", "serviceTier", "approvalPolicy", "sandboxPolicy"],
     /** Client requests whose named fields are set from Nexus (approvals), under the precedence rule in `overlayApproval`. */
-    overlaidRequests: { "thread/start": ["approvalPolicy", "sandbox"], "thread/resume": ["approvalPolicy", "sandbox"], "turn/start": ["approvalPolicy", "sandboxPolicy"] },
+    overlaidRequests: { "thread/start": ["approvalPolicy", "sandbox", "serviceTier"], "thread/resume": ["approvalPolicy", "sandbox", "serviceTier"], "turn/start": ["approvalPolicy", "sandboxPolicy", "serviceTier", "effort", "collaborationMode.settings.reasoning_effort"] },
     /** `permissions` (a built-in profile id the client itself sent) is replaced, in the same field, by the profile for the Nexus sandbox. */
     overlaidProfiles: [":read-only", ":workspace", ":danger-full-access"],
   },
@@ -166,19 +167,21 @@ export const WRAPPER_CONTRACT = {
     injectedRequests: ["apply_flag_settings", "get_settings", "set_permission_mode"],
     /** The only keys of `apply_flag_settings.settings` the wrapper sends. `set_permission_mode` carries one `mode`. */
     flagSettings: ["effortLevel", "ultracode", "fastMode"],
+    /** One line written to the client (never to the process) after an effort change was read back, so the chat's own label redraws. */
+    injectedClientLines: ["system/session_metadata"],
     /** The first `initialize` response is delayed, never altered, until the effort is read back or the cap passes. */
     heldResponses: ["initialize"],
   },
 } as const;
 /**
- * The relay generation this build writes into every status record (v4.16.9). A relay process keeps the code it started
+ * The relay generation this build writes into every status record (generation 2: Codex Fast tier overlay, first-turn effort, Claude Code label redraw and pinned-effort report). A relay process keeps the code it started
  * with: a Codex app-server lives as long as its window, and a Claude Code chat as long as the chat. After an upgrade a
  * window can therefore still hold relays of the previous release until it reloads, and those never apply a newer
  * feature (observed 2026-12-19: every Codex app-server of the owner's windows ran the v4.16.7 relay, which has no Fast
  * or approval handling). A status record without this number, or with a lower one, comes from such a process. Raise it
  * whenever a release changes what a running relay can do.
  */
-export const RELAY_GENERATION = 1;
+export const RELAY_GENERATION = 2;
 /** The longest the first Claude `initialize` response is held, in total, before it is released untouched. */
 export const INITIALIZE_HOLD_CAP_MS = 6000;
 /** Codex app-server versions whose protocol the wrapper knows. Another major version passes through unchanged. */
@@ -215,7 +218,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null }; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; readback?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null }; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; readback?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -252,6 +255,9 @@ export class EffortProtocol {
   private claudeMode: string | null = null;
   /** True while `claudeMode` came from the stream or the initialize answer; false after the relay's own acknowledged request or a client request. */
   private claudeModeRead = false;
+  /** The effort value a chat-level pin forces (an environment variable or a settings `env`), or null when nothing pins it. The relay sets it only when it could not blank the pin at launch. */
+  private claudePin: string | null = null;
+  private claudeSessionId: string | null = null;
   /** The one Claude Code session behind this process. */
   private claude = { key: "session", effective: null as string | null, acked: false, manual: false, stale: false, at: 0, applied: false };
   /** An apply that arrived while a read-only check held the busy flag; it runs when the check ends. */
@@ -286,8 +292,16 @@ export class EffortProtocol {
     const kept = all.slice(0, MAX_SESSION_ENTRIES);
     return { entries: Object.fromEntries(kept), ...(all.length > kept.length ? { truncated: true } : {}) };
   }
-  private publishClaude(): void { this.report({ provider: "claude", requested: this.wanted, applied: this.claude.applied, mapped: this.wanted ? this.mapped(this.wanted) : null, sessions: Number(this.ready) }); }
+  /** What failed when a pinned effort differs from the shared one; empty when nothing pins it or the pin equals the shared value. */
+  private pinFailure(): { error?: string } {
+    const mapped = this.wanted ? this.mapped(this.wanted) : null;
+    if (this.claudePin === null || mapped === null || mapped === this.claudePin) { return {}; }
+    return { error: `Claude Code keeps ${this.claudePin} in this chat: an effort level is set in its environment or settings. New chats follow the panel.` };
+  }
+  private publishClaude(): void { this.report({ provider: "claude", requested: this.wanted, applied: this.claude.applied, mapped: this.wanted ? this.mapped(this.wanted) : null, sessions: Number(this.ready), ...this.pinFailure() }); }
 
+  /** Set once at launch: the effort a pin forces in this chat, when the relay could not blank it (see `claudeEffortPin`). */
+  setClaudePin(pin: string | null): void { this.claudePin = pin; }
   setModels(model: string | undefined, models: Map<string, string[]>): void { this.fallbackModel = model; for (const [name, levels] of models) { this.models.set(name, levels); } }
   private mapped(wanted: Effort, model?: string): string | null { return mappedEffort(this.provider, wanted, this.models.get(model ?? this.fallbackModel ?? "")); }
   private codexState(): void {
@@ -481,6 +495,14 @@ export class EffortProtocol {
     if (this.provider === "claude") {
       const mapped = this.mapped(this.wanted);
       if (this.claude.manual || this.claude.applied) { return; }
+      if (this.claudePin !== null) {
+        // The vendor accepts the request and reads it back, yet keeps the pinned value for every request: say so, never "in effect".
+        const same = mapped === this.claudePin;
+        this.claude.effective = this.claudePin; this.claude.acked = same; this.claude.applied = same; this.claude.at = this.now();
+        this.publishClaude();
+        this.releaseInitialize();
+        return;
+      }
       if (this.claudeBusy) { this.applyDeferred = true; return; }
       if (mapped) { this.applyDeferred = false; this.claudeBusy = true; this.send({ type: "claude-apply", wanted: this.wanted, mapped }); }
     } else {
@@ -533,6 +555,19 @@ export class EffortProtocol {
     }
     return changed;
   }
+  /**
+   * Fast for Codex. The client sends `serviceTier: null` on every `thread/start` and `turn/start` when its own speed
+   * setting is standard (observed with the real client 26.1215.41732), which resets a tier set through
+   * `thread/settings/update`. While a person's confirmation for Fast on is held, the tier is set on the request itself.
+   * A tier the client names (a pick in the chat) and a thread whose Fast was picked in the chat are left alone, and with
+   * Fast off or unset the client's own value passes unchanged.
+   */
+  private overlayFast(request: Packet, state: ThreadState | undefined): boolean {
+    if (this.fastDesired !== true || !this.fastGranted || state?.fast?.manual) { return false; }
+    if (typeof request.serviceTier === "string") { return false; }
+    request.serviceTier = this.fastTier;
+    return true;
+  }
   /** What a start response or a `thread/settings/updated` read-back says about speed and approvals; the only source of "in effect". */
   private observeCodexSettings(thread: ThreadState, source: Packet): void {
     if (typeof source.approvalPolicy === "string") { thread.policy = source.approvalPolicy; thread.readback = true; } else if (source.approvalPolicy !== undefined) { thread.policy = "granular"; thread.readback = true; }
@@ -562,19 +597,40 @@ export class EffortProtocol {
       if (state?.fast && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired) { state.fast.manual = true; state.fast.note = "set in the chat"; this.hooks.tightened?.("fast"); this.codexState(); }
     }
     // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`, or the
-    // reasoning effort of its collaboration mode. `fromClient` reads both as the user's choice, so this records both.
+    // reasoning effort of its collaboration mode. The first turn of a thread carries the vendor's own default and a later
+    // turn repeats the previous value until the vendor adopts a `thread/settings/updated`; neither is the user's choice.
+    // Only a value that differs from what the client sent on its previous turn, and from the shared value, counts.
     if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string") {
       const thread = this.threads.get(request.threadId);
       const mode = object(request.collaborationMode) && object(request.collaborationMode.settings) ? request.collaborationMode.settings : undefined;
       const chosen = typeof request.effort === "string" ? request.effort : mode?.reasoning_effort;
       const model = typeof request.model === "string" ? request.model : mode && typeof mode.model === "string" ? mode.model : thread?.model;
-      if (thread && typeof chosen === "string") { thread.effective = chosen; thread.at = this.now(); if (this.wanted && chosen !== this.mapped(this.wanted, model)) { this.manual.add(request.threadId); } this.codexState(); }
+      if (thread && typeof chosen === "string") {
+        const previous = thread.clientEffort;
+        thread.clientEffort = chosen;
+        const wanted = this.wanted ? this.mapped(this.wanted, model) : null;
+        const pick = wanted !== null && chosen !== wanted && previous !== undefined && chosen !== previous;
+        if (pick) { this.manual.add(request.threadId); }
+        // A value the relay replaces below is what the turn really uses.
+        thread.effective = wanted !== null && chosen !== wanted && !this.manual.has(request.threadId) ? wanted : chosen;
+        thread.at = this.now(); this.codexState();
+      }
     }
+  }
+  /**
+   * The Claude Code webview re-reads the session's applied settings when the process reports `session_metadata` with an
+   * `effort_level` (observed in 2.1.353); the process itself says nothing after `apply_flag_settings`, so its effort label
+   * stays on the old value. One line goes to the client only, never to the process, and only once the session id is known.
+   */
+  private redrawClaudeLabel(level: string): void {
+    if (!this.claudeSessionId) { return; }
+    this.client(JSON.stringify({ type: "system", subtype: "session_metadata", metadata: { effort_level: level }, session_id: this.claudeSessionId, uuid: randomUUID() }) + "\n");
   }
   private recordClaudeEffective(response: Packet, mapped: string | null): void {
     const settings = object(response.response) && object(response.response.applied) ? response.response.applied : {};
     if (typeof settings.effort !== "string") { return; }
-    this.claude.effective = settings.effort; this.claude.stale = false; this.claude.at = this.now();
+    // A pinned effort wins over the control channel in the vendor and the read-back still reports the requested value.
+    this.claude.effective = this.claudePin ?? settings.effort; this.claude.stale = false; this.claude.at = this.now();
     if (!this.wanted || settings.effort === mapped) { this.claude.manual = this.claude.manual && settings.effort !== mapped; }
     else if (this.claude.acked) { this.claude.manual = true; }
   }
@@ -634,6 +690,7 @@ export class EffortProtocol {
         state.lastClient = now;
       }
       if (!state?.approval?.manual) { overlaid = this.overlayApproval(method, request); }
+      if (this.overlayFast(request, state)) { overlaid = true; }
     }
     if (this.provider === "codex" && method === "thread/settings/update" && object(request) && typeof request.threadId === "string" && (request.approvalPolicy !== undefined || request.sandboxPolicy !== undefined || request.permissions !== undefined)) {
       const state = this.threads.get(request.threadId);
@@ -656,7 +713,13 @@ export class EffortProtocol {
     if (this.provider === "codex") {
       if (method === "thread/start" || method === "thread/resume" || method === "thread/fork") {
         request.config = { ...(object(request.config) ? request.config : {}), model_reasoning_effort: mapped }; changed = true;
-      } else if ((method === "thread/settings/update" || method === "turn/start") && typeof request.threadId === "string") {
+      } else if (method === "turn/start" && typeof request.threadId === "string") {
+        // The first turn and a repeated value are not picks (see `observeClient`): the turn carries the shared effort.
+        if (!this.manual.has(request.threadId)) {
+          if (typeof request.effort === "string" && request.effort !== mapped) { request.effort = mapped; changed = true; }
+          if (mode && typeof mode.reasoning_effort === "string" && mode.reasoning_effort !== mapped) { mode.reasoning_effort = mapped; changed = true; }
+        }
+      } else if (method === "thread/settings/update" && typeof request.threadId === "string") {
         const chosen = typeof request.effort === "string" ? request.effort : mode?.reasoning_effort;
         if (typeof chosen === "string" && chosen !== mapped) { this.manual.add(request.threadId); }
       }
@@ -669,7 +732,7 @@ export class EffortProtocol {
     try { packet = JSON.parse(line); } catch { this.client(line); return; }
     if (!object(packet)) { this.client(line); return; }
     this.lastTraffic = this.now();
-    if (this.provider === "claude" && packet.type === "system" && packet.subtype === "init" && typeof packet.session_id === "string") { this.claude.key = entryKey(packet.session_id); }
+    if (this.provider === "claude" && packet.type === "system" && packet.subtype === "init" && typeof packet.session_id === "string") { this.claude.key = entryKey(packet.session_id); this.claudeSessionId = packet.session_id; }
     // `system` `init` documents `permissionMode`; build 2.1.353 also sends it in `system` `status` after a change.
     if (this.provider === "claude" && packet.type === "system" && (packet.subtype === "init" || packet.subtype === "status") && typeof packet.permissionMode === "string") { this.observeClaudeMode(packet.permissionMode); this.publishClaude(); }
     const response = this.provider === "claude" && object(packet.response) ? packet.response : packet;
@@ -732,7 +795,7 @@ export class EffortProtocol {
         const settings = object(response.response) && object(response.response.applied) ? response.response.applied : {};
         const applied = settings.effort === own.mapped && settings.ultracode === (own.wanted === "ultra");
         if (!this.superseded(own)) { this.claude.acked = applied; this.claude.applied = applied; this.recordClaudeEffective(response, own.mapped); }
-        if (!this.superseded(own)) { this.report({ provider: this.provider, requested: this.wanted, mapped: own.mapped, applied, sessions: 1, ...applied ? {} : { error: "The native effort did not match the saved preference." } }); this.releaseInitialize(); this.applyFields(); }
+        if (!this.superseded(own)) { this.report({ provider: this.provider, requested: this.wanted, mapped: own.mapped, applied, sessions: 1, ...applied ? {} : { error: "The native effort did not match the saved preference." } }); this.releaseInitialize(); if (applied) { this.redrawClaudeLabel(settings.effort as string); } this.applyFields(); }
         else { this.apply(); }
       } else {
         const acked = own.thread ? this.threads.get(own.thread) : undefined;
@@ -942,6 +1005,23 @@ export function readApprovalTargets(file: string): ApprovalDesired | null {
 export const APPROVAL_TARGETS_FILE = "live-approvals.json";
 const SESSION_DEFAULTS_NAME = ["session", "defaults.json"].join("-");
 
+/**
+ * The effort a settings file pins for a Claude Code chat through `env.CLAUDE_CODE_EFFORT_LEVEL`, or null. Read from the
+ * highest layer that sets it (project local, project, user); a file that cannot be read or parsed pins nothing.
+ */
+export function settingsEffortPin(env: NodeJS.ProcessEnv, cwd: string, home: string = os.homedir()): string | null {
+  const configured = env.CLAUDE_CONFIG_DIR?.trim();
+  const user = path.join(configured && path.isAbsolute(configured) ? configured : path.join(home, ".claude"), "settings.json");
+  for (const file of [path.join(cwd, ".claude", "settings.local.json"), path.join(cwd, ".claude", "settings.json"), user]) {
+    try {
+      const data: unknown = JSON.parse(readRegularFileSync(file, { maxBytes: 1_000_000, refusal: "The Claude settings file is too large." }));
+      const value = object(data) && object(data.env) ? data.env.CLAUDE_CODE_EFFORT_LEVEL : undefined;
+      if (typeof value === "string" && value.trim()) { return value.trim().slice(0, 20); }
+    } catch { /* No such layer. */ }
+  }
+  return null;
+}
+
 /** With `passThrough`, the native client receives its original arguments and both streams are piped unchanged. */
 export function runProxy(config: ProxyConfig, originalArgs: string[], passThrough = false): void {
   let args = [...originalArgs];
@@ -958,6 +1038,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const clientPid = Number(env.NEXUS_EFFORT_CLIENT_PID); delete env.NEXUS_EFFORT_CLIENT_PID;
   let privateSettings: string | undefined;
+  let claudePin: string | null = null;
   const grants = new GrantReader(controlDirectory(path.dirname(config.statusDirectory)), clientPid);
   if (!passThrough && config.provider === "claude" && args.includes("stream-json")) {
     try {
@@ -966,13 +1047,19 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
       // Fast off is a stricter value and always passes; Fast on passes only with a grant a person confirmed (a plain file is not enough).
       const fileFast = readFastDefault(path.join(path.dirname(config.preferences), SESSION_DEFAULTS_NAME));
       if (fileFast && (!fileFast.value || grants.refresh().fast)) { fastMode = fileFast.value; }
+      const processPin = (env.CLAUDE_CODE_EFFORT_LEVEL ?? "").trim() || null;
+      let blanked = false;
       if (preference || fastMode !== undefined) {
         if (preference) { env.CLAUDE_CODE_EFFORT_LEVEL = ""; }
-        args = claudeLaunchArgs(args, (content) => {
+        const launched = claudeLaunchArgs(args, (content) => {
           privateSettings = fs.mkdtempSync(path.join(path.dirname(config.preferences), "live-effort-settings-"));
           const file = path.join(privateSettings, "settings.json"); fs.writeFileSync(file, content, { flag: "wx", mode: 0o600 }); return file;
         }, fastMode, !!preference);
+        blanked = !!preference && launched.join("\n") !== args.join("\n");
+        args = launched;
       }
+      // A pin that the launch did not blank wins over every live change; the relay says so instead of claiming it applied.
+      claudePin = blanked ? null : settingsEffortPin(env, process.cwd()) ?? (preference ? null : processPin);
     } catch { /* With no shared preference the original native environment is preserved. */ }
   }
   const child = startNativeStream(target, args, env);
@@ -998,6 +1085,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
       status = JSON.stringify({ ...state, relay: RELAY_GENERATION, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, startedAt, updatedAt: Date.now() }); retries = 40;
       clearTimeout(statusTimer); publishStatus();
     }, Date.now, { tightened: (field) => { if (field === "fast") { grants.forgetFast(); } else { grants.forgetApproval(field); } } });
+    protocol.setClaudePin(claudePin);
     try {
       if (config.modelsCache) {
         const data: unknown = JSON.parse(readRegularFileSync(config.modelsCache, { maxBytes: 4_000_000, refusal: "The model metadata is unavailable or too large." })); const models = new Map<string, string[]>();

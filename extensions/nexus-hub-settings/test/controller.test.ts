@@ -118,6 +118,20 @@ describe("saved default synchronization", () => {
     expect(bridge.actions.filter((a) => !a.dryRun)).toHaveLength(2);
   });
 
+  it("never marks the panel busy for a background re-read, but does for a person's choice", async () => {
+    const controller = make();
+    await controller.refresh();
+    const seen: boolean[] = [];
+    const subscription = controller.onChange((model) => seen.push(model.busy));
+    await controller.synchronizeDefaults();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((busy) => !busy)).toBe(true);
+    seen.length = 0;
+    await controller.refresh();
+    expect(seen).toContain(true);
+    subscription.dispose();
+  });
+
   it("synchronizes editor overrides for a matching native default and refuses changes without trust", async () => {
     shared();
     bridge.report.records.filter((r) => r.control === "effort" && r.tool !== "internal").forEach((row) => { row.matches_default = true; });

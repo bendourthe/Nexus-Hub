@@ -118,8 +118,9 @@ describe("live effort protocol boundary", () => {
   it("keeps session effort and input intact while new sessions use the Nexus default", () => {
     const s = session("codex"); s.bridge.setEffort("ultra");
     const params = { threadId: "existing", model: "test", effort: "low", approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" }, input: [{ type: "text", text: "keep this exactly" }], collaborationMode: { mode: "plan", settings: { model: "test", reasoning_effort: "low", developer_instructions: "keep" } } };
+    // The thread's first turn carries the vendor's own default effort, not a choice: the shared effort replaces it and nothing else changes.
     s.send({ id: 2, method: "turn/start", params });
-    expect(JSON.parse(s.native.at(-1)!)).toEqual({ id: 2, method: "turn/start", params });
+    expect(JSON.parse(s.native.at(-1)!)).toEqual({ id: 2, method: "turn/start", params: { ...params, effort: "ultra", collaborationMode: { mode: "plan", settings: { model: "test", reasoning_effort: "ultra", developer_instructions: "keep" } } } });
     s.send({ id: 3, method: "thread/start", params: { model: "test", config: { model_reasoning_effort: "low", approval_policy: "on-request", sandbox_mode: "read-only" } } });
     expect(JSON.parse(s.native.at(-1)!).params.config).toEqual({ model_reasoning_effort: "ultra", approval_policy: "on-request", sandbox_mode: "read-only" });
     const mode = { mode: "plan", settings: { model: "test", reasoning_effort: "low", developer_instructions: "keep" } };
@@ -319,9 +320,13 @@ describe("effective value per session", () => {
     s.send({ id: 2, method: "thread/start", params: {} }); s.receive({ id: 2, result: { thread: { id: "thread-a" }, model: "test" } });
     const update = s.last(); s.receive({ id: update.id, result: {} });
     expect(s.entries()["thread-a"]).toMatchObject({ requested: "high", acknowledged: true, effective: null, manual: false });
+    clock = 2500;
+    s.send({ id: 5, method: "turn/start", params: { threadId: "thread-a", effort: "low" } });
+    // The first turn carries the vendor's default: the shared effort is used and it is not the user's choice.
+    expect(s.entries()["thread-a"]).toMatchObject({ effective: "high", manual: false, at: 2500 });
     clock = 3000;
-    s.send({ id: 3, method: "turn/start", params: { threadId: "thread-a", effort: "low" } });
-    expect(s.entries()["thread-a"]).toMatchObject({ effective: "low", manual: true, at: 3000 });
+    s.send({ id: 3, method: "turn/start", params: { threadId: "thread-a", effort: "medium" } });
+    expect(s.entries()["thread-a"]).toMatchObject({ effective: "medium", manual: true, at: 3000 });
     clock = 4000;
     s.receive({ method: "thread/settings/updated", params: { threadId: "thread-a", threadSettings: { model: "test", effort: "medium" } } });
     expect(s.entries()["thread-a"]).toMatchObject({ effective: "medium", at: 4000 });
@@ -331,6 +336,9 @@ describe("effective value per session", () => {
     s.send({ id: 1, method: "initialize", params: {} }); s.receive({ id: 1, result: INITIALIZED });
     s.send({ id: 2, method: "thread/start", params: {} }); s.receive({ id: 2, result: { thread: { id: "thread-m" }, model: "test" } });
     s.receive({ id: s.last().id, result: {} });
+    clock = 4000;
+    s.send({ id: 4, method: "turn/start", params: { threadId: "thread-m", collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: "xhigh" } } } });
+    expect(s.entries()["thread-m"]).toMatchObject({ effective: "high", manual: false });
     clock = 5000;
     s.send({ id: 3, method: "turn/start", params: { threadId: "thread-m", collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: "low" } } } });
     expect(s.entries()["thread-m"]).toMatchObject({ effective: "low", manual: true, at: 5000 });
