@@ -2,7 +2,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsController } from "../src/controller";
-import { SettingsViewProvider, buildHtml, contentSecurityPolicy, newNonce } from "../src/settingsView";
+import { SettingsViewProvider, buildHtml, contentSecurityPolicy, newNonce, panelModel } from "../src/settingsView";
 import { attentionReport, buildModel, emptyModel } from "../src/viewModel";
 import { explains, layers, showReport } from "./fixtures";
 import { Uri, stub } from "./vscode-stub";
@@ -116,7 +116,27 @@ describe("the view provider", () => {
     expect(webview.html).toContain("panel.js");
     expect(webview.html).toContain("script-src 'nonce-");
     push(model);
-    expect(webview.postMessage).toHaveBeenCalledWith({ type: "render", model: { ...model, attention: attentionReport(model) } });
+    expect(webview.postMessage).toHaveBeenCalledWith({ type: "render", model: panelModel(model) });
+    expect(panelModel(model)).toHaveProperty("attention", attentionReport(model));
+  });
+
+  it("sends the page only what it draws, and sends the same model once however often relay status is rewritten", () => {
+    const { view, webview } = fakeView();
+    const { controller, model, push } = fakeController();
+    new SettingsViewProvider(Uri.file("C:\\ext"), controller as unknown as SettingsController).resolveWebviewView(view as never);
+    const withLive = { ...model, features: {}, tabNotes: ["a"], featureLines: [], effortEffect: ["x"], liveLines: ["y"], liveEffort: { connected: 1, applied: 1, reloadRequired: false, sessions: [{ provider: "claude", session: "s", requested: "high", acknowledged: true, effective: "high", manual: false, stale: false }] } } as typeof model;
+    push(withLive);
+    const sent = (webview.postMessage.mock.calls.at(-1)?.[0] as unknown as { model: Record<string, unknown> }).model;
+    for (const key of ["features", "tabNotes", "featureLines", "effortEffect", "liveLines", "liveEffort", "header", "outcome"]) { expect(sent).not.toHaveProperty(key); }
+    const count = webview.postMessage.mock.calls.length;
+    push({ ...withLive, liveEffort: { ...withLive.liveEffort!, sessions: [] } } as typeof model);
+    push(withLive);
+    expect(webview.postMessage.mock.calls.length).toBe(count);
+    expect(sent).not.toHaveProperty("notControlled");
+    push({ ...withLive, liveEffort: { ...withLive.liveEffort!, missing: ["Codex"] } } as typeof model);
+    expect((webview.postMessage.mock.calls.at(-1)?.[0] as unknown as { model: Record<string, unknown> }).model.notControlled).toEqual(["Codex"]);
+    push({ ...withLive, busy: true });
+    expect(webview.postMessage.mock.calls.length).toBe(count + 2);
   });
 
   it("validates every message and forwards only valid ones to the controller", async () => {

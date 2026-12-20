@@ -199,11 +199,14 @@ export class SettingsController {
     }
   }
 
-  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+  /** A quiet job is a background re-read: it never marks the panel busy, so a click made meanwhile is not held back. */
+  private enqueue<T>(work: () => Promise<T>, quiet = false): Promise<T> {
     const run = this.chain.then(async () => {
-      const approvals = this.model.approvals?.applied ? { ...this.model.approvals, applied: null } : this.model.approvals;
-      this.model = { ...this.model, busy: true, approvals };
-      this.emit();
+      if (!quiet) {
+        const approvals = this.model.approvals?.applied ? { ...this.model.approvals, applied: null } : this.model.approvals;
+        this.model = { ...this.model, busy: true, approvals };
+        this.emit();
+      }
       try {
         return await work();
       } finally {
@@ -222,7 +225,7 @@ export class SettingsController {
 
   /** Reapply the saved default after native-file changes, once per distinct conflict. */
   synchronizeDefaults(): Promise<ViewModel> {
-    return this.enqueue(() => this.synchronize());
+    return this.enqueue(() => this.synchronize(), true);
   }
 
   private async synchronize(force = false): Promise<ViewModel> {
@@ -446,7 +449,7 @@ export class SettingsController {
     if (control === "fast") {
       const open = this.openNote("Fast mode", "its speed");
       const detail = [FAST_COST, "", `Open chats: ${open}`].join("\n");
-      const panel = { title: "Turn on Fast mode", summary: "Faster replies from Claude Code and Codex.", confirmLabel: "Turn on", pros: ["Replies arrive faster."], cons: [FAST_COST], rows: [], manual: [], why: [], footer: open, sections: [{ label: "Files and keys", lines }] };
+      const panel = { origin: "fast" as const, title: "Turn on Fast mode", summary: "Faster replies from Claude Code and Codex.", confirmLabel: "Turn on", pros: ["Replies arrive faster."], cons: [FAST_COST], rows: [], manual: [], why: [], footer: open, sections: [{ label: "Files and keys", lines }] };
       return { message: "Turn on Fast mode?", detail, confirmLabel: "Turn on Fast mode", panel };
     }
     if (control === "approvals" && this.model.approvals) {

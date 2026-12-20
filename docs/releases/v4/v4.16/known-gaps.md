@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 147 | 4 |
+| Deferred (DF) | 147 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6674,6 +6674,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Extended in v4.16.9 (2026-12-19)**: owner checks after installing 0.10.1: reload each VS Code window (twice for a window that still runs the old relays, until the panel no longer asks for a reload); confirm the purple Codex tab button sits before the Codex history and refresh buttons; confirm a looser approval mode and Fast on in the panel card; then one billed Codex message to observe effort, Fast speed and the approval mode on a real `turn/start` (DF-209). Claude Code: the next request after a live change carries the new effort and `speed: "fast"`, but the Claude Code effort label does not redraw from outside (the Fast icon does).
 
+**Extended in v4.16.10 (2026-12-20)**: after installing 0.10.2, reload each VS Code window (twice where the panel still asks for a reload), click the effort stops quickly and confirm each click shows and the last one stays, turn Fast on and confirm the card sits under the Fast switch, then one billed Codex message to read effort, `service_tier` and the approval mode on a real `turn/start` with the owner's own login (the fake-server run in `development/v4.16.10-last-phase-evidence.md` cannot show the server-side clamp).
+
 #### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
 
 **Source phase**: v4.16.7 Phase 2
@@ -6734,4 +6736,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Reason**: the owner's v4.16.8 test showed Codex approval mode and Fast doing nothing. The cause found was relays still running v4.16.7 code, fixed by the relay generation field. A worker run with the real Codex 0.179 app-server and a client that follows the relay's changes showed the new values reaching the next model request. Whether the real VS Code Codex client replays its own older effort or service tier on `turn/start` was not observed, because no real Codex turn has run on the owner's machine since the upgrade.
 
-**Owner**: maintainer, with a recorded spend decision for any billed prompt (MT-36). **Suggested next step**: after installing 0.10.1 and reloading every window twice, change effort and Fast in the panel, send one Codex message, and record the request fields with `hub-probe.js`; if the client replays its own values, overlay them in the relay like the approval fields.
+**Owner**: maintainer, with a recorded spend decision for any billed prompt (MT-36). **Suggested next step**: after installing 0.10.1 and reloading every window twice, change effort and Fast in the panel, send one Codex message, and record the request fields with `hub-probe.js`; if the client replays its own values, overlay them in the relay like the approval fields. **Status**: resolved.
+
+**Resolved in v4.16.10 (2026-12-20)**: the real-client gate (`npm run test:real-clients`) ran the real Codex extension in a portable VS Code against a local fake model server. The vendor client sends `serviceTier: null` on every `thread/start`, `thread/resume` and `turn/start`, so Fast never applied. The relay now overlays `serviceTier` on those requests under the existing grant rule; after Fast on, an open chat and a new chat send `serviceTier: "priority"` and the model request carries `service_tier: "priority"`. The first Codex request follows the panel effort and later panel changes reach the same chat. Evidence: `development/v4.16.10-last-phase-evidence.md`.
+
+#### DF-210: Limits of the real-client gate after v4.16.10
+
+**Source phase**: v4.16.10 Phase 1
+
+**Plan reference**: [v4.16.10 plan](plans/v4.16.10-control-hub-real-client-fixes.md), sub-task 1.3
+
+**Reason**: the gate proves the panel and the relay against real Claude Code and Codex extensions in one portable VS Code with a fake model server. Not covered: (a) the Claude Code Fast icon redraws only with the next reply, because the vendor webview draws it from `fast_mode_state` on the `init` and `result` messages that `claude.exe` emits and no message the relay may add redraws it earlier; (b) a Codex composer pick before the first message looks the same as the vendor default, so the first turn carries the panel effort; (c) the owner's real logins (server-side clamp), chats restored from history after a restart, Claude `max` and `ultra` request values, and Cursor and Antigravity hosts were not tested; (d) a chat started before the window loaded the new relay keeps the old relay until reopened (the panel names it in its reload line); (e) the claude, codex and pinned scenarios were not rerun after the last rig-only edits; (f) the rig branch `rig/settings-real-client` was left behind.
+
+**Owner**: settings extension maintainer. **Severity**: low - none of these changes a value silently; the panel says what it cannot do. **Status**: open. **Suggested next step**: rerun the whole gate on the next panel or relay change, delete the rig branch, and add a restored-chat scenario.

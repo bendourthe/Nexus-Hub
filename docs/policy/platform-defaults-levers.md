@@ -469,3 +469,7 @@ This release does not change a seeded behavioral default. The [release platform 
 ### 2026-12-19 - v4.16.9 advisory release review
 
 This release does not change a seeded behavioral default. The [release platform review](../releases/v4/v4.16/development/v4.16.9-platform-verification.md) carries the v4.15.25 hook review; no install-time default seeded; only the settings extension panel and relay changed.
+
+### 2026-12-20 - v4.16.10 advisory release review
+
+This release does not change a seeded behavioral default. The [release platform review](../releases/v4/v4.16/development/v4.16.10-platform-verification.md) carries the v4.15.25 hook review; no install-time default seeded; only the settings extension panel and relay and a repository test gate changed.

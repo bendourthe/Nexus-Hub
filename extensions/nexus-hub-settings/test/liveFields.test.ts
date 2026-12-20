@@ -268,8 +268,31 @@ describe("Codex approval overlay on the client's own requests", () => {
       s.send({ id: 70, method, params });
       const after = (JSON.parse(s.native.at(-1)!) as Json).params as Json;
       const changed = Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(params[key]));
-      expect(changed.sort()).toEqual([...fields].sort());
+      // Fast and effort are overlaid only when Nexus holds a Fast grant or the turn names an effort (covered below).
+      expect(changed.sort()).toEqual(fields.filter((field) => !["serviceTier", "effort", "collaborationMode.settings.reasoning_effort"].includes(field)).sort());
     }
+  });
+
+  it("sets the Fast tier on the client's own thread/start, thread/resume and turn/start, which send serviceTier null, only under a grant", () => {
+    for (const method of ["thread/start", "thread/resume", "turn/start"]) {
+      const held = codex(); held.bridge.setFast(true, false, "r1");
+      held.send({ id: 80, method, params: { threadId: "thread-1", model: "test", serviceTier: null } });
+      expect(last(held).params.serviceTier).toBeNull();
+      const granted = codex(); granted.bridge.setFast(true, true, "r1");
+      granted.send({ id: 80, method, params: { threadId: "thread-1", model: "test", serviceTier: null } });
+      expect(last(granted).params.serviceTier).toBe("priority");
+      const off = codex(); off.bridge.setFast(false, false, "r1");
+      off.send({ id: 80, method, params: { threadId: "thread-1", model: "test", serviceTier: null } });
+      expect(last(off).params.serviceTier).toBeNull();
+    }
+  });
+
+  it("leaves a tier the chat itself names alone and stops overlaying Fast for a thread whose Fast was picked in the chat", () => {
+    const s = codex(); s.bridge.setFast(true, true, "r1");
+    s.send({ id: 81, method: "turn/start", params: { threadId: "thread-1", input: [], serviceTier: "flex" } });
+    expect(last(s).params.serviceTier).toBe("flex");
+    s.send({ id: 82, method: "turn/start", params: { threadId: "thread-1", input: [], serviceTier: null } });
+    expect(last(s).params.serviceTier).toBeNull();
   });
 
   it("leaves a permission the person picks inside the chat alone from then on, and drops the held grant for it (review finding)", () => {

@@ -208,8 +208,7 @@ describe("approvals panel section", () => {
     expect(heading.textContent).toBe("Approval mode");
     expect(heading.compareDocumentPosition(app.querySelector("#guardrails-title")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...app.querySelectorAll("[data-setting='approvals']")].map((n) => n.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
-    expect(app.querySelector("#approvals-status")!.textContent).toBe("Auto (host tools not yet set)");
-    expect(app.querySelector("#approvals-status")!.getAttribute("aria-live")).toBe("polite");
+    expect(app.querySelector("#approvals-status")).toBeNull();
   });
 
   it("posts one allowlisted set message when an option is chosen", () => {
@@ -218,9 +217,9 @@ describe("approvals panel section", () => {
     expect(posted).toEqual([{ type: "set", control: "approvals", value: "full-auto", tool: null }]);
   });
 
-  it("announces the Manual fallback with its reason and offers no selected option", () => {
+  it("offers no selected option in the Manual fallback and says nothing about how to confirm it", () => {
     panel.render(model("fallback"));
-    expect(app.querySelector("#approvals-status")!.textContent).toContain("Acting as Manual: absent");
+    expect(app.textContent).not.toContain("Acting as Manual");
     expect([...app.querySelectorAll("[data-setting='approvals']")].every((n) => n.getAttribute("aria-checked") === "false")).toBe(true);
     radio("manual").click();
     expect(posted[0]).toEqual({ type: "set", control: "approvals", value: "manual", tool: null });
@@ -242,10 +241,10 @@ describe("approvals panel section", () => {
 
   it("draws text only, never markup from engine data", () => {
     const hostile = model("auto");
-    hostile.approvals!.text = "<img src=x onerror=alert(1)>";
+    hostile.approvals!.options[0]!.outcome = "<img src=x onerror=alert(1)>";
     panel.render(hostile);
-    expect(app.querySelector("#approvals-status")!.textContent).toBe("<img src=x onerror=alert(1)>");
-    expect(app.querySelector("#approvals-status img")).toBeNull();
+    expect(app.querySelector(".approval-outcome")!.textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(app.querySelector(".approval-outcome img")).toBeNull();
   });
 });
 

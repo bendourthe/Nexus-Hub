@@ -47,28 +47,19 @@ beforeEach(() => {
 });
 
 describe("shared settings view", () => {
-  it("keeps transient effort status out of the effort card", () => {
-    panel.render(fresh({ liveEffort: { connected: 1, applied: 0, reloadRequired: true, error: "Native update refused." } }));
+  it("shows no status text, connection errors or Details block in the effort card", () => {
+    panel.render(fresh({ liveEffort: { connected: 1, applied: 0, reloadRequired: true, error: "Native update refused." }, effortEffect: ["Codex: requested High; 0 of 1 session acknowledged it."], liveLines: ["Claude Code Fast: requested on."], tabNotes: ["Manual step."], uiEffort: { reloadRequired: false, errors: [], pending: ["pending build"], notes: ["restored file"] } } as Partial<ViewModel>));
+    const section = app.querySelector(".effort-section")!;
     expect(app.querySelector("#effort-title")?.textContent).toBe("Global effort level");
-    expect(app.querySelector(".effort-section > .connection-errors")).toBeNull();
-    const details = app.querySelector<HTMLDetailsElement>(".settings-details")!;
-    expect(details.open).toBe(false);
-    expect(details.textContent).toContain("Native update refused.");
+    expect(section.querySelector(".connection-errors, .effort-effect, .vendor-state, .feature-state, .fast-state, details")).toBeNull();
+    expect(app.textContent).not.toMatch(/Native update refused|requested High|pending build|restored file|Manual step/);
     expect(app.querySelector("#effort-status, .save-state")).toBeNull();
   });
-  it("keeps behavior notes and refresh in a collapsed Details section across readback", () => {
+  it("keeps Refresh in the Version section and posts refresh", () => {
     panel.render(fresh());
-    const detail = app.querySelector<HTMLDetailsElement>(".effort-section .settings-details")!;
-    expect(detail.open).toBe(false);
-    expect(detail.querySelector("summary")?.textContent).toBe("Details");
-    expect(detail.textContent).toContain("Manual session choices stay");
-    expect(detail.contains(button("Refresh"))).toBe(true);
     expect(app.querySelector("header")?.textContent).toBe("Nexus Hub");
-    expect(app.querySelector(".version-section")?.textContent).not.toContain("guardrails apply");
-    detail.open = true;
-    detail.dispatchEvent(new Event("toggle"));
-    panel.render(fresh());
-    expect(app.querySelector<HTMLDetailsElement>(".settings-details")?.open).toBe(true);
+    expect(app.querySelector(".version-section")!.contains(button("Refresh"))).toBe(true);
+    expect(app.querySelector(".effort-section details")).toBeNull();
     button("Refresh").click();
     expect(posted).toEqual([{ type: "refresh" }]);
   });
@@ -98,18 +89,15 @@ describe("shared settings view", () => {
     expect(app.querySelector(".engine-update")).toBeNull();
     expect(app.querySelector(".effort-value")).toBeNull();
   });
-  it("shows the vendor's own Fast setting and offers an explicit apply only where it differs", () => {
+  it("draws no per-tool Fast lines or apply actions, whatever the vendor files hold", () => {
     const rows = [
       {host: "claude", label: "Claude Code", vendor: "off", timing: "Next session", differs: true, outside: false, note: "Claude Code: Fast is off in its own setting; the Nexus switch is on."},
       {host: "codex", label: "Codex", vendor: "on", timing: "Next session", differs: false, outside: false, note: "Codex: Fast is on in its own setting."},
     ];
     panel.render({...fresh(), sessionDefaults: {fastMode: true, fastRevision: "r", codexTabs: true}, fast: {nexus: "on", rows}} as ViewModel);
-    expect(app.querySelectorAll(".fast-row")).toHaveLength(2);
-    expect(app.querySelector(".fast-row[data-host='claude']")!.textContent).toContain("the Nexus switch is on");
-    expect(app.querySelector(".fast-row[data-host='codex'] button")).toBeNull();
-    expect(posted.filter((m) => m.type === "applyFast")).toHaveLength(0);
-    app.querySelector<HTMLButtonElement>(".fast-row[data-host='claude'] button")!.click();
-    expect(posted.at(-1)).toEqual({type: "applyFast"});
+    expect(app.querySelector(".fast-row, .fast-state")).toBeNull();
+    expect(app.textContent).not.toMatch(/in its own setting|Next session/);
+    expect([...app.querySelectorAll("button")].some((node) => node.getAttribute("data-setting") === "applyFast")).toBe(false);
   });
   it("posts strict Fast and Codex tab preferences without changing effort or exposing provider selectors", () => {
     const model = {...fresh(), codexAvailable: true, sessionDefaults: {fastMode: false, fastRevision: "first", codexTabs: true}};
@@ -232,11 +220,9 @@ describe("shared settings view", () => {
     }
     expect(app.querySelector("[role='radiogroup']")?.getAttribute("aria-labelledby")).toBe("effort-title");
   });
-  it("keeps coverage information in the footer without a persistent warning", () => {
+  it("draws no coverage footer and no persistent warning", () => {
     panel.render(fresh());
-    expect(app.querySelector("#effort-status")).toBeNull();
-    expect(app.querySelector(".compatibility")?.textContent).toContain("qualified Cursor Agent builds");
-    expect(app.querySelector(".compatibility")?.textContent).toContain("Manual effort: GitHub Copilot and Antigravity native");
+    expect(app.querySelector("#effort-status, .compatibility")).toBeNull();
     expect(app.querySelector(".notice[data-level=warn]")).toBeNull();
     expect(app.querySelector("table")).toBeNull();
   });
@@ -264,7 +250,7 @@ describe("shared settings view", () => {
 describe("workspace, busy and focus handling", () => {
   it("uses one tab stop and supports arrow, Home and End selection", () => {
     for (const [key, value] of [["ArrowRight", "xhigh"], ["ArrowLeft", "medium"], ["Home", "low"], ["End", "ultra"]]) {
-      panel.render(fresh());
+      panel.render(fresh({ busy: true })); panel.render(fresh());
       const selected = app.querySelector<HTMLButtonElement>("[role='radio'][aria-checked='true']")!;
       expect(app.querySelectorAll("[role='radio'][tabindex='0']")).toHaveLength(1);
       selected.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
@@ -285,13 +271,70 @@ describe("workspace, busy and focus handling", () => {
     button("Refresh").click();
     expect(posted).toEqual([{ type: "refresh" }]);
   });
-  it("keeps controls focusable while busy and ignores all writes and refreshes", () => {
+  it("keeps controls usable while busy: a choice is kept and sent when the request ends, and refresh is ignored", () => {
     panel.render(fresh({ busy: true }));
     expect(app.getAttribute("aria-busy")).toBe("true");
-    expect([...app.querySelectorAll<HTMLButtonElement>("button")].every((node) => !node.disabled && node.getAttribute("aria-disabled") === "true")).toBe(true);
-    for (const node of app.querySelectorAll<HTMLButtonElement>("button")) { node.click(); }
+    expect([...app.querySelectorAll<HTMLButtonElement>("[role='radio']")].every((node) => !node.disabled && node.getAttribute("aria-disabled") !== "true")).toBe(true);
+    button("Refresh").click();
     pick("medium");
+    pick("low");
     expect(posted).toEqual([]);
+    expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("low");
+    panel.render(fresh());
+    expect(posted).toEqual([{ type: "set", control: "effort", value: "low", tool: null }]);
+  });
+  it("never drops a click: 60 quick clicks while the host answers slowly end on the last one", () => {
+    const values = ["low", "medium", "high", "xhigh", "max", "ultra"];
+    panel.render(fresh());
+    for (let index = 0; index < 60; index += 1) {
+      pick(values[index % 6]!);
+      // The host answers every request: busy, then idle, with the value it now holds.
+      const sent = posted.at(-1) as { value?: string } | undefined;
+      const held = fresh({ busy: true }); panel.render(held);
+      const done = fresh(); const effort = done.controls.find((c) => c.id === "effort")!; effort.rows.find((row) => row.tool === "internal")!.value = sent?.value ?? "high"; done.preferences = summarizePreferences(done);
+      panel.render(done);
+    }
+    expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("ultra");
+    expect(posted.length).toBeGreaterThan(0);
+  });
+  it("keeps the shown choice at once and sends the latest one when the request ends", () => {
+    panel.render(fresh());
+    pick("medium");
+    expect(posted).toHaveLength(1);
+    expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("medium");
+    pick("max"); pick("low");
+    expect(posted).toHaveLength(1);
+    expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("low");
+    panel.render(fresh({ busy: true }));
+    expect(posted).toHaveLength(1);
+    panel.render(fresh());
+    expect(posted.at(-1)).toEqual({ type: "set", control: "effort", value: "low", tool: null });
+  });
+  it("keeps a sent choice shown through a stale idle render until its own request has run", () => {
+    panel.render(fresh());
+    pick("medium");
+    panel.render(fresh({ busy: true }));
+    pick("max");
+    panel.render(fresh({ busy: true }));
+    panel.render(fresh());
+    expect(posted.at(-1)).toEqual({ type: "set", control: "effort", value: "max", tool: null });
+    // A background re-read ends before the request of "max" starts: the stop stays on max.
+    panel.render(fresh({ notice: { level: "info", text: "x" } }));
+    expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("max");
+    panel.render(fresh({ busy: true }));
+    panel.render(fresh());
+    expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("high");
+  });
+  it("redraws only when the shown model changed, and not under a pressed pointer", () => {
+    panel.render(fresh());
+    const first = app.querySelector("[role='radio']")!;
+    panel.render(fresh());
+    expect(app.querySelector("[role='radio']")).toBe(first);
+    document.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    panel.render(fresh({ busy: true }));
+    expect(app.querySelector("[role='radio']")).toBe(first);
+    document.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    return new Promise<void>((resolve) => setTimeout(() => { expect(app.querySelector("[role='radio']")).not.toBe(first); resolve(); }, 5));
   });
   it("keeps effort focus through saving and restores a cancelled choice from readback", () => {
     panel.render(fresh());
@@ -316,7 +359,7 @@ describe("workspace, busy and focus handling", () => {
     const model = fresh();
     model.controls = model.controls.filter((c) => c.id !== "edit_preservation");
     panel.render(model);
-    expect(document.activeElement?.getAttribute("data-focus")).toBe("details");
+    expect(document.activeElement?.getAttribute("data-focus")).toBe("refresh");
   });
   it("does not take focus from outside the panel", () => {
     panel.render(fresh());
@@ -499,14 +542,14 @@ describe("approvals confirmation dialog", () => {
     panel.render(fresh({ approvals, confirm: confirmView } as Partial<ViewModel>));
     return app.querySelector<HTMLElement>("[role='dialog']")!;
   }
-  it("renders inside the Approval mode section, under its heading and status, pushing the mode cards down", () => {
+  it("renders inside the Approval mode section, under its heading, pushing the mode cards down", () => {
     const scrolled = vi.fn();
     (HTMLElement.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = scrolled;
     const dialog = open();
     const section = app.querySelector(".approvals-section")!;
     expect(section.contains(dialog)).toBe(true);
     expect(app.querySelector(".confirm-backdrop")).toBeNull();
-    expect([...section.children].slice(0, 4).map((node) => node.id || node.tagName.toLowerCase() + (node.getAttribute("role") ?? ""))).toEqual(["approvals-title", "approvals-status", "divdialog", "approvals"]);
+    expect([...section.children].slice(0, 3).map((node) => node.id || node.tagName.toLowerCase() + (node.getAttribute("role") ?? ""))).toEqual(["approvals-title", "divdialog", "approvals"]);
     expect(document.activeElement).toBe(dialog);
     expect(scrolled).toHaveBeenCalledTimes(1);
     expect(app.querySelector("#approvals")!.hasAttribute("inert")).toBe(true);
@@ -528,8 +571,10 @@ describe("approvals confirmation dialog", () => {
     expect(app.querySelector("#" + dialog.getAttribute("aria-labelledby"))?.textContent).toBe("Switch to Fully automated");
     expect(document.activeElement).toBe(dialog);
     const details = [...dialog.querySelectorAll<HTMLDetailsElement>("details")];
-    expect(details.map((node) => node.querySelector("summary")!.textContent)).toEqual(["Why", "Still stops", "Files and keys"]);
+    expect(details.map((node) => node.querySelector("summary")!.textContent)).toEqual(["Details"]);
     expect(details.every((node) => !node.open)).toBe(true);
+    expect(details[0]!.textContent).toContain("Rule one.");
+    expect(details[0]!.textContent).toContain("Applies to new conversations. Open ones keep their mode.");
   });
   it("marks pros and cons with icons and words, never color alone", () => {
     const dialog = open();
@@ -551,10 +596,12 @@ describe("approvals confirmation dialog", () => {
     expect(rows[1]!.querySelector(".confirm-backup s")!.textContent).toBe("Bypass permissions");
     expect(rows[1]!.querySelector(".confirm-needs")!.textContent).toBe("needs: turn on the toggle");
   });
-  it("names the tools to set yourself and shows the footer", () => {
+  it("shows no manual-step line and no status line outside the collapsed Details", () => {
     const dialog = open();
-    expect(dialog.querySelector(".confirm-manual")!.textContent).toBe("Set it yourself: Codex in VS Code, Copilot");
-    expect(dialog.querySelector(".confirm-running")!.textContent).toBe("Applies to new conversations. Open ones keep their mode.");
+    expect(dialog.querySelector(".confirm-manual, .confirm-running")).toBeNull();
+    expect(dialog.textContent).not.toContain("Set it yourself");
+    const visible = [...dialog.children].filter((node) => node.tagName !== "DETAILS").map((node) => node.textContent).join(" ");
+    expect(visible).not.toContain("Applies to new conversations");
   });
   it("keeps Tab inside the dialog", () => {
     const dialog = open();
@@ -589,71 +636,76 @@ describe("approvals confirmation dialog", () => {
   });
 });
 
-describe("vendor state in Details", () => {
+describe("vendor state", () => {
   const pending = "Codex: pending for 26.1201.5. Not active on this build: single-tab Refresh. No Codex file was changed.";
   const restored = "Restored Codex 26.1201.5: package.json.";
 
-  it("lists pending builds and restored files as information, without making them problems", async () => {
-    const { effortApplicationIssues } = await import("../src/viewModel");
-    const { summarize } = await import("../src/statusBar");
-    const model = fresh({ uiEffort: { reloadRequired: false, errors: [], pending: [pending], notes: [restored] } });
-    model.applicationIssues = effortApplicationIssues(model);
-    panel.render(model);
-    const items = [...app.querySelectorAll(".settings-details .vendor-state li")].map((item) => item.textContent);
-    expect(items).toEqual([pending, restored]);
-    expect(app.querySelector(".connection-errors")).toBeNull();
-    // Neither line is an application issue, so the status bar shows no warning and an effort save stays informational.
-    expect(model.applicationIssues).toEqual([]);
-    expect(summarize(model, "nexusHubSettings.open").text).not.toContain("$(warning)");
-    expect(summarize(model, "nexusHubSettings.open").tooltip).not.toContain("Attention");
+  it("draws neither pending builds, restored files, the off state nor timing lines", () => {
+    panel.render(fresh({ uiEffort: { reloadRequired: false, errors: [], pending: [pending], notes: [restored], vendorChangesOff: true }, liveEffort: { connected: 2, applied: 2, reloadRequired: false, timing: "Acknowledged by read-back in 2 connected sessions." } }));
+    expect(app.querySelector(".vendor-state, .connection-errors, .settings-details .hint")).toBeNull();
+    expect(app.textContent).not.toMatch(/pending for|Restored Codex|Vendor changes are off|Acknowledged by read-back|Applies at the next session/);
   });
 
-  it("keeps a file that could not be restored among the problems, and shows the off state instead of pending builds", () => {
+  it("still shows a file that could not be restored as the one failure line", async () => {
+    const { attentionReport } = await import("../src/viewModel");
     const failed = "Not restored Codex 26.1201.5: out/extension.js: left alone. Reinstall Codex to get a clean copy.";
-    panel.render(fresh({ applicationIssues: [failed], uiEffort: { reloadRequired: false, errors: [failed], pending: [pending], notes: [restored], vendorChangesOff: true } }));
-    expect([...app.querySelectorAll(".connection-errors li")].map((item) => item.textContent)).toEqual([failed]);
-    expect([...app.querySelectorAll(".vendor-state li")].map((item) => item.textContent)).toEqual(["Vendor changes are off in this editor. Run Nexus-Hub: Undo vendor changes to turn them back on.", restored]);
-  });
-
-  it("says when the saved effort takes effect, as the wrapper reported it", () => {
-    panel.render(fresh({ liveEffort: { connected: 0, applied: 0, reloadRequired: false, timing: "Applies at the next session." } }));
-    expect([...app.querySelectorAll(".vendor-state li")].map((item) => item.textContent)).toEqual(["Applies at the next session."]);
-    panel.render(fresh({ liveEffort: { connected: 2, applied: 2, reloadRequired: false, timing: "Acknowledged by read-back in 2 connected sessions." } }));
-    expect(app.querySelector(".vendor-state")?.textContent).toContain("Acknowledged by read-back in 2 connected sessions.");
-    expect(app.querySelector(".connection-errors")).toBeNull();
-  });
-
-  it("draws nothing when there is no vendor state", () => {
-    panel.render(fresh({ uiEffort: { reloadRequired: false, errors: [] } }));
-    expect(app.querySelector(".vendor-state")).toBeNull();
-    panel.render(fresh({}));
-    expect(app.querySelector(".vendor-state")).toBeNull();
+    const model = fresh({ applicationIssues: [failed], uiEffort: { reloadRequired: false, errors: [failed], pending: [pending], notes: [restored] } });
+    panel.render({ ...model, attention: attentionReport(model) });
+    expect([...app.querySelectorAll(".attention-issues li")].map((item) => item.textContent)).toEqual([failed]);
   });
 });
 
-it("draws the feature states with timing in words, source and reason, and the three effort values", () => {
+it("draws no feature states, effort effect lines, tab notes or Fast and approval status lines", () => {
   panel.render(fresh({
-    featureLines: [{ control: "effort", label: "Effort", hosts: [{ host: "codex", label: "Codex", headline: "next-session", words: "Next session", paths: [{ source: "documented", timing: "Next session", reason: "Codex reads the saved effort when a session starts." }] }] }, { control: "tab", label: "Tab button", hosts: [], unchecked: true }],
-    effortEffect: ["Codex: requested High; 1 of 2 sessions acknowledged it; in effect: 1 session High, 1 session Medium (your choice in the session).", "An acknowledgment is not the value in effect."],
+    featureLines: [{ control: "effort", label: "Effort", hosts: [{ host: "codex", label: "Codex", headline: "next-session", words: "Next session", paths: [{ source: "documented", timing: "Next session", reason: "Codex reads the saved effort when a session starts." }] }] }],
+    effortEffect: ["Codex: requested High; 1 of 2 sessions acknowledged it."],
+    liveLines: ["Claude Code Fast: requested on; waiting for confirmation."],
     tabNotes: ["The Antigravity tab is not restored after a window reload."],
   }));
-  const features = app.querySelector(".feature-state")!;
-  expect(features.textContent).toContain("Codex: Next session.");
-  expect(features.textContent).toContain("Next session (documented): Codex reads the saved effort when a session starts.");
-  expect(features.textContent).toContain("Could not check.");
-  expect(features.textContent).toContain("not restored after a window reload");
-  expect(app.querySelector(".effort-effect")!.textContent).toContain("1 session Medium (your choice in the session)");
+  expect(app.querySelector(".feature-state, .effort-effect, .feature-label")).toBeNull();
+  expect(app.textContent).not.toMatch(/Codex reads the saved effort|requested High|waiting for confirmation|Antigravity tab/);
 });
-it("draws Fast and approval states per provider, names chats Nexus does not control, and offers the host's confirmation only where a chat waits", () => {
-  const lines = ["Claude Code Fast: requested on; 0 of 1 chat acknowledged it; in effect after read-back: 1 chat not read back yet (waiting for confirmation). A change applies on the next turn.", "Codex: some open chats are not controlled by Nexus (opened before the relay or before the window reload). Reload the window to connect them."];
-  panel.render(fresh({ liveLines: lines, fastPending: true }));
-  const text = app.querySelector(".effort-effect")!.textContent!;
-  expect(text).toContain("waiting for confirmation");
-  expect(text).toContain("not controlled by Nexus");
-  button("Confirm Fast for open chats").click();
+it("offers the host's confirmation for Fast under the Fast switch, only where an open chat waits", () => {
+  panel.render(fresh({ fastPending: true }));
+  const fast = app.querySelector(".effort-section [data-setting='fast']")!;
+  const confirm = button("Confirm Fast for open chats");
+  expect(app.querySelector(".effort-section")!.contains(confirm)).toBe(true);
+  expect(fast.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  confirm.click();
   expect(posted.at(-1)).toEqual({ type: "applyFast" });
-  panel.render(fresh({ liveLines: lines, fastPending: false }));
+  panel.render(fresh({ fastPending: false }));
   expect([...app.querySelectorAll("button")].some((node) => node.textContent === "Confirm Fast for open chats")).toBe(false);
+});
+describe("the Fast confirmation card", () => {
+  const view = { id: "fast0123456789abc", origin: "fast" as const, title: "Turn on Fast mode", summary: "Faster replies from Claude Code and Codex.", footer: "applies to new chats", confirmLabel: "Turn on", pros: ["Replies arrive faster."], cons: ["Costs more."], rows: [], manual: [], why: [], sections: [{ label: "Files and keys", lines: ["a file"] }] };
+  const approvals = approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false);
+  it("sits right under the Fast switch, inside the effort section, and leaves Approval mode alone", () => {
+    panel.render(fresh({ approvals, confirm: view } as Partial<ViewModel>));
+    const dialog = app.querySelector<HTMLElement>("[role='dialog']")!;
+    const effort = app.querySelector(".effort-section")!;
+    expect(effort.contains(dialog)).toBe(true);
+    expect(app.querySelector(".approvals-section")!.contains(dialog)).toBe(false);
+    const fastRow = effort.querySelector(".session-row")!;
+    expect(fastRow.nextElementSibling).toBe(dialog);
+    expect(effort.querySelector("#effort")!.hasAttribute("inert")).toBe(true);
+    expect(app.querySelector(".approvals-section")!.hasAttribute("inert")).toBe(true);
+    expect(dialog.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(dialog);
+  });
+  it("answers with the id, and focus returns to the Fast switch", () => {
+    panel.render(fresh({ approvals, confirm: view } as Partial<ViewModel>));
+    [...app.querySelectorAll("button")].find((node) => node.textContent === "Turn on")!.click();
+    expect(posted.at(-1)).toEqual({ type: "confirm", id: "fast0123456789abc", accepted: true });
+    panel.render(fresh({ approvals }));
+    expect(document.activeElement?.getAttribute("data-focus")).toBe("session:fast");
+    expect(app.querySelector(".approvals-section")!.hasAttribute("inert")).toBe(false);
+  });
+});
+it("says in one plain line which providers have chats Nexus Hub does not control, and nothing when all are", () => {
+  panel.render(fresh({ notControlled: ["Claude Code", "Codex"] } as Partial<ViewModel>));
+  expect(app.querySelector(".failure-line")?.textContent).toBe("Claude Code and Codex chats started before the last window reload are not controlled by Nexus Hub.");
+  panel.render(fresh({ notControlled: [] } as Partial<ViewModel>));
+  expect(app.querySelector(".failure-line")).toBeNull();
 });
 it("offers the approval confirmation for open chats only while one waits, and posts one plain message", () => {
   const withApprovals = (pending: boolean): ViewModel => { const model = fresh({}); model.approvals = { ...approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, true)!, rows: [], pending }; return model; };

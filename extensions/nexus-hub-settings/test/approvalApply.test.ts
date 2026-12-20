@@ -168,9 +168,10 @@ describe("the apply button and the host note in the panel", () => {
     return built;
   }
 
-  it("lists each differing key above the button", async () => {
+  it("offers the button when a key differs, without a list of the differing keys", async () => {
     panel.render(await modelFor({ hostToolsMatch: false, mismatches: ["Claude Code in VS Code and Cursor: x is 1, expected 2"] }));
-    expect(app.querySelector("#approvals-mismatches")!.textContent).toContain("x is 1, expected 2");
+    expect(app.querySelector("#approvals-mismatches")).toBeNull();
+    expect(app.textContent).not.toContain("x is 1, expected 2");
     expect([...app.querySelectorAll("button")].some((b) => b.textContent === "Apply to host tools")).toBe(true);
   });
 
@@ -180,18 +181,14 @@ describe("the apply button and the host note in the panel", () => {
     expect([...app.querySelectorAll("button")].some((b) => b.textContent === "Apply to host tools")).toBe(false);
   });
 
-  it("draws one short line per host between the status and the choices", async () => {
+  it("draws no per-host line and no step the person must do by hand", async () => {
     const rows = [
       { host: "codex", label: "Codex", line: "Codex: select Custom (config.toml) in Codex once.", timing: "Manual", observed: null },
       { host: "cursor", label: "Cursor", line: "Cursor: set the mode in Cursor itself.", timing: "Manual", observed: null },
     ];
     panel.render(await modelFor({ hostToolsMatch: true, rows }));
-    const list = app.querySelector("#approvals-rows")!;
-    expect([...list.querySelectorAll("li")].map((li) => li.getAttribute("data-host"))).toEqual(["codex", "cursor"]);
-    expect(list.querySelector("[data-host='codex']")!.textContent).toBe("Codex: select Custom (config.toml) in Codex once.");
-    expect(list.textContent).not.toMatch(/observed|Wrote:|Your step/i);
-    expect(app.querySelector("#approvals-status")!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(list.compareDocumentPosition(app.querySelector("#approvals")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(app.querySelector("#approvals-rows")).toBeNull();
+    expect(app.textContent).not.toMatch(/select Custom|in Cursor itself|once\./);
   });
 
   it("draws no list at all when no host has a step", async () => {
@@ -237,14 +234,15 @@ describe("the Approval mode section while a mode is being applied", () => {
     busy.approvals!.hostToolsMatch = false; // even a stale, mismatching state must not draw the button
     panel.render(busy);
     expect(app.querySelector("#approvals-section, .approvals-section")!.getAttribute("aria-busy")).toBe("true");
-    expect([...app.querySelectorAll("[data-setting='approvals']")].every((n) => n.getAttribute("aria-disabled") === "true")).toBe(true);
+    // A choice is never refused while the panel works: it is kept and sent afterwards.
+    expect([...app.querySelectorAll("[data-setting='approvals']")].every((n) => n.getAttribute("aria-disabled") !== "true")).toBe(true);
     expect(applyButton()).toBe(false);
-    expect(app.querySelector("#approvals-status")!.getAttribute("aria-live")).toBe("polite");
+    expect(app.querySelector("#approvals-status")).toBeNull();
     gate.release();
     await pending;
   });
 
-  it("labels the chosen card Applying... after a click and ignores further clicks", async () => {
+  it("labels the chosen card Applying... after a click and keeps a further click until the request ends", async () => {
     const bridge = new Bridge();
     const controller = make(bridge);
     const model = await controller.handle({ type: "ready" });
@@ -257,25 +255,21 @@ describe("the Approval mode section while a mode is being applied", () => {
     expect(choice("manual").textContent).not.toContain("Applying...");
     choice("full-auto").click();
     expect(posted).toHaveLength(1);
+    expect(choice("full-auto").getAttribute("aria-checked")).toBe("true");
+    panel.render({ ...model, busy: false });
+    expect(posted).toHaveLength(2);
+    expect(posted[1]).toMatchObject({ type: "set", control: "approvals", value: "full-auto" });
   });
 
-  it("shows a plain success line after the apply, and removes it after a few seconds", async () => {
-    vi.useFakeTimers();
-    try {
-      const bridge = new Bridge();
-      const controller = make(bridge);
-      await controller.handle({ type: "ready" });
-      const done = await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
-      expect(done.approvals!.applied).toMatch(/^Saved for: .*\. (Not changed: .*\. )?New conversations start in Manual\. Open conversations keep their current mode\.$/);
-      panel.render(done);
-      const line = app.querySelector("#approvals-applied")!;
-      expect(line.textContent).toMatch(/^Saved for: .*New conversations start in Manual\. Open conversations keep their current mode\.$/);
-      expect(line.getAttribute("role")).toBe("status");
-      vi.advanceTimersByTime(8000);
-      expect(app.querySelector("#approvals-applied")).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+  it("draws no success line after the apply", async () => {
+    const bridge = new Bridge();
+    const controller = make(bridge);
+    await controller.handle({ type: "ready" });
+    const done = await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    expect(done.approvals!.applied).toMatch(/^Saved for: /);
+    panel.render(done);
+    expect(app.querySelector("#approvals-applied")).toBeNull();
+    expect(app.textContent).not.toContain("Saved for");
   });
 
   it("gives no success line when VS Code refuses the write, and shows the reason", async () => {
