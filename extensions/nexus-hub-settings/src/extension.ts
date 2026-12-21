@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { initializeInstallationDefaults, type InitializationResult } from "./installationDefaults";
-import { createLiveControl, installLiveEffort, resetWrapperSettings, type LiveControl } from "./liveEffort";
+import { createLiveControl, installLiveEffort, reconnectProviders, resetWrapperSettings, type LiveControl } from "./liveEffort";
 import { CliBridge, installRoot } from "./cliBridge";
 import { ConfirmRequest, SettingsController, UiLike } from "./controller";
 import { profileNameFromStorage } from "./editorWrites";
@@ -477,6 +477,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   nativeUi = await installNativeUi(context, { background: true, announce: (kind, lines) => { if (!disposed) { announce(kind, lines); } }, log: (line) => { if (!disposed) { report([line]); } } });
   if (!disposed) {
     void announceStalledStart(liveEffort?.stalled ?? []);
+    if (liveEffort) {
+      void reconnectProviders(liveEffort, { restart: (provider) => restartNativeProvider(provider), ready: (provider) => recoveryConnected(provider), windowAge: () => process.uptime(), log: (line) => report([line]), wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }).then((done) => { if (done.length && !disposed) { schedule(); } }).catch(() => undefined);
+    }
     // The vendor install pass runs in the background; its reload prompt and the first refresh wait for it.
     void nativeUi?.ready.then(() => {
       if (disposed) { return; }

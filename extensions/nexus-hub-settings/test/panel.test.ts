@@ -528,14 +528,12 @@ it("disables unsupported Fast mode without changing the shared preference", () =
 
 describe("approvals confirmation dialog", () => {
   const confirmView = {
-    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks.", footer: "Applies to new conversations. Open ones keep their mode.",
-    confirmLabel: "Apply", pros: ["No prompts; runs can finish unattended.", "Fixed limits still stop a run."], cons: ["Any command can run without asking."],
-    rows: [
-      { name: "Claude Code CLI", mode: "Bypass permissions", fallback: false, backup: "Auto" },
-      { name: "Claude Code in VS Code and Cursor", mode: "Auto", fallback: true, backup: "Bypass permissions", needs: "turn on the toggle" },
+    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks. Any command can run.", confirmLabel: "Apply",
+    ratings: [
+      { label: "Speed", level: 5, better: "high", note: "No pauses." },
+      { label: "Automation", level: 5, better: "high", note: "Runs can finish unattended." },
+      { label: "Risk", level: 5, better: "low", note: "Commands run without asking." },
     ],
-    manual: ["Codex in VS Code", "Copilot"], why: ["Codex in VS Code: pick it yourself."],
-    sections: [{ label: "Still stops", lines: ["Rule one.", "Not prevented: forged run state."] }, { label: "Files and keys", lines: ["Codex: file  key = 1"] }],
   };
   const approvals = approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false);
   function open(): HTMLElement {
@@ -565,43 +563,26 @@ describe("approvals confirmation dialog", () => {
     expect((document.activeElement as HTMLElement).getAttribute("data-focus")?.startsWith("approval:")).toBe(true);
   });
   const click = (dialog: HTMLElement, label: string): void => [...dialog.querySelectorAll("button")].find((node) => node.textContent === label)!.click();
-  it("renders a labeled dialog, focuses it, and keeps long text collapsed", () => {
+  it("renders a labeled dialog with a title, one line, three rated rows and two buttons, and nothing else", () => {
     const dialog = open();
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(app.querySelector("#" + dialog.getAttribute("aria-labelledby"))?.textContent).toBe("Switch to Fully automated");
     expect(document.activeElement).toBe(dialog);
-    const details = [...dialog.querySelectorAll<HTMLDetailsElement>("details")];
-    expect(details.map((node) => node.querySelector("summary")!.textContent)).toEqual(["Details"]);
-    expect(details.every((node) => !node.open)).toBe(true);
-    expect(details[0]!.textContent).toContain("Rule one.");
-    expect(details[0]!.textContent).toContain("Applies to new conversations. Open ones keep their mode.");
+    expect(dialog.querySelector("details, table, .confirm-points")).toBeNull();
+    expect([...dialog.querySelectorAll(".confirm-rating")].map((row) => row.querySelector(".rating-label")!.textContent)).toEqual(["Speed", "Automation", "Risk"]);
+    expect([...dialog.querySelectorAll("button")].map((node) => node.textContent)).toEqual(["Cancel", "Apply"]);
+    const words = [...dialog.children].filter((node) => !node.classList.contains("confirm-actions")).map((node) => node.textContent).join(" ").split(/\s+/).filter(Boolean);
+    expect(words.length).toBeLessThanOrEqual(35);
   });
-  it("marks pros and cons with icons and words, never color alone", () => {
-    const dialog = open();
-    const pros = [...dialog.querySelectorAll(".confirm-pro")];
-    const cons = [...dialog.querySelectorAll(".confirm-con")];
-    expect([pros.length, cons.length]).toEqual([2, 1]);
-    for (const item of [...pros, ...cons]) { expect(item.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true"); }
-    expect(pros[0]!.querySelector(".visually-hidden")!.textContent).toBe("Pro: ");
-    expect(cons[0]!.querySelector(".visually-hidden")!.textContent).toBe("Con: ");
-  });
-  it("draws a real table with Tool, Mode and Backup, striking the preferred mode when a fallback is in use", () => {
-    const table = open().querySelector("table")!;
-    expect([...table.querySelectorAll("thead th")].map((node) => [node.textContent, node.getAttribute("scope")])).toEqual([["Tool", "col"], ["Mode", "col"], ["Backup", "col"]]);
-    const rows = [...table.querySelectorAll("tbody tr")];
-    expect(rows.map((row) => row.querySelector("th")!.getAttribute("scope"))).toEqual(["row", "row"]);
-    expect(rows[0]!.querySelectorAll("td")[0]!.textContent).toBe("Bypass permissions");
-    expect(rows[0]!.querySelector("s")).toBeNull();
-    expect(rows[1]!.querySelector(".confirm-mode svg")).not.toBeNull();
-    expect(rows[1]!.querySelector(".confirm-backup s")!.textContent).toBe("Bypass permissions");
-    expect(rows[1]!.querySelector(".confirm-needs")!.textContent).toBe("needs: turn on the toggle");
-  });
-  it("shows no manual-step line and no status line outside the collapsed Details", () => {
-    const dialog = open();
-    expect(dialog.querySelector(".confirm-manual, .confirm-running")).toBeNull();
-    expect(dialog.textContent).not.toContain("Set it yourself");
-    const visible = [...dialog.children].filter((node) => node.tagName !== "DETAILS").map((node) => node.textContent).join(" ");
-    expect(visible).not.toContain("Applies to new conversations");
+  it("draws five dots per row, colored by how good the value is, and never by color alone", () => {
+    const rows = [...open().querySelectorAll<HTMLElement>(".confirm-rating")];
+    expect(rows.map((row) => row.getAttribute("data-tone"))).toEqual(["good", "good", "bad"]);
+    expect(rows.map((row) => [row.querySelectorAll(".rating-dot").length, row.querySelectorAll(".rating-dot.filled").length])).toEqual([[5, 5], [5, 5], [5, 5]]);
+    expect(rows[2]!.querySelector("[role='img']")!.getAttribute("aria-label")).toBe("Risk 5 of 5");
+    expect(rows[2]!.querySelector(".rating-note")!.textContent).toBe("Commands run without asking.");
+    // Middle values are orange, and for Risk and Cost a low value is the good one.
+    panel.render(fresh({ approvals, confirm: { ...confirmView, ratings: [{ label: "Speed", level: 3, better: "high", note: "x" }, { label: "Risk", level: 1, better: "low", note: "y" }, { label: "Cost", level: 4, better: "low", note: "z" }] } } as Partial<ViewModel>));
+    expect([...app.querySelectorAll(".confirm-rating")].map((row) => row.getAttribute("data-tone"))).toEqual(["mid", "good", "bad"]);
   });
   it("keeps Tab inside the dialog", () => {
     const dialog = open();
@@ -626,13 +607,23 @@ describe("approvals confirmation dialog", () => {
     app.querySelector("[role='dialog']")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(posted).toEqual([{ type: "confirm", id: "1234567890abcdef", accepted: false }]);
   });
-  it("a repeated render keeps opened details and sends nothing", () => {
-    const first = open();
-    const node = first.querySelector<HTMLDetailsElement>("details")!;
-    node.open = true;
-    node.dispatchEvent(new Event("toggle"));
-    expect(open().querySelector<HTMLDetailsElement>("details")!.open).toBe(true);
+  it("a repeated render of the same card sends nothing", () => {
+    open();
+    open();
     expect(posted).toEqual([]);
+  });
+  it("Cancel puts the radio back to the mode in force at once and draws no Applying", () => {
+    panel.render(fresh({ approvals }));
+    const before = approvals!.value;
+    const other = approvals!.options.find((option) => option.value !== before)!.value;
+    app.querySelector<HTMLElement>(`[data-setting='approvals'][data-value='${other}']`)!.click();
+    expect(app.querySelector(`[data-setting='approvals'][data-value='${other}']`)!.getAttribute("aria-checked")).toBe("true");
+    panel.render(fresh({ approvals, busy: true, confirm: { ...confirmView, id: "feedfeedfeedfeed" } } as Partial<ViewModel>));
+    expect(app.textContent).not.toContain("Applying");
+    click(app.querySelector<HTMLElement>("[role='dialog']")!, "Cancel");
+    expect(app.querySelector(`[data-setting='approvals'][data-value='${before}']`)!.getAttribute("aria-checked")).toBe("true");
+    expect(app.querySelector(`[data-setting='approvals'][data-value='${other}']`)!.getAttribute("aria-checked")).toBe("false");
+    expect(app.querySelector("[data-loading]")).toBeNull();
   });
 });
 
@@ -701,9 +692,9 @@ describe("the Fast confirmation card", () => {
     expect(app.querySelector(".approvals-section")!.hasAttribute("inert")).toBe(false);
   });
 });
-it("says in one plain line which providers have chats Nexus Hub does not control, and nothing when all are", () => {
+it("says in one plain line which running providers Nexus Hub cannot reach, and nothing when all are reached", () => {
   panel.render(fresh({ notControlled: ["Claude Code", "Codex"] } as Partial<ViewModel>));
-  expect(app.querySelector(".failure-line")?.textContent).toBe("Claude Code and Codex chats started before the last window reload are not controlled by Nexus Hub.");
+  expect(app.querySelector(".failure-line")?.textContent).toBe("Claude Code and Codex are not connected to Nexus Hub. Reload the window.");
   panel.render(fresh({ notControlled: [] } as Partial<ViewModel>));
   expect(app.querySelector(".failure-line")).toBeNull();
 });

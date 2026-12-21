@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
-import { NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings } from "../src/liveEffort";
+import { NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings, reconnectProviders, type ReconnectDeps } from "../src/liveEffort";
 import { RELAY_GENERATION, vendorBinaryPath } from "../src/liveEffortProxy";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -373,5 +373,45 @@ describe("when a saved effort takes effect", () => {
   it("reads at most 64 entries", () => {
     const entries = Object.fromEntries(Array.from({ length: 80 }, (_, n) => [`s${n}`, { requested: "high" }]));
     expect(sessionRows({ provider: "codex", entries })).toHaveLength(64);
+  });
+});
+
+describe("one reload is enough after an upgrade", () => {
+  const deps = (over: Partial<ReconnectDeps> = {}): ReconnectDeps & { logs: string[] } => {
+    const logs: string[] = [];
+    return { restart: vi.fn(async () => undefined), ready: () => true, windowAge: () => 5, log: (line) => { logs.push(line); }, wait: async () => undefined, logs, ...over };
+  };
+  it("restarts Codex once at window start so it reads the new launcher, and never Claude Code", async () => {
+    const bridge = { restartable: ["claude", "codex"] as ("claude" | "codex")[], reconnecting: new Set<"claude" | "codex">() };
+    const d = deps();
+    expect(await reconnectProviders(bridge, d)).toEqual(["codex"]);
+    expect(d.restart).toHaveBeenCalledTimes(1);
+    expect(d.restart).toHaveBeenCalledWith("codex");
+    expect(bridge.reconnecting.size).toBe(0);
+  });
+  it("marks the provider as reconnecting while it restarts, so the panel says nothing meanwhile", async () => {
+    const bridge = { restartable: ["codex"] as ("claude" | "codex")[], reconnecting: new Set<"claude" | "codex">() };
+    let during = -1;
+    await reconnectProviders(bridge, deps({ restart: async () => { during = bridge.reconnecting.size; } }));
+    expect(during).toBe(1);
+  });
+  it("does nothing later in a session, when a turn could be running", async () => {
+    const bridge = { restartable: ["codex"] as ("claude" | "codex")[], reconnecting: new Set<"claude" | "codex">() };
+    const d = deps({ windowAge: () => 600 });
+    expect(await reconnectProviders(bridge, d)).toEqual([]);
+    expect(d.restart).not.toHaveBeenCalled();
+  });
+  it("leaves the reload instruction in place when the restart hook never loads or the restart fails", async () => {
+    const bridge = { restartable: ["codex"] as ("claude" | "codex")[], reconnecting: new Set<"claude" | "codex">() };
+    vi.useFakeTimers();
+    try {
+      const never = deps({ ready: () => false, wait: async () => { vi.advanceTimersByTime(30_000); } });
+      expect(await reconnectProviders(bridge, never)).toEqual([]);
+      expect(never.logs.join(" ")).toContain("window reload");
+    } finally { vi.useRealTimers(); }
+    const failing = deps({ restart: async () => { throw new Error("boom"); } });
+    expect(await reconnectProviders(bridge, failing)).toEqual([]);
+    expect(failing.logs.join(" ")).toContain("boom");
+    expect(bridge.reconnecting.size).toBe(0);
   });
 });

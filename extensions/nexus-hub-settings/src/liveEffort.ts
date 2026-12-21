@@ -107,8 +107,48 @@ export async function unwritableSettings(providers: Provider[], env: NodeJS.Proc
   }
   return lines;
 }
-/** `stalled` names providers that started from an incomplete runtime before this activation repaired their launcher. */
-export interface LiveEffortBridge { directory: string; stalled: string[]; summary(): Promise<LiveEffortSummary> }
+/**
+ * `stalled` names providers that started from an incomplete runtime before this activation repaired their launcher.
+ * `restartable` names providers that were already running when this activation wrote their launch setting: they read
+ * the previous value once, so their process runs the previous launcher until it starts again. `reconnecting` holds the
+ * providers being restarted for that reason right now, so the panel does not report them as unreachable meanwhile.
+ */
+export interface LiveEffortBridge { directory: string; stalled: string[]; restartable: Provider[]; reconnecting: Set<Provider>; summary(): Promise<LiveEffortSummary> }
+
+export interface ReconnectDeps {
+  /** The vendor's own restart of its process; it reads the launch setting again. */
+  restart(provider: Provider): Promise<unknown>;
+  /** True once the vendor lifecycle hook for the provider is loaded in this window. */
+  ready(provider: Provider): boolean;
+  /** Seconds since this extension host started. A restart is made only at window start, when no turn can be running. */
+  windowAge(): number;
+  log(line: string): void;
+  wait(ms: number): Promise<void>;
+}
+export const RECONNECT_WINDOW_SECONDS = 180, RECONNECT_WAIT_MS = 60_000;
+/**
+ * After an upgrade or a first install the vendor process of a provider that was already running still uses the
+ * launcher it read at window start. One restart at window start, through the vendor's own recovery path, makes it read
+ * the new launcher, so a single window reload is enough. Nothing is restarted later in a session: a running turn
+ * would be cut. A provider whose lifecycle hook never loads stays on the window-reload instruction.
+ */
+export async function reconnectProviders(bridge: Pick<LiveEffortBridge, "restartable" | "reconnecting">, deps: ReconnectDeps): Promise<Provider[]> {
+  const done: Provider[] = [];
+  if (deps.windowAge() > RECONNECT_WINDOW_SECONDS) { return done; }
+  // Claude Code reads its process wrapper each time a chat starts a process, so only Codex needs this.
+  const wanted = bridge.restartable.filter((provider) => provider === "codex");
+  for (const provider of wanted) { bridge.reconnecting.add(provider); }
+  try {
+    for (const provider of wanted) {
+      const end = Date.now() + RECONNECT_WAIT_MS;
+      while (!deps.ready(provider) && Date.now() < end) { await deps.wait(500); }
+      if (!deps.ready(provider)) { deps.log(`${provider}: its restart hook did not load; a window reload connects it.`); continue; }
+      try { await deps.restart(provider); done.push(provider); deps.log(`${provider}: restarted once so it starts through the new launcher.`); }
+      catch (error) { deps.log(`${provider}: could not restart (${error instanceof Error ? error.message : "unknown reason"}); a window reload connects it.`); }
+    }
+  } finally { for (const provider of wanted) { bridge.reconnecting.delete(provider); } }
+  return done;
+}
 
 async function immutable(file: string, content: Buffer | string): Promise<void> {
   try { await fs.writeFile(file, content, { flag: "wx" }); }
@@ -270,6 +310,8 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
   // (antivirus scans it), so one slow answer is not a fault. A run of failures rebuilds a missing launcher once.
   let inspections = 0, inspectFailures = 0, inspectFailure = "", inspectRepaired = false;
   const stalled: string[] = [];
+  const restartable: Provider[] = [];
+  const reconnecting = new Set<Provider>();
   // Bounded retention (v4.15.28): old vendor backups, launch folders, runtimes and relay status files that nothing
   // uses any more are removed before this window writes its own. It never throws and touches only owned paths.
   await pruneRuntime(hub).catch(() => undefined);
@@ -313,6 +355,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       if (previous !== executable) {
         if (item.installed!.isActive && await startedFromIncompleteRuntime(previous, directory)) { stalled.push(item.provider === "claude" ? "Claude Code" : "Codex"); }
         await config.update(item.setting, executable, vscode.ConfigurationTarget.Global); reloadRequired ||= !!item.installed!.isActive;
+        if (item.installed!.isActive) { restartable.push(item.provider); }
       }
       } catch (error) { failedProviders.add(item.provider); setupError ??= error instanceof Error ? error.message : "A native live-effort connection could not be installed."; }
     }
@@ -320,6 +363,8 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
   return {
     directory: statuses,
     stalled,
+    restartable,
+    reconnecting,
     async summary(): Promise<LiveEffortSummary> {
       let connected = 0, applied = 0, error = setupError;
       const sessions: LiveSessionRow[] = [];
@@ -370,10 +415,10 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       }
       if (inspectFailures >= INSPECT_REPORT_AFTER) { error ??= connectionCheckIssue(inspectFailure); }
       // A provider is also missing while one of its relays is older than this build: the panel then asks for a window reload.
-      const missing = available.filter((item) => unbridged.includes(item.provider) || outdated.has(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
+      const missing = available.filter((item) => !reconnecting.has(item.provider) && (unbridged.includes(item.provider) || outdated.has(item.provider))).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
       // A settings file that cannot be written is named: the default for new sessions was not saved there.
       error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];
-      return { connected, byProvider, failed: [...failedProviders], installed: available.map((item) => item.provider).filter((provider) => !failedProviders.has(provider)), applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied, byProvider.claude ?? 0), ...error ? { error } : {} };
+      return { connected, byProvider, failed: [...failedProviders], installed: available.map((item) => item.provider).filter((provider) => !failedProviders.has(provider)), applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size && reconnecting.size === 0), missing, timing: effortTiming(connected, applied, byProvider.claude ?? 0), ...error ? { error } : {} };
     },
   };
 }
