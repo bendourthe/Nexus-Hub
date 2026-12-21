@@ -2732,6 +2732,7 @@ def _gaps_status(ctx: Context, record: dict | None, _decline_evaluation: tuple |
     unmet = deferred = 0
     items = list(GAP_ITEM_RE.finditer(open_block))
     migration_ledgers = None
+    carry_pass = {}
     if any(MIGRATED_MARKER_RE.search(item.group("title")) for item in items):
         migration_ledgers = _minor_module().load_ledgers(ctx.root)[0]
     for index, item in enumerate(items):
@@ -2745,7 +2746,7 @@ def _gaps_status(ctx: Context, record: dict | None, _decline_evaluation: tuple |
         # migration verifies (completion contract, "Minor gaps and archive"); a
         # per-plan run has no migration, so the marker alone stays unmet.
         if MIGRATED_MARKER_RE.search(item.group("title")) and (
-            _migration_met(ctx, record, gaps, item.group(0), migration_ledgers, _decline_evaluation) or _plan_migration_met(ctx, record, gaps, item.group(0), migration_ledgers)
+            _migration_met(ctx, record, gaps, item.group(0), migration_ledgers, _decline_evaluation, carry_pass) or _plan_migration_met(ctx, record, gaps, item.group(0), migration_ledgers)
         ):
             continue
         # A minor member's open item whose id is in the frozen migratable list waits for
@@ -2798,7 +2799,7 @@ def _has_class(record: dict | None, name: str) -> bool:
     return any(isinstance(c, dict) and c.get("class") == name for c in classes)
 
 
-def _migration_met(ctx: Context, record: dict | None, gaps: Path, heading: str, ledgers: list | None = None, _decline_evaluation: tuple | None = None) -> bool:
+def _migration_met(ctx: Context, record: dict | None, gaps: Path, heading: str, ledgers: list | None = None, _decline_evaluation: tuple | None = None, carry_pass: dict | None = None) -> bool:
     """True when this migrated item of a minor member verifies against the minor record."""
     if not record or record.get("scope") != "member" or not record.get("minor"):
         return False
@@ -2813,7 +2814,7 @@ def _migration_met(ctx: Context, record: dict | None, gaps: Path, heading: str, 
     item = next((i for i in ledger.items if i.gid == found.group("id") and i.state == "migrated"), None)
     if item is None:
         return False
-    status, _reason = cm.verify_migration(ctx, record, str(record["minor"]), ledgers, ledger, item, _decline_evaluation=_decline_evaluation)
+    status, _reason = cm.verify_migration(ctx, record, str(record["minor"]), ledgers, ledger, item, _decline_evaluation=_decline_evaluation, _carry_pass=carry_pass)
     return status == "met"
 
 
