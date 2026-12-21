@@ -107,11 +107,25 @@ export function ensureTap() {
   delete s["claudeCode.claudeProcessWrapper"]; s["chatgpt.cliExecutable"] = TAP_EXE;
   fs.writeFileSync(file, JSON.stringify(s, null, 2));
   // The extension recorded "no custom executable" in its global state at first activation: forget it.
-  // An installed editor (Cursor, Antigravity) keeps its sign-in and its first-run answers in the same file: never delete it there.
-  if (!process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { for (const f of ["state.vscdb", "state.vscdb.backup", "state.vscdb-journal"]) { fs.rmSync(path.join(userDir, "globalStorage", f), { force: true }); } }
+  forgetEditorState(userDir);
   fs.rmSync(path.join(userDir, "globalStorage", "nexus-hub.nexus-hub-settings"), { recursive: true, force: true });
   fs.rmSync(path.join(HUB, "live-effort"), { recursive: true, force: true });
   fs.writeFileSync(marker, `${new Date().toISOString()} ${sourceHash}`);
+}
+
+/**
+ * Forget what the Nexus extension remembered in the editor's global state (for example the value a launch setting had before
+ * Nexus changed it). The portable VS Code keeps nothing else there, so its whole state file goes. An installed editor (Cursor,
+ * Antigravity) keeps its sign-in and its first-run answers in the same file: only the rows that belong to Nexus are deleted.
+ */
+export function forgetEditorState(userDir) {
+  const dir = path.join(userDir, "globalStorage");
+  if (!process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { for (const f of ["state.vscdb", "state.vscdb.backup", "state.vscdb-journal"]) { fs.rmSync(path.join(dir, f), { force: true }); } return; }
+  const file = path.join(dir, "state.vscdb");
+  if (!fs.existsSync(file)) { return; }
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(file);
+  try { db.exec("DELETE FROM ItemTable WHERE key LIKE '%nexus-hub.nexus-hub-settings%'"); } finally { db.close(); }
 }
 
 /** The Python 3 the settings engine runs with. The rig's home is empty, so the engine cannot find one in the usual install folders: it is named in the rig's VS Code settings instead. */

@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
-import { RIG, HUB, CLAUDE_DIR, REPO, TAP_EXE, rigEnv, sleep, seed, startFake, launchCode, killPids, killRigProcesses, installHub } from "./lib.mjs";
+import { RIG, HUB, CLAUDE_DIR, REPO, TAP_EXE, rigEnv, sleep, seed, startFake, launchCode, killPids, killRigProcesses, installHub, forgetEditorState } from "./lib.mjs";
 
 const run = (command, options = {}) => spawnSync(command, { shell: true, windowsHide: true, encoding: "utf8", ...options });
 
@@ -145,8 +145,7 @@ export function resetEditorState() {
   let s = {}; try { s = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* none yet */ }
   delete s["claudeCode.claudeProcessWrapper"]; s["chatgpt.cliExecutable"] = TAP_EXE;
   fs.mkdirSync(user, { recursive: true }); fs.writeFileSync(file, JSON.stringify(s, null, 2));
-  // An installed editor (Cursor, Antigravity) keeps its sign-in and its first-run answers in the same file: never delete it there.
-  if (!process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { for (const f of ["state.vscdb", "state.vscdb.backup", "state.vscdb-journal"]) { fs.rmSync(path.join(user, "globalStorage", f), { force: true }); } }
+  forgetEditorState(user);
   fs.rmSync(path.join(user, "globalStorage", "nexus-hub.nexus-hub-settings"), { recursive: true, force: true });
   for (const d of ["live-effort", "native-ui"]) { fs.rmSync(path.join(HUB, d), { recursive: true, force: true }); }
   for (const f of ["preferences.json", "session-defaults.json", "approvals.json", "live-approvals.json", "settings-control.json", "effort-apply.json"]) { fs.rmSync(path.join(HUB, f), { force: true }); }

@@ -90,7 +90,9 @@ export async function ownerChecks(ctx) {
   const ck = (name, ok, detail) => check(out, id(name), ok, detail);
   const log = (k, v) => { out[id(k)] = v; console.log(`[owner:${prefix}]`, k, JSON.stringify(v).slice(0, 700)); };
   const shot = (name) => screenshot(page, `${prefix}-${name}`);
-  const showPanel = () => palette(page, "Nexus Hub: Open Settings", 1500);
+  // Some editors (Cursor: "Cursor is now Grok Build") raise a toast that covers a control; a person closes it, so does the gate.
+  const clearToasts = async () => { for (const close of await page.locator(".notifications-toasts .codicon-notifications-clear, .notifications-toasts .codicon-close").all().catch(() => [])) { await close.click({ timeout: 1500 }).catch(() => undefined); } };
+  const showPanel = async () => { await clearToasts(); await palette(page, "Nexus Hub: Open Settings", 1500); };
   const clickPanel = async (selector) => { const ok = await realClick(page, nexus, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); } return Date.now(); };
 
   /** Sample the panel every `every` ms: is the card up, does anything say "Applying", does a pressed control show its spinner? */
@@ -190,6 +192,7 @@ export async function ownerChecks(ctx) {
     ck(`fast.${want}.cardDoesNotReappear`, !fastLate.some((r) => r.t - fastApproved > 1000 && r.card), { cardSeenAfterApprove: fastLate.filter((r) => r.t - fastApproved > 1000 && r.card).length, closedWithinMs: (() => { const gone = fastLate.find((r) => !r.card); return gone ? gone.t - fastApproved : null; })() });
     t = Date.now();
     const claudeFast = (v) => (v.fastSign.length ? "on" : "off"), codexFast = (v) => (v.checked === "true" ? "on" : "off");
+    await clearToasts();
     await openCodexModelMenu(ctx.codex);
     try {
       await Promise.all([
@@ -203,7 +206,7 @@ export async function ownerChecks(ctx) {
     const fresh = await startNewClaudeChat(ctx);
     if (fresh) { await sleep(1500); const ui = await claudeUi(fresh); ck(`fast.new.${want}.claude`, claudeFast(ui) === want, { fastSign: ui.fastSign }); }
     await palette(page, "Codex: New Chat in ChatGPT Sidebar", 4500); await sleep(2000);
-    await openCodexModelMenu(sidebar); const cmenu = await codexFastMenu(sidebar); await page.keyboard.press("Escape"); await sleep(400);
+    await clearToasts(); await openCodexModelMenu(sidebar); const cmenu = await codexFastMenu(sidebar); await page.keyboard.press("Escape"); await sleep(400);
     ck(`fast.new.${want}.codex`, codexFast(cmenu) === want, cmenu);
     await shot(`2-fast-new-${want}`);
     // Where the vendor does show it: after the next turn of the open chat (its own `result` message carries the state).
