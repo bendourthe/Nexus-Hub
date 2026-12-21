@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 304
+**Open items**: 308
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 147 | 5 |
+| Deferred (DF) | 151 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6676,6 +6676,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Extended in v4.16.10 (2026-12-20)**: after installing 0.10.2, reload each VS Code window (twice where the panel still asks for a reload), click the effort stops quickly and confirm each click shows and the last one stays, turn Fast on and confirm the card sits under the Fast switch, then one billed Codex message to read effort, `service_tier` and the approval mode on a real `turn/start` with the owner's own login (the fake-server run in `development/v4.16.10-last-phase-evidence.md` cannot show the server-side clamp).
 
+**Extended in v4.16.11 (2026-12-21)**: after installing 0.10.3 and reloading each VS Code window once, check by hand what the owner acceptance gate checked on a fake model server: the warning card opens at the click and nothing says "Applying" before you approve; a spinner shows at the click; Cancel puts the radio back; one confirmation applies in a second open window; Codex Auto shows "Approve for me" and Claude Code shows Fast in a chat that is already open. The checks that need your own logins and one billed Codex message (effort, `service_tier` and approval mode on a real `turn/start`) stay as in v4.16.10.
+
 #### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
 
 **Source phase**: v4.16.7 Phase 2
@@ -6746,6 +6748,48 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.10 plan](plans/v4.16.10-control-hub-real-client-fixes.md), sub-task 1.3
 
-**Reason**: the gate proves the panel and the relay against real Claude Code and Codex extensions in one portable VS Code with a fake model server. Not covered: (a) the Claude Code Fast icon redraws only with the next reply, because the vendor webview draws it from `fast_mode_state` on the `init` and `result` messages that `claude.exe` emits and no message the relay may add redraws it earlier; (b) a Codex composer pick before the first message looks the same as the vendor default, so the first turn carries the panel effort; (c) the owner's real logins (server-side clamp), chats restored from history after a restart, Claude `max` and `ultra` request values, and Cursor and Antigravity hosts were not tested; (d) a chat started before the window loaded the new relay keeps the old relay until reopened (the panel names it in its reload line); (e) the claude, codex and pinned scenarios were not rerun after the last rig-only edits; (f) the rig branch `rig/settings-real-client` was left behind.
+**Reason**: the gate proves the panel and the relay against real Claude Code and Codex extensions in one portable VS Code with a fake model server. Not covered: (a) the Claude Code Fast icon redraws only with the next reply, because the vendor webview draws it from `fast_mode_state` on the `init` and `result` messages that `claude.exe` emits and no message the relay may add redraws it earlier; (b) a Codex composer pick before the first message looks the same as the vendor default, so the first turn carries the panel effort; (c) the owner's real logins (server-side clamp), chats restored from history after a restart and Claude `max` and `ultra` request values were not tested (Cursor and Antigravity were run in v4.16.11, see DF-213 and DF-214); (d) a chat started before the window loaded the new relay keeps the old relay until reopened (the panel names it in its reload line); (e) the claude, codex and pinned scenarios were not rerun after the last rig-only edits; (f) the rig branch `rig/settings-real-client` was left behind.
 
 **Owner**: settings extension maintainer. **Severity**: low - none of these changes a value silently; the panel says what it cannot do. **Status**: open. **Suggested next step**: rerun the whole gate on the next panel or relay change, delete the rig branch, and add a restored-chat scenario.
+
+**Narrowed in v4.16.11 (2026-12-21)**: item (a) is resolved (Claude Code shows Fast in an open chat within 1 second through one quiet `result` line, relay generation 3), item (e) is resolved (the whole gate ran on the 0.10.3 build), and the Cursor and Antigravity part of (c) moved to DF-213 and DF-214. The rest stays open.
+
+#### DF-211: A new chat in an already-open Claude "New Session" view or Codex side-bar view keeps its old effort, Fast and mode labels
+
+**Source phase**: v4.16.11 Phase 1
+
+**Plan reference**: [v4.16.11 plan](plans/v4.16.11-control-hub-owner-acceptance-fixes.md), sub-task 1.2
+
+**Reason**: the values a new chat uses are right from its first message (the relay overlays them on `thread/start` and the launch), but the label a view draws before that message is cached by the vendor webview. Claude Code: the label is `claudeSettings.applied.effort ?? settings.effortLevel`, seeded once per new session (`webview/index.js` offset 984305 in 2.1.353); `cachedClaudeSettings` is written only when a Claude process starts or probes (`extension.js` offsets 2804966, 2868854, 2869874) and cleared only by `invalidateConfigCache` (offset 2862679), whose callers are sign-in or sign-out, a trust change, a telemetry change and a `claudeProcessWrapper` set or clear. A watched `claudeCode.*` setting change pushes `update_state` and still left the label unchanged (`owner-exp`, `exp.b.afterPush`). Codex: the composer reads `["user-saved-config", host, cwd]` and `["config","effective"]` from a per-webview cache with a five-minute `staleTime`; the only invalidation is the `codex-app-server-initialized` host message (offsets 982300 to 985000), sent after the app-server starts again, and the host accepts the `initialize` response once (`extension.js` offset 1876600), so a relay cannot fake it. The one real trigger, `restartNativeProvider("codex")`, needs the vendor patch "native-recovery-anchor", which does not exist for Codex 26.1215.41732 (not in `qualified-builds.json`, 0 hook markers). A reload of every webview was built, measured and removed: it fixes both labels, but a Codex editor tab loses its conversation and its unsent draft (`REFRESH-ATTEMPT`, `shots/exp2-after-reload.png`), because the tab is a plain webview panel with no serializer. In the gate these are 13 failing checks in `owner-clean` (new chat in an open view: effort, Fast, mode, for both vendors) and 5 in each reload of `owner-upgrade`. A brand-new Claude tab and a new Codex tab show every value.
+
+**Owner**: settings extension maintainer. **Severity**: low - the label is wrong for up to five minutes or until a new tab, and the chat itself uses the right values. **Status**: open. **Suggested next step**: (1) a person-triggered "Refresh chat views" button with a plain warning, or (2) a vendor-patch recipe for Codex 26.1215.41732 (qualification plus the recovery hook), which gives one app-server restart at window start and a provider-only Restart path.
+
+#### DF-212: A person's saved Codex mode is not changed by the panel
+
+**Source phase**: v4.16.11 Phase 1
+
+**Plan reference**: [v4.16.11 plan](plans/v4.16.11-control-hub-owner-acceptance-fixes.md), sub-task 1.3
+
+**Reason**: a person who once picked a mode in the Codex chat's own permission dropdown has it saved in the vendor's `globalState` entry `persisted-atom-state` (key `agent-mode-by-host-id`, `extension.js` offset 3543844), written only by the webview message `persisted-atom-update`. A memento belongs to one extension id, and no command or setting edits it. Two `owner-pin` checks fail for this reason; the other three pass. Overwriting it would also undo a choice the person made on purpose.
+
+**Owner**: settings extension maintainer. **Severity**: low - the person's own pick wins, which is the vendor's design. **Status**: open. **Suggested next step**: none unless the owner wants a vendor-patch recipe; it is not recommended.
+
+#### DF-213: Cursor's own agent on 3.33.23 and the Antigravity agent are not controlled by the panel
+
+**Source phase**: v4.16.11 Phase 1
+
+**Plan reference**: [v4.16.11 plan](plans/v4.16.11-control-hub-owner-acceptance-fixes.md), sub-task 1.3
+
+**Reason**: Nexus Hub controls the Cursor Agent only through an exact-build workbench adapter, and `qualified-builds.json` lists Cursor 3.29.9 only; on 3.33.23 ("Grok Build") the adapter is pending, so nothing in Cursor's own agent changes. Claude Code and Codex inside Cursor and Antigravity are controlled by the relay and pass the owner gate (see the host table in `development/v4.16.11-last-phase-evidence.md`). The Antigravity agent itself is not controlled: effort is manual there. The gate does not drive either agent.
+
+**Owner**: settings extension maintainer. **Severity**: low. **Status**: open. **Suggested next step**: qualify the Cursor adapter for the current build through the vendor canary, and decide whether the Antigravity agent should be driven at all.
+
+#### DF-214: Multi-window behavior is proven in VS Code only
+
+**Source phase**: v4.16.11 Phase 1
+
+**Plan reference**: [v4.16.11 plan](plans/v4.16.11-control-hub-owner-acceptance-fixes.md), sub-task 1.3
+
+**Reason**: `owner-multiwindow` (two windows of one editor, a change in window A read in window B's chats and panel within 5 seconds) passed 50 of 50 in VS Code. It was not run in Cursor or Antigravity, whose own windows hand over a second launch differently. Window B's panel took 2.5 to 3.8 seconds to follow window A, so the margin to the 5 second limit is thin on a busy machine.
+
+**Owner**: settings extension maintainer. **Severity**: low. **Status**: open. **Suggested next step**: run `owner-multiwindow` through the host launcher for Cursor and Antigravity, and shorten the panel's re-read after a file change.
