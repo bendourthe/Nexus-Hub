@@ -30,7 +30,7 @@ export async function ownerExpScenario(page, out) {
   await showPanel(); await click('button[data-setting="fast"]'); await accept();
   const fastOn = await until(() => claudeUi(ctx.claude), (v) => v.fastSign.length > 0, 8000, 250);
   log("a.fastOn", { ok: fastOn.ok, ms: fastOn.ms, fastSign: fastOn.value?.fastSign, tail: await tail(ctx.claude) });
-  await shot("a-fast-on"); 
+  await shot("a-fast-on");
   const before = readRequests().length; await sendClaude(ctx.claude, "after fast on"); await sleep(9000);
   log("a.chatStillWorks", { requests: readRequests().length - before, tail: await tail(ctx.claude, 300) });
   await showPanel(); await click('button[data-setting="fast"]'); await sleep(1500);

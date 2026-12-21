@@ -143,7 +143,7 @@ export async function ownerChecks(ctx) {
     const fresh = await startNewClaudeChat(ctx);
     if (fresh) {
       await sleep(1500);
-      const ui = await claudeUi(fresh); 
+      const ui = await claudeUi(fresh);
       ck(`effort.new.${level}.claude`, claudeExpected.test(ui.effort ?? ""), { shows: ui.effort, wanted: String(claudeExpected) });
       await shot(`1-effort-new-claude-${level}`);
     } else { ck(`effort.new.${level}.claude`, false, "no new Claude chat opened"); }
