@@ -20,6 +20,8 @@ const scenarios = {
   "owner-upgrade": () => import("./scn-owner-upgrade.mjs").then((m) => (_page, out) => m.ownerUpgradeScenario(out)),
   // Two windows of the same editor: a change in window A's panel must show in window B's chats and panel. Opens its own windows.
   // Experiments for the vendor-impossible items (evidence, not a release check).
+  // The confirmation card in a dark and a light theme: screenshots and dot contrast.
+  "owner-card": () => import("./scn-owner-card.mjs").then((m) => m.ownerCardScenario),
   "owner-exp": () => import("./scn-owner-exp.mjs").then((m) => m.ownerExpScenario),
   "owner-multiwindow": () => import("./scn-owner-multiwindow.mjs").then((m) => (_page, out) => m.ownerMultiWindowScenario(out)),
 };
@@ -51,6 +53,7 @@ for (const name of list) {
   }
   const out = { startedAt: new Date().toISOString(), scenario: name };
   let activePage = null;
+  if (name === "owner-card") { await (await import("./scn-owner-card.mjs")).ownerCardPrepare(out); }
   if (name === "owner-exp") { await (await import("./scn-owner-exp.mjs")).ownerExpPrepare(out); }
   if (name === "owner-clean" || name === "owner-pin") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
   const app = headless.has(name) ? { close: async () => undefined } : await launchCode();

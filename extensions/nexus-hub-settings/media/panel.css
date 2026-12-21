@@ -180,14 +180,18 @@ button.confirm-button:hover { filter: brightness(1.1); }
 
 /* Rated rows of the confirmation card: five dots, colored by how good the value is for the person, plus a few words. */
 .confirm-ratings { list-style: none; margin: 0 0 4px; padding: 0; }
-.confirm-rating { display: grid; grid-template-columns: 5.5em auto minmax(0, 1fr); align-items: center; gap: 0 8px; padding: 3px 0; --tone: var(--vscode-editorWarning-foreground, #b58900); }
-.confirm-rating[data-tone="good"] { --tone: var(--vscode-testing-iconPassed, #2e7d32); }
-.confirm-rating[data-tone="bad"] { --tone: var(--vscode-errorForeground, #c62828); }
+.confirm-rating { display: grid; grid-template-columns: 6em auto; align-items: center; gap: 0 8px; padding: 3px 0; --tone: #e3b341; }
+.confirm-rating[data-tone="good"] { --tone: #73c991; }
+.confirm-rating[data-tone="bad"] { --tone: #f85149; }
+/* Light themes need darker tones: each pair keeps at least 3:1 against the card (WCAG 1.4.11); the gate measures it in both themes. */
+body.vscode-light .confirm-rating, body.vscode-high-contrast-light .confirm-rating { --tone: #9a6700; }
+body.vscode-light .confirm-rating[data-tone="good"], body.vscode-high-contrast-light .confirm-rating[data-tone="good"] { --tone: #1a7f37; }
+body.vscode-light .confirm-rating[data-tone="bad"], body.vscode-high-contrast-light .confirm-rating[data-tone="bad"] { --tone: #cf222e; }
 .rating-label { font-weight: 600; }
 .rating-dots { display: inline-flex; gap: 3px; }
 .rating-dot { width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid var(--tone); border-radius: 50%; background: transparent; }
 .rating-dot.filled { background: var(--tone); }
-.rating-note { color: var(--vscode-descriptionForeground, var(--vscode-foreground)); font-size: 11px; }
+.rating-note { grid-column: 1 / -1; margin: 1px 0 3px; color: var(--vscode-descriptionForeground, var(--vscode-foreground)); font-size: 11px; }
 @media (forced-colors: active) { .rating-dot { border-color: CanvasText; } .rating-dot.filled { background: CanvasText; } }
 /* The spinner on the control that was just pressed. */
 .spinner { display: inline-block; width: 12px; height: 12px; box-sizing: border-box; margin-left: 6px; border: 2px solid color-mix(in srgb, var(--vscode-foreground) 30%, transparent); border-top-color: var(--vscode-progressBar-background, var(--vscode-focusBorder)); border-radius: 50%; animation: nexus-spin 0.8s linear infinite; vertical-align: middle; flex: 0 0 auto; }

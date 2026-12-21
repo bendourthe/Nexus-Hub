@@ -38,6 +38,12 @@ Known limits, measured on Cursor 3.33.23 and Antigravity IDE 1.107.0:
 - Antigravity IDE 1.107.0 opens an onboarding page ("One last thing before getting started...", terms and two optional data-sharing boxes, a Get started button) in front of the workbench. The gate does not accept terms for the person who runs it, so the checks stop there; click Get started once in the isolated profile (`rig-antigravity\vscode\data\user-data`) to continue.
 - `Antigravity\Antigravity IDE.exe` (the other folder) exits at start with a V8 snapshot mismatch; the gate uses the `Antigravity IDE` folder.
 
+## Card, spinner and re-point checks
+
+Approval card checks (every step) and Fast checks: a spinner or the card is on screen within 700 ms of the click; the card is up before any "Applying"; the card is a title, one line and rated rows (5 dots each, Speed, Automation and Risk; Speed and Cost for Fast) with no table and no details, at most 35 words; Cancel restores the radio at once; "Applying" shows after Apply; the card does not come back after Apply. `owner-upgrade` checks that Codex runs the current relay after ONE reload (the earlier release's launch folder is re-pointed at the new relay before the vendor reads it).
+
+Two extra scenarios are evidence, not release checks: `owner-exp` (the vendor triggers tried for the items that were called impossible) and `owner-card` (the card in a dark and a light theme: screenshots `card-<theme>-<card>.png` and the contrast of every rating dot, at least 3:1).
+
 ## Scenarios
 
 - `owner-clean`, `owner-pin`, `owner-upgrade`: the owner's acceptance tests above.
