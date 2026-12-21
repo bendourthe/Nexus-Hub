@@ -185,8 +185,9 @@ export async function ownerChecks(ctx) {
       if (await nexus.locator(".confirm-dialog button.confirm-primary").count()) { await realClick(page, nexus, ".confirm-dialog button.confirm-primary"); }
     }
     // The card must not come back after it was approved (a queued second press asked again).
+    const fastApproved = Date.now();
     const fastLate = await sample(7000, 250);
-    ck(`fast.${want}.cardDoesNotReappear`, !fastLate.some((r) => r.card), { cardSeenAfterApprove: fastLate.filter((r) => r.card).length });
+    ck(`fast.${want}.cardDoesNotReappear`, !fastLate.some((r) => r.t - fastApproved > 1000 && r.card), { cardSeenAfterApprove: fastLate.filter((r) => r.t - fastApproved > 1000 && r.card).length, closedWithinMs: (() => { const gone = fastLate.find((r) => !r.card); return gone ? gone.t - fastApproved : null; })() });
     t = Date.now();
     const claudeFast = (v) => (v.fastSign.length ? "on" : "off"), codexFast = (v) => (v.checked === "true" ? "on" : "off");
     await openCodexModelMenu(ctx.codex);

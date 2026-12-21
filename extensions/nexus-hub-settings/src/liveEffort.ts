@@ -205,6 +205,70 @@ export function inspectionFailure(failure: unknown, limit: number): string {
   return "it could not be started";
 }
 
+/** The same proxy modules, read synchronously: the early re-point below must not wait for anything. */
+function proxyModulesSync(out: string): Map<string, Buffer> {
+  const modules = new Map<string, Buffer>();
+  const pending = ["liveEffortProxy.js"];
+  while (pending.length) {
+    const name = pending.shift()!;
+    if (modules.has(name)) { continue; }
+    const content = fsSync.readFileSync(path.join(out, name));
+    modules.set(name, content);
+    for (const [, local] of content.toString("utf8").matchAll(/require\("\.\/([\w.-]+)"\)/g)) { pending.push(local!.endsWith(".js") ? local! : local + ".js"); }
+  }
+  return modules;
+}
+/** Writes this build's relay files into their content-addressed runtime folder (the one the async prepare functions use) and returns the relay script. */
+function stageRuntimeSync(extension: string, directory: string, windows: boolean): string {
+  const modules = proxyModulesSync(path.join(extension, "out"));
+  const parts = [...modules].flatMap(([name, content]) => [Buffer.from(name), content]);
+  const source = windows ? fsSync.readFileSync(path.join(extension, "media", "effort-launcher.cs")) : undefined;
+  const build = path.join(directory, "runtime-" + digest(Buffer.concat(source ? [source, ...parts] : parts)).slice(0, 20));
+  fsSync.mkdirSync(build, { recursive: true });
+  const script = path.join(build, "proxy.js");
+  for (const [name, content] of modules) {
+    const file = name === "liveEffortProxy.js" ? script : path.join(build, name);
+    try { fsSync.writeFileSync(file, content, { flag: "wx" }); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") { throw error; }
+      if (digest(fsSync.readFileSync(file)) !== digest(content)) { throw new Error("A Nexus live-effort runtime file was changed. Its current contents were preserved."); }
+    }
+  }
+  return script;
+}
+/**
+ * A vendor extension reads its launch setting once, at window start, and may do so before this extension has written a new
+ * one. So the launch folder the setting already names (an earlier release's) is pointed at this build's relay first, before
+ * anything else runs: whichever of the two reads first, the process that starts runs this build's relay. Only a folder
+ * this extension owns, whose configuration names a relay inside the runtime folder, is changed; the launcher program in it
+ * is not touched. Returns the providers whose folder was changed.
+ */
+export function repointLaunchers(extension: string, directory: string, current: Partial<Record<Provider, unknown>>, windows: boolean = process.platform === "win32"): Provider[] {
+  const changed: Provider[] = [];
+  let script: string | undefined;
+  for (const provider of ["claude", "codex"] as const) {
+    const launcher = current[provider];
+    if (!owned(directory, launcher)) { continue; }
+    const configuration = path.join(path.dirname(launcher), "bridge.json");
+    try {
+      const old = JSON.parse(fsSync.readFileSync(configuration, "utf8")) as Record<string, unknown>;
+      if (old.provider !== provider || !owned(directory, old.script)) { continue; }
+      script ??= stageRuntimeSync(extension, directory, windows);
+      if (old.script === script && old.runtime === process.execPath) { continue; }
+      const temporary = `${configuration}.${randomUUID()}.tmp`;
+      fsSync.writeFileSync(temporary, JSON.stringify({ ...old, script, runtime: process.execPath }), { flag: "wx" });
+      fsSync.renameSync(temporary, configuration);
+      if (!windows) {
+        const shell = path.join(path.dirname(launcher), "bridge"), temporaryShell = `${shell}.${randomUUID()}.tmp`;
+        fsSync.writeFileSync(temporaryShell, shellLauncher(process.execPath, script, configuration), { flag: "wx", mode: 0o755 });
+        fsSync.renameSync(temporaryShell, shell);
+      }
+      changed.push(provider);
+    } catch { /* Not ours, unreadable or half written: the normal install that follows handles it. */ }
+  }
+  return changed;
+}
+
 /** Immutable runtime files survive extension updates. Existing customized files are never overwritten. */
 export async function prepareWindowsRuntime(extension: string, directory: string): Promise<{ launcher: string; script: string }> {
   const modules = await proxyModules(path.join(extension, "out"));

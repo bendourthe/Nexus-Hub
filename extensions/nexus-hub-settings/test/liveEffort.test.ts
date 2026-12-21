@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
-import { NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings, reconnectProviders, type ReconnectDeps } from "../src/liveEffort";
+import { NEXT_SESSION, effortTiming, sessionRows, installLiveEffort, nextSessionSettings, preparePortableRuntime, prepareWindowsRuntime, resetWrapperSettings, shellLauncher, unwritableSettings, reconnectProviders, repointLaunchers, type ReconnectDeps } from "../src/liveEffort";
 import { RELAY_GENERATION, vendorBinaryPath } from "../src/liveEffortProxy";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -373,6 +373,56 @@ describe("when a saved effort takes effect", () => {
   it("reads at most 64 entries", () => {
     const entries = Object.fromEntries(Array.from({ length: 80 }, (_, n) => [`s${n}`, { requested: "high" }]));
     expect(sessionRows({ provider: "codex", entries })).toHaveLength(64);
+  });
+});
+
+describe("an earlier release's launch folder runs this build's relay", () => {
+  const setup = async (): Promise<{ directory: string; launcher: string; configuration: string; oldScript: string }> => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "nexus-repoint-"));
+    directories.push(root);
+    const directory = path.join(root, "live-effort");
+    const folder = path.join(directory, "codex-0123456789abcdef0123");
+    const oldScript = path.join(directory, "runtime-aaaaaaaaaaaaaaaaaaaa", "proxy.js");
+    await fs.mkdir(path.dirname(oldScript), { recursive: true }); await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(oldScript, "// the previous relay");
+    const configuration = path.join(folder, "bridge.json");
+    await fs.writeFile(configuration, JSON.stringify({ provider: "codex", preferences: "p", statusDirectory: "s", runtime: "C:\\old\\electron.exe", script: oldScript }));
+    return { directory, launcher: path.join(folder, "bridge.exe"), configuration, oldScript };
+  };
+  it("points the launch folder the setting names at this build's relay, and leaves the launcher program alone", async () => {
+    const { directory, launcher, configuration, oldScript } = await setup();
+    await fs.writeFile(launcher, "launcher program");
+    expect(repointLaunchers(extension, directory, { codex: launcher }, true)).toEqual(["codex"]);
+    const after = JSON.parse(await fs.readFile(configuration, "utf8")) as { script: string; runtime: string; provider: string };
+    expect(after.script).not.toBe(oldScript);
+    expect(path.dirname(path.dirname(after.script))).toBe(directory);
+    expect(path.basename(after.script)).toBe("proxy.js");
+    expect(await fs.readFile(after.script, "utf8")).toContain("RELAY_GENERATION");
+    expect(after.runtime).toBe(process.execPath);
+    expect(after.provider).toBe("codex");
+    expect(await fs.readFile(launcher, "utf8")).toBe("launcher program");
+    expect(await fs.readFile(oldScript, "utf8")).toBe("// the previous relay");
+    // Idempotent: the second activation changes nothing.
+    expect(repointLaunchers(extension, directory, { codex: launcher }, true)).toEqual([]);
+  });
+  it("leaves a setting that is not Nexus-Hub's, a folder of another provider and an unreadable one untouched", async () => {
+    const { directory, launcher, configuration } = await setup();
+    const before = await fs.readFile(configuration, "utf8");
+    expect(repointLaunchers(extension, directory, { codex: "C:\\Users\\me\\codex.exe", claude: launcher }, true)).toEqual([]);
+    expect(await fs.readFile(configuration, "utf8")).toBe(before);
+    await fs.writeFile(configuration, "{ not json");
+    expect(repointLaunchers(extension, directory, { codex: launcher }, true)).toEqual([]);
+    expect(await fs.readFile(configuration, "utf8")).toBe("{ not json");
+  });
+  it("rewrites the shell launcher on macOS and Linux too", async () => {
+    const { directory, launcher } = await setup();
+    const shell = path.join(path.dirname(launcher), "bridge");
+    await fs.writeFile(shell, "#!/bin/sh\n# old\n");
+    expect(repointLaunchers(extension, directory, { codex: shell }, false)).toEqual(["codex"]);
+    const text = await fs.readFile(shell, "utf8");
+    expect(text).toContain("exec ");
+    expect(text).toContain("proxy.js");
+    expect(text).not.toContain("# old");
   });
 });
 

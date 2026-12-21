@@ -259,14 +259,14 @@
         answeredConfirm = c.id;
         if (c.origin !== "fast") {
           if (accepted) { approvedChoice = true; }
-          else {
-            // Cancel: the radio goes back to the mode in force at once, before the engine answers.
-            delete drafts.approvals; delete draftMeta.approvals; approvedChoice = false; stopLoading();
-            var radios = doc.getElementById("approvals");
-            if (radios && model && model.approvals) { paintChoice(radios, "approvals", model.approvals.value); }
-          }
+          // Cancel: the choice goes back to the mode in force at once, before the engine answers.
+          else { delete drafts.approvals; delete draftMeta.approvals; approvedChoice = false; stopLoading(); }
         }
         post({ type: "confirm", id: c.id, accepted: accepted });
+        // The card closes at once; what follows is drawn from the same model without it, so Apply shows its spinner and Cancel shows the old choice.
+        var rest = Object.assign({}, model);
+        delete rest.confirm;
+        render(rest);
       }
       var cancel = button("Cancel", "confirm:cancel", function () { answer(false); }, { class: "confirm-button" });
       var apply = button(c.confirmLabel || "Apply", "confirm:apply", function () { answer(true); }, { class: "confirm-button confirm-primary" });

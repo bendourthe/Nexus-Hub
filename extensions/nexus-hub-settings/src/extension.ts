@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { initializeInstallationDefaults, type InitializationResult } from "./installationDefaults";
-import { createLiveControl, installLiveEffort, reconnectProviders, resetWrapperSettings, type LiveControl } from "./liveEffort";
+import { createLiveControl, installLiveEffort, reconnectProviders, repointLaunchers, resetWrapperSettings, type LiveControl } from "./liveEffort";
 import { CliBridge, installRoot } from "./cliBridge";
 import { ConfirmRequest, SettingsController, UiLike } from "./controller";
 import { profileNameFromStorage } from "./editorWrites";
@@ -299,8 +299,18 @@ function initializeDefaults(hub: string): void {
   for (const notice of initializationNotices(initializeInstallationDefaults(hub))) { void vscode.window.showWarningMessage(notice); }
 }
 
+/** Before anything else: the vendor reads its launch setting at window start, so an earlier release's launch folder is pointed at this build's relay at once. */
+function repointEarly(context: vscode.ExtensionContext, hub: string): void {
+  try {
+    if (!vscode.workspace.isTrusted || vscode.env.remoteName) { return; }
+    const globalValue = (setting: string): unknown => vscode.workspace.getConfiguration().inspect<unknown>(setting)?.globalValue;
+    repointLaunchers(context.extensionUri.fsPath, path.join(hub, "live-effort"), { claude: globalValue("claudeCode.claudeProcessWrapper"), codex: globalValue("chatgpt.cliExecutable") });
+  } catch { /* The normal install after this reports its own problems. */ }
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<ExtensionApi> {
   const hub = installRoot(process.env, os.homedir());
+  repointEarly(context, hub);
   if (vscode.workspace.isTrusted && fs.existsSync(path.join(hub, "VERSION"))) { initializeDefaults(hub); }
   const sessionFile = path.join(hub, SESSION_DEFAULTS_FILE);
   let liveEffort: Awaited<ReturnType<typeof installLiveEffort>>;
