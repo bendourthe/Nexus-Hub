@@ -155,7 +155,7 @@ export function resetEditorState() {
 export async function warmLaunch() {
   killRigProcesses(); seed(); startFake();
   const app = await launchCode();
-  try { await sleep(30000); } finally { await app.close().catch(() => undefined); killPids(); }
+  try { await sleep(Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS ?? 30000)); } finally { await app.close().catch(() => undefined); killPids(); }
   const l = launchSettings();
   if (!String(l.claude).includes(".nexus-hub") || !String(l.codex).includes(".nexus-hub")) { throw new Error(`the Nexus extension did not write its launch settings: ${JSON.stringify(l)}`); }
 }

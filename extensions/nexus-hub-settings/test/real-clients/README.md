@@ -30,6 +30,7 @@ The model requests that the clients send next are recorded as secondary evidence
 ## Scenarios
 
 - `owner-clean`, `owner-pin`, `owner-upgrade`: the owner's acceptance tests above.
+- `owner-multiwindow`: two windows of the same editor, each with an open Claude Code chat, an open Codex chat and its own Nexus panel. A change made in window A (effort, Fast on and off with the card accepted, approval mode with the card accepted, one guardrail switch) must show in window B's chats and window B's panel within 5 seconds, with no message sent; window A is read in the same five seconds as the control. Window B is a second editor window on another folder, started through the editor's own second-instance hand-over. `NEXUS_REAL_CLIENTS_WARM_MS` (default 30000) lengthens the first-launch wait on a cold cache.
 - `panel`: 60 real clicks on the effort stops are all shown at once and the last one is saved; no redraw replaces a control under the pointer; no status essays or manual-step text.
 - `pinned-relay` (no VS Code, the real `claude.exe` behind the compiled relay): when the launch could not blank an effort pin, a later live change keeps the pinned effort and is reported as not in effect, with the reason.
 - `claude`, `codex`, `pinned-blanked` (`-- legacy`): the earlier request-based checks.
