@@ -83,7 +83,7 @@ describe("the approval mode through the relay, from the host", () => {
     expect(live.issue).toHaveBeenCalledTimes(1);
     expect(live.issue.mock.calls[0]![0]).toEqual([{ kind: "approval", provider: "claude", value: "auto" }, { kind: "approval", provider: "codex", value: "never|danger-full-access" }]);
     // The editor surface falls back to Auto while the bypass toggle is off, and the grant names that fallback, not the label.
-    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "auto", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } });
+    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "auto", codex: { approvalPolicy: "never", sandbox: "danger-full-access", reviewer: "user" } });
     expect(live.revoke).not.toHaveBeenCalled();
     expect(bridge.sealed).toBe("full-auto");
   });
@@ -165,7 +165,7 @@ describe("the approval mode through the relay, from the host", () => {
     await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
     expect(confirm).not.toHaveBeenCalled();
     expect(live.issue).not.toHaveBeenCalled();
-    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } });
+    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } });
     expect(live.revoke).toHaveBeenCalledWith("approval");
   });
 
@@ -192,7 +192,7 @@ describe("the approval mode through the relay, from the host", () => {
     bridge.action = async (spec: ActionSpec) => { if (spec.dryRun) { return original(spec); } throw new Error("disk full"); };
     const controller = make(); await controller.handle({ type: "ready" });
     await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
-    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } });
+    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } });
     expect(live.revoke).toHaveBeenCalledWith("approval");
     expect(live.issue).not.toHaveBeenCalled();
   });
@@ -239,7 +239,7 @@ describe("the approval mode through the relay, from the host", () => {
 });
 
 describe("which hosts the relay applies", () => {
-  const targets = { claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } };
+  const targets = { claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } };
   const acked = { requested: "default", acknowledged: true, effective: "default", note: null };
 
   it("names a host only when its relay is installed, the engine gave it a value, no chat is outside Nexus, and every chat is acknowledged", () => {

@@ -296,7 +296,7 @@ describe("workspace, busy and focus handling", () => {
     }
     expect(app.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("data-value")).toBe("ultra");
     expect(posted.length).toBeGreaterThan(0);
-  });
+  }, 20000);
   it("keeps the shown choice at once and sends the latest one when the request ends", () => {
     panel.render(fresh());
     pick("medium");

@@ -19,6 +19,8 @@ const scenarios = {
   // Installs the previous release, upgrades over it with windows open, reloads twice. Opens its own windows.
   "owner-upgrade": () => import("./scn-owner-upgrade.mjs").then((m) => (_page, out) => m.ownerUpgradeScenario(out)),
   // Two windows of the same editor: a change in window A's panel must show in window B's chats and panel. Opens its own windows.
+  // Experiments for the vendor-impossible items (evidence, not a release check).
+  "owner-exp": () => import("./scn-owner-exp.mjs").then((m) => m.ownerExpScenario),
   "owner-multiwindow": () => import("./scn-owner-multiwindow.mjs").then((m) => (_page, out) => m.ownerMultiWindowScenario(out)),
 };
 const headless = new Set(["pinned-relay", "owner-upgrade", "owner-multiwindow"]);
@@ -49,6 +51,7 @@ for (const name of list) {
   }
   const out = { startedAt: new Date().toISOString(), scenario: name };
   let activePage = null;
+  if (name === "owner-exp") { await (await import("./scn-owner-exp.mjs")).ownerExpPrepare(out); }
   if (name === "owner-clean" || name === "owner-pin") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
   const app = headless.has(name) ? { close: async () => undefined } : await launchCode();
   try {

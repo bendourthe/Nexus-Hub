@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { RIG, sleep, readRequests, check, screenshot } from "./lib.mjs";
 import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, clickDialog } from "./drive.mjs";
-import { instrument, effortState, fastState, approvalState, confirmState, realClick, panelText } from "./panel.mjs";
+import { instrument, effortState, fastState, approvalState, confirmState, cardAnatomy, realClick, panelText } from "./panel.mjs";
 import { settingsTraffic, approvalRequests, tapClear } from "./tapread.mjs";
 import { claudeUi, codexUi, until, openCodexModelMenu, codexFastMenu, dismissCodexTour } from "./owner-lib.mjs";
 
@@ -93,6 +93,13 @@ export async function ownerChecks(ctx) {
   const showPanel = () => palette(page, "Nexus Hub: Open Settings", 1500);
   const clickPanel = async (selector) => { const ok = await realClick(page, nexus, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); } return Date.now(); };
 
+  /** Sample the panel every `every` ms: is the card up, does anything say "Applying", does a pressed control show its spinner? */
+  const sample = async (ms, every = 100) => {
+    const rows = []; const end = Date.now() + ms;
+    while (Date.now() < end) { rows.push(await nexus.evaluate(() => ({ card: !!document.querySelector(".confirm-dialog"), applying: /Applying/.test((document.getElementById("app") || document.body).innerText), loading: !!document.querySelector("[data-loading] .spinner"), t: Date.now() })).catch(() => ({ card: false, applying: false, loading: false, t: Date.now() }))); await sleep(every); }
+    return rows;
+  };
+
   // ---- the vendor chat windows that must be visible while the UI is read ------------------------------------------
   const openSidebar = async () => { await palette(page, "Codex: Open Codex Sidebar", 5000); };
   await openSidebar();
@@ -120,6 +127,9 @@ export async function ownerChecks(ctx) {
   for (const level of levels) {
     await showPanel();
     t = await clickPanel(`button[data-setting="effort"][data-value="${level}"]`);
+    // A pressed control shows a spinner at once, before the engine answers.
+    const spin = await nexus.evaluate(() => ({ loading: !!document.querySelector('[data-setting="effort"][data-loading] .spinner'), t: Date.now() })).catch(() => ({ loading: false, t: 0 }));
+    if (level === levels[0] || level === "xhigh") { ck(`effort.${level}.spinnerAtClick`, spin.loading && spin.t - t < 700, { loading: spin.loading, msAfterClick: spin.t - t }); }
     const claudeExpected = EXPECT_EFFORT.claude[level], codexExpected = EXPECT_EFFORT.codex[level];
     await Promise.all([
       judge(`effort.open.${level}.claude`, t, () => claudeUi(ctx.claude), (v) => v.effort, claudeExpected),
@@ -161,11 +171,22 @@ export async function ownerChecks(ctx) {
     await showPanel();
     const panel = await fastState(nexus);
     if ((panel?.checked === "true") === (want === "on")) { log(`fast.${want}.skipped`, "panel already there"); continue; }
-    await clickPanel('button[data-setting="fast"]'); await sleep(1500);
+    const fastClicked = await clickPanel('button[data-setting="fast"]');
+    const fastEarly = await sample(2000, 100);
     const card = await confirmState(nexus); log(`fast.${want}.card`, card);
+    const fastFirst = fastEarly[0];
+    ck(`fast.${want}.spinnerOrCardAtClick`, !!fastFirst && (fastFirst.loading || fastFirst.card) && fastFirst.t - fastClicked < 700, { first: fastFirst ? { loading: fastFirst.loading, card: fastFirst.card, msAfterClick: fastFirst.t - fastClicked } : null });
+    if (want === "on") {
+      ck("fast.on.cardFirstNoApplying", fastEarly.some((r) => r.card) && !fastEarly.some((r) => r.applying), { cardSeen: fastEarly.some((r) => r.card), applying: fastEarly.some((r) => r.applying) });
+      const anatomy = await cardAnatomy(nexus); log("fast.on.cardAnatomy", anatomy); await shot("2-fast-card");
+      ck("fast.on.cardIsRated", !!anatomy && anatomy.extras === 0 && anatomy.rows.length === 2 && anatomy.rows.every((r) => r.drawn === 5 && r.filled >= 1) && anatomy.words <= 35 && anatomy.buttons.join() === "Cancel,Turn on", anatomy);
+    }
     if (want === "on" || card) {
       if (await nexus.locator(".confirm-dialog button.confirm-primary").count()) { await realClick(page, nexus, ".confirm-dialog button.confirm-primary"); }
     }
+    // The card must not come back after it was approved (a queued second press asked again).
+    const fastLate = await sample(7000, 250);
+    ck(`fast.${want}.cardDoesNotReappear`, !fastLate.some((r) => r.card), { cardSeenAfterApprove: fastLate.filter((r) => r.card).length });
     t = Date.now();
     const claudeFast = (v) => (v.fastSign.length ? "on" : "off"), codexFast = (v) => (v.checked === "true" ? "on" : "off");
     await openCodexModelMenu(ctx.codex);
@@ -198,11 +219,7 @@ export async function ownerChecks(ctx) {
   const readModes = async () => ({ claude: (await claudeUi(ctx.claude)).mode, codex: (await codexUi(ctx.codex)).permission });
   log("approval.baseline", { ui: await readModes(), panel: await approvalState(nexus) });
   /** Sample the panel every 100 ms: is the card up, does a radio say "Applying"? */
-  const sample = async (ms) => {
-    const rows = []; const end = Date.now() + ms;
-    while (Date.now() < end) { rows.push(await nexus.evaluate(() => ({ card: !!document.querySelector(".confirm-dialog"), applying: /Applying/.test((document.getElementById("app") || document.body).innerText), t: Date.now() })).catch(() => ({ card: false, applying: false, t: Date.now() }))); await sleep(100); }
-    return rows;
-  };
+
   const steps = ctx.quick ? ["full-auto", "manual"] : ["auto", "full-auto", "manual", "auto", "manual"];
   for (const [index, mode] of steps.entries()) {
     const tag = `${index + 1}-${mode}`;
@@ -210,6 +227,8 @@ export async function ownerChecks(ctx) {
     const before = await approvalState(nexus);
     const clicked = await clickPanel(`button[data-setting="approvals"][data-value="${mode}"]`);
     const early = await sample(2500);
+    // The first thing a person sees after a click: a spinner on the control, or already the card. Never "Applying" before the approval.
+    ck(`approval.${tag}.spinnerOrCardAtClick`, !!early[0] && (early[0].loading || early[0].card) && early[0].t - clicked < 700, { first: early[0] ? { loading: early[0].loading, card: early[0].card, msAfterClick: early[0].t - clicked } : null });
     const firstEarly = early.find((r) => r.applying), lastEarly = [...early].reverse().find((r) => r.applying);
     log(`approval.${tag}.applyingBeforeApproveDetail`, firstEarly ? { firstMsAfterClick: firstEarly.t - clicked, cardUpThen: firstEarly.card, lastMsAfterClick: lastEarly.t - clicked, cardUpAtLast: lastEarly.card } : null);
     const card = await confirmState(nexus);
@@ -220,11 +239,16 @@ export async function ownerChecks(ctx) {
     const applyingBeforeApprove = early.some((r) => r.applying);
     if (card) {
       ck(`approval.${tag}.cardFirstNoApplying`, !applyingBeforeApprove && early.some((r) => r.card), { cardSeen: early.some((r) => r.card), applyingBeforeApprove });
-      ck(`approval.${tag}.cardIsShort`, !!visible && visible.split(/\s+/).length <= 60, { words: visible ? visible.split(/\s+/).length : null, text: visible });
+      const anatomy = await cardAnatomy(nexus); log(`approval.${tag}.cardAnatomy`, anatomy);
+      ck(`approval.${tag}.cardIsShort`, !!visible && visible.split(/\s+/).length <= 35, { words: visible ? visible.split(/\s+/).length : null, text: visible });
+      ck(`approval.${tag}.cardIsRated`, !!anatomy && anatomy.extras === 0 && anatomy.rows.map((r) => r.label).join() === "Speed,Automation,Risk" && anatomy.rows.every((r) => r.drawn === 5 && r.filled >= 1 && !!r.note) && anatomy.buttons.join() === "Cancel,Apply", anatomy);
       // A cancel must change nothing: do it once, on the first looser step.
       if (index === 0) {
         const cancel = nexus.locator(".confirm-dialog button").filter({ hasText: /^Cancel$/ }).first();
-        await cancel.click(); await sleep(2500);
+        await cancel.click();
+        const atOnce = await approvalState(nexus);
+        ck("approval.cancelRestoresRadioAtOnce", atOnce.selected === before.selected && !atOnce.hasConfirmDialog, { selected: atOnce.selected, wasBefore: before.selected, cardStillUp: atOnce.hasConfirmDialog });
+        await sleep(2500);
         const afterCancel = await approvalState(nexus), uiAfter = await readModes();
         log("approval.cancel", { panel: afterCancel, ui: uiAfter, before: before.selected });
         ck("approval.cancelChangesNothing", afterCancel.selected === before.selected && JSON.stringify(uiAfter) === JSON.stringify(await readModes()) && !afterCancel.hasConfirmDialog, { panelSelected: afterCancel.selected, panelWas: before.selected, ui: uiAfter });
@@ -235,6 +259,8 @@ export async function ownerChecks(ctx) {
       const after = await sample(9000);
       const firstApplying = after.find((r) => r.applying);
       log(`approval.${tag}.afterApprove`, { applyingSeenAfterMs: firstApplying ? firstApplying.t - approvedAt : null, applyingGoneAfterMs: (() => { const last = [...after].reverse().find((r) => r.applying); return last ? last.t - approvedAt : null; })(), cardStillUp: after[after.length - 1].card });
+      ck(`approval.${tag}.applyingAfterApprove`, !!firstApplying && firstApplying.t - approvedAt < 3000, { applyingSeenAfterMs: firstApplying ? firstApplying.t - approvedAt : null });
+      ck(`approval.${tag}.cardDoesNotReappear`, !after.some((r) => r.t - approvedAt > 700 && r.card), { cardSeenAgain: after.filter((r) => r.t - approvedAt > 700 && r.card).length });
       ck(`approval.${tag}.applyingOnlyAfterApprove`, !applyingBeforeApprove, { applyingBeforeApprove, applyingSeenAfterMs: firstApplying ? firstApplying.t - approvedAt : null });
     } else {
       log(`approval.${tag}.noCard`, "no warning card for this change");

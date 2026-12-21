@@ -36,9 +36,9 @@ describe("strictness lists follow the engine catalog", () => {
 describe("approval targets", () => {
   const report = { ...showReport(), approvals: approvalsReport("auto") };
   it("maps each mode through the engine's tables, taking the editor surface for Claude Code and the fallback the engine chose", () => {
-    expect(approvalTargets(report, "manual", maps)).toEqual({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } });
-    expect(approvalTargets(report, "auto", maps)).toMatchObject({ claude: "auto", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } });
-    expect(approvalTargets(report, "full-auto", maps).codex).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access" });
+    expect(approvalTargets(report, "manual", maps)).toEqual({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } });
+    expect(approvalTargets(report, "auto", maps)).toMatchObject({ claude: "auto", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "auto_review" } });
+    expect(approvalTargets(report, "full-auto", maps).codex).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access", reviewer: "user" });
   });
 
   it("reports nothing when the engine's tables are unavailable", () => {

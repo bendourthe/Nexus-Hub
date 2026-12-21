@@ -449,7 +449,7 @@ export function effortEffectLines(model: Pick<ViewModel, "controls" | "liveEffor
 }
 
 /** The engine's own posture-to-vendor maps, read from its catalog (`scripts/lib/settings_control/catalog.json`); nothing is copied here. */
-export interface VendorMaps { claude?: Record<string, string>; codexPolicy?: Record<string, string>; codexSandbox?: Record<string, string> }
+export interface VendorMaps { claude?: Record<string, string>; codexPolicy?: Record<string, string>; codexSandbox?: Record<string, string>; codexReviewer?: Record<string, string> }
 export function readVendorMaps(catalog: unknown): VendorMaps {
   const maps: VendorMaps = {};
   const writes = catalog && typeof catalog === "object" ? (catalog as { writes?: unknown }).writes : undefined;
@@ -461,11 +461,12 @@ export function readVendorMaps(catalog: unknown): VendorMaps {
     if (write.tool === "claude" && key === "permissions.defaultMode") { maps.claude = map; }
     if (write.tool === "codex" && key === "approval_policy") { maps.codexPolicy = map; }
     if (write.tool === "codex" && key === "sandbox_mode") { maps.codexSandbox = map; }
+    if (write.tool === "codex" && key === "approvals_reviewer") { maps.codexReviewer = map; }
   }
   return maps;
 }
 /** The vendor values the relay should apply for one Nexus mode: each tool's effective posture value (with the fallbacks the engine chose), mapped by the engine's own tables. */
-export interface ApprovalTargets { claude?: string; codex?: { approvalPolicy: string; sandbox: string } }
+export interface ApprovalTargets { claude?: string; codex?: { approvalPolicy: string; sandbox: string; reviewer?: "user" | "auto_review" } }
 export function approvalTargets(report: ShowReport | null, mode: ApprovalValue, maps: VendorMaps): ApprovalTargets {
   const choices = report?.approvals?.tools?.[mode] ?? [];
   const targets: ApprovalTargets = {};
@@ -475,7 +476,8 @@ export function approvalTargets(report: ShowReport | null, mode: ApprovalValue, 
   if (claudeValue) { targets.claude = claudeValue; }
   const codex = choices.find((choice) => choice.tool === "codex" && choice.surface === "cli");
   const policy = codex ? maps.codexPolicy?.[codex.effective] : undefined, sandbox = codex ? maps.codexSandbox?.[codex.effective] : undefined;
-  if (policy && sandbox) { targets.codex = { approvalPolicy: policy, sandbox }; }
+  const reviewer = codex ? maps.codexReviewer?.[codex.effective] : undefined;
+  if (policy && sandbox) { targets.codex = { approvalPolicy: policy, sandbox, ...(reviewer === "user" || reviewer === "auto_review" ? { reviewer } : {}) }; }
   return targets;
 }
 

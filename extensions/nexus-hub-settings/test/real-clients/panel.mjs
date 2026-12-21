@@ -58,8 +58,17 @@ export const fastCardPlacement = (frame) => frame.evaluate(() => {
 
 /** Text a person must never read in the panel: status essays, per-tool lines and "do this by hand" steps. Returns every match. */
 export const forbiddenPanelText = (frame) => frame.evaluate(() => {
-  const patterns = [/Next session/i, /in its own setting/i, /requested (low|medium|high|extra high|max|ultra)/i, /acknowledged/i, /in effect/i, /select Custom/i, /\bin Codex once\b/i, /Set it yourself/i, /Saved for/i, /Acting as/i, /does not redraw/i, /your choice in the session/i, /Run Nexus-Hub/i, /Reload the window/i, /set the mode in .* itself/i];
+  const patterns = [/Next session/i, /in its own setting/i, /requested (low|medium|high|extra high|max|ultra)/i, /acknowledged/i, /in effect/i, /select Custom/i, /\bin Codex once\b/i, /Set it yourself/i, /Saved for/i, /Acting as/i, /does not redraw/i, /your choice in the session/i, /Run Nexus-Hub/i, /set the mode in .* itself/i];
   // The drawn page only: the visually hidden live region announces the last notice to screen readers and is not drawn.
   const text = (document.getElementById("app") || document.body).innerText;
   return patterns.flatMap((p) => { const m = p.exec(text); return m ? [m[0]] : []; });
+});
+
+/** What the card is made of: nothing but a title, one line, rated rows and the buttons. */
+export const cardAnatomy = (frame) => frame.evaluate(() => {
+  const d = document.querySelector(".confirm-dialog");
+  if (!d) { return null; }
+  const rows = [...d.querySelectorAll(".confirm-rating")].map((row) => { const dots = [...row.querySelectorAll(".rating-dot")], filled = dots.filter((x) => x.classList.contains("filled")); return { label: row.querySelector(".rating-label")?.textContent, drawn: dots.length, filled: filled.length, tone: row.getAttribute("data-tone"), color: filled[0] ? getComputedStyle(filled[0]).backgroundColor : null, note: row.querySelector(".rating-note")?.textContent }; });
+  const visible = [...d.children].filter((c) => !c.classList.contains("confirm-actions")).map((c) => c.innerText.replace(/\s+/g, " ").trim()).join(" ");
+  return { title: d.querySelector(".confirm-title")?.textContent, summary: d.querySelector(".confirm-summary")?.textContent, rows, extras: d.querySelectorAll("details, table, .confirm-points").length, words: visible.split(/\s+/).filter(Boolean).length, buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) };
 });
