@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
 import { APPROVAL_TARGETS_FILE, RELAY_GENERATION, effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
-import { GrantAuthority, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
+import { GrantAuthority, GrantMirror, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
 import type { ApprovalTargets } from "./viewModel";
 import { pruneRuntime } from "./runtimeRetention";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
@@ -438,13 +438,20 @@ export interface LiveControl {
   publishApprovals(targets: ApprovalTargets | null): void;
   dispose(): void;
 }
+/** How often this window looks for a confirmation another window signed; the relays poll every 500 ms. */
+export const MIRROR_INTERVAL_MS = 500;
 export function createLiveControl(hub: string, pid: number = process.pid): LiveControl {
-  const authority = new GrantAuthority(controlDirectory(path.join(hub, "live-effort")), pid);
+  const directory = controlDirectory(path.join(hub, "live-effort"));
+  const authority = new GrantAuthority(directory, pid);
   authority.start();
+  // A looser value another window of this user confirmed also reaches this window's chats (see GrantMirror).
+  const mirror = new GrantMirror(directory, authority, pid);
+  const mirrorTimer = setInterval(() => { try { mirror.sync(); } catch { /* A record that cannot be read is skipped. */ } }, MIRROR_INTERVAL_MS);
+  mirrorTimer.unref();
   const file = path.join(hub, APPROVAL_TARGETS_FILE);
   return {
-    issue(grants): void { for (const grant of grants) { authority.issue(grant.kind, grant.provider, grant.value); } },
-    revoke(kind): void { authority.revoke(kind); },
+    issue(grants): void { for (const grant of grants) { mirror.noteLocal(authority.issue(grant.kind, grant.provider, grant.value), true); } },
+    revoke(kind): void { mirror.noteLocal(authority.revoke(kind), true); },
     publishApprovals(targets): void {
       const temporary = `${file}.${randomUUID()}.tmp`;
       try {
@@ -453,6 +460,6 @@ export function createLiveControl(hub: string, pid: number = process.pid): LiveC
         fsSync.renameSync(temporary, file);
       } finally { try { fsSync.unlinkSync(temporary); } catch { /* The atomic move consumed it. */ } }
     },
-    dispose(): void { authority.stop(); },
+    dispose(): void { clearInterval(mirrorTimer); authority.stop(); },
   };
 }
