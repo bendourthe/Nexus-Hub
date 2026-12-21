@@ -72,7 +72,6 @@ export async function ownerMultiWindowScenario(out) {
       const seen = first.ok ? first : await until(readUi, (v) => expected.test(String(pick(v) ?? "")), EXTRA_MS, 500);
       ck(name, first.ok, { shows: pick(first.value ?? {}) ?? null, wanted: String(expected), withinMs: first.ok ? Date.now() - since : null, eventuallyShows: seen.ok ? "yes (after the 5 s limit)" : `never within ${EXTRA_MS / 1000} s more: ${pick(seen.value ?? {}) ?? null}` });
     };
-    const panelA = A.nexus, panelB = B.nexus;
     const showPanel = async (page) => { await page.bringToFront(); await palette(page, "Nexus Hub: Open Settings", 1500); };
     const clickIn = async (page, frame, selector) => { await page.bringToFront(); await frame.locator(selector).first().scrollIntoViewIfNeeded().catch(() => undefined); const ok = await realClick(page, frame, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); } return Date.now(); };
     /** The card is up first (before the engine answers), but it can take a moment behind earlier work: wait for it, then press Apply like a person. */
@@ -98,26 +97,26 @@ export async function ownerMultiWindowScenario(out) {
     // ---- 1. effort ----------------------------------------------------------------------------------------------
     for (const level of ["medium", "xhigh", "low"]) {
       await showPanel(pageA);
-      const t = await clickIn(pageA, panelA, `button[data-setting="effort"][data-value="${level}"]`);
+      const t = await clickIn(pageA, A.nexus, `button[data-setting="effort"][data-value="${level}"]`);
       const c = EXPECT_EFFORT.claude[level], x = EXPECT_EFFORT.codex[level];
       await Promise.all([
         judge(`effort.${level}.A.claude`, t, () => claudeUi(A.claude), (v) => v.effort, c),
         judge(`effort.${level}.A.codex`, t, () => codexUi(A.codex), (v) => v.effortAttr, x),
         judge(`effort.${level}.B.claude`, t, () => claudeUi(B.claude), (v) => v.effort, c),
         judge(`effort.${level}.B.codex`, t, () => codexUi(B.codex), (v) => v.effortAttr, x),
-        judge(`effort.${level}.B.panel`, t, async () => ({ selected: await effortOf(panelB) }), (v) => v.selected, new RegExp(`^${level}$`)),
+        judge(`effort.${level}.B.panel`, t, async () => ({ selected: await effortOf(B.nexus) }), (v) => v.selected, new RegExp(`^${level}$`)),
       ]);
       await shots(`1-effort-${level}`);
     }
 
     // ---- 2. Fast (the card is accepted in window A) --------------------------------------------------------------
     await showPanel(pageA);
-    await clickIn(pageA, panelA, 'button[data-setting="effort"][data-value="medium"]'); await sleep(6000);
+    await clickIn(pageA, A.nexus, 'button[data-setting="effort"][data-value="medium"]'); await sleep(6000);
     const claudeFast = (v) => (v.fastSign.length ? "on" : "off"), codexFast = (v) => (v.checked === "true" ? "on" : "off");
     for (const want of ["on", "off"]) {
       await showPanel(pageA);
-      await clickIn(pageA, panelA, 'button[data-setting="fast"]');
-      ck(`fast.${want}.card.accepted`, want === "off" ? true : await acceptCard(pageA, panelA), want === "on" ? "the card was up and Apply was pressed" : "no card for off");
+      await clickIn(pageA, A.nexus, 'button[data-setting="fast"]');
+      ck(`fast.${want}.card.accepted`, want === "off" ? true : await acceptCard(pageA, A.nexus), want === "on" ? "the card was up and Apply was pressed" : "no card for off");
       const t = Date.now();
       // Both Codex model menus are open at the same time, so window A (the control) is read in the same five seconds as window B.
       await openCodexModelMenu(A.codex); await openCodexModelMenu(B.codex);
@@ -127,7 +126,7 @@ export async function ownerMultiWindowScenario(out) {
           judge(`fast.${want}.A.codex`, t, () => codexFastMenu(A.codex), codexFast, new RegExp(`^${want}$`)),
           judge(`fast.${want}.B.claude`, t, () => claudeUi(B.claude), claudeFast, new RegExp(`^${want}$`)),
           judge(`fast.${want}.B.codex`, t, () => codexFastMenu(B.codex), codexFast, new RegExp(`^${want}$`)),
-          judge(`fast.${want}.B.panel`, t, async () => ({ on: (await fastState(panelB))?.checked === "true" ? "on" : "off" }), (v) => v.on, new RegExp(`^${want}$`)),
+          judge(`fast.${want}.B.panel`, t, async () => ({ on: (await fastState(B.nexus))?.checked === "true" ? "on" : "off" }), (v) => v.on, new RegExp(`^${want}$`)),
         ]);
         await shots(`2-fast-${want}`);
       } finally { await pageA.keyboard.press("Escape"); await pageB.keyboard.press("Escape"); await sleep(400); }
@@ -137,8 +136,8 @@ export async function ownerMultiWindowScenario(out) {
     for (const [step, mode] of ["manual", "full-auto", "manual"].entries()) {
       const tag = `${step + 1}-${mode}`;
       await showPanel(pageA);
-      await clickIn(pageA, panelA, `button[data-setting="approvals"][data-value="${mode}"]`);
-      ck(`approval.${tag}.card.accepted`, await acceptCard(pageA, panelA), "the card was up and Apply was pressed");
+      await clickIn(pageA, A.nexus, `button[data-setting="approvals"][data-value="${mode}"]`);
+      ck(`approval.${tag}.card.accepted`, await acceptCard(pageA, A.nexus), "the card was up and Apply was pressed");
       const t = Date.now();
       const exp = EXPECT_APPROVAL[mode];
       await Promise.all([
@@ -146,7 +145,7 @@ export async function ownerMultiWindowScenario(out) {
         judge(`approval.${tag}.A.codex`, t, () => codexUi(A.codex), (v) => v.permission, exp.codex),
         judge(`approval.${tag}.B.claude`, t, () => claudeUi(B.claude), (v) => v.mode, exp.claude),
         judge(`approval.${tag}.B.codex`, t, () => codexUi(B.codex), (v) => v.permission, exp.codex),
-        judge(`approval.${tag}.B.panel`, t, async () => ({ selected: (await approvalState(panelB)).selected }), (v) => v.selected, new RegExp(`^${mode}$`)),
+        judge(`approval.${tag}.B.panel`, t, async () => ({ selected: (await approvalState(B.nexus)).selected }), (v) => v.selected, new RegExp(`^${mode}$`)),
       ]);
       await shots(`3-approval-${tag}`);
     }
@@ -155,11 +154,11 @@ export async function ownerMultiWindowScenario(out) {
     const GUARD = "git_safety";
     for (const want of ["false", "true"]) {
       await showPanel(pageA);
-      let t = await clickIn(pageA, panelA, `button[data-setting="${GUARD}"]`);
+      let t = await clickIn(pageA, A.nexus, `button[data-setting="${GUARD}"]`);
       // Switching a guardrail off lowers a barrier: the editor asks first, and the person accepts.
       if (want === "false") { ck("guardrail.modal.accepted", await acceptModal(pageA, "Apply change"), "the editor's confirmation was up and Apply change was pressed"); t = Date.now(); }
-      await judge(`guardrail.${want}.A.panel`, t, async () => ({ on: await toggle(panelA, GUARD) }), (v) => v.on, new RegExp(`^${want}$`));
-      await judge(`guardrail.${want}.B.panel`, t, async () => ({ on: await toggle(panelB, GUARD) }), (v) => v.on, new RegExp(`^${want}$`));
+      await judge(`guardrail.${want}.A.panel`, t, async () => ({ on: await toggle(A.nexus, GUARD) }), (v) => v.on, new RegExp(`^${want}$`));
+      await judge(`guardrail.${want}.B.panel`, t, async () => ({ on: await toggle(B.nexus, GUARD) }), (v) => v.on, new RegExp(`^${want}$`));
       await shots(`4-guardrail-${want}`);
     }
     void frames; void readPanel; void HOME; void WORKSPACE; void codexUi;

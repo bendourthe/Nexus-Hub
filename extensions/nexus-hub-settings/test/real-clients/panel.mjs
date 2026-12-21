@@ -13,8 +13,15 @@ export async function instrument(frame) {
     let down = null;
     window.addEventListener("mousedown", (e) => { down = e.target; }, true);
     window.addEventListener("mouseup", (e) => { if (down && !down.isConnected) { rig.detachedClicks++; } down = null; }, true);
+    // The spinner is drawn in the click handler: the page's own clock says how long after the click event it was on screen,
+    // whatever the host's round trip to the test is (a slow editor answers the test late, not the person).
+    rig.clickAt = null; rig.spinnerAt = null;
+    window.addEventListener("click", () => { rig.clickAt = performance.now(); rig.spinnerAt = null; }, true);
+    new MutationObserver(() => { if (rig.clickAt !== null && rig.spinnerAt === null && document.querySelector("[data-loading] .spinner, .confirm-dialog")) { rig.spinnerAt = performance.now(); } }).observe(app, { childList: true, subtree: true, attributes: true });
   });
 }
+/** Milliseconds from the last click event to the spinner (or the card) being drawn, by the page's own clock; null when neither was drawn. */
+export const spinnerDelay = (frame) => frame.evaluate(() => (window.__rig && window.__rig.clickAt !== null && window.__rig.spinnerAt !== null ? Math.round((window.__rig.spinnerAt - window.__rig.clickAt) * 10) / 10 : null)).catch(() => null);
 export const rigStats = (frame) => frame.evaluate(() => ({ renders: window.__rig.renders.slice(), mutations: window.__rig.mutations, detachedClicks: window.__rig.detachedClicks }));
 
 export const effortState = (frame) => frame.evaluate(() => {

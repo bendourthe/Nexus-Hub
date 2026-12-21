@@ -99,6 +99,20 @@ describe("shared settings view", () => {
     expect(app.textContent).not.toMatch(/in its own setting|Next session/);
     expect([...app.querySelectorAll("button")].some((node) => node.getAttribute("data-setting") === "applyFast")).toBe(false);
   });
+  it("draws the spinner in the click handler, before any message goes to the host", () => {
+    const seen: { type: unknown; spinner: boolean }[] = [];
+    const app2 = app;
+    const spy = panelModule.createPanel(document, (m) => { seen.push({ type: (m as { type?: unknown }).type, spinner: !!app2.querySelector("[data-loading] .spinner") }); });
+    const model = { ...fresh(), codexAvailable: true, sessionDefaults: { fastMode: false, fastRevision: "first", codexTabs: true } };
+    spy.render(model);
+    app.querySelector<HTMLButtonElement>("[data-setting='fast']")!.click();
+    app.querySelector<HTMLButtonElement>("[data-setting='effort'][data-value='xhigh']")!.click();
+    app.querySelector<HTMLButtonElement>("[data-setting='approvals'][data-value='auto']")?.click();
+    expect(seen.length).toBeGreaterThanOrEqual(1);
+    expect(seen.find((entry) => entry.type === "setFastMode")?.spinner).toBe(true);
+    // A choice made while the host is still working is queued: its spinner is already on the control.
+    expect(app.querySelector("[data-loading] .spinner")).not.toBeNull();
+  });
   it("posts strict Fast and Codex tab preferences without changing effort or exposing provider selectors", () => {
     const model = {...fresh(), codexAvailable: true, sessionDefaults: {fastMode: false, fastRevision: "first", codexTabs: true}};
     panel.render(model);
