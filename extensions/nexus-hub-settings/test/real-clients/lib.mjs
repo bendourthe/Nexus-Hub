@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const defaultCache = () => path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), ".cache"), "nexus-hub-real-clients");
@@ -59,13 +60,13 @@ export function rigEnv() {
 /** The checkout the rig's hub files and VSIX come from: the one this folder is in (override with RIG_REPO). */
 export const REPO = process.env.RIG_REPO || path.resolve(HERE, "..", "..", "..", "..");
 /** Copy only what the extension needs into the rig's own hub: the engine scripts and a VERSION file. */
-export function installHub() {
+export function installHub(repo = REPO) {
   fs.rmSync(path.join(HOME, "hub"), { recursive: true, force: true });
   fs.mkdirSync(HUB, { recursive: true });
   fs.rmSync(path.join(HUB, "scripts"), { recursive: true, force: true });
-  fs.cpSync(path.join(REPO, "scripts"), path.join(HUB, "scripts"), { recursive: true, filter: (src) => !/__pycache__|\.pyc$/.test(src) });
+  fs.cpSync(path.join(repo, "scripts"), path.join(HUB, "scripts"), { recursive: true, filter: (src) => !/__pycache__|\.pyc$/.test(src) });
   let version = process.env.RIG_HUB_VERSION || "0.0.0";
-  try { version = JSON.parse(fs.readFileSync(path.join(REPO, ".claude-plugin", "plugin.json"), "utf8")).version || version; } catch { /* keep the default */ }
+  try { version = JSON.parse(fs.readFileSync(path.join(repo, ".claude-plugin", "plugin.json"), "utf8")).version || version; } catch { /* keep the default */ }
   fs.writeFileSync(path.join(HUB, "VERSION"), version);
 }
 
@@ -81,7 +82,16 @@ const CSC = path.join(process.env.SystemRoot || "C:\\Windows", "Microsoft.NET", 
 export function ensureTap() {
   fs.mkdirSync(TAP_DIR, { recursive: true });
   const marker = path.join(TAP_DIR, "installed.marker");
-  if (fs.existsSync(marker)) { return; }
+  const sourceHash = createHash("sha256").update(fs.readFileSync(TAP_SOURCE)).digest("hex").slice(0, 16);
+  if (fs.existsSync(marker)) {
+    // The tap source changed since it was compiled: compile it again in place; the editor settings already name it.
+    if (!fs.readFileSync(marker, "utf8").includes(sourceHash)) {
+      killRigProcesses();
+      execFileSync(CSC, ["/nologo", "/target:exe", "/optimize+", `/out:${TAP_EXE}`, TAP_SOURCE], { windowsHide: true });
+      fs.writeFileSync(marker, `${new Date().toISOString()} ${sourceHash}`);
+    }
+    return;
+  }
   const vendors = path.join(RIG, "vscode", "data", "extensions");
   const dir = fs.readdirSync(vendors).find((d) => d.startsWith("openai.chatgpt-"));
   const codex = path.join(vendors, dir, "bin", "windows-x86_64", "codex.exe");
@@ -97,7 +107,7 @@ export function ensureTap() {
   for (const f of ["state.vscdb", "state.vscdb.backup", "state.vscdb-journal"]) { fs.rmSync(path.join(userDir, "globalStorage", f), { force: true }); }
   fs.rmSync(path.join(userDir, "globalStorage", "nexus-hub.nexus-hub-settings"), { recursive: true, force: true });
   fs.rmSync(path.join(HUB, "live-effort"), { recursive: true, force: true });
-  fs.writeFileSync(marker, new Date().toISOString());
+  fs.writeFileSync(marker, `${new Date().toISOString()} ${sourceHash}`);
 }
 
 /** The Python 3 the settings engine runs with. The rig's home is empty, so the engine cannot find one in the usual install folders: it is named in the rig's VS Code settings instead. */
