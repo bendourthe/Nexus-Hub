@@ -155,7 +155,11 @@ export function resetEditorState() {
 export async function warmLaunch() {
   killRigProcesses(); seed(); startFake();
   const app = await launchCode();
-  try { await sleep(Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS ?? 30000)); } finally { await app.close().catch(() => undefined); killPids(); }
+  try {
+    // Cursor and Antigravity ask for workspace trust whatever the setting says; Nexus installs its launchers only in a trusted window.
+    if (process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { const page = await app.firstWindow(); await sleep(25000); const { clickDialog } = await import("./drive.mjs"); await clickDialog(page, /Trust/).catch(() => undefined); }
+    await sleep(Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS || 30000));
+  } finally { await app.close().catch(() => undefined); killPids(); }
   const l = launchSettings();
   if (!String(l.claude).includes(".nexus-hub") || !String(l.codex).includes(".nexus-hub")) { throw new Error(`the Nexus extension did not write its launch settings: ${JSON.stringify(l)}`); }
 }

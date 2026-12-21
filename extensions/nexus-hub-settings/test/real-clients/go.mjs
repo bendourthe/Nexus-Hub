@@ -54,7 +54,7 @@ for (const name of list) {
   try {
     const page = headless.has(name) ? null : await app.firstWindow();
     // No call may wait for ever: a missing control must fail the scenario with a screenshot, not hang the gate.
-    if (page) { page.setDefaultTimeout(20000); await sleep(12000); }
+    if (page) { page.setDefaultTimeout(20000); await sleep(Number(process.env.NEXUS_REAL_CLIENTS_START_MS || 12000)); }
     activePage = page;
     // The owner scenarios open many chats and, for the upgrade, reload the window twice: they get 45 minutes.
     const minutes = name.startsWith("owner-") ? 45 : 25;

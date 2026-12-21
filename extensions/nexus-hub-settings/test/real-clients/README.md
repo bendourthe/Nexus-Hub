@@ -27,6 +27,17 @@ Setup: one editor window with an ongoing Claude Code chat and an ongoing Codex c
 
 The model requests that the clients send next are recorded as secondary evidence (`*.secondary.*` and `*.setup.*` keys). They never decide a check.
 
+## Other editors: Cursor and Antigravity
+
+`npm run test:real-clients -- owner-cursor`, `-- owner-antigravity` and `-- owner-hosts` run the clean-install owner checks in the editor installed on the machine (`%LOCALAPPDATA%\Programs\cursor`, `%LOCALAPPDATA%\Programs\Antigravity IDE`). Each editor gets its own cache folder next to the main one (`rig-cursor`, `rig-antigravity`), with the same layout as the portable VS Code (`vscode/data/user-data`, `vscode/data/extensions`, a `vscode/bin/code.cmd` shim that runs the editor's own CLI with those two folders), the pinned Claude Code and Codex extensions downloaded unpatched from the marketplace, and this checkout's VSIX. The editor's own profile, extensions and running windows are never used; the environment is the same allow-list as for VS Code. `host-lib.mjs` has the host table and the launcher, `run-host.mjs` the runner (it needs `NEXUS_REAL_CLIENTS_CACHE`, so start it through `run.mjs`, or set the variable yourself). Slow starts: `NEXUS_REAL_CLIENTS_START_MS` (wait before the first read, default 12000) and `NEXUS_REAL_CLIENTS_WARM_MS` (the warm launch that lets Nexus write its launch settings, default 30000); the editors need about 45 and 90 seconds.
+
+Known limits, measured on Cursor 3.33.23 and Antigravity IDE 1.107.0:
+
+- Cursor refuses Playwright's debugger switches (its own `main.js` exits with "--remote-debugging-port is not supported in this build": the Electron fuse `EnableNodeCliInspectArguments` is off in `Cursor.exe`). The gate therefore runs a copy of the application folder inside the cache with that one fuse byte turned on. The installed Cursor is only read.
+- Cursor 3.33.23 (shown as "Grok Build") puts a full-screen sign-in page ("Grok Build's AI features require you to be logged in", Log In and Sign Up) in front of the workbench, and lays the side panels out below the visible window. The command palette and the extension host work behind it, but a mouse click cannot reach the Nexus panel or a vendor chat, so the owner checks stop there.
+- Antigravity IDE 1.107.0 opens an onboarding page ("One last thing before getting started...", terms and two optional data-sharing boxes, a Get started button) in front of the workbench. The gate does not accept terms for the person who runs it, so the checks stop there; click Get started once in the isolated profile (`rig-antigravity\vscode\data\user-data`) to continue.
+- `Antigravity\Antigravity IDE.exe` (the other folder) exits at start with a V8 snapshot mismatch; the gate uses the `Antigravity IDE` folder.
+
 ## Scenarios
 
 - `owner-clean`, `owner-pin`, `owner-upgrade`: the owner's acceptance tests above.
@@ -49,6 +60,7 @@ The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDAT
 
 - `setup.mjs`, `run.mjs`, `go.mjs`: download, build and install, and scenario runner with the summary.
 - `lib.mjs`, `drive.mjs`, `panel.mjs`, `tapread.mjs`, `owner-lib.mjs`: environment, webview and chat helpers, panel reads and real clicks, the reader of the Codex protocol tap, and the owner-test helpers (VSIX build for any tag, install like the upgrade, process timeline, vendor UI readers).
+- `host-lib.mjs`, `run-host.mjs`: the Cursor and Antigravity launcher and runner.
 - `scn-owner.mjs`: the four owner tests as checks. `scn-owner-clean.mjs`, `scn-owner-pin.mjs`, `scn-owner-upgrade.mjs`: how each scenario gets to the setup state.
 - `scn-*.mjs` (others): the earlier scenarios and their checks.
 - `fake-model-server.mjs`: Anthropic Messages and OpenAI Responses stand-in that logs every request body.

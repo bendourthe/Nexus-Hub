@@ -21,7 +21,10 @@ export const CLAUDE_DIR = path.join(HOME, ".claude");
 export const CODEX_DIR = path.join(HOME, ".codex");
 export const LOGS = path.join(RIG, "logs");
 export const WORKSPACE = path.join(RIG, "workspace");
-export const CODE_EXE = path.join(RIG, "vscode", "Code.exe");
+// NEXUS_REAL_CLIENTS_HOST_EXE names another VS Code based editor (Cursor, Antigravity) installed on the machine: it is then
+// started with its own user-data and extensions folders inside the cache, laid out like the portable VS Code's (host-lib.mjs).
+export const HOST_EXE = process.env.NEXUS_REAL_CLIENTS_HOST_EXE || "";
+export const CODE_EXE = HOST_EXE || path.join(RIG, "vscode", "Code.exe");
 export const PORT = Number(process.env.FAKE_PORT || 8799);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Record one pass or fail with the observation behind it; the runner exits non-zero when any check failed. */
@@ -151,11 +154,13 @@ export function startFake() {
 }
 
 export async function launchCode(extraArgs = []) {
+  // An editor whose own main process refuses Playwright's --inspect launch can be started directly and attached over CDP (host-lib.mjs).
+  if (HOST_EXE && process.env.NEXUS_REAL_CLIENTS_HOST_CDP) { return (await import("./host-lib.mjs")).launchHost(extraArgs); }
   const { _electron } = require("playwright");
   // nexus: console-window-ok Code.exe is a GUI application the rig drives; it opens no console.
   const app = await _electron.launch({
     executablePath: CODE_EXE, env: rigEnv(), cwd: WORKSPACE,
-    args: ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates", "--disable-gpu", "--new-window", ...extraArgs, WORKSPACE],
+    args: [...(HOST_EXE ? [`--user-data-dir=${path.join(RIG, "vscode", "data", "user-data")}`, `--extensions-dir=${path.join(RIG, "vscode", "data", "extensions")}`] : []), "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates", "--disable-gpu", "--new-window", ...extraArgs, WORKSPACE],
   });
   const pid = app.process().pid; pids.push(pid); fs.appendFileSync(path.join(RIG, "pids.txt"), `${pid} Code.exe\n`);
   return app;
