@@ -107,7 +107,8 @@ export function ensureTap() {
   delete s["claudeCode.claudeProcessWrapper"]; s["chatgpt.cliExecutable"] = TAP_EXE;
   fs.writeFileSync(file, JSON.stringify(s, null, 2));
   // The extension recorded "no custom executable" in its global state at first activation: forget it.
-  for (const f of ["state.vscdb", "state.vscdb.backup", "state.vscdb-journal"]) { fs.rmSync(path.join(userDir, "globalStorage", f), { force: true }); }
+  // An installed editor (Cursor, Antigravity) keeps its sign-in and its first-run answers in the same file: never delete it there.
+  if (!process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { for (const f of ["state.vscdb", "state.vscdb.backup", "state.vscdb-journal"]) { fs.rmSync(path.join(userDir, "globalStorage", f), { force: true }); } }
   fs.rmSync(path.join(userDir, "globalStorage", "nexus-hub.nexus-hub-settings"), { recursive: true, force: true });
   fs.rmSync(path.join(HUB, "live-effort"), { recursive: true, force: true });
   fs.writeFileSync(marker, `${new Date().toISOString()} ${sourceHash}`);
