@@ -35,3 +35,22 @@ Versions 0.9.0 to 0.10.1 of the settings extension passed their unit tests and a
 - A vendor update can break the gate without breaking the product. Mitigation: the vendor versions are pinned in `test/real-clients/versions.json`, and a bump is a deliberate change.
 - The gate can be skipped under time pressure. Mitigation: this record makes a missing run a named gap in the release review instead of a silent omission.
 - The gate does not test the owner's real logins, restored chats, Cursor or Antigravity; those stay open as DF-210.
+
+## Amendment 2026-12-21: owner acceptance, upgrade and multi-host scenarios
+
+The first gate reported 33 of 33 for v4.16.10 and the owner still found defects in 0.10.2 within minutes. It judged success by the model request of the next message, tested only a clean install, and ran one editor. The owner judges by what the vendor chat window shows in a chat that is already open, after an upgrade, in whichever editor they use.
+
+1. **Success is what the vendor window shows.** A release check reads the vendor chat's own text within 5 seconds of a panel change, with no message sent, in a chat that is already open and in a new one. The model request stays as secondary evidence and never decides a check.
+2. **Upgrade is a scenario.** `owner-upgrade` installs the previous release tag, uses it, installs this build over it with the window open and reloads. It must show the new relay after one reload.
+3. **More than one window.** `owner-multiwindow` changes a value in one window and reads another window's chats and panel.
+4. **More than one editor.** `owner-hosts` runs the owner checks in Cursor and Antigravity in isolated profiles that keep their own sign-in. A host that stops at a sign-in or terms page is reported, never passed around.
+5. **A failure is accepted only as a vendor limit with proof.** The accepted set for 0.10.3 is the new-chat labels in an already-open Claude "New Session" view and Codex side-bar view, and the saved Codex mode (DF-211, DF-212). Any other failure stops the release.
+6. **The release gate is** `owner-clean`, `owner-upgrade`, `owner-multiwindow`, `owner-card`, `owner-pin`, `panel`, `pinned-relay` in VS Code and `owner-hosts`; the run takes about two hours on a quiet Windows desktop session. The earlier request-based scenarios stay as `-- legacy`.
+
+### Alternatives considered
+
+- **Keep the request-based checks as the release gate.** Rejected: they passed while the owner saw the defects.
+- **Run the owner checks in VS Code only.** Rejected: the owner uses Cursor and Antigravity too, and each host showed its own harness problems (a sign-in wall, a terms page, a slower spinner).
+- **Accept the vendor terms or sign in for the person who runs the gate.** Rejected: the person signs in once in the isolated profile; the gate keeps that sign-in and deletes only Nexus's own editor state.
+- **Reload the chat views automatically to refresh labels.** Rejected after measurement: see DF-211.
+- **Doing nothing.** Leaves the owner as the test rig.

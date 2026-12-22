@@ -55,6 +55,27 @@ describe("strictness", () => {
 });
 
 describe("Claude Code Fast through the relay", () => {
+  const results = (s: Session): Json[] => s.client.map((line) => JSON.parse(line) as Json).filter((packet) => packet.type === "result");
+  it("writes one quiet result with the Fast state to the client when no turn runs, so the chat's Fast mark follows", () => {
+    const s = claude(); s.receive({ type: "system", subtype: "init", session_id: "sess-1" });
+    s.bridge.setFast(false, false, "r1"); claudeAnswer(s); claudeAnswer(s, { effective: { fastMode: false } });
+    expect(results(s)).toHaveLength(1);
+    expect(results(s)[0]).toMatchObject({ type: "result", subtype: "success", num_turns: 0, origin: { kind: "task-notification" }, fast_mode_state: "off", session_id: "sess-1" });
+    // It goes to the client only, never to the process.
+    expect(s.native.join("")).not.toContain("task-notification");
+  });
+  it("writes nothing while a turn runs, and again once that turn's own result has arrived", () => {
+    const s = claude(); s.receive({ type: "system", subtype: "init", session_id: "sess-1" });
+    s.send({ type: "user", message: { role: "user", content: "hello" } });
+    s.bridge.setFast(false, false, "r1"); claudeAnswer(s); claudeAnswer(s, { effective: { fastMode: false } });
+    expect(results(s)).toHaveLength(0);
+    s.receive({ type: "result", subtype: "success", num_turns: 1, fast_mode_state: "off", session_id: "sess-1" });
+    const before = results(s).length;
+    s.bridge.setFast(true, true, "r2");
+    claudeAnswer(s); claudeAnswer(s, { effective: { fastMode: true } });
+    expect(results(s).length).toBe(before + 1);
+    expect(results(s).at(-1)).toMatchObject({ fast_mode_state: "on" });
+  });
   it("sends Fast off without a grant, reads it back, and only then reports it in effect", () => {
     const s = claude(); s.bridge.setFast(false, false, "r1");
     expect(s.sent().at(-1)).toMatchObject({ request: { subtype: "apply_flag_settings", settings: { fastMode: false } } });
@@ -269,8 +290,22 @@ describe("Codex approval overlay on the client's own requests", () => {
       const after = (JSON.parse(s.native.at(-1)!) as Json).params as Json;
       const changed = Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(params[key]));
       // Fast and effort are overlaid only when Nexus holds a Fast grant or the turn names an effort (covered below).
-      expect(changed.sort()).toEqual(fields.filter((field) => !["serviceTier", "effort", "collaborationMode.settings.reasoning_effort"].includes(field)).sort());
+      expect(changed.sort()).toEqual(fields.filter((field) => !["serviceTier", "effort", "collaborationMode.settings.reasoning_effort", "approvalsReviewer"].includes(field)).sort());
     }
+  });
+
+  it("names who reviews: Approve for me only under a grant, and the person again without one", () => {
+    const AUTO = { revision: "a1", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "auto_review" as const } };
+    const reviewerOf = (s: Session, method: string, params: Json = {}): unknown => { s.send({ id: 80, method, params: { threadId: "thread-1", model: "test", input: [], cwd: "/work", ...params } }); return ((JSON.parse(s.native.at(-1)!) as Json).params as Json).approvalsReviewer; };
+    for (const method of ["thread/start", "turn/start"]) {
+      const held = codex(); held.bridge.setApproval(AUTO, {});
+      expect(reviewerOf(held, method, { approvalsReviewer: "user" })).toBe("user");
+      const granted = codex(); granted.bridge.setApproval(AUTO, { codex: "on-request|workspace-write" });
+      expect(reviewerOf(granted, method, { approvalsReviewer: "user" })).toBe("guardian_subagent");
+    }
+    // Handing the review back to the person is stricter: it needs no grant and replaces the vendor's automatic reviewer.
+    const back = codex(); back.bridge.setApproval({ revision: "a2", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } }, {});
+    expect(reviewerOf(back, "turn/start", { approvalsReviewer: "guardian_subagent" })).toBe("user");
   });
 
   it("sets the Fast tier on the client's own thread/start, thread/resume and turn/start, which send serviceTier null, only under a grant", () => {

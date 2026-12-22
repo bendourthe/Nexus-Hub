@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This change adds no opt-in surface and changes no opt-in capability. No capability usage gate entry applies.
+
+### Fixed
+
+- Nexus Hub Settings panel: a click on an approval mode or on Fast on opens its confirmation card at once, before the engine is asked anything, and nothing says "Applying" until the person approves. Cancel puts the radio back at once. The card is a title, one line and rated rows (Speed, Automation and Risk; Speed and Cost for Fast) drawn as five dots colored by how good the value is for the person, with a few words each; the per-tool table and the collapsed details are gone.
+- A pressed effort stop, approval mode or Fast switch shows a spinner at the click until its request ends. A second press of Fast while the first runs is no longer queued, so the Fast card no longer comes back after it was approved.
+- After an upgrade or a first install, a Codex process that read the previous launch setting is restarted once at window start through the vendor's own recovery path, so one window reload is enough. The panel line for a provider Nexus Hub cannot reach now says "<provider> is not connected to Nexus Hub. Reload the window."
+- Codex Auto now asks for the vendor's "Approve for me" reviewer (relay generation 3), only under the held confirmation. Claude Code's Fast mark follows a Fast change in an open chat (one quiet `result` line to the client, only while no turn runs).
+- One confirmation now applies in every open window of the editor (the other windows sign the same confirmed value for their own relays).
+
+### Changed
+
+- Nexus Hub Settings is version 0.10.3. The relay generation is 3, so a window that still runs an older relay is named in the panel's reload line.
+- The real-client gate now repeats the owner's own acceptance test: it reads what the vendor chat window shows in a chat that is already open, within 5 seconds and with no message sent, on a clean install and after an upgrade from the previous release. New scenarios cover two windows of one editor (`owner-multiwindow`), the card in a dark and a light theme (`owner-card`) and the owner checks in Cursor and Antigravity (`owner-hosts`). The decision record `docs/decisions/proposed/process/2026-12-20-real-client-gate-before-panel-relay-releases.md` records the amendment.
+
+### Known limits
+
+- A new chat in an already-open Claude Code "New Session" view or Codex side-bar view keeps its old effort, Fast and mode labels until a new tab or about five minutes; the chat itself uses the right values from its first message (DF-211). An automatic refresh of the chat views was tried and removed because a Codex editor tab loses its conversation and unsent draft on a webview reload.
+- A mode a person picked in the Codex chat's own permission dropdown is not changed by the panel (DF-212).
+- Nexus Hub does not control Cursor's own agent on 3.33.23 or the Antigravity agent (DF-213), and the multi-window check ran in VS Code only (DF-214).
+
 ## [4.16.10] - 2026-12-20
 
 This release adds no opt-in surface and changes no opt-in capability: it fixes the Nexus Hub Settings panel and relay found in a real-VS-Code test of 0.10.1 (extension 0.10.2) and adds a repository test gate for them. No capability usage gate entry applies.

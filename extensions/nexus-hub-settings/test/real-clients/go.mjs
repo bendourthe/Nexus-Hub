@@ -12,9 +12,24 @@ const scenarios = {
   "pinned-blanked": () => import("./scn-pinned.mjs").then((m) => m.pinnedScenario()),
   // No VS Code: the real claude.exe behind the compiled relay.
   "pinned-relay": () => import("./scn-pinned-relay.mjs").then((m) => (_page, out) => m.pinnedRelayScenario(out)),
+  // The owner's acceptance tests: what the vendor chat UI shows in an already-open chat.
+  "owner-clean": () => import("./scn-owner-clean.mjs").then((m) => m.ownerCleanScenario),
+  // A person's own pick in the Codex permission dropdown versus the panel's approval mode.
+  "owner-pin": () => import("./scn-owner-pin.mjs").then((m) => m.ownerPinScenario),
+  // Installs the previous release, upgrades over it with windows open, reloads twice. Opens its own windows.
+  "owner-upgrade": () => import("./scn-owner-upgrade.mjs").then((m) => (_page, out) => m.ownerUpgradeScenario(out)),
+  // Two windows of the same editor: a change in window A's panel must show in window B's chats and panel. Opens its own windows.
+  // Experiments for the vendor-impossible items (evidence, not a release check).
+  // The confirmation card in a dark and a light theme: screenshots and dot contrast.
+  "owner-card": () => import("./scn-owner-card.mjs").then((m) => m.ownerCardScenario),
+  "owner-exp2": () => import("./scn-owner-exp2.mjs").then((m) => m.ownerExp2Scenario),
+  "owner-exp": () => import("./scn-owner-exp.mjs").then((m) => m.ownerExpScenario),
+  "owner-multiwindow": () => import("./scn-owner-multiwindow.mjs").then((m) => (_page, out) => m.ownerMultiWindowScenario(out)),
 };
-const headless = new Set(["pinned-relay"]);
-const list = which === "all" ? ["claude", "codex", "panel", "pinned-blanked", "pinned-relay"] : [which];
+const headless = new Set(["pinned-relay", "owner-upgrade", "owner-multiwindow"]);
+// The release gate is what the owner checks by eye: what the vendor chat shows in an open chat (clean install and after an
+// upgrade), plus the panel's own behavior. `claude`, `codex` and `pinned-blanked` judge by the model request and stay as secondary evidence.
+const list = which === "all" ? ["owner-clean", "owner-pin", "owner-upgrade", "owner-multiwindow", "panel", "pinned-relay"] : which === "owner" ? ["owner-clean", "owner-pin", "owner-upgrade", "owner-multiwindow"] : which === "legacy" ? ["claude", "codex", "pinned-blanked"] : [which];
 fs.mkdirSync(path.join(RIG, "shots"), { recursive: true }); fs.mkdirSync(path.join(RIG, "results"), { recursive: true });
 /** The extension writes the launch settings at first activation, after the vendor extensions already started; warm once. */
 async function warm() {
@@ -27,7 +42,8 @@ async function warm() {
   try { await sleep(30000); } finally { await app.close().catch(() => {}); killPids(); }
   if (!has()) { throw new Error("the Nexus extension did not install its launch settings"); }
 }
-await warm();
+// The owner scenarios install Nexus themselves (clean, or old release then upgrade), so no shared warm-up runs for them.
+if (!list.every((name) => name.startsWith("owner-"))) { await warm(); }
 for (const name of list) {
   killRigProcesses(); seed(); resetState(); startFake();
   const tag = "";
@@ -38,16 +54,22 @@ for (const name of list) {
   }
   const out = { startedAt: new Date().toISOString(), scenario: name };
   let activePage = null;
+  if (name === "owner-card") { await (await import("./scn-owner-card.mjs")).ownerCardPrepare(out); }
+  if (name === "owner-exp2") { await (await import("./scn-owner-exp2.mjs")).ownerExp2Prepare(out); }
+  if (name === "owner-exp") { await (await import("./scn-owner-exp.mjs")).ownerExpPrepare(out); }
+  if (name === "owner-clean" || name === "owner-pin") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
   const app = headless.has(name) ? { close: async () => undefined } : await launchCode();
   try {
     const page = headless.has(name) ? null : await app.firstWindow();
     // No call may wait for ever: a missing control must fail the scenario with a screenshot, not hang the gate.
-    if (page) { page.setDefaultTimeout(20000); await sleep(12000); }
+    if (page) { page.setDefaultTimeout(20000); await sleep(Number(process.env.NEXUS_REAL_CLIENTS_START_MS || 12000)); }
     activePage = page;
-    const limit = new Promise((_, reject) => { setTimeout(() => reject(new Error(`scenario ${name} exceeded 25 minutes`)), 25 * 60 * 1000).unref(); });
+    // The owner scenarios open many chats and, for the upgrade, reload the window twice: they get 45 minutes.
+    const minutes = name.startsWith("owner-") ? 45 : 25;
+    const limit = new Promise((_, reject) => { setTimeout(() => reject(new Error(`scenario ${name} exceeded ${minutes} minutes`)), minutes * 60 * 1000).unref(); });
     await Promise.race([(async () => (await scenarios[name]())(page, out))(), limit]);
   } catch (error) { out.error = String(error?.stack || error); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
-  finally { fs.writeFileSync(path.join(RIG, "results", `${name}${tag}.json`), JSON.stringify(out, null, 2)); for (const [src, dst] of [["requests.jsonl", `${name}${tag}-requests.jsonl`]]) { try { fs.copyFileSync(path.join(RIG, "logs", src), path.join(RIG, "results", dst)); } catch { /* none written */ } } await app.close().catch(() => {}); killPids(); try { fs.rmSync(path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true, force: true }); fs.cpSync(path.join(RIG, "logs", "tap"), path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true }); } catch { /* no tap */ } }
+  finally { if (name.startsWith("owner-")) { (await import("./owner-lib.mjs")).unmirrorOwnerBaseline(); } fs.writeFileSync(path.join(RIG, "results", `${name}${tag}.json`), JSON.stringify(out, null, 2)); for (const [src, dst] of [["requests.jsonl", `${name}${tag}-requests.jsonl`]]) { try { fs.copyFileSync(path.join(RIG, "logs", src), path.join(RIG, "results", dst)); } catch { /* none written */ } } await app.close().catch(() => {}); killPids(); try { fs.rmSync(path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true, force: true }); fs.cpSync(path.join(RIG, "logs", "tap"), path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true }); } catch { /* no tap */ } }
 }
 
 // Summary: every check of every scenario that ran, and a non-zero exit when one failed or a scenario crashed.

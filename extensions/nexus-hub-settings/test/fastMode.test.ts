@@ -204,13 +204,13 @@ describe("Fast mode through the engine", () => {
     const live = liveControl(); const panelConfirm = vi.fn(() => true);
     const controller = make({ liveControl: () => live, panelConfirm });
     await controller.handle({ type: "ready" });
-    let seen: { id: string; footer: string } | undefined;
+    let seen: { id: string; ratings: { label: string }[] } | undefined;
     controller.onChange((m) => { if (m.confirm && !seen) { seen = m.confirm; } });
     const pending = controller.handle({ type: "setFastMode", value: true });
     await vi.waitFor(() => expect(seen).toBeDefined());
     // The owner chose the panel card over the host window (2026-12-19); the host window is not shown while the panel is open.
     expect(confirm).not.toHaveBeenCalled();
-    expect(seen!.footer).toContain("open chat");
+    expect(seen!.ratings.map((row) => row.label)).toEqual(["Speed", "Cost"]);
     // An answer with any other id is ignored: nothing is written or signed.
     await controller.handle({ type: "confirm", id: "0000000000000000", accepted: true });
     expect(live.issue).not.toHaveBeenCalled();

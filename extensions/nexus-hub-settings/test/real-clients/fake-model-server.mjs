@@ -54,7 +54,7 @@ const userText = (i) => (i.content || []).map((c) => c.text || "").join(" ");
 /** The last user message that asks for a tool, and whether a tool output already follows it. */
 function lastResponsesInput(input) {
   const items = Array.isArray(input) ? input : [];
-  const asked = items.map((i, n) => ({ i, n })).filter(({ i }) => i.type === "message" && i.role === "user" && /RUNTOOL:/.test(userText(i))).pop();
+  const asked = items.map((i, n) => ({ i, n })).filter(({ i }) => i.type === "message" && i.role === "user" && /RUNTOOL(-ESCALATE)?:/.test(userText(i))).pop();
   const answered = asked ? items.slice(asked.n + 1).some((i) => OUTPUT_TYPE.test(i.type || "")) : false;
   const isOutput = OUTPUT_TYPE.test((items[items.length - 1] || {}).type || "");
   return { isOutput, answered, latestUser: asked ? userText(asked.i) : "" };
@@ -73,19 +73,21 @@ async function responses(req, res, body) {
   const tools = offeredTools(body);
   const shell = tools.find((t) => t.type === "function" && /^(shell_command|shell|exec_command)$/.test(t.name));
   const custom = tools.find((t) => t.type === "custom" && t.name === "exec");
-  const toolMatch = /RUNTOOL:\s*([^\n]+)/.exec(info.latestUser);
-  const toolCommand = toolMatch ? toolMatch[1].trim() : "echo hi";
+  const toolMatch = /RUNTOOL(-ESCALATE)?:\s*([^\n]+)/.exec(info.latestUser);
+  const toolCommand = toolMatch ? toolMatch[2].trim() : "echo hi";
+  // RUNTOOL-ESCALATE asks for a run outside the sandbox, which a Codex session in an asking mode must put to the person.
+  const escalate = toolMatch && toolMatch[1] ? { sandbox_permissions: "require_escalated", justification: "rig approval check" } : {};
   const wantTool = !!toolMatch && !info.answered && !!(shell || custom);
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
   const base = { id: rid, object: "response", status: "in_progress", model: body.model };
   sse(res, "response.created", { type: "response.created", response: base });
   if (wantTool && custom) {
-    const input = `text(await tools.exec_command({ cmd: ${JSON.stringify(toolCommand)} }));`;
+    const input = `text(await tools.exec_command(${JSON.stringify({ cmd: toolCommand, ...escalate })}));`;
     const item = { type: "custom_tool_call", id: `ctc_fake${seq}`, call_id: `call_fake${seq}`, name: "exec", input };
     sse(res, "response.output_item.added", { type: "response.output_item.added", output_index: 0, item: { ...item, input: "" } });
     sse(res, "response.output_item.done", { type: "response.output_item.done", output_index: 0, item });
   } else if (wantTool) {
-    const args = shell.name === "shell" ? { command: ["powershell", "-Command", toolCommand] } : shell.name === "exec_command" ? { cmd: toolCommand } : { command: toolCommand };
+    const args = { ...(shell.name === "shell" ? { command: ["powershell", "-Command", toolCommand] } : shell.name === "exec_command" ? { cmd: toolCommand } : { command: toolCommand }), ...escalate };
     const item = { type: "function_call", id: `fc_fake${seq}`, call_id: `call_fake${seq}`, name: shell.name, arguments: JSON.stringify(args) };
     sse(res, "response.output_item.added", { type: "response.output_item.added", output_index: 0, item: { ...item, arguments: "" } });
     sse(res, "response.output_item.done", { type: "response.output_item.done", output_index: 0, item });

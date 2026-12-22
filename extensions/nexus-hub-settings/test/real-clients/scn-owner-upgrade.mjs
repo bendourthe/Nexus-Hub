@@ -1,0 +1,91 @@
+// Owner acceptance after an UPGRADE: the previous release is installed and in use with chats open, the new VSIX is
+// installed over it the way `nexus-hub upgrade` does (uninstall, then install --force, windows left open), and the
+// window is reloaded twice. The owner checks run after EACH reload (a reduced set), because that is where a person
+// stops. The Codex app-server reads `chatgpt.cliExecutable` once, when its window starts, while the new extension writes
+// the new launcher a few seconds later (a launcher compile), so the first reload can leave Codex on the previous
+// release's relay. Which one wins is a race: a vendor view that is open at the reload (the Codex side bar or a chat tab) is
+// restored at once and starts the vendor extension before the new launcher exists; with nothing of the vendor open the new
+// launcher usually wins. The chats are therefore left open, as a person has them. The round is repeated (up to
+// NEXUS_REAL_CLIENTS_ATTEMPTS, default 4) until the Codex app-server is on the previous relay; NEXUS_REAL_CLIENTS_LOAD adds busy processes.
+// A timeline records which launcher every vendor process runs and what the panel says.
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { RIG, REPO, sleep, seed, startFake, launchCode, killPids, killRigProcesses, installHub, check } from "./lib.mjs";
+import { resetState, palette, waitFrames } from "./drive.mjs";
+import { panelText } from "./panel.mjs";
+import { buildVsix, buildTagVsix, previousTag, installLikeUpgrade, listExtensions, uninstallNexus, resetEditorState, warmLaunch, bridgeUse, launchSettings, launcherName, mirrorOwnerBaseline } from "./owner-lib.mjs";
+import { ownerSetup, ownerChecks } from "./scn-owner.mjs";
+
+const codexOnPreviousRelay = () => { const rows = bridgeUse().filter((b) => b.provider === "codex"); return rows.length > 0 && rows.every((b) => (b.relayGeneration ?? 0) < 2); };
+
+export async function ownerUpgradeScenario(out) {
+  const tag = previousTag();
+  const log = (k, v) => { out[k] = v; console.log("[upgrade]", k, JSON.stringify(v).slice(0, 900)); };
+  log("previousTag", tag);
+  const { root, vsix: oldVsix } = buildTagVsix(tag);
+  const newVsix = path.join(RIG, "build", "nexus-current.vsix");
+  fs.rmSync(newVsix, { force: true }); buildVsix(path.resolve(REPO), newVsix);
+  const load = Number(process.env.NEXUS_REAL_CLIENTS_LOAD ?? 0), attempts = Number(process.env.NEXUS_REAL_CLIENTS_ATTEMPTS ?? 4);
+  const timeline = []; out.timeline = timeline; out.attempts = [];
+  let app = null, page = null;
+  const snap = async (label) => {
+    const settings = launchSettings();
+    let panel = null;
+    try { await palette(page, "Nexus Hub: Open Settings", 2500); const frame = (await waitFrames(page, "nexus", 1, 15000)).nexus; panel = (await panelText(frame, 2400)).replace(/\s+/g, " "); } catch { /* the panel did not open */ }
+    const row = { label, at: new Date().toISOString().slice(11, 19), settings: { claude: launcherName(settings.claude), codex: launcherName(settings.codex) }, extensions: listExtensions().filter((e) => /nexus/.test(e)), bridges: bridgeUse(), panelText: panel };
+    timeline.push(row); console.log("[timeline]", JSON.stringify({ ...row, panelText: panel ? panel.slice(0, 500) : null }).slice(0, 1800)); return row;
+  };
+  /** The old release installed and used, then the upgrade installed over it with the window open, then one reload. */
+  const oldThenUpgradeThenReload = async (attempt) => {
+    killRigProcesses(); uninstallNexus(); await sleep(1500); resetEditorState(); installHub(root);
+    installLikeUpgrade(oldVsix);
+    resetState(); await warmLaunch();
+    killRigProcesses(); seed(); resetState(); mirrorOwnerBaseline(); startFake();
+    app = await launchCode(); page = await app.firstWindow(); page.setDefaultTimeout(20000); await sleep(15000);
+    await snap(`attempt ${attempt}: old release running`);
+    await ownerSetup(page, out, `pre${attempt}`, {});
+    await palette(page, "Codex: Open Codex Sidebar", 4000);
+    await snap(`attempt ${attempt}: old release, chats open`);
+    const up = installLikeUpgrade(newVsix); log(`upgrade.install.${attempt}`, up);
+    installHub(REPO);
+    check(out, `upgrade.${attempt}.newVersionRegistered`, up.installed.some((e) => /nexus-hub-settings@/.test(e) && !/@0\.10\.1$/.test(e)), up.installed);
+    await snap(`attempt ${attempt}: new VSIX installed, window not reloaded yet`);
+    // The first reload, with the chats and the Codex side bar left open (the vendor restores them at once, which starts its extension early).
+    const burners = Array.from({ length: load }, () => spawn(process.execPath, ["-e", "const end=Date.now()+45000;while(Date.now()<end){}"], { windowsHide: true, stdio: "ignore" }));
+    await palette(page, "Developer: Reload Window", 2000);
+    await sleep(45000);
+    for (const b of burners) { try { b.kill(); } catch { /* finished */ } }
+    page = await app.firstWindow(); page.setDefaultTimeout(20000);
+  };
+
+  try {
+    let stale = false;
+    for (let attempt = 1; attempt <= attempts && !stale; attempt++) {
+      if (app) { await app.close().catch(() => undefined); killPids(); }
+      await oldThenUpgradeThenReload(attempt);
+      stale = codexOnPreviousRelay();
+      out.attempts.push({ attempt, codexOnPreviousRelayAfterReload1: stale, bridges: bridgeUse().filter((b) => b.provider === "codex") });
+      console.log("[upgrade] attempt", attempt, "codex on previous relay after reload 1:", stale);
+    }
+    log("staleStateReproduced", stale);
+    await snap("after reload 1");
+    check(out, "upgrade.reload1.codexRunsCurrentRelay", !stale, bridgeUse().filter((b) => b.provider === "codex"));
+    log("reload1.claudeBridges", bridgeUse().filter((b) => b.provider === "claude"));
+    {
+      const ctx = await ownerSetup(page, out, "r1", { afterReload: true, quick: true });
+      await snap("after reload 1, chats opened");
+      await ownerChecks(ctx);
+    }
+    // The second reload, again with the chats open.
+    await palette(page, "Developer: Reload Window", 2000);
+    await sleep(45000);
+    page = await app.firstWindow(); page.setDefaultTimeout(20000);
+    await snap("after reload 2");
+    const codexNow = bridgeUse().filter((b) => b.provider === "codex");
+    check(out, "upgrade.reload2.codexRunsCurrentRelay", codexNow.length > 0 && codexNow.every((b) => b.relayGeneration >= 2), codexNow);
+    const ctx2 = await ownerSetup(page, out, "r2", { afterReload: true, quick: true });
+    await snap("after reload 2, chats opened");
+    await ownerChecks(ctx2);
+  } finally { if (app) { await app.close().catch(() => undefined); } killPids(); }
+}

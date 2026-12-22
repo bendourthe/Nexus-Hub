@@ -268,6 +268,15 @@ export interface PostureToolRow {
   surface: string;
 }
 
+/** One rated row of the confirmation card: a 1 to 5 value and a few words that say what it means. */
+export interface ConfirmRating {
+  label: string;
+  level: 1 | 2 | 3 | 4 | 5;
+  /** Which end is good for the person: "high" for Speed and Automation, "low" for Risk and Cost. It only colors the dots. */
+  better: "high" | "low";
+  note: string;
+}
+
 /** What the panel's in-panel confirmation draws; the id ties the answer to this one question. */
 export interface ConfirmView {
   id: string;
@@ -276,15 +285,7 @@ export interface ConfirmView {
   title: string;
   summary: string;
   confirmLabel: string;
-  pros: string[];
-  cons: string[];
-  rows: ConfirmRow[];
-  /** Tools Nexus Hub cannot set, by short name. */
-  manual: string[];
-  /** The full reasons behind a fallback or an unsettable tool, one line each. */
-  why: string[];
-  footer: string;
-  sections: { label: string; lines: string[] }[];
+  ratings: ConfirmRating[];
 }
 
 export interface ApprovalsView {
@@ -448,7 +449,7 @@ export function effortEffectLines(model: Pick<ViewModel, "controls" | "liveEffor
 }
 
 /** The engine's own posture-to-vendor maps, read from its catalog (`scripts/lib/settings_control/catalog.json`); nothing is copied here. */
-export interface VendorMaps { claude?: Record<string, string>; codexPolicy?: Record<string, string>; codexSandbox?: Record<string, string> }
+export interface VendorMaps { claude?: Record<string, string>; codexPolicy?: Record<string, string>; codexSandbox?: Record<string, string>; codexReviewer?: Record<string, string> }
 export function readVendorMaps(catalog: unknown): VendorMaps {
   const maps: VendorMaps = {};
   const writes = catalog && typeof catalog === "object" ? (catalog as { writes?: unknown }).writes : undefined;
@@ -460,11 +461,12 @@ export function readVendorMaps(catalog: unknown): VendorMaps {
     if (write.tool === "claude" && key === "permissions.defaultMode") { maps.claude = map; }
     if (write.tool === "codex" && key === "approval_policy") { maps.codexPolicy = map; }
     if (write.tool === "codex" && key === "sandbox_mode") { maps.codexSandbox = map; }
+    if (write.tool === "codex" && key === "approvals_reviewer") { maps.codexReviewer = map; }
   }
   return maps;
 }
 /** The vendor values the relay should apply for one Nexus mode: each tool's effective posture value (with the fallbacks the engine chose), mapped by the engine's own tables. */
-export interface ApprovalTargets { claude?: string; codex?: { approvalPolicy: string; sandbox: string } }
+export interface ApprovalTargets { claude?: string; codex?: { approvalPolicy: string; sandbox: string; reviewer?: "user" | "auto_review" } }
 export function approvalTargets(report: ShowReport | null, mode: ApprovalValue, maps: VendorMaps): ApprovalTargets {
   const choices = report?.approvals?.tools?.[mode] ?? [];
   const targets: ApprovalTargets = {};
@@ -474,7 +476,8 @@ export function approvalTargets(report: ShowReport | null, mode: ApprovalValue, 
   if (claudeValue) { targets.claude = claudeValue; }
   const codex = choices.find((choice) => choice.tool === "codex" && choice.surface === "cli");
   const policy = codex ? maps.codexPolicy?.[codex.effective] : undefined, sandbox = codex ? maps.codexSandbox?.[codex.effective] : undefined;
-  if (policy && sandbox) { targets.codex = { approvalPolicy: policy, sandbox }; }
+  const reviewer = codex ? maps.codexReviewer?.[codex.effective] : undefined;
+  if (policy && sandbox) { targets.codex = { approvalPolicy: policy, sandbox, ...(reviewer === "user" || reviewer === "auto_review" ? { reviewer } : {}) }; }
   return targets;
 }
 
@@ -695,83 +698,37 @@ export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue):
 const STOPS_SHORT = "the re-push limit (3), the deletion rule, and any change to the repository, branch, tag or version.";
 const BYPASS_TOGGLE_SHORT = 'Claude Code in VS Code: bypass needs "Allow dangerously skip permissions", which you turn on yourself; Nexus-Hub never sets that toggle.';
 
-const PROS_CONS: Record<ApprovalValue, { pros: string[]; cons: string[] }> = {
-  manual: { pros: ["You approve every action.", "Safest for unfamiliar work."], cons: ["Many prompts; runs pause until you answer."] },
-  auto: { pros: ["Few prompts; routine work runs on its own.", "Risky actions still ask."], cons: ["The tool decides what counts as risky."] },
-  "full-auto": { pros: ["No prompts; runs can finish unattended.", "Fixed limits still stop a run."], cons: ["Any command can run without asking."] },
+/** The one line a confirmation card shows under its title; the longer outcome text stays on the choice itself. */
+const CARD_LINES: Record<ApprovalValue, string> = {
+  manual: "Asks before every action.",
+  auto: "Asks only for risky actions.",
+  "full-auto": "Never asks. Any command can run.",
 };
-const CODEX_FULL_ACCESS_CON = "Codex runs without its sandbox (Full access).";
-const FOOTER = "Applies to new conversations. Open ones keep their mode.";
-const RESIDUAL_RISK = "Not prevented: a process running as you, on a host without the guard or outside its reach, can forge run state.";
-const TOOL_NAMES: Record<string, string> = {
-  "claude|cli": "Claude Code CLI",
-  "claude|vscode-host": "Claude Code in VS Code and Cursor",
-  "codex|cli": "Codex CLI",
-  "cursor-cli|cli": "Cursor CLI",
-  "antigravity-cli|cli": "Antigravity CLI",
+const CARD_RATINGS: Record<ApprovalValue, ConfirmRating[]> = {
+  manual: [
+    { label: "Speed", level: 2, better: "high", note: "Waits for your answers." },
+    { label: "Automation", level: 1, better: "high", note: "You decide every step." },
+    { label: "Risk", level: 1, better: "low", note: "Nothing runs unasked." },
+  ],
+  auto: [
+    { label: "Speed", level: 4, better: "high", note: "Few pauses." },
+    { label: "Automation", level: 3, better: "high", note: "Routine work runs alone." },
+    { label: "Risk", level: 3, better: "low", note: "The tool decides what is risky." },
+  ],
+  "full-auto": [
+    { label: "Speed", level: 5, better: "high", note: "No pauses." },
+    { label: "Automation", level: 5, better: "high", note: "Runs can finish unattended." },
+    { label: "Risk", level: 5, better: "low", note: "Commands run without asking." },
+  ],
 };
+export const FAST_RATINGS: ConfirmRating[] = [
+  { label: "Speed", level: 5, better: "high", note: "Replies arrive sooner." },
+  { label: "Cost", level: 5, better: "low", note: "Uses more usage credits." },
+];
 
-export interface ConfirmRow {
-  name: string;
-  mode: string;
-  /** True when the mode shown is already a fallback: the preferred one is struck in the backup cell. */
-  fallback: boolean;
-  backup: string;
-  needs?: string;
-}
-
-/** What a fallback still needs, in a few words: the part after the colon when short, else the part before it. */
-function needsText(reason: string): string {
-  const [head = "", ...rest] = reason.split(": ");
-  const tail = rest.join(": ").replace(/ in the editor first$/, "").trim();
-  return tail && tail.length <= 60 ? tail : head.trim();
-}
-
-function rowName(label: string, tool: string, surface: string): string {
-  return TOOL_NAMES[`${tool}|${surface}`] ?? label;
-}
-
-/** The Backup cell: the struck preferred mode after a fallback, else the engine's own next step in the chain. */
-function backupLabel(choice: ModeChoice): string {
-  return choice.fallback ? choice.preferred_label : choice.backup_label ?? "-";
-}
-
-/** The compact in-panel confirmation: a label, pros and cons, a Tool / Mode / Backup table, and the rest collapsed. */
-export function approvalsConfirmView(view: ApprovalsView, value: ApprovalValue, fileLines: string[]): Omit<ConfirmView, "id"> {
-  const option = view.options.find((item) => item.value === value);
-  const labels = new Map((option?.toolRows ?? []).map((row) => [`${row.tool}|${row.surface}`, row.label]));
-  const choices = option?.choices ?? [];
-  const rows: ConfirmRow[] = choices.map((choice) => ({
-    name: rowName(labels.get(`${choice.tool}|${choice.surface}`) ?? choice.tool, choice.tool, choice.surface),
-    mode: choice.label,
-    fallback: choice.fallback,
-    backup: backupLabel(choice),
-    ...(choice.fallback && choice.reason ? { needs: needsText(choice.reason) } : {}),
-  }));
-  if (choices.length === 0) {
-    rows.push(...(option?.toolRows ?? []).filter((row) => row.settable).map((row) => ({ name: row.label, mode: POSTURE_FOR[value], fallback: false, backup: "-" })));
-  }
-  const manual = (option?.toolRows ?? []).filter((row) => !row.settable);
-  const codexFull = choices.some((choice) => choice.tool === "codex" && choice.effective === "full-auto" && !choice.fallback);
-  const why = [
-    ...choices.filter((choice) => choice.fallback && choice.reason).map((choice) => `${rowName(labels.get(`${choice.tool}|${choice.surface}`) ?? choice.tool, choice.tool, choice.surface)}: ${choice.reason}`),
-    ...manual.map((row) => `${row.label}: ${row.detail || "not settable"}`),
-  ];
-  return {
-    title: `Switch to ${APPROVAL_LABELS[value]}`,
-    summary: APPROVAL_OUTCOMES[value],
-    confirmLabel: "Apply",
-    pros: PROS_CONS[value].pros,
-    cons: [...PROS_CONS[value].cons, ...(value === "full-auto" && codexFull ? [CODEX_FULL_ACCESS_CON] : [])],
-    rows,
-    manual: manual.map((row) => row.label),
-    why,
-    footer: FOOTER,
-    sections: [
-      { label: "Still stops", lines: [...APPROVAL_STOPS, RESIDUAL_RISK] },
-      { label: "Files and keys", lines: fileLines },
-    ],
-  };
+/** The in-panel confirmation: a title, one line and rated rows. Nothing else is drawn. */
+export function approvalsConfirmView(value: ApprovalValue): Omit<ConfirmView, "id"> {
+  return { title: `Switch to ${APPROVAL_LABELS[value]}`, summary: CARD_LINES[value], confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
 }
 
 export interface PreferencesSummary {

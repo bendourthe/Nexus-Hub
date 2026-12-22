@@ -242,7 +242,7 @@ describe("the Approval mode section while a mode is being applied", () => {
     await pending;
   });
 
-  it("labels the chosen card Applying... after a click and keeps a further click until the request ends", async () => {
+  it("shows a spinner at the click, says Applying... only after the card was approved, and keeps a further click until the request ends", async () => {
     const bridge = new Bridge();
     const controller = make(bridge);
     const model = await controller.handle({ type: "ready" });
@@ -250,15 +250,28 @@ describe("the Approval mode section while a mode is being applied", () => {
     posted.length = 0;
     choice("auto").click();
     expect(posted).toHaveLength(1);
+    // At once, before any answer from the host: a spinner on the pressed choice, and no "Applying".
+    expect(choice("auto").getAttribute("data-loading")).toBe("true");
+    expect(choice("auto").querySelector(".spinner")).not.toBeNull();
+    panel.render({ ...model, busy: true });
+    expect(choice("auto").textContent).not.toContain("Applying...");
+    // The card is up: the question comes first, with no spinner and no "Applying".
+    const card = { id: "c1", title: "Switch to Auto", summary: "Asks only for risky actions.", confirmLabel: "Apply", ratings: [] };
+    panel.render({ ...model, busy: true, confirm: card });
+    expect(app.textContent).not.toContain("Applying");
+    expect(app.querySelector(".approval-choice .spinner")).toBeNull();
+    [...app.querySelectorAll<HTMLButtonElement>(".confirm-dialog button")].find((node) => node.textContent === "Apply")!.click();
     panel.render({ ...model, busy: true });
     expect(choice("auto").textContent).toContain("Applying...");
+    expect(choice("auto").querySelector(".spinner")).not.toBeNull();
     expect(choice("manual").textContent).not.toContain("Applying...");
+    const sets = (): unknown[] => posted.filter((message) => (message as { type: string }).type === "set");
     choice("full-auto").click();
-    expect(posted).toHaveLength(1);
+    expect(sets()).toHaveLength(1);
     expect(choice("full-auto").getAttribute("aria-checked")).toBe("true");
     panel.render({ ...model, busy: false });
-    expect(posted).toHaveLength(2);
-    expect(posted[1]).toMatchObject({ type: "set", control: "approvals", value: "full-auto" });
+    expect(sets()).toHaveLength(2);
+    expect(sets()[1]).toMatchObject({ type: "set", control: "approvals", value: "full-auto" });
   });
 
   it("draws no success line after the apply", async () => {
