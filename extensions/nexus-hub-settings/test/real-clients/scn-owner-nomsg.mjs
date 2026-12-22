@@ -1,7 +1,7 @@
 // Evidence scenario: a Claude Code chat that is open but has no message yet (a restored chat, a fresh tab) must follow
 // a panel effort change too. The relay only learns the session id from the first `system/init`, which the vendor sends
 // with the first message, so a chat with no message is the case that decides what the relay may rely on.
-import { RIG, sleep, check, screenshot, readRequests } from "./lib.mjs";
+import { sleep, check, screenshot, readRequests } from "./lib.mjs";
 import { palette, waitFrames, frames, clickDialog, sendClaude } from "./drive.mjs";
 import { instrument, realClick, fastState } from "./panel.mjs";
 import { claudeUi, until } from "./owner-lib.mjs";

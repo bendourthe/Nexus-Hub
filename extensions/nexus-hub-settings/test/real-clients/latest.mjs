@@ -67,6 +67,8 @@ async function download(url, file) {
   }
 }
 async function install(key, version) {
+  // A version reaches a URL, a file name and a command line: accept only digits and dots, whatever its source.
+  if (!/^\d+(?:\.\d+){1,3}$/.test(version)) { throw new Error(`refusing the version ${JSON.stringify(version)} for ${key}`); }
   const id = targets[key], [publisher, name] = id.split(".");
   const vsix = path.join(RIG, "dl", `${id}-${version}.vsix`);
   // Download first: the folder in use is removed only when the new package is on disk.
