@@ -32,6 +32,7 @@ import {
   attentionReport,
   approvalsConfirmText,
   approvalsConfirmView,
+  FAST_RATINGS,
   editorStateFor,
   appliedLine,
   outcomeText,
@@ -309,6 +310,8 @@ export class SettingsController {
           // The engine owns the Nexus value; the session defaults are derived from it on the next reload.
           if (!this.deps.isTrusted()) { return this.reload(null, false); }
           if (this.model.editorCapabilities?.fastMode === false) { return this.reload({ level: "info", text: `Fast mode was not changed: ${this.model.fastModeReason ?? "no installed host offers it here"}` }, false); }
+          // A request for the value already held (a queued second press) asks nothing and writes nothing.
+          if (this.model.fast?.nexus === (message.value ? "on" : "off")) { return this.reload(null, false); }
           return this.doSet("fast", message.value ? "on" : "off", null);
         case "applyFast": {
           // Writes the Nexus value to the vendor settings again: the only way a differing vendor value is changed.
@@ -323,7 +326,7 @@ export class SettingsController {
           const grants = this.grantsFor("approvals", mode);
           if (!grants.length) { return this.reload({ level: "info", text: "No open chat can follow this mode: the engine reported no value for it." }, false); }
           const open = this.openLine(mode);
-          const card = this.model.approvals ? { ...approvalsConfirmView(this.model.approvals, mode, []), title: `Apply ${APPROVAL_LABEL_TEXT[mode]} to open chats`, confirmLabel: "Apply to open chats", footer: open } : undefined;
+          const card = this.model.approvals ? { ...approvalsConfirmView(mode), title: `Apply ${APPROVAL_LABEL_TEXT[mode]} to open chats`, confirmLabel: "Apply to open chats" } : undefined;
           const request = { message: "Apply the approval mode to open chats?", detail: `${APPROVAL_LABEL_TEXT[mode]} may be looser than what some open chats use now.\n${open}`, confirmLabel: "Apply to open chats", ...(card ? { panel: card } : {}) };
           if (!(await this.confirmed(request))) { return this.reload({ level: "info", text: "Cancelled. No chat was changed." }, false); }
           live.issue(grants);
@@ -447,15 +450,12 @@ export class SettingsController {
     lines.push(...editor.map((w) => `${this.label(w.tool)}: VS Code user settings  ${w.key} ${w.remove ? "removed" : "= " + JSON.stringify(w.value)}`));
     const tools = [...new Set([...(doc.results ?? []).filter((r) => !["not-settable", "tool-not-installed", "refused", "skipped"].includes(r.status)).map((r) => r.tool), ...editor.map((w) => w.tool)])];
     if (control === "fast") {
-      const open = this.openNote("Fast mode", "its speed");
-      const detail = [FAST_COST, "", `Open chats: ${open}`].join("\n");
-      const panel = { origin: "fast" as const, title: "Turn on Fast mode", summary: "Faster replies from Claude Code and Codex.", confirmLabel: "Turn on", pros: ["Replies arrive faster."], cons: [FAST_COST], rows: [], manual: [], why: [], footer: open, sections: [{ label: "Files and keys", lines }] };
-      return { message: "Turn on Fast mode?", detail, confirmLabel: "Turn on Fast mode", panel };
+      const detail = [FAST_COST, "", `Open chats: ${this.openNote("Fast mode", "its speed")}`].join("\n");
+      return { message: "Turn on Fast mode?", detail, confirmLabel: "Turn on Fast mode", panel: this.fastCard() };
     }
     if (control === "approvals" && this.model.approvals) {
       const value = doc.value as ApprovalValue, open = this.openLine(value);
-      const panel = approvalsConfirmView(this.model.approvals, value, lines);
-      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, value) + (open ? "\n" + open : ""), confirmLabel: "Apply change", panel: open ? { ...panel, footer: open } : panel };
+      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, value) + (open ? "\n" + open : ""), confirmLabel: "Apply change", panel: approvalsConfirmView(value) };
     }
     const parts = ["This change lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
     if (control === "posture") {
@@ -469,6 +469,23 @@ export class SettingsController {
     }
     parts.push("", "A session that is already running keeps its current mode.");
     return { message: "Lower a safety barrier?", detail: parts.join("\n"), confirmLabel: "Apply change" };
+  }
+
+  /** The Fast card: the short question and two rated rows. */
+  private fastCard(): Omit<ConfirmView, "id"> {
+    return { origin: "fast", title: "Turn on Fast mode", summary: "Faster replies, but it costs more.", confirmLabel: "Turn on", ratings: FAST_RATINGS };
+  }
+
+  /**
+   * The card a click opens at once, before the engine is asked anything: it needs only the catalog the panel already
+   * holds, so the dry run runs while the card is up. Only the in-panel card can come first.
+   */
+  private frontCard(control: string, value: string): Omit<ConfirmView, "id"> | undefined {
+    if (this.deps.panelConfirm?.() !== true) { return undefined; }
+    if (control === "approvals" && this.model.approvals?.options.some((option) => option.value === value)) {
+      return approvalsConfirmView(value as ApprovalValue);
+    }
+    return control === "fast" && value === "on" ? this.fastCard() : undefined;
   }
 
   /** One sentence on open chats, from what the relays report: only chats Nexus controls change, on their next turn. */
@@ -567,33 +584,49 @@ export class SettingsController {
   }
 
   private async doSet(control: string, value: string, tool: string | null): Promise<ViewModel> {
+    // The short card comes first: it is up while the dry run below runs, and no write happens before its answer.
+    const front = this.frontCard(control, value);
+    const asked = front ? this.askInPanel(front) : null;
+    const withdraw = (): void => { if (asked) { this.settleConfirm(false); } };
     const planned = await this.attempt({ action: "set", control, value, tool, dryRun: true });
     if ("error" in planned) {
+      withdraw();
       return planned.error;
     }
     const plan = planned.outcome;
     if (!plan.doc) {
+      withdraw();
       return this.fail(plan.message);
     }
     const editor = plan.doc.editor_writes ?? [];
     const pre = precheckEditorWrites(editor, this.inspect);
     if (!pre.ok) {
+      withdraw();
       return this.done({ level: "warn", text: pre.message });
     }
     const results = plan.doc.results ?? [];
     const writable = results.some((r) => r.status === "would-write" || r.status === "would-keep") || pre.apply.length > 0;
     if (!writable) {
+      withdraw();
       return this.done({ level: "warn", text: "Nothing was written: nothing can be written for this choice.", lines: results.map((r) => statusLine(r, (t) => this.label(t))).slice(0, MAX_LINES) });
     }
     const required = plan.doc.confirmation?.required === true;
+    // Fast asks only when the engine requires it: a card the engine did not ask for is closed again, never answered for the person.
+    if (asked && control === "fast" && !required) { this.settleConfirm(true); }
     // The approval mode always shows its summary window when the panel is open (a mode that is not weaker needs only one click);
     // the token is still sent only when the engine required a confirmation.
     const summary = control === "approvals" && !required && this.deps.panelConfirm?.() === true ? this.confirmText(control, plan.doc, pre.apply).panel : undefined;
     const grants = required && this.deps.liveControl?.() ? this.grantsFor(control, value) : [];
-    if (summary) {
+    if (asked && !(control === "fast" && !required)) {
+      if (!(await asked)) {
+        return this.done({ level: "info", text: "Cancelled. Nothing was written." });
+      }
+    } else if (summary) {
       if (!(await this.askInPanel(summary))) {
         return this.done({ level: "info", text: "Cancelled. Nothing was written." });
       }
+    } else if (asked) {
+      // Fast needed no question after all.
     } else if (grants.length) {
       // A looser value reaches open chats only through a grant, signed after a person's click and after the write. The
       // owner chose the panel card (2026-12-19): its answer must carry the one-time id the host issued for this question.

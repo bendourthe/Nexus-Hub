@@ -32,7 +32,11 @@
     var shownConfirm = "";
     var shownOrigin = "";
     var answeredConfirm = "";
-    var confirmOpen = {};
+    // "Applying" is drawn only after the person approved the card, never while it is still being asked.
+    var approvedChoice = false;
+    // One control at a time shows a spinner from the click until its request ends. The spinner is put on the control at the
+    // click itself, so nothing waits for the engine: it is the first thing the person sees.
+    var loading = { key: "", at: 0, seenBusy: false };
     function el(tag, attrs, children) {
       var node = doc.createElement(tag);
       Object.keys(attrs || {}).forEach(function (key) {
@@ -48,6 +52,26 @@
     function blocked() { return !model || model.readOnly; }
     function busyNow() { return !!(model && model.busy) || pending; }
     function dispatch(message) { pending = true; post(message); }
+    function startLoading(key, node) { loading = { key: key, at: Date.now(), seenBusy: false }; if (node) { showSpinner(node); } }
+    function stopLoading() {
+      loading = { key: "", at: 0, seenBusy: false };
+      Array.prototype.forEach.call(app.querySelectorAll("[data-loading]"), function (node) {
+        node.removeAttribute("data-loading");
+        Array.prototype.forEach.call(node.querySelectorAll(".spinner"), function (spin) { spin.remove(); });
+      });
+    }
+    // The spinner shows only while no card asks a question and the request has not ended.
+    function loadingNow(key) { return loading.key === key && !(model && model.confirm); }
+    function settleLoading() {
+      if (!loading.key) { return; }
+      if (model.busy) { loading.seenBusy = true; }
+      else if (loading.seenBusy || Date.now() - loading.at > 15000) { loading = { key: "", at: 0, seenBusy: false }; }
+    }
+    function spinner() { return el("span", { class: "spinner", "aria-hidden": "true" }); }
+    function showSpinner(node) {
+      node.setAttribute("data-loading", "true");
+      if (!node.querySelector(".spinner")) { node.appendChild(spinner()); }
+    }
     // Never drop a choice: while a request runs, keep the latest one per control and send it when the request ends.
     function send(message, key) {
       if (blocked()) { return; }
@@ -63,6 +87,7 @@
         delete queue[key];
         // A choice that equals what the engine already holds needs no request.
         if (key === "effort" && message.value === preferences().effort) { delete drafts.effort; continue; }
+        if (message.type === "setFastMode" && model.sessionDefaults && model.sessionDefaults.fastMode === message.value) { continue; }
         if (key === "approvals" && model.approvals && message.value === model.approvals.value && model.approvals.hostToolsMatch !== false) { delete drafts.approvals; continue; }
         dispatch(message);
         // The draft now waits for this request's own busy cycle, not one of the request before it.
@@ -70,7 +95,7 @@
         return;
       }
     }
-    function setDraft(key, value) { drafts[key] = value; draftMeta[key] = { at: Date.now(), seenBusy: false }; }
+    function setDraft(key, value) { drafts[key] = value; draftMeta[key] = { at: Date.now(), seenBusy: false }; if (key === "approvals") { approvedChoice = false; } }
     function settleDrafts() {
       Object.keys(drafts).forEach(function (key) {
         var meta = draftMeta[key] || { at: 0, seenBusy: true };
@@ -119,10 +144,12 @@
           setDraft("effort", value);
           paintChoice(group, "effort", value);
           current = value;
+          startLoading("effort", group.querySelector("button[data-value='" + value + "']"));
           send({ type: "set", control: "effort", value: value, tool: null }, "effort");
         }, { role: "radio", class: "effort-choice", "data-setting": "effort", "data-value": value, "aria-label": labels[value], "aria-checked": value === current ? "true" : "false", tabindex: index === (selected < 0 ? 0 : selected) ? "0" : "-1", disabled: model.readOnly || !c.canApply });
         radio.appendChild(el("span", { class: "effort-dot", "aria-hidden": "true" }));
         radio.appendChild(text("span", labels[value], "effort-label"));
+        if (loadingNow("effort") && drafts.effort === value) { showSpinner(radio); }
         radio.addEventListener("keydown", function (event) {
           if (blocked() || !c.canApply) { return; }
           var next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index + 1) % choices.length : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index + choices.length - 1) % choices.length : event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : -1;
@@ -165,7 +192,7 @@
       if (!a) { return null; }
       var selected = a.fallback ? "" : a.guardMissing ? a.requested : a.value;
       if (drafts.approvals !== undefined) { selected = drafts.approvals; }
-      var applying = busyNow();
+      var busy = busyNow(), applying = busy && approvedChoice && !model.confirm;
       var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title" });
       a.options.forEach(function (option, index) {
         var checked = option.value === selected;
@@ -174,11 +201,13 @@
           if (blocked()) { return; }
           setDraft("approvals", option.value);
           paintChoice(group, "approvals", option.value);
+          startLoading("approvals", group.querySelector("button[data-value='" + option.value + "']"));
           send({ type: "set", control: "approvals", value: option.value, tool: null }, "approvals");
         }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (!selected && index === 0) ? "0" : "-1", "aria-describedby": "approval-outcome-" + option.value });
         var applyingThis = applying && drafts.approvals === option.value;
         choice.appendChild(text("span", applyingThis ? label + " - Applying..." : label, "approval-label"));
         if (applyingThis) { choice.setAttribute("data-applying", "true"); }
+        if (loadingNow("approvals") && drafts.approvals === option.value) { showSpinner(choice); }
         choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
         choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
         choice.addEventListener("keydown", function (event) {
@@ -198,22 +227,29 @@
       var dialog = model.confirm && model.confirm.origin !== "fast" ? confirmDialog() : null;
       if (dialog) { children.push(dialog); group.setAttribute("inert", ""); }
       children.push(group);
-      if (!applying && a.pending) {
+      if (!busy && a.pending) {
         children.push(button("Confirm for open chats", "approvals-confirm-open", function () { send({ type: "applyApprovals" }); }, { class: "action-button", "data-setting": "applyApprovals", disabled: model.readOnly }));
       }
-      if (!applying && !a.fallback && !a.hostToolsMatch) {
+      if (!busy && !a.fallback && !a.hostToolsMatch) {
         children.push(button("Apply to host tools", "approvals-apply", function () { send({ type: "set", control: "approvals", value: a.value, tool: null }, "approvals"); }, { class: "action-button" }));
       }
       if (tools.length) {
         children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
       }
       if (dialog) { children.forEach(function (node) { if (node !== dialog && node.setAttribute) { node.setAttribute("inert", ""); } }); }
-      return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title", "aria-busy": applying ? "true" : "false" }, children);
+      return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title", "aria-busy": busyNow() ? "true" : "false" }, children);
     }
-    function confirmDetails(key, label, body) {
-      var node = el("details", { class: "confirm-details", open: confirmOpen[key] || null }, [el("summary", { text: label }), body]);
-      node.addEventListener("toggle", function () { confirmOpen[key] = node.open; });
-      return node;
+    // The card body is this one small component: the one-line summary and the rated rows. Everything else lives elsewhere.
+    function ratingGoodness(rating) { return rating.better === "low" ? 6 - rating.level : rating.level; }
+    function ratingTone(rating) { var good = ratingGoodness(rating); return good >= 4 ? "good" : good <= 2 ? "bad" : "mid"; }
+    function ratingRow(rating) {
+      var dots = [];
+      for (var i = 1; i <= 5; i++) { dots.push(el("span", { class: "rating-dot" + (i <= rating.level ? " filled" : ""), "aria-hidden": "true" })); }
+      var meter = el("span", { class: "rating-dots", role: "img", "aria-label": rating.label + " " + rating.level + " of 5" }, dots);
+      return el("li", { class: "confirm-rating", "data-tone": ratingTone(rating) }, [text("span", rating.label, "rating-label"), meter, text("span", rating.note, "rating-note")]);
+    }
+    function confirmBody(c) {
+      return [text("p", c.summary, "confirm-summary"), el("ul", { class: "confirm-ratings", "aria-label": "Ratings" }, (c.ratings || []).map(ratingRow))];
     }
     function confirmDialog() {
       var c = model.confirm;
@@ -221,62 +257,28 @@
       function answer(accepted) {
         if (answeredConfirm === c.id) { return; }
         answeredConfirm = c.id;
-        post({ type: "confirm", id: c.id, accepted: accepted });
-      }
-      function icon(kind) {
-        var ns = "http://www.w3.org/2000/svg";
-        var svg = doc.createElementNS(ns, "svg");
-        svg.setAttribute("viewBox", "0 0 16 16");
-        svg.setAttribute("width", "14");
-        svg.setAttribute("height", "14");
-        svg.setAttribute("aria-hidden", "true");
-        svg.setAttribute("focusable", "false");
-        svg.setAttribute("class", "confirm-icon confirm-icon-" + kind);
-        var path = doc.createElementNS(ns, kind === "warn" ? "circle" : "path");
-        if (kind === "warn") { path.setAttribute("cx", "8"); path.setAttribute("cy", "8"); path.setAttribute("r", "4"); path.setAttribute("fill", "currentColor"); }
-        else {
-          path.setAttribute("d", kind === "pro" ? "M3 8.5l3.2 3.2L13 5" : "M4 4l8 8M12 4l-8 8");
-          path.setAttribute("fill", "none"); path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "2"); path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
+        if (c.origin !== "fast") {
+          if (accepted) { approvedChoice = true; }
+          // Cancel: the choice goes back to the mode in force at once, before the engine answers.
+          else { delete drafts.approvals; delete draftMeta.approvals; approvedChoice = false; stopLoading(); }
         }
-        svg.appendChild(path);
-        return svg;
+        post({ type: "confirm", id: c.id, accepted: accepted });
+        // The card closes at once; what follows is drawn from the same model without it, so Apply shows its spinner and Cancel shows the old choice.
+        var rest = Object.assign({}, model);
+        delete rest.confirm;
+        render(rest);
       }
-      function point(kind, line) {
-        return el("li", { class: "confirm-" + kind }, [icon(kind), text("span", kind === "pro" ? "Pro: " : "Con: ", "visually-hidden"), text("span", line)]);
-      }
-      var points = el("ul", { class: "confirm-points", "aria-label": "Pros and cons" }, (c.pros || []).map(function (line) { return point("pro", line); }).concat((c.cons || []).map(function (line) { return point("con", line); })));
-      var table = null;
-      if ((c.rows || []).length) {
-        var head = el("tr", {}, [el("th", { scope: "col", class: "visually-hidden", text: "Tool" }), el("th", { scope: "col", text: "Mode" }), el("th", { scope: "col", text: "Backup" })]);
-        var body = (c.rows || []).map(function (row) {
-          var mode = el("td", { class: "confirm-mode" }, row.fallback ? [icon("warn"), text("span", "Fallback in use: ", "visually-hidden"), text("span", row.mode)] : [text("span", row.mode)]);
-          var backup = el("td", { class: "confirm-backup" }, row.fallback ? [el("s", { text: row.backup }), row.needs ? text("span", "needs: " + row.needs, "confirm-needs") : null] : [text("span", row.backup)]);
-          return el("tr", {}, [el("th", { scope: "row", text: row.name }), mode, backup]);
-        });
-        table = el("table", { class: "confirm-table" }, [el("caption", { class: "visually-hidden", text: "Mode and backup mode for each tool" }), el("thead", {}, [head]), el("tbody", {}, body)]);
-      }
-      // Everything beyond the title, the one-line summary, the pros and cons and the buttons is collapsed.
-      var more = [];
-      (c.why || []).forEach(function (line) { more.push(line); });
-      if (c.footer) { more.push(c.footer); }
-      (c.sections || []).forEach(function (section) { (section.lines || []).forEach(function (line) { more.push(line); }); });
-      var moreNode = more.length ? confirmDetails("more", "Details", el("ul", {}, more.map(function (line) { return text("li", line); }))) : null;
       var cancel = button("Cancel", "confirm:cancel", function () { answer(false); }, { class: "confirm-button" });
       var apply = button(c.confirmLabel || "Apply", "confirm:apply", function () { answer(true); }, { class: "confirm-button confirm-primary" });
       var dialog = el("div", { class: "confirm-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "confirm-title", "aria-describedby": "confirm-summary", tabindex: "-1", "data-confirm": c.id }, [
         text("h2", c.title, "confirm-title"),
-        text("p", c.summary, "confirm-summary"),
-        points,
-        table,
-        moreNode,
-        el("div", { class: "confirm-actions" }, [cancel, apply]),
-      ]);
+      ].concat(confirmBody(c), [el("div", { class: "confirm-actions" }, [cancel, apply])]));
       dialog.querySelector(".confirm-title").setAttribute("id", "confirm-title");
       dialog.querySelector(".confirm-summary").setAttribute("id", "confirm-summary");
       dialog.addEventListener("keydown", function (event) {
         if (event.key === "Escape") { event.preventDefault(); answer(false); return; }
         if (event.key !== "Tab") { return; }
-        var stops = Array.from(dialog.querySelectorAll("summary, button"));
+        var stops = Array.from(dialog.querySelectorAll("button"));
         if (!stops.length) { return; }
         var at = stops.indexOf(doc.activeElement);
         var next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at < 0 || at === stops.length - 1 ? 0 : at + 1);
@@ -294,8 +296,15 @@
     function sessionToggle(id, label, value, type, hint, available) {
       available = available !== false;
       if (!available) { value = false; hint = id === "fast" && model.fastModeReason ? model.fastModeReason : "Not available in this editor."; }
-      var toggle = button("", "session:" + id, function () { if (available && !blocked()) { send({ type: type, value: value !== true }); } }, {role: "switch", class: "switch", "data-setting": id, "aria-checked": value === true ? "true" : "false", "aria-labelledby": "label-" + id, "aria-describedby": "description-" + id, disabled: model.readOnly || !available, "aria-disabled": blocked() || !available ? "true" : null});
+      var toggle = button("", "session:" + id, function () {
+        if (!available || blocked()) { return; }
+        // A second press while the first is still running is the same wish: it is not queued, so it cannot ask again.
+        if (id === "fast" && loading.key === "fast") { return; }
+        if (id === "fast") { startLoading("fast", toggle); }
+        send({ type: type, value: value !== true });
+      }, {role: "switch", class: "switch", "data-setting": id, "aria-checked": value === true ? "true" : "false", "aria-labelledby": "label-" + id, "aria-describedby": "description-" + id, disabled: model.readOnly || !available, "aria-disabled": blocked() || !available ? "true" : null});
       toggle.appendChild(el("span", {class: "switch-track", "aria-hidden": "true"}, [el("span", {class: "switch-thumb"})]));
+      if (id === "fast" && loadingNow("fast")) { showSpinner(toggle); }
       return el("div", {class: "setting-row session-row", title: value == null ? "No shared speed is set. Existing session speeds stay unchanged until chosen. Fast mode may increase usage or cost." : hint}, [el("div", {class: "setting-copy"}, [el("span", {id: "label-" + id, text: label, class: "setting-label"}), el("p", {id: "description-" + id, text: value == null ? "Not set; may cost more." : hint, class: "hint"})]), toggle]);
     }
     function editorSection() {
@@ -369,11 +378,11 @@
       }
       return el("section", { class: "notice attention", "data-level": "warn", "aria-labelledby": "attention-title" }, children);
     }
-    // One plain line, only when it is true: chats that started before the relay could be reached are not changed by Nexus Hub.
+    // One plain line, only when it is true: a running chat client that Nexus Hub cannot reach (it did not start through the relay, or through an older one).
     function notControlled() {
       var names = model.notControlled;
       if (!names || !names.length) { return null; }
-      return text("p", names.join(" and ") + " chats started before the last window reload are not controlled by Nexus Hub.", "notice failure-line");
+      return text("p", names.join(" and ") + (names.length > 1 ? " are" : " is") + " not connected to Nexus Hub. Reload the window.", "notice failure-line");
     }
     function announce() {
       var missing = model.controls.length && !model.error && GUARDS.some(function (spec) { return !control(spec[0]); });
@@ -396,7 +405,8 @@
       var focused = doc.activeElement && app.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-focus") : null;
       var hadConfirm = !!(model && model.confirm);
       model = next;
-      if (model.confirm && shownConfirm !== model.confirm.id) { confirmOpen = {}; answeredConfirm = ""; }
+      settleLoading();
+      if (model.confirm && shownConfirm !== model.confirm.id) { answeredConfirm = ""; }
       settleDrafts();
       app.setAttribute("aria-busy", model.busy ? "true" : "false");
       var children = [header()];

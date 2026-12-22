@@ -7,7 +7,7 @@ import { validateMessage } from "../src/messages";
 import { summarize } from "../src/statusBar";
 import type { ActionDoc, ExplainData, ShowReport } from "../src/types";
 import { resolveFeatureStates } from "../src/featureState";
-import { APPROVAL_LINE_MAX, APPROVAL_OBSERVATIONS, APPROVAL_STOPS, ViewModel, approvalRows, approvalsConfirmText, approvalsConfirmView, approvalsView, buildModel } from "../src/viewModel";
+import { APPROVAL_LINE_MAX, APPROVAL_OBSERVATIONS, ViewModel, approvalRows, approvalsConfirmText, approvalsConfirmView, approvalsView, buildModel } from "../src/viewModel";
 import { approvalsReport, explains, layers, showReport } from "./fixtures";
 import { stub } from "./vscode-stub";
 
@@ -267,61 +267,28 @@ class Bridge implements BridgeLike {
   describe(): string { return "python nexus_hub_cli.py settings show --json"; }
 }
 
-describe("approvals compact confirmation", () => {
-  const confirmFor = (value: "manual" | "auto" | "full-auto", toggle: boolean | null = false, lines: string[] = []) => approvalsConfirmView(approvalsView(report("auto"), toggle)!, value, lines);
+describe("approvals confirmation card", () => {
+  const confirmFor = (value: "manual" | "auto" | "full-auto") => approvalsConfirmView(value);
 
-  it("gives every mode a label, one line, pros, and cons", () => {
+  it("gives every mode a title, one short line and Speed, Automation and Risk rows", () => {
     for (const [value, title] of [["manual", "Switch to Manual"], ["auto", "Switch to Auto"], ["full-auto", "Switch to Fully automated"]] as const) {
       const confirm = confirmFor(value);
       expect(confirm.title).toBe(title);
       expect(confirm.confirmLabel).toBe("Apply");
-      expect(confirm.footer).toBe("Applies to new conversations. Open ones keep their mode.");
-      expect(confirm.pros.length).toBeGreaterThanOrEqual(2);
-      expect(confirm.pros.length).toBeLessThanOrEqual(3);
-      expect(confirm.cons.length).toBeGreaterThanOrEqual(1);
+      expect(confirm.summary.split(/\s+/).length).toBeLessThanOrEqual(7);
+      expect(confirm.ratings.map((row) => row.label)).toEqual(["Speed", "Automation", "Risk"]);
+      for (const row of confirm.ratings) { expect(row.note.split(/\s+/).length).toBeLessThanOrEqual(6); }
     }
-    expect(confirmFor("manual").pros).toEqual(["You approve every action.", "Safest for unfamiliar work."]);
-    expect(confirmFor("manual").cons).toEqual(["Many prompts; runs pause until you answer."]);
-    expect(confirmFor("auto").pros).toEqual(["Few prompts; routine work runs on its own.", "Risky actions still ask."]);
-    expect(confirmFor("auto").cons).toEqual(["The tool decides what counts as risky."]);
-    expect(confirmFor("full-auto").pros).toEqual(["No prompts; runs can finish unattended.", "Fixed limits still stop a run."]);
   });
 
-  it("adds the Codex sandbox con only when Codex's chosen mode is Full access", () => {
-    const codexCon = "Codex runs without its sandbox (Full access).";
-    expect(confirmFor("full-auto").cons).toEqual(["Any command can run without asking.", codexCon]);
-    expect(confirmFor("auto").cons).not.toContain(codexCon);
-    expect(confirmFor("manual").cons).not.toContain(codexCon);
-    const base = report("auto");
-    const codex = base.approvals!.tools!["full-auto"].find((choice) => choice.tool === "codex")!;
-    codex.effective = "auto";
-    codex.label = "Approve for me";
-    expect(approvalsConfirmView(approvalsView(base, false)!, "full-auto", []).cons).toEqual(["Any command can run without asking."]);
-  });
-
-  it("lists one row per settable tool surface with its mode and backup", () => {
-    const rows = confirmFor("auto").rows;
-    expect(rows.map((row) => row.name)).toEqual(["Claude Code CLI", "Claude Code in VS Code and Cursor", "Codex CLI", "Cursor CLI", "Antigravity CLI"]);
-    expect(rows.map((row) => [row.mode, row.backup])).toEqual([["Auto", "Edit automatically"], ["Auto", "Edit automatically"], ["Approve for me", "Ask for approval"], ["Auto-review", "-"], ["Auto", "-"]]);
-    const full = confirmFor("full-auto", true).rows;
-    expect(full.find((row) => row.name === "Claude Code CLI")).toMatchObject({ mode: "Bypass permissions", backup: "Auto", fallback: false });
-    expect(full.find((row) => row.name === "Codex CLI")).toMatchObject({ mode: "Full access", backup: "Approve for me" });
-    expect(full.find((row) => row.name === "Cursor CLI")).toMatchObject({ mode: "Run Everything", backup: "Auto-review" });
-    expect(confirmFor("manual").rows.every((row) => row.backup === "-")).toBe(true);
-  });
-
-  it("shows the fallback in the mode cell and the preferred mode with what it needs in the backup cell", () => {
-    const row = confirmFor("full-auto", false).rows.find((item) => item.name === "Claude Code in VS Code and Cursor")!;
-    expect(row).toMatchObject({ mode: "Auto", fallback: true, backup: "Bypass permissions", needs: 'turn on "Allow dangerously skip permissions"' });
-  });
-
-  it("puts stops, the residual risk in one line, and the raw lines in two sections", () => {
-    const lines = ["Codex: config.toml  approval_policy = \"never\""];
-    const confirm = confirmFor("full-auto", false, lines);
-    expect(confirm.sections.map((section) => section.label)).toEqual(["Still stops", "Files and keys"]);
-    expect(confirm.sections[0]!.lines.slice(0, APPROVAL_STOPS.length)).toEqual([...APPROVAL_STOPS]);
-    expect(confirm.sections[0]!.lines.at(-1)).toContain("can forge run state");
-    expect(confirm.sections[1]!.lines).toEqual(lines);
+  it("rates a stricter mode lower for Automation and Risk and higher for nothing it does not earn", () => {
+    const level = (value: "manual" | "auto" | "full-auto", label: string): number => confirmFor(value).ratings.find((row) => row.label === label)!.level;
+    for (const label of ["Automation", "Risk"]) {
+      expect(level("manual", label)).toBeLessThan(level("auto", label));
+      expect(level("auto", label)).toBeLessThan(level("full-auto", label));
+    }
+    expect(confirmFor("full-auto").ratings.find((row) => row.label === "Risk")).toMatchObject({ level: 5, better: "low", note: "Commands run without asking." });
+    expect(confirmFor("manual").ratings.find((row) => row.label === "Risk")).toMatchObject({ level: 1, better: "low" });
   });
 });
 
@@ -433,13 +400,6 @@ describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () =>
   it("shows Codex in VS Code as not settable with the plain reason", () => {
     const lines = approvalsView(withCodexVsCode())!.options[0]!.toolLines;
     expect(lines).toContain(`Codex in VS Code: cannot be set (${CODEX_REASON})`);
-  });
-
-  it("names the tools to set yourself and keeps their reasons behind a link", () => {
-    const confirm = approvalsConfirmView(approvalsView(withCodexVsCode())!, "full-auto", []);
-    expect(confirm.manual).toContain("Codex in VS Code");
-    expect(confirm.why.some((line) => line.startsWith("Codex in VS Code: ") && line.includes(CODEX_REASON))).toBe(true);
-    expect(confirm.rows.some((row) => row.name === "Codex in VS Code")).toBe(false);
   });
 
   it("says in plain words that Fully automated needs the user's own toggle, unless it is already on", () => {

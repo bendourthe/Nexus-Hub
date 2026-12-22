@@ -8,6 +8,17 @@ import { HERE, RIG, HUB, HOME, REPO, rigEnv, installHub } from "./lib.mjs";
 
 const extension = path.resolve(HERE, "..", "..");
 const scenario = process.argv[2] || "all";
+// Cursor and Antigravity: the owner checks in an installed editor, each in its own cache folder next to the main one (host-lib.mjs).
+if (/^owner-(cursor|antigravity|hosts)$/.test(scenario)) {
+  const hosts = scenario === "owner-hosts" ? ["cursor", "antigravity"] : [scenario.slice("owner-".length)];
+  let status = 0;
+  for (const host of hosts) {
+    const cache = path.join(path.dirname(RIG), `rig-${host}`);
+    const child = spawnSync(process.execPath, [path.join(HERE, "run-host.mjs"), host], { windowsHide: true, stdio: "inherit", env: { ...process.env, NEXUS_REAL_CLIENTS_CACHE: cache, RIG_REPO: REPO } });
+    status ||= child.status ?? 1;
+  }
+  process.exit(status);
+}
 const run = (command, args, options = {}) => {
   const result = spawnSync([command, ...args].join(" "), { windowsHide: true, encoding: "utf8", shell: true, ...options });
   if (result.status !== 0) { throw new Error(`${command} ${args.join(" ")} failed:\n${result.stdout}\n${result.stderr}`); }

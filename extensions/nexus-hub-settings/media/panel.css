@@ -72,7 +72,7 @@ button.refresh { font-size: 11px; background: transparent; flex: 0 0 auto; }
 button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
 button[aria-disabled='true'], select[aria-disabled='true'] { cursor: progress; }
 button:disabled, select:disabled { cursor: not-allowed; }
-button.switch { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; min-height: 32px; padding: 4px; border: 0; background: transparent; }
+button.switch { position: relative; display: flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; min-height: 32px; padding: 4px; border: 0; background: transparent; }
 .switch-track { display: block; width: 34px; height: 20px; border-radius: 10px; border: 1px solid var(--field-border); background: var(--vscode-input-background, var(--vscode-editor-background)); padding: 2px; }
 .switch-thumb { display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--vscode-foreground); }
 .switch[aria-checked='true'] .switch-track { background: linear-gradient(90deg, var(--nexus-blue), var(--nexus-cyan)); border-color: var(--nexus-blue); }
@@ -164,18 +164,6 @@ button.action-button:hover:not([aria-disabled='true']) { border-color: var(--nex
 .confirm-dialog:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .confirm-title { margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 1.35; }
 .confirm-summary { margin-bottom: 10px; }
-.confirm-tools { list-style: none; margin: 0 0 8px; padding: 0; }
-.confirm-tools > li { padding: 4px 0; border-top: 1px solid var(--hairline); }
-.confirm-tool { display: flex; flex-wrap: wrap; gap: 2px 8px; justify-content: space-between; }
-.confirm-tool-name { font-weight: 600; }
-.confirm-tool-mode { color: var(--vscode-descriptionForeground, var(--vscode-foreground)); }
-.confirm-note { margin: 6px 0; }
-.confirm-details { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--hairline); }
-.confirm-details summary { cursor: pointer; width: fit-content; }
-.confirm-details > p, .confirm-details > ul { margin: 6px 0 0; color: var(--vscode-descriptionForeground, var(--vscode-foreground)); }
-.confirm-details > ul { padding-left: 16px; }
-.confirm-details li + li { margin-top: 4px; }
-.confirm-running { margin-top: 8px; }
 .confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 button.confirm-button { min-height: 28px; padding: 4px 12px; border: 1px solid var(--vscode-button-secondaryBackground, var(--field-border)); border-radius: 2px; color: var(--vscode-button-secondaryForeground, var(--vscode-foreground)); background: var(--vscode-button-secondaryBackground, transparent); font-size: 12px; }
 button.confirm-primary { border-color: var(--vscode-button-background); color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
@@ -184,31 +172,29 @@ button.confirm-button:hover { filter: brightness(1.1); }
   .confirm-dialog { border-color: CanvasText; background: Canvas; }
   button.confirm-button, button.confirm-primary { border-color: ButtonText; color: ButtonText; background: ButtonFace; }
 }
-
-.confirm-points { list-style: none; margin: 0 0 10px; padding: 0; }
-.confirm-points li { display: flex; gap: 6px; align-items: flex-start; padding: 2px 0; }
-.confirm-icon { flex: 0 0 14px; margin-top: 2px; }
-.confirm-pro .confirm-icon, .confirm-icon-pro { color: var(--vscode-testing-iconPassed, #388a34); }
-.confirm-con .confirm-icon, .confirm-icon-con { color: var(--vscode-errorForeground, #f14c4c); }
-.confirm-icon-warn { color: var(--vscode-editorWarning-foreground, #cca700); }
-.confirm-table, .confirm-table thead, .confirm-table tbody { display: block; width: 100%; }
-.confirm-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 8px; padding: 4px 0; border-top: 1px solid var(--hairline); }
-.confirm-table thead tr { border-top: 0; padding: 0 0 2px; color: var(--vscode-descriptionForeground, var(--vscode-foreground)); font-size: 11px; }
-.confirm-table th { font-weight: 600; text-align: left; }
-.confirm-table tbody th { grid-column: 1 / -1; }
-.confirm-table thead th.visually-hidden { position: absolute; }
-.confirm-table td { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; }
-.confirm-mode .confirm-icon { align-self: center; }
-.confirm-backup { color: var(--vscode-descriptionForeground, var(--vscode-foreground)); }
-.confirm-backup s { text-decoration-thickness: 1px; }
-.confirm-needs { flex-basis: 100%; font-size: 11px; color: var(--vscode-editorWarning-foreground, #cca700); }
-.confirm-manual { margin-top: 8px; }
-@media (forced-colors: active) {
-  .confirm-icon { color: CanvasText; }
-}
-.confirm-table td.confirm-mode { flex-wrap: nowrap; align-items: center; gap: 4px; }
 .feature-state, .effort-effect { margin: 8px 0 0; }
 .feature-state ul, .effort-effect { padding-left: 16px; }
 .fast-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .feature-label { margin: 8px 0 2px; font-weight: 600; }
 .feature-headline { font-weight: 600; }
+
+/* Rated rows of the confirmation card: five dots, colored by how good the value is for the person, plus a few words. */
+.confirm-ratings { list-style: none; margin: 0 0 4px; padding: 0; }
+.confirm-rating { display: grid; grid-template-columns: 6em auto; align-items: center; gap: 0 8px; padding: 3px 0; --tone: #e3b341; }
+.confirm-rating[data-tone="good"] { --tone: #73c991; }
+.confirm-rating[data-tone="bad"] { --tone: #f85149; }
+/* Light themes need darker tones: each pair keeps at least 3:1 against the card (WCAG 1.4.11); the gate measures it in both themes. */
+body.vscode-light .confirm-rating, body.vscode-high-contrast-light .confirm-rating { --tone: #9a6700; }
+body.vscode-light .confirm-rating[data-tone="good"], body.vscode-high-contrast-light .confirm-rating[data-tone="good"] { --tone: #1a7f37; }
+body.vscode-light .confirm-rating[data-tone="bad"], body.vscode-high-contrast-light .confirm-rating[data-tone="bad"] { --tone: #cf222e; }
+.rating-label { font-weight: 600; }
+.rating-dots { display: inline-flex; gap: 3px; }
+.rating-dot { width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid var(--tone); border-radius: 50%; background: transparent; }
+.rating-dot.filled { background: var(--tone); }
+.rating-note { grid-column: 1 / -1; margin: 1px 0 3px; color: var(--vscode-descriptionForeground, var(--vscode-foreground)); font-size: 11px; }
+@media (forced-colors: active) { .rating-dot { border-color: CanvasText; } .rating-dot.filled { background: CanvasText; } }
+/* The spinner on the control that was just pressed. */
+.spinner { display: inline-block; width: 12px; height: 12px; box-sizing: border-box; margin-left: 6px; border: 2px solid color-mix(in srgb, var(--vscode-foreground) 30%, transparent); border-top-color: var(--vscode-progressBar-background, var(--vscode-focusBorder)); border-radius: 50%; animation: nexus-spin 0.8s linear infinite; vertical-align: middle; flex: 0 0 auto; }
+.switch .spinner { position: absolute; margin: 0; right: calc(100% + 6px); top: 50%; translate: 0 -50%; }
+@keyframes nexus-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: var(--vscode-focusBorder); } }

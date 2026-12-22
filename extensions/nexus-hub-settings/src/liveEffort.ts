@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
 import { APPROVAL_TARGETS_FILE, RELAY_GENERATION, effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
-import { GrantAuthority, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
+import { GrantAuthority, GrantMirror, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
 import type { ApprovalTargets } from "./viewModel";
 import { pruneRuntime } from "./runtimeRetention";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
@@ -107,8 +107,48 @@ export async function unwritableSettings(providers: Provider[], env: NodeJS.Proc
   }
   return lines;
 }
-/** `stalled` names providers that started from an incomplete runtime before this activation repaired their launcher. */
-export interface LiveEffortBridge { directory: string; stalled: string[]; summary(): Promise<LiveEffortSummary> }
+/**
+ * `stalled` names providers that started from an incomplete runtime before this activation repaired their launcher.
+ * `restartable` names providers that were already running when this activation wrote their launch setting: they read
+ * the previous value once, so their process runs the previous launcher until it starts again. `reconnecting` holds the
+ * providers being restarted for that reason right now, so the panel does not report them as unreachable meanwhile.
+ */
+export interface LiveEffortBridge { directory: string; stalled: string[]; restartable: Provider[]; reconnecting: Set<Provider>; summary(): Promise<LiveEffortSummary> }
+
+export interface ReconnectDeps {
+  /** The vendor's own restart of its process; it reads the launch setting again. */
+  restart(provider: Provider): Promise<unknown>;
+  /** True once the vendor lifecycle hook for the provider is loaded in this window. */
+  ready(provider: Provider): boolean;
+  /** Seconds since this extension host started. A restart is made only at window start, when no turn can be running. */
+  windowAge(): number;
+  log(line: string): void;
+  wait(ms: number): Promise<void>;
+}
+export const RECONNECT_WINDOW_SECONDS = 180, RECONNECT_WAIT_MS = 60_000;
+/**
+ * After an upgrade or a first install the vendor process of a provider that was already running still uses the
+ * launcher it read at window start. One restart at window start, through the vendor's own recovery path, makes it read
+ * the new launcher, so a single window reload is enough. Nothing is restarted later in a session: a running turn
+ * would be cut. A provider whose lifecycle hook never loads stays on the window-reload instruction.
+ */
+export async function reconnectProviders(bridge: Pick<LiveEffortBridge, "restartable" | "reconnecting">, deps: ReconnectDeps): Promise<Provider[]> {
+  const done: Provider[] = [];
+  if (deps.windowAge() > RECONNECT_WINDOW_SECONDS) { return done; }
+  // Claude Code reads its process wrapper each time a chat starts a process, so only Codex needs this.
+  const wanted = bridge.restartable.filter((provider) => provider === "codex");
+  for (const provider of wanted) { bridge.reconnecting.add(provider); }
+  try {
+    for (const provider of wanted) {
+      const end = Date.now() + RECONNECT_WAIT_MS;
+      while (!deps.ready(provider) && Date.now() < end) { await deps.wait(500); }
+      if (!deps.ready(provider)) { deps.log(`${provider}: its restart hook did not load; a window reload connects it.`); continue; }
+      try { await deps.restart(provider); done.push(provider); deps.log(`${provider}: restarted once so it starts through the new launcher.`); }
+      catch (error) { deps.log(`${provider}: could not restart (${error instanceof Error ? error.message : "unknown reason"}); a window reload connects it.`); }
+    }
+  } finally { for (const provider of wanted) { bridge.reconnecting.delete(provider); } }
+  return done;
+}
 
 async function immutable(file: string, content: Buffer | string): Promise<void> {
   try { await fs.writeFile(file, content, { flag: "wx" }); }
@@ -163,6 +203,70 @@ export function inspectionFailure(failure: unknown, limit: number): string {
   if (detail?.code === "EPERM" || detail?.code === "EACCES") { return "Windows refused to run its launcher program"; }
   if (typeof detail?.code === "number") { return `it stopped with exit code ${detail.code}`; }
   return "it could not be started";
+}
+
+/** The same proxy modules, read synchronously: the early re-point below must not wait for anything. */
+function proxyModulesSync(out: string): Map<string, Buffer> {
+  const modules = new Map<string, Buffer>();
+  const pending = ["liveEffortProxy.js"];
+  while (pending.length) {
+    const name = pending.shift()!;
+    if (modules.has(name)) { continue; }
+    const content = fsSync.readFileSync(path.join(out, name));
+    modules.set(name, content);
+    for (const [, local] of content.toString("utf8").matchAll(/require\("\.\/([\w.-]+)"\)/g)) { pending.push(local!.endsWith(".js") ? local! : local + ".js"); }
+  }
+  return modules;
+}
+/** Writes this build's relay files into their content-addressed runtime folder (the one the async prepare functions use) and returns the relay script. */
+function stageRuntimeSync(extension: string, directory: string, windows: boolean): string {
+  const modules = proxyModulesSync(path.join(extension, "out"));
+  const parts = [...modules].flatMap(([name, content]) => [Buffer.from(name), content]);
+  const source = windows ? fsSync.readFileSync(path.join(extension, "media", "effort-launcher.cs")) : undefined;
+  const build = path.join(directory, "runtime-" + digest(Buffer.concat(source ? [source, ...parts] : parts)).slice(0, 20));
+  fsSync.mkdirSync(build, { recursive: true });
+  const script = path.join(build, "proxy.js");
+  for (const [name, content] of modules) {
+    const file = name === "liveEffortProxy.js" ? script : path.join(build, name);
+    try { fsSync.writeFileSync(file, content, { flag: "wx" }); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") { throw error; }
+      if (digest(fsSync.readFileSync(file)) !== digest(content)) { throw new Error("A Nexus live-effort runtime file was changed. Its current contents were preserved."); }
+    }
+  }
+  return script;
+}
+/**
+ * A vendor extension reads its launch setting once, at window start, and may do so before this extension has written a new
+ * one. So the launch folder the setting already names (an earlier release's) is pointed at this build's relay first, before
+ * anything else runs: whichever of the two reads first, the process that starts runs this build's relay. Only a folder
+ * this extension owns, whose configuration names a relay inside the runtime folder, is changed; the launcher program in it
+ * is not touched. Returns the providers whose folder was changed.
+ */
+export function repointLaunchers(extension: string, directory: string, current: Partial<Record<Provider, unknown>>, windows: boolean = process.platform === "win32"): Provider[] {
+  const changed: Provider[] = [];
+  let script: string | undefined;
+  for (const provider of ["claude", "codex"] as const) {
+    const launcher = current[provider];
+    if (!owned(directory, launcher)) { continue; }
+    const configuration = path.join(path.dirname(launcher), "bridge.json");
+    try {
+      const old = JSON.parse(fsSync.readFileSync(configuration, "utf8")) as Record<string, unknown>;
+      if (old.provider !== provider || !owned(directory, old.script)) { continue; }
+      script ??= stageRuntimeSync(extension, directory, windows);
+      if (old.script === script && old.runtime === process.execPath) { continue; }
+      const temporary = `${configuration}.${randomUUID()}.tmp`;
+      fsSync.writeFileSync(temporary, JSON.stringify({ ...old, script, runtime: process.execPath }), { flag: "wx" });
+      fsSync.renameSync(temporary, configuration);
+      if (!windows) {
+        const shell = path.join(path.dirname(launcher), "bridge"), temporaryShell = `${shell}.${randomUUID()}.tmp`;
+        fsSync.writeFileSync(temporaryShell, shellLauncher(process.execPath, script, configuration), { flag: "wx", mode: 0o755 });
+        fsSync.renameSync(temporaryShell, shell);
+      }
+      changed.push(provider);
+    } catch { /* Not ours, unreadable or half written: the normal install that follows handles it. */ }
+  }
+  return changed;
 }
 
 /** Immutable runtime files survive extension updates. Existing customized files are never overwritten. */
@@ -270,6 +374,8 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
   // (antivirus scans it), so one slow answer is not a fault. A run of failures rebuilds a missing launcher once.
   let inspections = 0, inspectFailures = 0, inspectFailure = "", inspectRepaired = false;
   const stalled: string[] = [];
+  const restartable: Provider[] = [];
+  const reconnecting = new Set<Provider>();
   // Bounded retention (v4.15.28): old vendor backups, launch folders, runtimes and relay status files that nothing
   // uses any more are removed before this window writes its own. It never throws and touches only owned paths.
   await pruneRuntime(hub).catch(() => undefined);
@@ -313,6 +419,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       if (previous !== executable) {
         if (item.installed!.isActive && await startedFromIncompleteRuntime(previous, directory)) { stalled.push(item.provider === "claude" ? "Claude Code" : "Codex"); }
         await config.update(item.setting, executable, vscode.ConfigurationTarget.Global); reloadRequired ||= !!item.installed!.isActive;
+        if (item.installed!.isActive) { restartable.push(item.provider); }
       }
       } catch (error) { failedProviders.add(item.provider); setupError ??= error instanceof Error ? error.message : "A native live-effort connection could not be installed."; }
     }
@@ -320,6 +427,8 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
   return {
     directory: statuses,
     stalled,
+    restartable,
+    reconnecting,
     async summary(): Promise<LiveEffortSummary> {
       let connected = 0, applied = 0, error = setupError;
       const sessions: LiveSessionRow[] = [];
@@ -370,10 +479,10 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       }
       if (inspectFailures >= INSPECT_REPORT_AFTER) { error ??= connectionCheckIssue(inspectFailure); }
       // A provider is also missing while one of its relays is older than this build: the panel then asks for a window reload.
-      const missing = available.filter((item) => unbridged.includes(item.provider) || outdated.has(item.provider)).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
+      const missing = available.filter((item) => !reconnecting.has(item.provider) && (unbridged.includes(item.provider) || outdated.has(item.provider))).map((item) => item.provider === "claude" ? "Claude Code" : "Codex");
       // A settings file that cannot be written is named: the default for new sessions was not saved there.
       error ??= (await unwritableSettings(available.map((item) => item.provider)))[0];
-      return { connected, byProvider, failed: [...failedProviders], installed: available.map((item) => item.provider).filter((provider) => !failedProviders.has(provider)), applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size), missing, timing: effortTiming(connected, applied, byProvider.claude ?? 0), ...error ? { error } : {} };
+      return { connected, byProvider, failed: [...failedProviders], installed: available.map((item) => item.provider).filter((provider) => !failedProviders.has(provider)), applied, ...(sessions.length ? { sessions } : {}), reloadRequired: missing.length > 0 || (reloadRequired && !seen.size && reconnecting.size === 0), missing, timing: effortTiming(connected, applied, byProvider.claude ?? 0), ...error ? { error } : {} };
     },
   };
 }
@@ -393,13 +502,20 @@ export interface LiveControl {
   publishApprovals(targets: ApprovalTargets | null): void;
   dispose(): void;
 }
+/** How often this window looks for a confirmation another window signed; the relays poll every 500 ms. */
+export const MIRROR_INTERVAL_MS = 500;
 export function createLiveControl(hub: string, pid: number = process.pid): LiveControl {
-  const authority = new GrantAuthority(controlDirectory(path.join(hub, "live-effort")), pid);
+  const directory = controlDirectory(path.join(hub, "live-effort"));
+  const authority = new GrantAuthority(directory, pid);
   authority.start();
+  // A looser value another window of this user confirmed also reaches this window's chats (see GrantMirror).
+  const mirror = new GrantMirror(directory, authority, pid);
+  const mirrorTimer = setInterval(() => { try { mirror.sync(); } catch { /* A record that cannot be read is skipped. */ } }, MIRROR_INTERVAL_MS);
+  mirrorTimer.unref();
   const file = path.join(hub, APPROVAL_TARGETS_FILE);
   return {
-    issue(grants): void { for (const grant of grants) { authority.issue(grant.kind, grant.provider, grant.value); } },
-    revoke(kind): void { authority.revoke(kind); },
+    issue(grants): void { for (const grant of grants) { mirror.noteLocal(authority.issue(grant.kind, grant.provider, grant.value), true); } },
+    revoke(kind): void { mirror.noteLocal(authority.revoke(kind), true); },
     publishApprovals(targets): void {
       const temporary = `${file}.${randomUUID()}.tmp`;
       try {
@@ -408,6 +524,6 @@ export function createLiveControl(hub: string, pid: number = process.pid): LiveC
         fsSync.renameSync(temporary, file);
       } finally { try { fsSync.unlinkSync(temporary); } catch { /* The atomic move consumed it. */ } }
     },
-    dispose(): void { authority.stop(); },
+    dispose(): void { clearInterval(mirrorTimer); authority.stop(); },
   };
 }

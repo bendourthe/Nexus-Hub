@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.10 -->
+<!-- nexus-hub-version: 4.16.11 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,14 +11,14 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.10
+## What's New in v4.16.11
 
-- The Nexus panel keeps every click: 60 of 60 real clicks on the effort stops now show at once and the last choice is saved (Nexus Hub Settings 0.10.2).
-- Confirmation cards appear next to their control, and the panel no longer shows status essays or steps to do by hand.
-- Codex Fast and the first-turn effort now reach the model request, and the Claude Code effort label redraws after a change in the panel.
-- A real-VS-Code test (`npm run test:real-clients`) now checks all of this before a panel or relay release.
+- In the Nexus panel the warning card opens at your click, before anything applies, and shows a few rated rows (Speed, Automation, Risk) instead of a table (Nexus Hub Settings 0.10.3).
+- A spinner shows at the click, Cancel puts the choice back at once, and one confirmation now applies in every open window.
+- After an upgrade one window reload is enough, Codex Auto shows "Approve for me", and Claude Code shows Fast in a chat that is already open.
+- The real-editor test now repeats the owner's own acceptance run in VS Code, Cursor and Antigravity before a release.
 
-[Release details and earlier versions](CHANGELOG.md#41610---2026-12-20)
+[Release details and earlier versions](CHANGELOG.md#41611---2026-12-21)
 
 ## Installation
 

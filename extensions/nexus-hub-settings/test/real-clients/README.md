@@ -1,36 +1,74 @@
 # Real-client gate
 
-Summary: a repeatable local gate for the Nexus Hub Settings panel and relay. It drives a portable VS Code that has the real Claude Code and Codex extensions and the VSIX of this checkout, against a local fake model server, with real mouse clicks. It reads the model requests the vendors send and takes screenshots. It is the required check before any release that changes the panel, the relay or the launcher. It runs on Windows only, downloads vendor binaries, and is not part of CI.
+Summary: a repeatable local gate for the Nexus Hub Settings panel and relay. It drives a portable VS Code that has the real Claude Code and Codex extensions and the VSIX of this checkout, against a local fake model server, with real mouse clicks. Its release checks are the owner's own acceptance tests: each one reads what the vendor chat window SHOWS in a chat that is already open, within 5 seconds of a panel change and with no message sent, on a clean install and after an upgrade. It is the required check before any release that changes the panel, the relay or the launcher. It runs on Windows only, downloads vendor binaries, and is not part of CI.
 
 ## Why it exists
 
-Unit tests drive the panel and the relay with stand-ins. Every defect of v4.16.9 passed them: a slider that lost clicks, a Fast card in the wrong section, Codex Fast reset by the vendor client on every turn, a Claude Code label that never redraws. Only the real vendor clients show what a chat actually sends.
+Unit tests drive the panel and the relay with stand-ins. Every defect of v4.16.9 passed them. The first version of this gate caught those defects and still reported 33 of 33 for v4.16.10, because it judged success by the model request the client sent on its next message. The owner judges by what the vendor chat window shows in a chat that is open now, and the gate only tested a clean install, never an upgrade. This version reads the vendor chat window (its own DOM text, plus a screenshot), and it upgrades from the previous release tag the way `nexus-hub upgrade` does.
 
 ## Run it
 
 1. In `extensions/nexus-hub-settings`, once: `npm ci`.
-2. Once per machine: `npm run test:real-clients:setup`. It downloads a portable VS Code at the commit in `versions.json`, the two vendor extensions at the versions in `versions.json`, and Playwright, all into the cache folder. Nothing is installed into your own VS Code, profile or Python. It warns when the Python on PATH has no `tomlkit` module (run `python -m pip install tomlkit`). The settings engine runs with the Python found on PATH (or `NEXUS_REAL_CLIENTS_PYTHON`), which the gate names in the cache's own VS Code settings because the cache's home folder is empty.
-3. Each time: `npm run test:real-clients` (all scenarios, about 25 minutes) or `npm run test:real-clients -- codex` (one of `claude`, `codex`, `panel`, `pinned-blanked`, `pinned-relay`). It compiles, packages the VSIX, installs it into the portable VS Code, copies this checkout's engine scripts into the cache's own hub, runs the scenarios and prints `PASS` or `FAIL` per check. The exit code is non-zero when a check fails.
+2. Once per machine: `npm run test:real-clients:setup`. It downloads a portable VS Code at the commit in `versions.json`, the two vendor extensions at the versions in `versions.json`, and Playwright, all into the cache folder. Nothing is installed into your own VS Code, profile or Python. It warns when the Python on PATH has no `tomlkit` module (run `python -m pip install tomlkit`). The settings engine runs with the Python found on PATH (or `NEXUS_REAL_CLIENTS_PYTHON`).
+3. Each time: `npm run test:real-clients` runs the release gate (`owner-clean`, `owner-pin`, `owner-upgrade`, `panel`, `pinned-relay`; about 90 minutes). `npm run test:real-clients -- owner` runs only the three owner scenarios, `-- owner-clean` one of them, and `-- legacy` runs the earlier request-based scenarios (`claude`, `codex`, `pinned-blanked`), which stay as secondary evidence. The exit code is non-zero when a check fails.
 
-The cache folder is `%LOCALAPPDATA%\nexus-hub-real-clients` unless `NEXUS_REAL_CLIENTS_CACHE` names another one. It never lives in the repository.
+The cache folder is `%LOCALAPPDATA%\nexus-hub-real-clients` unless `NEXUS_REAL_CLIENTS_CACHE` names another one. It never lives in the repository. `NEXUS_REAL_CLIENTS_PREVIOUS_TAG` names the release the upgrade starts from (default: the release tag before the newest one reachable from `HEAD`), `NEXUS_REAL_CLIENTS_LOAD` and `NEXUS_REAL_CLIENTS_ATTEMPTS` tune the upgrade race described below.
 
-## What it proves
+## Owner acceptance
 
+Setup: one editor window with an ongoing Claude Code chat and an ongoing Codex chat (each has exchanged a message) and the Nexus panel open. The rig starts from the owner's own configuration: Claude Code pinned to medium with bypass permissions allowed, Codex on `gpt-6.3-astra` with approval policy `never` and full access, new Claude chats starting in bypass mode.
+
+1. Effort: the panel's global effort changes through medium, low, high, extra high and max. Both open chats must show it within 5 seconds, with no message sent. New chats must show it too: a new Claude session in the side-bar view, a brand-new Claude tab, and a new Codex chat. Codex has no Max; its row is recorded, not judged.
+2. Fast: on, then off, in the panel (the confirmation is accepted). Both open chats must show Fast on, then off, within 5 seconds. New chats too. The Claude check is repeated after the next message, to show where the vendor does draw it.
+3. Approval mode: auto, fully automated, manual, auto, manual. Both open chats and new chats must show the mode. Codex after Manual must no longer show "Full access". Behavior is checked too: under Manual a Bash command (Claude Code) and a command that asks to leave the sandbox (Codex) wait for a person; under Fully automated they run.
+4. Approval card: after the click the short warning card appears first and nothing says "Applying" until the person approves. After approve "Applying" then the result. After cancel nothing changes. The card text and its word count are recorded.
+
+`owner-pin` repeats the Codex approval check for a person who once picked a mode in the chat's own permission dropdown. `owner-upgrade` installs the previous release, uses it, installs this checkout's VSIX over it with the window open (uninstall, then install with --force), reloads the window twice, and runs a reduced version of the checks after each reload. Where the Codex app-server runs from after the first reload is a race: Codex reads `chatgpt.cliExecutable` once when its window starts, while Nexus writes the new launcher a few seconds later. The scenario adds load and repeats up to four times until it reaches the state where Codex runs the previous release's relay, because that is where a person stops. Its timeline lists the launcher every vendor process runs and what the panel says.
+
+The model requests that the clients send next are recorded as secondary evidence (`*.secondary.*` and `*.setup.*` keys). They never decide a check.
+
+## Other editors: Cursor and Antigravity
+
+`npm run test:real-clients -- owner-cursor`, `-- owner-antigravity` and `-- owner-hosts` run the clean-install owner checks in the editor installed on the machine (`%LOCALAPPDATA%\Programs\cursor`, `%LOCALAPPDATA%\Programs\Antigravity IDE`). Each editor gets its own cache folder next to the main one (`rig-cursor`, `rig-antigravity`), with the same layout as the portable VS Code (`vscode/data/user-data`, `vscode/data/extensions`, a `vscode/bin/code.cmd` shim that runs the editor's own CLI with those two folders), the pinned Claude Code and Codex extensions downloaded unpatched from the marketplace, and this checkout's VSIX. The editor's own profile, extensions and running windows are never used; the environment is the same allow-list as for VS Code. `host-lib.mjs` has the host table and the launcher, `run-host.mjs` the runner (it needs `NEXUS_REAL_CLIENTS_CACHE`, so start it through `run.mjs`, or set the variable yourself). Slow starts: `NEXUS_REAL_CLIENTS_START_MS` (wait before the first read, default 12000) and `NEXUS_REAL_CLIENTS_WARM_MS` (the warm launch that lets Nexus write its launch settings, default 30000); the editors need about 45 and 90 seconds.
+
+Known limits, measured on Cursor 3.33.23 and Antigravity IDE 1.107.0:
+
+- Cursor refuses Playwright's debugger switches (its own `main.js` exits with "--remote-debugging-port is not supported in this build": the Electron fuse `EnableNodeCliInspectArguments` is off in `Cursor.exe`). The gate therefore runs a copy of the application folder inside the cache with that one fuse byte turned on. The installed Cursor is only read.
+- Cursor 3.33.23 (shown as "Grok Build") puts a full-screen sign-in page ("Grok Build's AI features require you to be logged in", Log In and Sign Up) in front of the workbench, and lays the side panels out below the visible window. The command palette and the extension host work behind it, but a mouse click cannot reach the Nexus panel or a vendor chat, so the owner checks stop there.
+- Antigravity IDE 1.107.0 opens an onboarding page ("One last thing before getting started...", terms and two optional data-sharing boxes, a Get started button) in front of the workbench. The gate does not accept terms for the person who runs it, so the checks stop there; click Get started once in the isolated profile (`rig-antigravity\vscode\data\user-data`) to continue.
+- `Antigravity\Antigravity IDE.exe` (the other folder) exits at start with a V8 snapshot mismatch; the gate uses the `Antigravity IDE` folder.
+
+## Card, spinner and re-point checks
+
+Approval card checks (every step) and Fast checks: a spinner or the card is on screen within 700 ms of the click; the card is up before any "Applying"; the card is a title, one line and rated rows (5 dots each, Speed, Automation and Risk; Speed and Cost for Fast) with no table and no details, at most 35 words; Cancel restores the radio at once; "Applying" shows after Apply; the card does not come back after Apply. `owner-upgrade` checks that Codex runs the current relay after ONE reload (the earlier release's launch folder is re-pointed at the new relay before the vendor reads it).
+
+Two extra scenarios are evidence, not release checks: `owner-exp` (the vendor triggers tried for the items that were called impossible) and `owner-card` (the card in a dark and a light theme: screenshots `card-<theme>-<card>.png` and the contrast of every rating dot, at least 3:1).
+
+## Scenarios
+
+- `owner-clean`, `owner-pin`, `owner-upgrade`: the owner's acceptance tests above.
+- `owner-multiwindow`: two windows of the same editor, each with an open Claude Code chat, an open Codex chat and its own Nexus panel. A change made in window A (effort, Fast on and off with the card accepted, approval mode with the card accepted, one guardrail switch) must show in window B's chats and window B's panel within 5 seconds, with no message sent; window A is read in the same five seconds as the control. Window B is a second editor window on another folder, started through the editor's own second-instance hand-over. `NEXUS_REAL_CLIENTS_WARM_MS` (default 30000) lengthens the first-launch wait on a cold cache.
 - `panel`: 60 real clicks on the effort stops are all shown at once and the last one is saved; no redraw replaces a control under the pointer; no status essays or manual-step text.
-- `claude`: an effort change reaches the next request of an open chat and its label redraws; Fast reaches the next request; a new chat starts with the panel's effort and Fast; approval changes allow or block the tool call in open and new chats; the Fast card sits under the Fast switch.
-- `codex`: the first turn of a chat follows the panel; later changes reach the open chat and new chats; Fast sends `service_tier: priority` in open and new chats; approval changes apply to open and new chats.
-- `pinned-blanked`: with an effort pinned in the Claude settings, live changes in a chat the relay launched reach the next request, because the launch blanks the pin.
-- `pinned-relay` (no VS Code, the real `claude.exe` behind the compiled relay): when the launch could not blank the pin, a later live change keeps the pinned effort and is reported as not in effect, with the reason.
+- `pinned-relay` (no VS Code, the real `claude.exe` behind the compiled relay): when the launch could not blank an effort pin, a later live change keeps the pinned effort and is reported as not in effect, with the reason.
+- `claude`, `codex`, `pinned-blanked` (`-- legacy`): the earlier request-based checks.
+
+## Stand-ins
+
+- The model API base URLs point at the local fake server and the keys are dummies, so no model is called and nothing is paid.
+- Codex shows its Fast control only for a ChatGPT login. The rig has none, so the stdio tap (`tap/tap.cs`) answers the one request `account/read` as a ChatGPT account. Nothing else is changed, and the tap log marks the rewritten line.
+- The fake model can ask Codex for a run outside the sandbox (`RUNTOOL-ESCALATE:`), which is what makes a Codex session in an asking mode put a question to the person.
 
 ## Isolation
 
-The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the Nexus hub all point inside the cache folder. The model API base URLs point at the local fake server and the keys are dummies, so no model is called and nothing is paid. The scripts kill only processes that live in the cache folder. No call waits for ever: a control that cannot be found fails the scenario with `shots/error-<scenario>.png`, and a scenario has a 25 minute limit.
+The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the Nexus hub all point inside the cache folder. The scripts kill only processes that live in the cache folder. No call waits for ever: a control that cannot be found fails the scenario with `shots/error-<scenario>.png`, and a scenario has a 25 minute limit (45 for the owner scenarios).
 
 ## Files
 
 - `setup.mjs`, `run.mjs`, `go.mjs`: download, build and install, and scenario runner with the summary.
-- `lib.mjs`, `drive.mjs`, `panel.mjs`, `tapread.mjs`: environment, webview and chat helpers, panel reads and real clicks, and the reader of the Codex protocol tap.
-- `scn-*.mjs`: the scenarios and their checks.
+- `lib.mjs`, `drive.mjs`, `panel.mjs`, `tapread.mjs`, `owner-lib.mjs`: environment, webview and chat helpers, panel reads and real clicks, the reader of the Codex protocol tap, and the owner-test helpers (VSIX build for any tag, install like the upgrade, process timeline, vendor UI readers).
+- `host-lib.mjs`, `run-host.mjs`: the Cursor and Antigravity launcher and runner.
+- `scn-owner.mjs`: the four owner tests as checks. `scn-owner-clean.mjs`, `scn-owner-pin.mjs`, `scn-owner-upgrade.mjs`: how each scenario gets to the setup state.
+- `scn-*.mjs` (others): the earlier scenarios and their checks.
 - `fake-model-server.mjs`: Anthropic Messages and OpenAI Responses stand-in that logs every request body.
 - `tap/tap.cs`: a transparent stdio tap compiled with the .NET Framework compiler, installed as the user's own Codex executable so the relay's target logs every JSON-RPC line.
 - `versions.json`: the pinned VS Code commit, vendor extension versions and Playwright version. Raise them together with `qualified-builds.json`.
