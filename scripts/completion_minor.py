@@ -8340,11 +8340,8 @@ V217_CARRY_RECONCILIATION = {
 }
 
 
-def _v217_snapshot(rctx: RepoContext, record: dict, ledgers: list[Ledger]) -> tuple | None:
-    """One read-only snapshot per ledger pass. A projected member cannot prove its own authority."""
-    import check_plan_completion as ck
-    from minor_close import rewrite_links, rewrite_mentions
-
+def _v217_parent(ck, rctx: RepoContext) -> dict | None:
+    """Authenticate the original minor independently of a projected member."""
     binding = V217_CARRY_RECONCILIATION
     repo = "bendourthe/Nexus-AI"
     parent = ck.read_record(rctx, ck._runs_dir() / (binding["minor_key"] + ".json"))
@@ -8357,13 +8354,80 @@ def _v217_snapshot(rctx: RepoContext, record: dict, ledgers: list[Ledger]) -> tu
     members = effective_members(ck, parent)
     if sorted(m["version"] for m in members) != ["v2.17.0", "v2.17.2"]:
         return None
-    member = next(m for m in members if m["version"] == "v2.17.0")
-    if (member.get("plan_path") != binding["plan"] or member.get("plan_sha256") != binding["plan_hash"]
-            or record != (ck.project(parent, "v2.17.0") if record.get("scope") == "member" else parent)):
-        return None
     root = Path(parent["repo_root"])
     if (ck.record_key(root, repo.lower(), "minor:v2.17") != binding["minor_key"]
             or not (common := _common_dir(rctx, rctx.root)) or common != _common_dir(rctx, root)):
+        return None
+    return parent
+
+
+V217_HOLD = frozenset({"T005", "T006", "T007", "T009", "T010"})
+V217_HOLD_EVIDENCE = (
+    "docs/releases/v2/v2.17/development/v2.17.2-runtime-qualification.md",
+    "docs/releases/v2/v2.17/development/v2.17.2-embedding-eval-rerun.md",
+    "docs/releases/v2/v2.17/development/v2.17.2-last-phase-evidence.md",
+)
+
+
+def v217_hold_tasks(ck, ctx, record: dict | None) -> frozenset[str]:
+    """Q2 and Q3 skip scoring after failed qualification. Never mark those tasks executed."""
+    repo, tag = "bendourthe/Nexus-AI", "v2.17.2"
+    release = "c18f42b39b5839c4de5d22bf44d702de7bc04317"
+    plan = "docs/releases/v2/v2.17/plans/v2.17.2-adoption-november-model-wave.md"
+    active, archive = "docs/releases/v2/v2.17", "docs/archives/v2/v2.17"
+    if (not record or record.get("version") != tag or record.get("repo") != repo
+            or record.get("scope") != "member" or record.get("plan_path") != plan
+            or record.get("plan_sha256") != "90f2f675b1f9481b0bec6588e5d0e65b52643758af6690ac69facdbd7b79f378"
+            or ctx.key_repo != repo.lower() or ctx.rel not in (plan, plan.replace(active, archive))
+            or [tid for tid, checked, _ in ctx.tasks if not checked] != sorted(V217_HOLD)):
+        return frozenset()
+    parent = _v217_parent(ck, ctx)
+    if not parent or ck.project(parent, tag) != record:
+        return frozenset()
+    rc, sha = ctx.run([ctx.git, "--no-replace-objects", "-C", str(ctx.root), "rev-parse",
+                       "--verify", f"refs/tags/{tag}^{{commit}}"])
+    if rc or sha.strip() != release or shipped(ck, ctx, repo, tag) != "met":
+        return frozenset()
+    ref = f"refs/tags/{tag}^{{}}"
+    rc, remote = ctx.run([ctx.git, "-C", str(ctx.root), "ls-remote", "--tags", "origin", ref])
+    if rc or remote.split() != [release, ref]:
+        return frozenset()
+    for rel in (plan, *V217_HOLD_EVIDENCE):
+        status, published = _ledger_blob(ctx, release, rel, no_replace=True)
+        current_rel = rel if ctx.rel == plan else rel.replace(active, archive)
+        path = ctx.root / current_rel
+        try:
+            if (status != "met" or path.resolve(strict=True) != path or not path.is_file()
+                    or path.stat().st_size > 1024 * 1024):
+                return frozenset()
+            current = path.read_text(encoding="utf-8")
+            if rel == plan and current != ctx.text:
+                return frozenset()
+            published = published.replace("\r\n", "\n")
+            if current_rel != rel:
+                current = archive_normalized_plan(current, current_rel, archive, active)
+                published = archive_normalized_plan(published, rel, archive, active)
+            if current != published:
+                return frozenset()
+        except (OSError, UnicodeError, RuntimeError):
+            return frozenset()
+    return V217_HOLD
+
+
+def _v217_snapshot(rctx: RepoContext, record: dict, ledgers: list[Ledger]) -> tuple | None:
+    """One read-only snapshot per ledger pass. A projected member cannot prove its own authority."""
+    import check_plan_completion as ck
+    from minor_close import rewrite_links, rewrite_mentions
+
+    binding = V217_CARRY_RECONCILIATION
+    repo = "bendourthe/Nexus-AI"
+    parent = _v217_parent(ck, rctx)
+    if not parent:
+        return None
+    members = effective_members(ck, parent)
+    member = next(m for m in members if m["version"] == "v2.17.0")
+    if (member.get("plan_path") != binding["plan"] or member.get("plan_sha256") != binding["plan_hash"]
+            or record != (ck.project(parent, "v2.17.0") if record.get("scope") == "member" else parent)):
         return None
     last = _published_carry_plan(ck, rctx, binding, repo, "v2.17.0")
     if last is None:

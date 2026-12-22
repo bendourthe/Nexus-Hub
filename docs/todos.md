@@ -4,6 +4,7 @@
 
 - [x] Verify the signed v2.17 minor and original v2.17.0 plan against the published release. Both views recognized 423 carried entries including 43 individually named sensitive entries without modifying run files.
 - [x] Run the 59 signed carry regression cases, including altered member projection, omitted sensitive approval, changed text, invalid signature and substituted release checks.
+- [x] Verify the five conditional v2.17.2 model skips against the published HOLD with 12 offline tests. Changed evidence, an extra open task or a moved remote tag prevents acceptance.
 - [ ] Recheck Nexus-AI minor completion after independent worktree ownership and release checks are settled. An unrelated-history branch with local changes prevents a full ledger scope decision.
 
 ## Communication Contract Enforcement

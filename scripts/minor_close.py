@@ -1297,11 +1297,11 @@ _UNCHECKED_TASK_RE = re.compile(r"^- \[ \] T\d+\b", re.MULTILINE)
 
 
 def _has_unaccepted_tasks(rctx: ck.RepoContext, record: dict | None, plan: cm.Plan) -> bool:
-    """Retain unchecked-task refusal except the one authenticated unmeasured task."""
+    """Require authenticated evidence for every unchecked task."""
     unchecked = [match.group(0).rsplit(" ", 1)[-1] for match in _UNCHECKED_TASK_RE.finditer(plan.text)]
     if not unchecked:
         return False
-    if len(unchecked) != 1 or record is None:
+    if record is None or (len(unchecked) != 1 and plan.version != "v2.17.2"):
         return True
     try:
         projected = ck.project(record, plan.version)
@@ -1310,6 +1310,8 @@ def _has_unaccepted_tasks(rctx: ck.RepoContext, record: dict | None, plan: cm.Pl
         ctx = ck.Context(str(rctx.root / plan.rel), rctx.budget)
         if ctx.text != plan.text:
             return True
+        if plan.version == "v2.17.2":
+            return unchecked != sorted(cm.v217_hold_tasks(ck, ctx, projected))
         return not cm.t027_task_deferred(ck, ctx, projected, task_id=unchecked[0])
     except (ck.Malformed, cm.MinorMalformed, OSError, ValueError, AttributeError):
         return True
@@ -1343,6 +1345,7 @@ def register_refusals(
         return [Refused("no-register", rel)]
     out = [Refused("register-unparsed", f"{rel} {problem}") for problem in ledger.problems]
     plan_run = (record or {}).get("schema") == ck.SCHEMA
+    carry_pass = {}
     for item in ledger.items:
         if item.state == "open":
             out.append(Refused("open-gap", f"{token}#{item.gid}"))
@@ -1351,7 +1354,7 @@ def register_refusals(
             if not cm.plan_migration_met(ledgers, ledger, item, proof_cache=rctx.migration_proof_lines):
                 out.append(Refused("unverified-migration", f"{token}#{item.gid} migration-target-missing"))
         elif item.state == "migrated":
-            status, reason = cm.verify_migration(rctx, record, token, ledgers, ledger, item)
+            status, reason = cm.verify_migration(rctx, record, token, ledgers, ledger, item, _carry_pass=carry_pass)
             if status != "met":
                 out.append(Refused("unverified-migration", f"{token}#{item.gid} {reason}"))
     header = cm.ledger_header(ledger.text)

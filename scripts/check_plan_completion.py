@@ -1325,7 +1325,13 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
     if disposition != "n/a":
         results.append(("release.disposition", disposition))
     t027_deferred = False
+    held = _minor_module().v217_hold_tasks(sys.modules[__name__], ctx, record)
+    if held:
+        ctx.notices.append("v2.17.2 HOLD, skipped without scoring: " + ", ".join(sorted(held)))
     for tid, checked, path in ctx.tasks:
+        if tid in held:
+            results.append((f"task.{tid}", "n/a"))
+            continue
         skipped = outcome is not None and tid in outcome["request"]["tasks"]
         t027 = tid == "T027" and not checked and _minor_module().t027_task_deferred(
             sys.modules[__name__], ctx, record)
