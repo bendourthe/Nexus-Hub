@@ -84,7 +84,7 @@ export async function ownerSetup(page, out, prefix, options = {}) {
   return ctx;
 }
 
-/** The facts that decide where a missed change was lost: panel selection, saved preference, and each relay's request, acknowledgement and effective value. */
+/** The facts that decide where a missed change was lost: panel selection, saved preference, and each relay's request, acknowledgment and effective value. */
 async function diagnose(ctx) {
   const prefs = (() => { try { return JSON.parse(fs.readFileSync(path.join(HUB, "preferences.json"), "utf8")); } catch { return null; } })();
   return {
