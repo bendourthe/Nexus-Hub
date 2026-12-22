@@ -65,6 +65,7 @@ ROLLBACK_SECONDS = 120.0  # a rollback gets its own budget, never the spent one 
 LINK_CHECK_TIMEOUT = 600.0
 MAX_TEXT_BYTES = 5_000_000
 REFERENCE_MAX_BYTES = 2 * 1024 * 1024
+RELEASE_HISTORY_JSON_MAX_BYTES = 4 * 1024 * 1024
 REFERENCE_DISPLAY_LIMIT = 100
 MOVE_BATCH_FILES = 32
 MOVE_ARG_UNITS = 30_000  # UTF-16 units, below CreateProcessW's complete command-line limit.
@@ -496,13 +497,17 @@ def reference_inventory(root: Path, files: list[str], moves: list[tuple[str, str
                         "reason": "protected archive JSON; metadata-only classification; body not read"})
                 continue
             result["scanned"] += 1
+            limit = REFERENCE_MAX_BYTES
+            if (rel.startswith("docs/releases/") and path.suffix.lower() == ".json" and historical_reference(rel)
+                    and any(rel.startswith(source + "/") for source, _ in moves)):
+                limit = RELEASE_HISTORY_JSON_MAX_BYTES
             with path.open("rb") as handle:
                 opened = os.fstat(handle.fileno())
                 if not safe_reference_path(root, rel) or (opened.st_dev, opened.st_ino) != (initial.st_dev, initial.st_ino):
                     raise OSError("changed identity")
-                raw = handle.read(REFERENCE_MAX_BYTES + 1)
+                raw = handle.read(limit + 1)
                 after = os.fstat(handle.fileno())
-            if len(raw) > REFERENCE_MAX_BYTES or (after.st_size, after.st_mtime_ns) != (initial.st_size, initial.st_mtime_ns):
+            if len(raw) > limit or (after.st_size, after.st_mtime_ns) != (initial.st_size, initial.st_mtime_ns):
                 raise OSError("size limit or changed input")
             try:
                 text = raw.decode("utf-8-sig")
@@ -549,7 +554,7 @@ def reference_inventory(root: Path, files: list[str], moves: list[tuple[str, str
         except (OSError, ValueError, UnicodeDecodeError, RecursionError):
             result["omitted"] += 1
             result["incomplete"] = True
-            add(rel, 1, "unverified", remedy="Input unreadable, aliased, invalid, changed, or over two MiB; archive is unavailable.")
+            add(rel, 1, "unverified", remedy="Input unreadable, aliased, invalid, changed or over its size limit. Archive is unavailable.")
     result["display_omitted"] = max(0, result["total_findings"] - len(result["findings"]))
     del result["not_read"][max(0, REFERENCE_DISPLAY_LIMIT - len(result["findings"])):]
     result["not_read_display_omitted"] = result["classified_historical"] - len(result["not_read"])
