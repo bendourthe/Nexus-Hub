@@ -17,6 +17,10 @@ This change adds no opt-in surface and changes no opt-in capability: it fixes Ne
 - Claude Code Fast is turned on and off with the vendor's own `/fast on` and `/fast off` command (relay generation 4), read back with `get_settings`; the synthetic `result` line is removed. A refusal shows the vendor's sentence in the row.
 - The confirmation card is smaller (one row per rating: label, dots, short sentence) and opens directly under the control that was clicked (the Fast row, or the Manual, Auto or Fully automated option).
 
+### Changed
+
+- Nexus Hub Settings is version 0.10.4. The relay generation is 4, so a window that still runs an older relay is named in the panel's reload line. The relay compares no vendor version number and reads back every live step; the audit is in `docs/reference/settings-vendor-dependencies.md`.
+
 ### Added
 
 - `npm run test:real-clients:latest` runs the owner scenarios against the vendor builds installed on the machine, the newest marketplace builds and the pinned builds. New scenario `owner-nomsg`, card geometry checks, and `docs/reference/settings-vendor-dependencies.md` (audit of every vendor-version dependency).
