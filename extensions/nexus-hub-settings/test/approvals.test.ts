@@ -287,7 +287,7 @@ describe("approvals confirmation card", () => {
       expect(level("manual", label)).toBeLessThan(level("auto", label));
       expect(level("auto", label)).toBeLessThan(level("full-auto", label));
     }
-    expect(confirmFor("full-auto").ratings.find((row) => row.label === "Risk")).toMatchObject({ level: 5, better: "low", note: "Commands run without asking." });
+    expect(confirmFor("full-auto").ratings.find((row) => row.label === "Risk")).toMatchObject({ level: 5, better: "low", note: "Runs unasked." });
     expect(confirmFor("manual").ratings.find((row) => row.label === "Risk")).toMatchObject({ level: 1, better: "low" });
   });
 });

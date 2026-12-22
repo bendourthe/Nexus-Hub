@@ -545,8 +545,8 @@ describe("approvals confirmation dialog", () => {
     id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks. Any command can run.", confirmLabel: "Apply",
     ratings: [
       { label: "Speed", level: 5, better: "high", note: "No pauses." },
-      { label: "Automation", level: 5, better: "high", note: "Runs can finish unattended." },
-      { label: "Risk", level: 5, better: "low", note: "Commands run without asking." },
+      { label: "Automation", level: 5, better: "high", note: "Unattended." },
+      { label: "Risk", level: 5, better: "low", note: "Runs unasked." },
     ],
   };
   const approvals = approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false);
@@ -561,10 +561,13 @@ describe("approvals confirmation dialog", () => {
     const section = app.querySelector(".approvals-section")!;
     expect(section.contains(dialog)).toBe(true);
     expect(app.querySelector(".confirm-backdrop")).toBeNull();
-    expect([...section.children].slice(0, 3).map((node) => node.id || node.tagName.toLowerCase() + (node.getAttribute("role") ?? ""))).toEqual(["approvals-title", "divdialog", "approvals"]);
+    // The card opens directly under the option that was clicked, inside the list of options.
+    expect([...section.children].slice(0, 2).map((node) => node.id)).toEqual(["approvals-title", "approvals"]);
+    const group = app.querySelector("#approvals")!; const target = group.querySelector("[aria-checked='true']")!;
+    expect(dialog.previousElementSibling).toBe(target);
     expect(document.activeElement).toBe(dialog);
     expect(scrolled).toHaveBeenCalledTimes(1);
-    expect(app.querySelector("#approvals")!.hasAttribute("inert")).toBe(true);
+    expect([...group.querySelectorAll("button.approval-choice")].every((node) => node.hasAttribute("inert"))).toBe(true);
     expect(app.querySelector(".effort-section")!.hasAttribute("inert")).toBe(true);
     expect(dialog.hasAttribute("inert")).toBe(false);
   });
@@ -572,7 +575,7 @@ describe("approvals confirmation dialog", () => {
     open();
     panel.render(fresh({ approvals }));
     expect(app.querySelector("[role='dialog']")).toBeNull();
-    expect(app.querySelector("#approvals")!.hasAttribute("inert")).toBe(false);
+    expect([...app.querySelectorAll("#approvals button.approval-choice")].some((node) => node.hasAttribute("inert"))).toBe(false);
     expect(app.querySelector(".effort-section")!.hasAttribute("inert")).toBe(false);
     expect((document.activeElement as HTMLElement).getAttribute("data-focus")?.startsWith("approval:")).toBe(true);
   });
@@ -593,7 +596,7 @@ describe("approvals confirmation dialog", () => {
     expect(rows.map((row) => row.getAttribute("data-tone"))).toEqual(["good", "good", "bad"]);
     expect(rows.map((row) => [row.querySelectorAll(".rating-dot").length, row.querySelectorAll(".rating-dot.filled").length])).toEqual([[5, 5], [5, 5], [5, 5]]);
     expect(rows[2]!.querySelector("[role='img']")!.getAttribute("aria-label")).toBe("Risk 5 of 5");
-    expect(rows[2]!.querySelector(".rating-note")!.textContent).toBe("Commands run without asking.");
+    expect(rows[2]!.querySelector(".rating-note")!.textContent).toBe("Runs unasked.");
     // Middle values are orange, and for Risk and Cost a low value is the good one.
     panel.render(fresh({ approvals, confirm: { ...confirmView, ratings: [{ label: "Speed", level: 3, better: "high", note: "x" }, { label: "Risk", level: 1, better: "low", note: "y" }, { label: "Cost", level: 4, better: "low", note: "z" }] } } as Partial<ViewModel>));
     expect([...app.querySelectorAll(".confirm-rating")].map((row) => row.getAttribute("data-tone"))).toEqual(["mid", "good", "bad"]);

@@ -55,6 +55,8 @@ export function rigEnv() {
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${PORT}`, ANTHROPIC_API_KEY: "dummy", ANTHROPIC_AUTH_TOKEN: "",
     FAKE_OPENAI_KEY: "dummy", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_ENTRYPOINT: "claude-vscode",
+    // The rig has no Anthropic account: these two documented variables make Claude Code treat Fast mode as available (docs: "Use fast mode behind proxies and LLM gateways").
+    CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK: "1", CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS: "1",
   });
   for (const k of ["ANTHROPIC_MODEL", "OPENAI_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN", "ELECTRON_RUN_AS_NODE"]) { delete env[k]; }
   return env;
@@ -86,7 +88,14 @@ export function ensureTap() {
   fs.mkdirSync(TAP_DIR, { recursive: true });
   const marker = path.join(TAP_DIR, "installed.marker");
   const sourceHash = createHash("sha256").update(fs.readFileSync(TAP_SOURCE)).digest("hex").slice(0, 16);
+  /** The tap runs the Codex binary of whichever vendor build is installed now (the version gate swaps builds). */
+  const writeConfig = () => {
+    const vendors = path.join(RIG, "vscode", "data", "extensions");
+    const dir = fs.readdirSync(vendors).find((d) => d.startsWith("openai.chatgpt-"));
+    fs.writeFileSync(path.join(TAP_DIR, "tap.cfg"), `${path.join(vendors, dir, "bin", "windows-x86_64", "codex.exe")}\n${path.join(LOGS, "tap")}\n`);
+  };
   if (fs.existsSync(marker)) {
+    writeConfig();
     // The tap source changed since it was compiled: compile it again in place; the editor settings already name it.
     if (!fs.readFileSync(marker, "utf8").includes(sourceHash)) {
       killRigProcesses();

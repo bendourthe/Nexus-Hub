@@ -79,3 +79,16 @@ export const cardAnatomy = (frame) => frame.evaluate(() => {
   const visible = [...d.children].filter((c) => !c.classList.contains("confirm-actions")).map((c) => c.innerText.replace(/\s+/g, " ").trim()).join(" ");
   return { title: d.querySelector(".confirm-title")?.textContent, summary: d.querySelector(".confirm-summary")?.textContent, rows, extras: d.querySelectorAll("details, table, .confirm-points").length, words: visible.split(/\s+/).filter(Boolean).length, buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) };
 });
+
+/** Where the card sits and how big it is: the gap below the control that was clicked, the card height, and whether every rating is one row (label, dots, sentence). */
+export const cardGeometry = (frame, selector) => frame.evaluate((sel) => {
+  const d = document.querySelector(".confirm-dialog"), clicked = document.querySelector(sel);
+  if (!d || !clicked) { return null; }
+  const control = clicked.closest(".session-row, button.approval-choice") || clicked;
+  const dr = d.getBoundingClientRect(), cr = control.getBoundingClientRect();
+  const rows = [...d.querySelectorAll(".confirm-rating")].map((row) => {
+    const label = row.querySelector(".rating-label").getBoundingClientRect(), dots = row.querySelector(".rating-dots").getBoundingClientRect(), note = row.querySelector(".rating-note").getBoundingClientRect(), r = row.getBoundingClientRect();
+    return { label: row.querySelector(".rating-label").textContent, rowHeight: Math.round(r.height), noteHeight: Math.round(note.height), sameLine: Math.abs(label.top - dots.top) < 8 && Math.abs(note.top + note.height / 2 - (dots.top + dots.height / 2)) < note.height, noteRightOfDots: note.left >= dots.right - 1 };
+  });
+  return { gapBelowControl: Math.round(dr.top - cr.bottom), cardHeight: Math.round(dr.height), cardWidth: Math.round(dr.width), rows };
+}, selector);

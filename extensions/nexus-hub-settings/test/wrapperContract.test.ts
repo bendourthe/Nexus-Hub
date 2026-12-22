@@ -187,9 +187,10 @@ describe("initialize hold", () => {
     expect(client).toEqual([]);
     answer(protocol, native[1]!, {});
     answer(protocol, native[2]!, { applied: { effort: "high", ultracode: false } });
-    expect(client).toEqual([reply]);
+    // The vendor's response comes first, untouched; the one line after it is the label redraw (sent without a session id before a first message).
+    expect(client[0]).toBe(reply); expect(client).toHaveLength(2); expect(JSON.parse(client[1]!)).toMatchObject({ subtype: "session_metadata" });
     vi.advanceTimersByTime(INITIALIZE_HOLD_CAP_MS * 2);
-    expect(client).toEqual([reply]);
+    expect(client).toHaveLength(2);
   });
 
   it("caps the whole hold: a vendor that keeps answering slowly cannot delay its own response longer", () => {

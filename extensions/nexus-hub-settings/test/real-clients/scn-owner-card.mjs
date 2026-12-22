@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { RIG, sleep, check, screenshot } from "./lib.mjs";
 import { palette } from "./drive.mjs";
-import { realClick } from "./panel.mjs";
+import { realClick, cardGeometry } from "./panel.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
 import { ownerCleanPrepare } from "./scn-owner-clean.mjs";
 
@@ -38,6 +38,12 @@ export async function ownerCardScenario(page, out) {
         const ratios = await contrast();
         out[`card.${theme[0]}.${name}`] = ratios;
         await screenshot(page, `card-${theme[0]}-${name}`);
+        const geometry = await cardGeometry(nexus, selector);
+        out[`card.${theme[0]}.${name}.geometry`] = geometry;
+        // The card opens right under the control that was clicked (a few px, never above it), stays small, and each rating is one row.
+        check(out, `card.${theme[0]}.${name}.underClickedControl`, !!geometry && geometry.gapBelowControl >= 0 && geometry.gapBelowControl <= 16, geometry);
+        check(out, `card.${theme[0]}.${name}.compact`, !!geometry && geometry.cardHeight <= 150, geometry);
+        check(out, `card.${theme[0]}.${name}.ratingsOneRow`, !!geometry && geometry.rows.length >= 2 && geometry.rows.every((r) => r.sameLine && r.noteRightOfDots && r.noteHeight < 22), geometry);
         check(out, `card.${theme[0]}.${name}.dotContrastAtLeast3`, !!ratios && ratios.every((r) => r.ratio >= 3), ratios);
         await nexus.locator(".confirm-dialog button").filter({ hasText: /^Cancel$/ }).first().click(); await sleep(1200);
       }

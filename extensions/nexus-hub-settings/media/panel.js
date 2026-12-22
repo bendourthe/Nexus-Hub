@@ -194,6 +194,7 @@
       if (drafts.approvals !== undefined) { selected = drafts.approvals; }
       var busy = busyNow(), applying = busy && approvedChoice && !model.confirm;
       var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title" });
+      var dialog = model.confirm && model.confirm.origin !== "fast" ? confirmDialog() : null;
       a.options.forEach(function (option, index) {
         var checked = option.value === selected;
         var label = option.value === "full-auto" && a.guardMissing ? option.label + " (runs as Auto here: no guard)" : option.label;
@@ -221,11 +222,13 @@
           target.click();
         });
         group.appendChild(choice);
+        // The card opens directly under the option that was clicked.
+        if (dialog && option.value === selected) { group.appendChild(dialog); }
       });
       var tools = (a.options.find(function (option) { return option.value === (selected || a.value); }) || a.options[0]).toolLines || [];
       var children = [el("h2", { id: "approvals-title", text: "Approval mode" })];
-      var dialog = model.confirm && model.confirm.origin !== "fast" ? confirmDialog() : null;
-      if (dialog) { children.push(dialog); group.setAttribute("inert", ""); }
+      if (dialog && !group.contains(dialog)) { group.appendChild(dialog); }
+      if (dialog) { Array.from(group.querySelectorAll("button.approval-choice")).forEach(function (node) { node.setAttribute("inert", ""); }); }
       children.push(group);
       if (!busy && a.pending) {
         children.push(button("Confirm for open chats", "approvals-confirm-open", function () { send({ type: "applyApprovals" }); }, { class: "action-button", "data-setting": "applyApprovals", disabled: model.readOnly }));
@@ -236,7 +239,7 @@
       if (tools.length) {
         children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
       }
-      if (dialog) { children.forEach(function (node) { if (node !== dialog && node.setAttribute) { node.setAttribute("inert", ""); } }); }
+      if (dialog) { children.forEach(function (node) { if (node !== group && node.setAttribute) { node.setAttribute("inert", ""); } }); }
       return el("section", { class: "settings-section approvals-section", "aria-labelledby": "approvals-title", "aria-busy": busyNow() ? "true" : "false" }, children);
     }
     // The card body is this one small component: the one-line summary and the rated rows. Everything else lives elsewhere.
@@ -425,7 +428,7 @@
         children.forEach(function (node) { if (node && !(node.querySelector && node.querySelector(".confirm-dialog"))) { node.setAttribute("inert", ""); } });
         children.forEach(function (node) {
           if (!node || !node.querySelector || !node.querySelector(".confirm-dialog")) { return; }
-          Array.from(node.children).forEach(function (child) { if (!child.classList.contains("confirm-dialog")) { child.setAttribute("inert", ""); } });
+          Array.from(node.children).forEach(function (child) { if (!child.classList.contains("confirm-dialog") && !child.querySelector(".confirm-dialog")) { child.setAttribute("inert", ""); } });
         });
       }
       app.replaceChildren.apply(app, children.filter(Boolean));
