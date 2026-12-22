@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-This change adds no opt-in surface and changes no opt-in capability. No capability usage gate entry applies.
+## [4.16.11] - 2026-12-21
+
+This release adds no opt-in surface and changes no opt-in capability: it fixes the Nexus Hub Settings panel and relay found in the owner's acceptance run of 0.10.2 (extension 0.10.3) and extends the repository test gate that repeats that run. No capability usage gate entry applies.
 
 ### Fixed
 
