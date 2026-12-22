@@ -35,6 +35,8 @@ def test_full_historical_record(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("name", "size"), [
     (SOURCE + "/development/snapshot.json", 4 * MIB + 1),
+    ("docs/releases/v2/v2.16/development/receipt.json", 2 * MIB + 1),
+    (SOURCE + "0/development/receipt.json", 2 * MIB + 1),
     (SOURCE + "/settings.json", 2 * MIB + 1),
     (SOURCE + "/development/script.py", 2 * MIB + 1),
     ("evidence/live.json", 2 * MIB + 1),

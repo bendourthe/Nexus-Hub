@@ -498,7 +498,8 @@ def reference_inventory(root: Path, files: list[str], moves: list[tuple[str, str
                 continue
             result["scanned"] += 1
             limit = REFERENCE_MAX_BYTES
-            if rel.startswith("docs/releases/") and path.suffix.lower() == ".json" and historical_reference(rel):
+            if (rel.startswith("docs/releases/") and path.suffix.lower() == ".json" and historical_reference(rel)
+                    and any(rel.startswith(source + "/") for source, _ in moves)):
                 limit = RELEASE_HISTORY_JSON_MAX_BYTES
             with path.open("rb") as handle:
                 opened = os.fstat(handle.fileno())
