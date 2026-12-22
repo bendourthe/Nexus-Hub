@@ -158,7 +158,12 @@ export async function warmLaunch() {
   try {
     // Cursor and Antigravity ask for workspace trust whatever the setting says; Nexus installs its launchers only in a trusted window.
     if (process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { const page = await app.firstWindow(); await sleep(25000); const { clickDialog } = await import("./drive.mjs"); await clickDialog(page, /Trust/).catch(() => undefined); }
-    await sleep(Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS || 30000));
+    // Not a fixed wait: an installed editor starts in 30 to 150 seconds. Wait until both launch settings name Nexus (cap: NEXUS_REAL_CLIENTS_WARM_MS, at least 180 s for an installed editor), then a few seconds more.
+    const cap = Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS || 30000) * (process.env.NEXUS_REAL_CLIENTS_HOST_EXE ? 6 : 1), began = Date.now();
+    const ready = () => { const l = launchSettings(); return String(l.claude).includes(".nexus-hub") && String(l.codex).includes(".nexus-hub"); };
+    while (Date.now() - began < cap && !ready()) { await sleep(2000); }
+    console.log(`[warm] launch settings ${ready() ? "written" : "NOT written"} after ${Math.round((Date.now() - began) / 1000)} s`);
+    await sleep(3000);
   } finally { await app.close().catch(() => undefined); killPids(); }
   const l = launchSettings();
   if (!String(l.claude).includes(".nexus-hub") || !String(l.codex).includes(".nexus-hub")) { throw new Error(`the Nexus extension did not write its launch settings: ${JSON.stringify(l)}`); }

@@ -9,8 +9,8 @@
 //      approves; a cancel changes nothing.
 import fs from "node:fs";
 import path from "node:path";
-import { RIG, sleep, readRequests, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, clickDialog } from "./drive.mjs";
+import { RIG, HUB, sleep, readRequests, check, screenshot } from "./lib.mjs";
+import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, clickDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, spinnerDelay, effortState, fastState, approvalState, confirmState, cardAnatomy, realClick, panelText } from "./panel.mjs";
 import { settingsTraffic, approvalRequests, tapClear } from "./tapread.mjs";
 import { claudeUi, codexUi, until, openCodexModelMenu, codexFastMenu, dismissCodexTour } from "./owner-lib.mjs";
@@ -84,6 +84,17 @@ export async function ownerSetup(page, out, prefix, options = {}) {
   return ctx;
 }
 
+/** The facts that decide where a missed change was lost: panel selection, saved preference, and each relay's request, acknowledgement and effective value. */
+async function diagnose(ctx) {
+  const prefs = (() => { try { return JSON.parse(fs.readFileSync(path.join(HUB, "preferences.json"), "utf8")); } catch { return null; } })();
+  return {
+    at: new Date().toISOString(),
+    panel: await effortState(ctx.nexus).catch(() => null),
+    preferences: prefs,
+    relays: sessionStatuses().map((s) => ({ provider: s.provider, relay: s.relay, requested: s.requested, applied: s.applied, error: s.error, updatedAgoMs: Date.now() - (s.updatedAt ?? 0), entries: Object.values(s.entries ?? {}).map((e) => ({ requested: e.requested, acknowledged: e.acknowledged, effective: e.effective, manual: e.manual, stale: e.stale })) })),
+  };
+}
+
 export async function ownerChecks(ctx) {
   const { page, out, prefix } = ctx;
   const id = (name) => `${prefix}.${name}`;
@@ -114,6 +125,8 @@ export async function ownerChecks(ctx) {
   /** Judge one vendor UI value: PASS within WITHIN_MS of the click, with the eventual outcome kept for the diagnosis. */
   const judge = async (name, since, readUi, pick, expected) => {
     const first = await until(readUi, (v) => expected.test(pick(v) ?? ""), Math.max(0, WITHIN_MS - (Date.now() - since)), 200);
+    // A miss is never retried away: keep what the panel, the saved preference and every relay record said at that moment.
+    if (!first.ok) { out[`diag.${name}`] = await diagnose(ctx).catch((e) => String(e)); }
     const seen = first.ok ? first : await until(readUi, (v) => expected.test(pick(v) ?? ""), EXTRA_MS, 500);
     ck(name, first.ok, { shows: pick(first.value ?? {}) ?? null, wanted: String(expected), withinMs: first.ok ? Date.now() - since : null, eventuallyShows: seen.ok ? "yes (after the 5 s limit, no message sent)" : `never within ${EXTRA_MS / 1000} s more: ${pick(seen.value ?? {}) ?? null}` });
     return { ok: first.ok };
