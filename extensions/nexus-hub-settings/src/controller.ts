@@ -163,15 +163,19 @@ function bridgeCard(error: unknown, command: string): ErrorCard {
 
 const FAST_COST = "Costs more: a higher price per token, and on a subscription it uses usage credits.";
 
+type EarlyCard = { id: string; promise: Promise<boolean>; used: boolean };
+
 export class SettingsController {
   private model: ViewModel;
   private report: ShowReport | null = null;
   private explains: Record<string, ExplainData> = {};
-  private chain: Promise<unknown> = Promise.resolve();
+  /** Waiting jobs. A person's choice runs before a waiting quiet refresh; a job that is running is never interrupted. */
+  private readonly queue: { quiet: boolean; start: () => Promise<void> }[] = [];
+  private draining = false;
   private readonly listeners: ((model: ViewModel) => void)[] = [];
   private readonly inspect: (key: string) => EditorLayers;
   private lastReconcile = "";
-  private pendingConfirm: { id: string; resolve: (accepted: boolean) => void } | null = null;
+  private pendingConfirm: { id: string; resolve: (accepted: boolean) => void; view: ConfirmView } | null = null;
 
   constructor(private readonly deps: ControllerDeps) {
     this.inspect = deps.inspect ?? inspectKey;
@@ -195,6 +199,10 @@ export class SettingsController {
   }
 
   private emit(): void {
+    // A background re-read rebuilds the model: a question that is still open stays on it until it is answered.
+    if (this.pendingConfirm && this.model.confirm?.id !== this.pendingConfirm.id) {
+      this.model = { ...this.model, confirm: this.pendingConfirm.view };
+    }
     for (const listener of this.listeners) {
       listener(this.model);
     }
@@ -202,7 +210,7 @@ export class SettingsController {
 
   /** A quiet job is a background re-read: it never marks the panel busy, so a click made meanwhile is not held back. */
   private enqueue<T>(work: () => Promise<T>, quiet = false): Promise<T> {
-    const run = this.chain.then(async () => {
+    const run = async (): Promise<T> => {
       if (!quiet) {
         const approvals = this.model.approvals?.applied ? { ...this.model.approvals, applied: null } : this.model.approvals;
         this.model = { ...this.model, busy: true, approvals };
@@ -214,9 +222,27 @@ export class SettingsController {
         this.model = { ...this.model, busy: false };
         this.emit();
       }
+    };
+    const done = new Promise<T>((resolve, reject) => {
+      this.queue.push({ quiet, start: () => run().then(resolve, reject) });
     });
-    this.chain = run.catch(() => undefined);
-    return run;
+    void this.drain();
+    return done;
+  }
+
+  /** Runs one job at a time. The next job is the first person's choice that waits, or else the oldest quiet refresh. */
+  private async drain(): Promise<void> {
+    if (this.draining) { return; }
+    this.draining = true;
+    try {
+      while (this.queue.length) {
+        const at = this.queue.findIndex((job) => !job.quiet);
+        const [job] = this.queue.splice(at < 0 ? 0 : at, 1);
+        await job!.start();
+      }
+    } finally {
+      this.draining = false;
+    }
   }
 
   /** Re-read everything from the engine. `full` also re-reads the catalog descriptions. */
@@ -240,6 +266,7 @@ export class SettingsController {
       const drift = rows.some((row) => row.tool !== "internal" && row.matches_default === false && !["not-settable", "tool-not-installed", "cannot-detect", "unverified-for-version"].includes(row.state));
       if (drift && signature !== this.lastReconcile) {
         this.lastReconcile = signature;
+        // Effort has no card (frontCard answers only for approvals and Fast on), so this background write never raises or declines a question.
         const applied = await this.doSet("effort", desired, null);
         if (applied.status === "error" || applied.notice?.level === "error") { this.lastReconcile = ""; }
         return applied;
@@ -252,17 +279,36 @@ export class SettingsController {
 
   /** Ask the person inside the panel. The answer arrives as a "confirm" message, never before a real click. */
   private askInPanel(view: Omit<ConfirmView, "id">): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
-      const id = randomBytes(8).toString("hex");
-      this.pendingConfirm = { id, resolve };
-      this.model = { ...this.model, confirm: { ...view, id } };
-      this.emit();
-    });
+    return this.raiseCard(view).promise;
   }
 
-  private settleConfirm(accepted: boolean): void {
+  /** Opens a question. One question is open at a time: a new one answers the open one as declined. */
+  private raiseCard(view: Omit<ConfirmView, "id">): { id: string; promise: Promise<boolean> } {
+    this.settleConfirm(false);
+    const id = randomBytes(8).toString("hex");
+    let resolve!: (accepted: boolean) => void;
+    const promise = new Promise<boolean>((done) => { resolve = done; });
+    this.pendingConfirm = { id, resolve, view: { ...view, id } };
+    this.model = { ...this.model, confirm: this.pendingConfirm.view };
+    this.emit();
+    return { id, promise };
+  }
+
+  /**
+   * The card a click opens as soon as the message arrives, before the job waits its turn behind background work.
+   * Only for a choice that needs a question and only when the person may change anything now. Nothing is written
+   * here: the queued job still runs its own dry run and checks, and writes only after the answer.
+   */
+  private raiseEarly(control: string, value: string): EarlyCard | null {
+    if (!this.deps.isTrusted() || this.model.readOnly) { return null; }
+    if (control === "fast" && (this.model.fast?.nexus === "on" || this.model.editorCapabilities?.fastMode === false)) { return null; }
+    const front = this.frontCard(control, value);
+    return front ? { ...this.raiseCard(front), used: false } : null;
+  }
+
+  private settleConfirm(accepted: boolean, onlyId?: string): void {
     const pending = this.pendingConfirm;
-    if (!pending) {
+    if (!pending || (onlyId !== undefined && pending.id !== onlyId)) {
       return;
     }
     this.pendingConfirm = null;
@@ -285,7 +331,9 @@ export class SettingsController {
       }
       return Promise.resolve(this.model);
     }
-    return this.enqueue(async () => {
+    const early = message.type === "set" ? this.raiseEarly(message.control, message.value)
+      : message.type === "setFastMode" && message.value ? this.raiseEarly("fast", "on") : null;
+    return this.enqueue(() => this.withEarly(early, async () => {
       switch (message.type) {
         case "ready":
           return this.model.controls.length > 0 || this.model.status === "error" ? this.model : this.reload(null, true);
@@ -312,7 +360,7 @@ export class SettingsController {
           if (this.model.editorCapabilities?.fastMode === false) { return this.reload({ level: "info", text: `Fast mode was not changed: ${this.model.fastModeReason ?? "no installed host offers it here"}` }, false); }
           // A request for the value already held (a queued second press) asks nothing and writes nothing.
           if (this.model.fast?.nexus === (message.value ? "on" : "off")) { return this.reload(null, false); }
-          return this.doSet("fast", message.value ? "on" : "off", null);
+          return this.doSet("fast", message.value ? "on" : "off", null, early);
         case "applyFast": {
           // Writes the Nexus value to the vendor settings again: the only way a differing vendor value is changed.
           const nexus = this.model.fast?.nexus;
@@ -345,7 +393,7 @@ export class SettingsController {
           if (this.deps.isTrusted()) { await this.deps.upgrade?.(); }
           return this.model;
         case "set":
-          return this.doSet(message.control, message.value, message.tool);
+          return this.doSet(message.control, message.value, message.tool, early);
         case "reset":
           return this.doReset(message.control, message.tool);
         case "removeOverride":
@@ -353,7 +401,16 @@ export class SettingsController {
         case "openSource":
           return this.doOpenSource(message.control, message.write);
       }
-    });
+    }));
+  }
+
+  /** A card raised early is withdrawn when the job ends without asking for it (nothing to ask, or a precondition failed). */
+  private async withEarly(early: EarlyCard | null, job: () => Promise<ViewModel>): Promise<ViewModel> {
+    try {
+      return await job();
+    } finally {
+      if (early && !early.used) { this.settleConfirm(false, early.id); }
+    }
   }
 
   private label(tool: string): string {
@@ -583,11 +640,14 @@ export class SettingsController {
     return this.model;
   }
 
-  private async doSet(control: string, value: string, tool: string | null): Promise<ViewModel> {
+  private async doSet(control: string, value: string, tool: string | null, early: EarlyCard | null = null): Promise<ViewModel> {
     // The short card comes first: it is up while the dry run below runs, and no write happens before its answer.
-    const front = this.frontCard(control, value);
-    const asked = front ? this.askInPanel(front) : null;
-    const withdraw = (): void => { if (asked) { this.settleConfirm(false); } };
+    // A click made through handle() raised it already, before the job's turn; the dry run and checks below still run.
+    if (early) { early.used = true; }
+    const front = early ? undefined : this.frontCard(control, value);
+    const raised = early ?? (front ? this.raiseCard(front) : null);
+    const asked = raised ? raised.promise : null;
+    const withdraw = (): void => { if (raised) { this.settleConfirm(false, raised.id); } };
     const planned = await this.attempt({ action: "set", control, value, tool, dryRun: true });
     if ("error" in planned) {
       withdraw();
@@ -612,7 +672,7 @@ export class SettingsController {
     }
     const required = plan.doc.confirmation?.required === true;
     // Fast asks only when the engine requires it: a card the engine did not ask for is closed again, never answered for the person.
-    if (asked && control === "fast" && !required) { this.settleConfirm(true); }
+    if (raised && control === "fast" && !required) { this.settleConfirm(true, raised.id); }
     // The approval mode always shows its summary window when the panel is open (a mode that is not weaker needs only one click);
     // the token is still sent only when the engine required a confirmation.
     const summary = control === "approvals" && !required && this.deps.panelConfirm?.() === true ? this.confirmText(control, plan.doc, pre.apply).panel : undefined;

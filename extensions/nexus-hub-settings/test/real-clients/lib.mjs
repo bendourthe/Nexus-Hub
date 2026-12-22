@@ -28,8 +28,17 @@ export const CODE_EXE = HOST_EXE || path.join(RIG, "vscode", "Code.exe");
 export const PORT = Number(process.env.FAKE_PORT || 8799);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Record one pass or fail with the observation behind it; the runner exits non-zero when any check failed. */
+// CPU and memory load, so a timing failure can be read against what the machine was doing (CPU is the share since the last call).
+const cpuTotals = () => { let idle = 0, total = 0; for (const c of os.cpus()) { for (const v of Object.values(c.times)) { total += v; } idle += c.times.idle; } return { idle, total }; };
+let cpuMark = cpuTotals();
+export function loadNow() {
+  const now = cpuTotals(), span = now.total - cpuMark.total;
+  const cpuPercentSinceLast = span > 0 ? Math.round(100 * (1 - (now.idle - cpuMark.idle) / span)) : null;
+  cpuMark = now;
+  return { cpuPercentSinceLast, freeMemoryMB: Math.round(os.freemem() / 1048576), totalMemoryMB: Math.round(os.totalmem() / 1048576) };
+}
 export function check(out, id, ok, detail) {
-  (out.checks ??= []).push({ id, ok: !!ok, detail });
+  (out.checks ??= []).push({ id, ok: !!ok, detail, ...(ok ? {} : { load: loadNow() }) });
   console.log(`[check] ${ok ? "PASS" : "FAIL"} ${id}${detail === undefined ? "" : " " + String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 300)}`);
 }
 /** A screenshot of the window, cropped so that neither edge is larger than 1500 px (larger images are rejected by the image pipeline). */

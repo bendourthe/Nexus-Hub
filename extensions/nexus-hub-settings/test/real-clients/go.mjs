@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_DIR, HUB, seed, startFake, launchCode, killPids, killRigProcesses, sleep, RIG, screenshot } from "./lib.mjs";
 import { resetState } from "./drive.mjs";
+import { loadNow } from "./lib.mjs";
 
 const which = process.argv[2] || "all";
 const scenarios = {
@@ -54,7 +55,7 @@ for (const name of list) {
     fs.writeFileSync(path.join(CLAUDE_DIR, "settings.json"), JSON.stringify({ effortLevel: "high", fastMode: false, env: { CLAUDE_CODE_EFFORT_LEVEL: "high" } }, null, 2));
     fs.writeFileSync(path.join(HUB, "preferences.json"), JSON.stringify({ default_effort: "high" }, null, 2));
   }
-  const out = { startedAt: new Date().toISOString(), scenario: name };
+  const out = { startedAt: new Date().toISOString(), scenario: name, loadAtStart: loadNow() };
   let activePage = null;
   if (name === "owner-card") { await (await import("./scn-owner-card.mjs")).ownerCardPrepare(out); }
   if (name === "owner-exp2") { await (await import("./scn-owner-exp2.mjs")).ownerExp2Prepare(out); }
@@ -70,7 +71,7 @@ for (const name of list) {
     const minutes = name.startsWith("owner-") ? 45 : 25;
     const limit = new Promise((_, reject) => { setTimeout(() => reject(new Error(`scenario ${name} exceeded ${minutes} minutes`)), minutes * 60 * 1000).unref(); });
     await Promise.race([(async () => (await scenarios[name]())(page, out))(), limit]);
-  } catch (error) { out.error = String(error?.stack || error); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
+  } catch (error) { out.error = String(error?.stack || error); out.loadAtFailure = loadNow(); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
   finally { if (name.startsWith("owner-")) { (await import("./owner-lib.mjs")).unmirrorOwnerBaseline(); } fs.writeFileSync(path.join(RIG, "results", `${name}${tag}.json`), JSON.stringify(out, null, 2)); for (const [src, dst] of [["requests.jsonl", `${name}${tag}-requests.jsonl`]]) { try { fs.copyFileSync(path.join(RIG, "logs", src), path.join(RIG, "results", dst)); } catch { /* none written */ } } await app.close().catch(() => {}); killPids(); try { fs.rmSync(path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true, force: true }); fs.cpSync(path.join(RIG, "logs", "tap"), path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true }); } catch { /* no tap */ } }
 }
 
