@@ -48,8 +48,14 @@ def test_hold_preserves_unchecked_tasks(hold):
 def test_archived_hold_preserves_proof(hold):
     ctx, rec, tasks = hold
     (ctx.root / "docs/releases").rename(ctx.root / "docs/archives")
+    rec["archived"] = {"from": rec["plan_path"], "original_sha256": rec["plan_sha256"], "close_commit": "a" * 40}
     ctx.rel = ctx.rel.replace("docs/releases/", "docs/archives/")
+    rec.update(plan_path=ctx.rel, plan_sha256=ck.plan_hash_text(ctx.text))
     assert cm.v217_hold_tasks(ck, ctx, rec) == frozenset(tasks)
+    original = rec["archived"]["original_sha256"]
+    rec["archived"]["original_sha256"] = "0" * 64
+    assert not cm.v217_hold_tasks(ck, ctx, rec)
+    rec["archived"]["original_sha256"] = original
     (ctx.root / cm.V217_HOLD_EVIDENCE[1].replace("docs/releases/", "docs/archives/")).write_text("changed")
     assert not cm.v217_hold_tasks(ck, ctx, rec)
 

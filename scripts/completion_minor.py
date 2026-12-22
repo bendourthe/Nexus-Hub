@@ -8369,6 +8369,16 @@ V217_HOLD_EVIDENCE = (
 )
 
 
+def _v217_identity(member: dict, plan: str, digest: str) -> bool:
+    """The signed archive preserves the original identity while re-freezing repaired links."""
+    archived = member.get("archived")
+    if archived is None:
+        return member.get("plan_path") == plan and member.get("plan_sha256") == digest
+    return (isinstance(archived, dict) and archived.get("from") == plan
+            and archived.get("original_sha256") == digest
+            and member.get("plan_path") == plan.replace("docs/releases/", "docs/archives/", 1))
+
+
 def v217_hold_tasks(ck, ctx, record: dict | None) -> frozenset[str]:
     """Q2 and Q3 skip scoring after failed qualification. Never mark those tasks executed."""
     repo, tag = "bendourthe/Nexus-AI", "v2.17.2"
@@ -8376,9 +8386,9 @@ def v217_hold_tasks(ck, ctx, record: dict | None) -> frozenset[str]:
     plan = "docs/releases/v2/v2.17/plans/v2.17.2-adoption-november-model-wave.md"
     active, archive = "docs/releases/v2/v2.17", "docs/archives/v2/v2.17"
     if (not record or record.get("version") != tag or record.get("repo") != repo
-            or record.get("scope") != "member" or record.get("plan_path") != plan
-            or record.get("plan_sha256") != "90f2f675b1f9481b0bec6588e5d0e65b52643758af6690ac69facdbd7b79f378"
-            or ctx.key_repo != repo.lower() or ctx.rel not in (plan, plan.replace(active, archive))
+            or record.get("scope") != "member" or ctx.key_repo != repo.lower() or ctx.rel != record.get("plan_path")
+            or not _v217_identity(record, plan, "90f2f675b1f9481b0bec6588e5d0e65b52643758af6690ac69facdbd7b79f378")
+            or (ctx.rel != plan and ck.plan_hash_text(ctx.text) != record.get("plan_sha256"))
             or [tid for tid, checked, _ in ctx.tasks if not checked] != sorted(V217_HOLD)):
         return frozenset()
     parent = _v217_parent(ck, ctx)
@@ -8426,7 +8436,7 @@ def _v217_snapshot(rctx: RepoContext, record: dict, ledgers: list[Ledger]) -> tu
         return None
     members = effective_members(ck, parent)
     member = next(m for m in members if m["version"] == "v2.17.0")
-    if (member.get("plan_path") != binding["plan"] or member.get("plan_sha256") != binding["plan_hash"]
+    if (not _v217_identity(member, binding["plan"], binding["plan_hash"])
             or record != (ck.project(parent, "v2.17.0") if record.get("scope") == "member" else parent)):
         return None
     last = _published_carry_plan(ck, rctx, binding, repo, "v2.17.0")
