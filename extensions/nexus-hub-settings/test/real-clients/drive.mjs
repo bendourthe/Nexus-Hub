@@ -9,7 +9,8 @@ export function resetState() {
   fs.rmSync(path.join(RIG, "home", ".claude", "projects"), { recursive: true, force: true });
   fs.rmSync(path.join(RIG, "home", ".codex", "sessions"), { recursive: true, force: true });
   fs.rmSync(path.join(LOGS, "requests.jsonl"), { force: true });
-  fs.rmSync(path.join(LOGS, "tap"), { recursive: true, force: true });
+  // A process of an earlier run (the tap, an editor still closing) can hold the folder for a moment: retry, never fail the run on logs.
+  fs.rmSync(path.join(LOGS, "tap"), { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   for (const f of fs.readdirSync(RIG).filter((x) => /^outside-.*\.txt$/.test(x))) { fs.rmSync(path.join(RIG, f), { force: true }); }
   for (const f of fs.existsSync(path.join(RIG, "workspace")) ? fs.readdirSync(path.join(RIG, "workspace")).filter((x) => /^rig-.*\.txt$/.test(x)) : []) { fs.rmSync(path.join(RIG, "workspace", f), { force: true }); }
   // Engine and relay state: a clean baseline so each run starts from the same files.

@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const defaultCache = () => path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), ".cache"), "nexus-hub-real-clients");
@@ -20,7 +21,10 @@ export const CLAUDE_DIR = path.join(HOME, ".claude");
 export const CODEX_DIR = path.join(HOME, ".codex");
 export const LOGS = path.join(RIG, "logs");
 export const WORKSPACE = path.join(RIG, "workspace");
-export const CODE_EXE = path.join(RIG, "vscode", "Code.exe");
+// NEXUS_REAL_CLIENTS_HOST_EXE names another VS Code based editor (Cursor, Antigravity) installed on the machine: it is then
+// started with its own user-data and extensions folders inside the cache, laid out like the portable VS Code's (host-lib.mjs).
+export const HOST_EXE = process.env.NEXUS_REAL_CLIENTS_HOST_EXE || "";
+export const CODE_EXE = HOST_EXE || path.join(RIG, "vscode", "Code.exe");
 export const PORT = Number(process.env.FAKE_PORT || 8799);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Record one pass or fail with the observation behind it; the runner exits non-zero when any check failed. */
@@ -59,13 +63,13 @@ export function rigEnv() {
 /** The checkout the rig's hub files and VSIX come from: the one this folder is in (override with RIG_REPO). */
 export const REPO = process.env.RIG_REPO || path.resolve(HERE, "..", "..", "..", "..");
 /** Copy only what the extension needs into the rig's own hub: the engine scripts and a VERSION file. */
-export function installHub() {
+export function installHub(repo = REPO) {
   fs.rmSync(path.join(HOME, "hub"), { recursive: true, force: true });
   fs.mkdirSync(HUB, { recursive: true });
   fs.rmSync(path.join(HUB, "scripts"), { recursive: true, force: true });
-  fs.cpSync(path.join(REPO, "scripts"), path.join(HUB, "scripts"), { recursive: true, filter: (src) => !/__pycache__|\.pyc$/.test(src) });
+  fs.cpSync(path.join(repo, "scripts"), path.join(HUB, "scripts"), { recursive: true, filter: (src) => !/__pycache__|\.pyc$/.test(src) });
   let version = process.env.RIG_HUB_VERSION || "0.0.0";
-  try { version = JSON.parse(fs.readFileSync(path.join(REPO, ".claude-plugin", "plugin.json"), "utf8")).version || version; } catch { /* keep the default */ }
+  try { version = JSON.parse(fs.readFileSync(path.join(repo, ".claude-plugin", "plugin.json"), "utf8")).version || version; } catch { /* keep the default */ }
   fs.writeFileSync(path.join(HUB, "VERSION"), version);
 }
 
@@ -81,7 +85,16 @@ const CSC = path.join(process.env.SystemRoot || "C:\\Windows", "Microsoft.NET", 
 export function ensureTap() {
   fs.mkdirSync(TAP_DIR, { recursive: true });
   const marker = path.join(TAP_DIR, "installed.marker");
-  if (fs.existsSync(marker)) { return; }
+  const sourceHash = createHash("sha256").update(fs.readFileSync(TAP_SOURCE)).digest("hex").slice(0, 16);
+  if (fs.existsSync(marker)) {
+    // The tap source changed since it was compiled: compile it again in place; the editor settings already name it.
+    if (!fs.readFileSync(marker, "utf8").includes(sourceHash)) {
+      killRigProcesses();
+      execFileSync(CSC, ["/nologo", "/target:exe", "/optimize+", `/out:${TAP_EXE}`, TAP_SOURCE], { windowsHide: true });
+      fs.writeFileSync(marker, `${new Date().toISOString()} ${sourceHash}`);
+    }
+    return;
+  }
   const vendors = path.join(RIG, "vscode", "data", "extensions");
   const dir = fs.readdirSync(vendors).find((d) => d.startsWith("openai.chatgpt-"));
   const codex = path.join(vendors, dir, "bin", "windows-x86_64", "codex.exe");
@@ -94,10 +107,25 @@ export function ensureTap() {
   delete s["claudeCode.claudeProcessWrapper"]; s["chatgpt.cliExecutable"] = TAP_EXE;
   fs.writeFileSync(file, JSON.stringify(s, null, 2));
   // The extension recorded "no custom executable" in its global state at first activation: forget it.
-  for (const f of ["state.vscdb", "state.vscdb.backup", "state.vscdb-journal"]) { fs.rmSync(path.join(userDir, "globalStorage", f), { force: true }); }
+  forgetEditorState(userDir);
   fs.rmSync(path.join(userDir, "globalStorage", "nexus-hub.nexus-hub-settings"), { recursive: true, force: true });
   fs.rmSync(path.join(HUB, "live-effort"), { recursive: true, force: true });
-  fs.writeFileSync(marker, new Date().toISOString());
+  fs.writeFileSync(marker, `${new Date().toISOString()} ${sourceHash}`);
+}
+
+/**
+ * Forget what the Nexus extension remembered in the editor's global state (for example the value a launch setting had before
+ * Nexus changed it). The portable VS Code keeps nothing else there, so its whole state file goes. An installed editor (Cursor,
+ * Antigravity) keeps its sign-in and its first-run answers in the same file: only the rows that belong to Nexus are deleted.
+ */
+export function forgetEditorState(userDir) {
+  const dir = path.join(userDir, "globalStorage");
+  if (!process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { for (const f of ["state.vscdb", "state.vscdb.backup", "state.vscdb-journal"]) { fs.rmSync(path.join(dir, f), { force: true }); } return; }
+  const file = path.join(dir, "state.vscdb");
+  if (!fs.existsSync(file)) { return; }
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(file);
+  try { db.exec("DELETE FROM ItemTable WHERE key LIKE '%nexus-hub.nexus-hub-settings%'"); } finally { db.close(); }
 }
 
 /** The Python 3 the settings engine runs with. The rig's home is empty, so the engine cannot find one in the usual install folders: it is named in the rig's VS Code settings instead. */
@@ -141,11 +169,13 @@ export function startFake() {
 }
 
 export async function launchCode(extraArgs = []) {
+  // An editor whose own main process refuses Playwright's --inspect launch can be started directly and attached over CDP (host-lib.mjs).
+  if (HOST_EXE && process.env.NEXUS_REAL_CLIENTS_HOST_CDP) { return (await import("./host-lib.mjs")).launchHost(extraArgs); }
   const { _electron } = require("playwright");
   // nexus: console-window-ok Code.exe is a GUI application the rig drives; it opens no console.
   const app = await _electron.launch({
     executablePath: CODE_EXE, env: rigEnv(), cwd: WORKSPACE,
-    args: ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates", "--disable-gpu", "--new-window", ...extraArgs, WORKSPACE],
+    args: [...(HOST_EXE ? [`--user-data-dir=${path.join(RIG, "vscode", "data", "user-data")}`, `--extensions-dir=${path.join(RIG, "vscode", "data", "extensions")}`] : []), "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates", "--disable-gpu", "--new-window", ...extraArgs, WORKSPACE],
   });
   const pid = app.process().pid; pids.push(pid); fs.appendFileSync(path.join(RIG, "pids.txt"), `${pid} Code.exe\n`);
   return app;

@@ -83,7 +83,7 @@ describe("the approval mode through the relay, from the host", () => {
     expect(live.issue).toHaveBeenCalledTimes(1);
     expect(live.issue.mock.calls[0]![0]).toEqual([{ kind: "approval", provider: "claude", value: "auto" }, { kind: "approval", provider: "codex", value: "never|danger-full-access" }]);
     // The editor surface falls back to Auto while the bypass toggle is off, and the grant names that fallback, not the label.
-    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "auto", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } });
+    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "auto", codex: { approvalPolicy: "never", sandbox: "danger-full-access", reviewer: "user" } });
     expect(live.revoke).not.toHaveBeenCalled();
     expect(bridge.sealed).toBe("full-auto");
   });
@@ -91,18 +91,58 @@ describe("the approval mode through the relay, from the host", () => {
   it("uses the panel card when the panel is open, and signs the grants only after the answer that carries its id", async () => {
     panelOpen = true;
     const controller = make(); await controller.handle({ type: "ready" });
-    let seen: { id: string; footer: string } | undefined;
+    let seen: { id: string; ratings: { label: string }[] } | undefined;
     controller.onChange((m) => { if (m.confirm && !seen) { seen = m.confirm; } });
     const pending = controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
     await vi.waitFor(() => expect(seen).toBeDefined());
     expect(confirm).not.toHaveBeenCalled();
-    expect(seen!.footer).toContain("2 open chats Nexus controls");
+    expect(seen!.ratings.map((row) => row.label)).toEqual(["Speed", "Automation", "Risk"]);
+    // The card is up before the engine wrote anything.
+    expect(bridge.actions.every((spec) => spec.dryRun === true)).toBe(true);
     await controller.handle({ type: "confirm", id: "0000000000000000", accepted: true });
     expect(live.issue).not.toHaveBeenCalled();
     await controller.handle({ type: "confirm", id: seen!.id, accepted: true });
     await pending;
     expect(live.issue).toHaveBeenCalledTimes(1);
     expect(bridge.sealed).toBe("full-auto");
+  });
+
+  it("opens the card before the engine is asked anything, and a cancel writes nothing", async () => {
+    panelOpen = true;
+    const controller = make(); await controller.handle({ type: "ready" });
+    bridge.actions.length = 0;
+    const held = { release: () => undefined as void };
+    const gate = new Promise<void>((resolve) => { held.release = resolve; });
+    const original = bridge.action.bind(bridge);
+    bridge.action = async (spec) => { await gate; return original(spec); };
+    let seen: { id: string } | undefined;
+    controller.onChange((m) => { if (m.confirm && !seen) { seen = m.confirm; } });
+    const pending = controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    // The dry run is still held: the person already sees the question.
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    expect(bridge.actions).toEqual([]);
+    held.release();
+    await controller.handle({ type: "confirm", id: seen!.id, accepted: false });
+    const next = await pending;
+    expect(next.notice?.text).toContain("Cancelled");
+    expect(bridge.actions.every((spec) => spec.dryRun === true)).toBe(true);
+    expect(live.issue).not.toHaveBeenCalled();
+    expect(bridge.sealed).toBe("manual");
+  });
+
+  it("asks only once for Fast: a second request for the value already held neither asks nor writes", async () => {
+    panelOpen = true;
+    const controller = make(); await controller.handle({ type: "ready" });
+    // Fast is held on: a queued repeat of "on" is answered with a plain refresh.
+    const model = await controller.handle({ type: "ready" });
+    (controller as unknown as { model: { fast: { nexus: string; rows: never[] } } }).model.fast = { nexus: "on", rows: [] };
+    let cards = 0;
+    controller.onChange((m) => { if (m.confirm) { cards += 1; } });
+    bridge.actions.length = 0;
+    await controller.handle({ type: "setFastMode", value: true });
+    expect(cards).toBe(0);
+    expect(bridge.actions).toEqual([]);
+    void model;
   });
 
   it("changes nothing when the person declines: no file, no grant, no published target, no revoke", async () => {
@@ -125,7 +165,7 @@ describe("the approval mode through the relay, from the host", () => {
     await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
     expect(confirm).not.toHaveBeenCalled();
     expect(live.issue).not.toHaveBeenCalled();
-    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } });
+    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } });
     expect(live.revoke).toHaveBeenCalledWith("approval");
   });
 
@@ -152,7 +192,7 @@ describe("the approval mode through the relay, from the host", () => {
     bridge.action = async (spec: ActionSpec) => { if (spec.dryRun) { return original(spec); } throw new Error("disk full"); };
     const controller = make(); await controller.handle({ type: "ready" });
     await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
-    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } });
+    expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } });
     expect(live.revoke).toHaveBeenCalledWith("approval");
     expect(live.issue).not.toHaveBeenCalled();
   });
@@ -199,7 +239,7 @@ describe("the approval mode through the relay, from the host", () => {
 });
 
 describe("which hosts the relay applies", () => {
-  const targets = { claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } };
+  const targets = { claude: "default", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } };
   const acked = { requested: "default", acknowledged: true, effective: "default", note: null };
 
   it("names a host only when its relay is installed, the engine gave it a value, no chat is outside Nexus, and every chat is acknowledged", () => {

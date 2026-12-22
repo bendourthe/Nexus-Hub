@@ -63,3 +63,18 @@ This slightly lowers the rule in the 2026-12-18 review that only the host window
 - **Keep the host window only.** Rejected by the owner: the window text was unreadable and sat far from the control, and the owner accepted the small residual risk after the explanation.
 - **Confirm in the panel with no one-time id.** Rejected: any message from the panel page would then sign a grant.
 - **Doing nothing.** Leaves the unreadable window in place.
+
+## Amendment 2026-12-20: one confirmation, every window
+
+The owner asked that a change made in one window apply to all open windows. Effort, stricter values, Fast off and the guardrail switches already reach every window through the shared hub files. A looser value did not: a grant is signed with one window's key and a relay reads only its own window's key, so a confirmed Fast on or looser approval mode reached the chats of the window that was clicked and no other.
+
+Each window now also reads the signed grant records of the other running windows of the same user (`GrantMirror` in `src/grants.ts`, polled every 500 ms by `createLiveControl`). A record is used only when it verifies against the public key that window published, exactly as a relay verifies it, and its window is a running process. The window then signs the same value again with its own key for its own relays. A copy takes the source's expiry, so it never outlives it; a revoke is copied, so a stricter choice in any window ends the copies; a value chosen later in this window is never replaced by an older record from another; a record is copied once, so two windows cannot pass copies back and forth. No window signs a looser value that no window signed after a person's click.
+
+What this accepts: a process that can already write another window's key file and grants folder can sign for that window, so it can now also reach the other windows. That is the first residual risk above (the control folder is the trust boundary) and it is not widened to a process that cannot write there. What it does not accept: a record that fails verification, one from a window that is not running, an expired one, or a looser value with no signed source. Tests: `grantMirror.test.ts`; gate scenario `owner-multiwindow`.
+
+### Alternatives considered
+
+- **One shared key for all windows.** Rejected: a key that lives in one window's memory cannot be shared without writing it to disk.
+- **Let every relay accept any live window's key.** Rejected: it widens what a relay trusts, and a relay is the component that must stay small and strict.
+- **Confirm again in each window.** Rejected by the owner's request: one click must apply everywhere.
+- **Doing nothing.** Leaves Fast on and looser approval modes in the clicked window only.

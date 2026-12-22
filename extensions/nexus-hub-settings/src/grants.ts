@@ -97,22 +97,26 @@ export class GrantAuthority {
     const body: KeyFile = { v: 1, pid: this.pid, keyId: this.keyId, publicKey: this.publicPem, startedAt: this.now() };
     writeAtomic(path.join(this.directory, keyFileName(this.pid)), JSON.stringify(body));
   }
-  private record(kind: GrantPayload["kind"], provider: GrantProvider, value: string, scope: GrantScope, ttl: number): GrantRecord {
+  private record(kind: GrantPayload["kind"], provider: GrantProvider, value: string, scope: GrantScope, ttl: number, expiry?: number): GrantRecord {
     const issuedAt = this.now();
-    const payload: GrantPayload = { v: 1, kind, provider, scope, value, direction: kind === "revoke" ? "revoke" : "looser", epoch: ++this.epoch, nonce: randomUUID(), issuedAt, expiry: issuedAt + ttl, keyId: this.keyId };
+    const payload: GrantPayload = { v: 1, kind, provider, scope, value, direction: kind === "revoke" ? "revoke" : "looser", epoch: ++this.epoch, nonce: randomUUID(), issuedAt, expiry: expiry ?? issuedAt + ttl, keyId: this.keyId };
     const signature = signBytes(null, Buffer.from(canonical(payload)), this.privateKey).toString("base64");
     return { payload, signature };
   }
-  /** Sign one grant after a person confirmed it. Never call this from a path that has not shown the confirmation. */
-  issue(kind: GrantKind, provider: GrantProvider, value: string, scope: GrantScope = "both"): GrantPayload {
+  /**
+   * Sign one grant after a person confirmed it. Never call this from a path that has not shown the confirmation.
+   * `expiry` is for a grant another window of this user already signed after its own confirmation (see `GrantMirror`):
+   * it can only shorten the grant, never extend it past the original.
+   */
+  issue(kind: GrantKind, provider: GrantProvider, value: string, scope: GrantScope = "both", expiry?: number): GrantPayload {
     this.purge();
-    const record = this.record(kind, provider, value, scope, GRANT_TTL_MS);
+    const record = this.record(kind, provider, value, scope, GRANT_TTL_MS, expiry === undefined ? undefined : Math.min(expiry, this.now() + GRANT_TTL_MS));
     writeAtomic(path.join(this.directory, "grants", `${this.pid}-${record.payload.nonce}.json`), JSON.stringify(record));
     return record.payload;
   }
   /** End every grant of one kind signed so far (the `value` of the record). Written when a stricter value is chosen. */
-  revoke(kind: GrantKind): GrantPayload {
-    const record = this.record("revoke", "all", kind, "both", REVOKE_TTL_MS);
+  revoke(kind: GrantKind, expiry?: number): GrantPayload {
+    const record = this.record("revoke", "all", kind, "both", REVOKE_TTL_MS, expiry === undefined ? undefined : Math.min(expiry, this.now() + REVOKE_TTL_MS));
     writeAtomic(path.join(this.directory, "grants", `${this.pid}-revoke-${record.payload.nonce}.json`), JSON.stringify(record));
     this.purge(kind);
     return record.payload;
@@ -193,10 +197,13 @@ export class GrantReader {
     return full;
   }
 
-  /** Read every record once. Returns what is granted now. */
-  refresh(): Granted {
+  /** The signed records of this window that verify now, oldest first. Nothing is remembered between calls. */
+  verified(): GrantPayload[] {
     const key = this.publicKey();
-    if (!key) { this.clear(); return this.granted(); }
+    if (!key) { return []; }
+    return this.readRecords(key).sort((a, b) => a.epoch - b.epoch);
+  }
+  private readRecords(key: { key: KeyObject; id: string }): GrantPayload[] {
     let names: string[] = [];
     // Revokes are listed first and capped on their own, so junk files named like grants cannot push a revoke out of view.
     try {
@@ -210,6 +217,14 @@ export class GrantReader {
       const payload = this.check(readSmall(path.join(this.directory, "grants", name)), key);
       if (payload) { records.push(payload); }
     }
+    return records;
+  }
+
+  /** Read every record once. Returns what is granted now. */
+  refresh(): Granted {
+    const key = this.publicKey();
+    if (!key) { this.clear(); return this.granted(); }
+    const records = this.readRecords(key);
     records.sort((a, b) => a.epoch - b.epoch);
     for (const payload of records) {
       if (payload.kind === "revoke" && (payload.value === "fast" || payload.value === "approval")) { this.revokedUpTo[payload.value] = Math.max(this.revokedUpTo[payload.value], payload.epoch); }
@@ -234,6 +249,71 @@ export class GrantReader {
   forgetFast(): void { this.fast = undefined; }
   forgetApproval(provider: "claude" | "codex"): void { this.approvals.delete(provider); }
   refusal(): string | undefined { return this.lastRefusal; }
+}
+
+
+const recordKey = (p: GrantPayload): string => `${p.kind}|${p.provider}|${p.value}|${p.expiry}`;
+const alivePid = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
+
+/**
+ * One person, several windows (v4.16.11). A grant is signed by the window whose panel the person clicked in, and a
+ * relay accepts only its own window's key, so a confirmed looser value would reach that window's chats alone. The
+ * mirror lets every other window of the same user carry the same confirmation: it reads the signed records of the other
+ * live windows (verified with each window's published public key, exactly as a relay verifies), and signs the same
+ * value again with its OWN key for its own relays. Nothing is signed that no window signed after a person's click.
+ *
+ * What it keeps from the grant design: a copy never outlives its source (it takes the source's expiry), a stricter
+ * choice in any window ends the copies (the source's revoke is mirrored), and a value a person chose later in this
+ * window is never overridden by an older record from another one.
+ * What it accepts: whoever can already write another window's key file and grants folder can sign for that window,
+ * so such a process can now also reach the other windows. That is the residual risk the grant design already records
+ * (the control folder is the trust boundary); it is not widened to a process that cannot write there.
+ */
+export class GrantMirror {
+  private readonly held = new Set<string>();
+  private readonly lastLocal: Record<GrantKind, number> = { fast: 0, approval: 0 };
+  constructor(
+    private readonly directory: string,
+    private readonly authority: GrantAuthority,
+    private readonly ownPid: number = process.pid,
+    private readonly now: () => number = Date.now,
+    private readonly alive: (pid: number) => boolean = alivePid,
+  ) {}
+  /** A record this window signed after its own person's click (or a mirrored copy): never mirrored back. */
+  noteLocal(payload: GrantPayload, byPerson: boolean): void {
+    this.held.add(recordKey(payload));
+    if (byPerson) { const kind: GrantKind | undefined = payload.kind === "revoke" ? (payload.value === "fast" || payload.value === "approval" ? payload.value : undefined) : payload.kind; if (kind) { this.lastLocal[kind] = Math.max(this.lastLocal[kind], payload.issuedAt); } }
+  }
+  /** Copy every new, valid record of the other live windows. Returns how many were signed here. */
+  sync(): number {
+    let names: string[] = [];
+    try { names = fs.readdirSync(this.directory); } catch { return 0; }
+    const records: GrantPayload[] = [];
+    for (const name of names) {
+      const match = /^key-(\d+)\.json$/.exec(name);
+      const pid = match ? Number(match[1]) : 0;
+      if (!pid || pid === this.ownPid || !this.alive(pid)) { continue; }
+      const all = new GrantReader(this.directory, pid, this.now).verified();
+      const revoked: Record<GrantKind, number> = { fast: 0, approval: 0 };
+      for (const record of all) { if (record.kind === "revoke" && (record.value === "fast" || record.value === "approval")) { revoked[record.value] = Math.max(revoked[record.value], record.epoch); } }
+      for (const record of all) { if (record.kind === "revoke" || record.epoch > revoked[record.kind]) { records.push(record); } }
+    }
+    records.sort((a, b) => a.issuedAt - b.issuedAt || a.epoch - b.epoch);
+    let signed = 0;
+    for (const record of records) {
+      const key = recordKey(record);
+      if (this.held.has(key) || record.expiry <= this.now()) { continue; }
+      this.held.add(key);
+      const kind = (record.kind === "revoke" ? record.value : record.kind) as GrantKind;
+      if (kind !== "fast" && kind !== "approval") { continue; }
+      // A choice made later in this window wins over an older record from another one.
+      if (record.issuedAt < this.lastLocal[kind]) { continue; }
+      const copy = record.kind === "revoke" ? this.authority.revoke(kind, record.expiry) : this.authority.issue(record.kind, record.provider, record.value, record.scope, record.expiry);
+      this.held.add(recordKey(copy));
+      signed++;
+    }
+    return signed;
+  }
 }
 
 /** For tests: the key id of a PEM, so a record can be built by hand. */

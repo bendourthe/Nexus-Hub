@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { initializeInstallationDefaults, type InitializationResult } from "./installationDefaults";
-import { createLiveControl, installLiveEffort, resetWrapperSettings, type LiveControl } from "./liveEffort";
+import { createLiveControl, installLiveEffort, reconnectProviders, repointLaunchers, resetWrapperSettings, type LiveControl } from "./liveEffort";
 import { CliBridge, installRoot } from "./cliBridge";
 import { ConfirmRequest, SettingsController, UiLike } from "./controller";
 import { profileNameFromStorage } from "./editorWrites";
@@ -299,8 +299,18 @@ function initializeDefaults(hub: string): void {
   for (const notice of initializationNotices(initializeInstallationDefaults(hub))) { void vscode.window.showWarningMessage(notice); }
 }
 
+/** Before anything else: the vendor reads its launch setting at window start, so an earlier release's launch folder is pointed at this build's relay at once. */
+function repointEarly(context: vscode.ExtensionContext, hub: string): void {
+  try {
+    if (!vscode.workspace.isTrusted || vscode.env.remoteName) { return; }
+    const globalValue = (setting: string): unknown => vscode.workspace.getConfiguration().inspect<unknown>(setting)?.globalValue;
+    repointLaunchers(context.extensionUri.fsPath, path.join(hub, "live-effort"), { claude: globalValue("claudeCode.claudeProcessWrapper"), codex: globalValue("chatgpt.cliExecutable") });
+  } catch { /* The normal install after this reports its own problems. */ }
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<ExtensionApi> {
   const hub = installRoot(process.env, os.homedir());
+  repointEarly(context, hub);
   if (vscode.workspace.isTrusted && fs.existsSync(path.join(hub, "VERSION"))) { initializeDefaults(hub); }
   const sessionFile = path.join(hub, SESSION_DEFAULTS_FILE);
   let liveEffort: Awaited<ReturnType<typeof installLiveEffort>>;
@@ -477,6 +487,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   nativeUi = await installNativeUi(context, { background: true, announce: (kind, lines) => { if (!disposed) { announce(kind, lines); } }, log: (line) => { if (!disposed) { report([line]); } } });
   if (!disposed) {
     void announceStalledStart(liveEffort?.stalled ?? []);
+    if (liveEffort) {
+      void reconnectProviders(liveEffort, { restart: (provider) => restartNativeProvider(provider), ready: (provider) => recoveryConnected(provider), windowAge: () => process.uptime(), log: (line) => report([line]), wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }).then((done) => { if (done.length && !disposed) { schedule(); } }).catch(() => undefined);
+    }
     // The vendor install pass runs in the background; its reload prompt and the first refresh wait for it.
     void nativeUi?.ready.then(() => {
       if (disposed) { return; }
