@@ -154,6 +154,12 @@ export function resetEditorState() {
 /** Start the editor once so the extension writes its launch settings (the vendors have already started by then), then close it. */
 export async function warmLaunch() {
   killRigProcesses(); seed(); startFake();
+  // A clean install has no Nexus launchers yet: drop the ones an earlier run left, so the wait below measures this launch.
+  try {
+    const file = path.join(RIG, "vscode", "data", "user-data", "User", "settings.json"); const user = JSON.parse(fs.readFileSync(file, "utf8"));
+    delete user["claudeCode.claudeProcessWrapper"]; if (String(user["chatgpt.cliExecutable"] ?? "").includes(".nexus-hub")) { user["chatgpt.cliExecutable"] = TAP_EXE; }
+    fs.writeFileSync(file, JSON.stringify(user, null, 2));
+  } catch { /* no settings file yet */ }
   const app = await launchCode();
   try {
     // Cursor and Antigravity ask for workspace trust whatever the setting says; Nexus installs its launchers only in a trusted window.
