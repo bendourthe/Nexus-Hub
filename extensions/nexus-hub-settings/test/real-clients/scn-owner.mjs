@@ -90,6 +90,7 @@ async function diagnose(ctx) {
   return {
     at: new Date().toISOString(),
     panel: await effortState(ctx.nexus).catch(() => null),
+    notice: await ctx.nexus.evaluate(() => [...document.querySelectorAll(".notice, [role=status], [role=alert]")].map((n) => n.innerText.replace(/\s+/g, " ").trim()).filter(Boolean).join(" | ")).catch(() => null),
     preferences: prefs,
     relays: sessionStatuses().map((s) => ({ provider: s.provider, relay: s.relay, requested: s.requested, applied: s.applied, error: s.error, updatedAgoMs: Date.now() - (s.updatedAt ?? 0), entries: Object.values(s.entries ?? {}).map((e) => ({ requested: e.requested, acknowledged: e.acknowledged, effective: e.effective, manual: e.manual, stale: e.stale })) })),
   };
@@ -104,7 +105,23 @@ export async function ownerChecks(ctx) {
   // Some editors (Cursor: "Cursor is now Grok Build") raise a toast that covers a control; a person closes it, so does the gate.
   const clearToasts = async () => { for (const close of await page.locator(".notifications-toasts .codicon-notifications-clear, .notifications-toasts .codicon-close").all().catch(() => [])) { await close.click({ timeout: 1500 }).catch(() => undefined); } };
   const showPanel = async () => { await clearToasts(); await palette(page, "Nexus Hub: Open Settings", 1500); };
-  const clickPanel = async (selector) => { await instrument(ctx.nexus).catch(() => undefined); const ok = await realClick(page, ctx.nexus, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); } return Date.now(); };
+  // A click the panel page never received (the pointer was over something else) is a rig loss, not a Nexus one: it is
+  // recorded as a failed check, the click is repeated once so the rest of the run still means something.
+  const lostClicks = [];
+  const clickPanel = async (selector) => {
+    await instrument(ctx.nexus).catch(() => undefined);
+    const count = () => ctx.nexus.evaluate(() => window.__rig.clicks.length).catch(() => -1);
+    const before = await count();
+    let ok = await realClick(page, ctx.nexus, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); }
+    const at = Date.now(); await sleep(500);
+    if (await count() === before) {
+      lostClicks.push({ selector, ...realClick.last, state: await effortState(ctx.nexus).catch(() => null) });
+      out[`rig.lostClicks`] = lostClicks;
+      ok = await realClick(page, ctx.nexus, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); }
+      return Date.now();
+    }
+    return at;
+  };
 
   /** Sample the panel every `every` ms: is the card up, does anything say "Applying", does a pressed control show its spinner? */
   const sample = async (ms, every = 100) => {
@@ -323,5 +340,6 @@ export async function ownerChecks(ctx) {
     }
   }
   log("panel.final", await panelText(ctx.nexus, 1500));
+  ck("rig.noLostPanelClicks", lostClicks.length === 0, lostClicks);
   void tailText;
 }

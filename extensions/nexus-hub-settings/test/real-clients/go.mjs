@@ -22,6 +22,7 @@ const scenarios = {
   // Experiments for the vendor-impossible items (evidence, not a release check).
   // The confirmation card in a dark and a light theme: screenshots and dot contrast.
   "owner-nomsg": () => import("./scn-owner-nomsg.mjs").then((m) => m.ownerNomsgScenario),
+  "owner-clicks": () => import("./scn-owner-clicks.mjs").then((m) => m.ownerClicksScenario),
   "owner-card": () => import("./scn-owner-card.mjs").then((m) => m.ownerCardScenario),
   "owner-exp2": () => import("./scn-owner-exp2.mjs").then((m) => m.ownerExp2Scenario),
   "owner-exp": () => import("./scn-owner-exp.mjs").then((m) => m.ownerExpScenario),
@@ -58,7 +59,7 @@ for (const name of list) {
   if (name === "owner-card") { await (await import("./scn-owner-card.mjs")).ownerCardPrepare(out); }
   if (name === "owner-exp2") { await (await import("./scn-owner-exp2.mjs")).ownerExp2Prepare(out); }
   if (name === "owner-exp") { await (await import("./scn-owner-exp.mjs")).ownerExpPrepare(out); }
-  if (name === "owner-clean" || name === "owner-pin" || name === "owner-nomsg") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
+  if (name === "owner-clean" || name === "owner-pin" || name === "owner-nomsg" || name === "owner-clicks") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
   const app = headless.has(name) ? { close: async () => undefined } : await launchCode();
   try {
     const page = headless.has(name) ? null : await app.firstWindow();

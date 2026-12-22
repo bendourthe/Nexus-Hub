@@ -16,7 +16,7 @@ export async function instrument(frame) {
     // The spinner is drawn in the click handler: the page's own clock says how long after the click event it was on screen,
     // whatever the host's round trip to the test is (a slow editor answers the test late, not the person).
     rig.clickAt = null; rig.spinnerAt = null;
-    window.addEventListener("click", () => { rig.clickAt = performance.now(); rig.spinnerAt = null; }, true);
+    window.addEventListener("click", (e) => { rig.clickAt = performance.now(); rig.spinnerAt = null; rig.clicks.push({ t: Math.round(performance.now()), value: (e.target.closest && e.target.closest("button") ? e.target.closest("button").getAttribute("data-value") : null) }); }, true);
     new MutationObserver(() => { if (rig.clickAt !== null && rig.spinnerAt === null && document.querySelector("[data-loading] .spinner, .confirm-dialog")) { rig.spinnerAt = performance.now(); } }).observe(app, { childList: true, subtree: true, attributes: true });
   });
 }
@@ -42,7 +42,10 @@ export async function realClick(page, frame, selector, holdMs = 70) {
   let box = null;
   for (let attempt = 0; attempt < 5 && !box; attempt++) { box = await frame.locator(selector).first().boundingBox({ timeout: 4000 }).catch(() => null); if (!box) { await sleep(60); } }
   if (!box) { return false; }
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  // What the workbench has on top at that point: a toast or a hover card over the webview would take the click.
+  realClick.last = { selector, x: Math.round(x), y: Math.round(y), top: await page.evaluate(([px, py]) => { const e = document.elementFromPoint(px, py); return e ? `${e.tagName}.${String(e.className).slice(0, 90)}` : null; }, [x, y]).catch(() => null) };
+  await page.mouse.move(x, y);
   await page.mouse.down(); await sleep(holdMs); await page.mouse.up();
   return true;
 }
