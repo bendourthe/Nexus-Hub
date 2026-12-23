@@ -164,8 +164,9 @@ export async function warmLaunch() {
   try {
     // Cursor and Antigravity ask for workspace trust whatever the setting says; Nexus installs its launchers only in a trusted window.
     if (process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { const page = await app.firstWindow(); await sleep(25000); const { clickDialog } = await import("./drive.mjs"); await clickDialog(page, /Trust/).catch(() => undefined); }
-    // Not a fixed wait: an installed editor starts in 30 to 150 seconds. Wait until both launch settings name Nexus (cap: NEXUS_REAL_CLIENTS_WARM_MS, at least 180 s for an installed editor), then a few seconds more.
-    const cap = Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS || 30000) * (process.env.NEXUS_REAL_CLIENTS_HOST_EXE ? 6 : 1), began = Date.now();
+    // Not a fixed wait: an editor starts in 4 to 150 seconds, depending on the load of the machine. Wait until both launch settings name Nexus
+    // (cap: NEXUS_REAL_CLIENTS_WARM_MS, 180 s for the portable and the installed editors alike), then a few seconds more. A setup wait only: no check limit uses it.
+    const cap = Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS || 180000), began = Date.now();
     const ready = () => { const l = launchSettings(); return String(l.claude).includes(".nexus-hub") && String(l.codex).includes(".nexus-hub"); };
     while (Date.now() - began < cap && !ready()) { await sleep(2000); }
     console.log(`[warm] launch settings ${ready() ? "written" : "NOT written"} after ${Math.round((Date.now() - began) / 1000)} s`);
