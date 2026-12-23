@@ -8270,6 +8270,237 @@ V414_CARRIED_IDS = {
 }
 
 
+def _published_carry_plan(ck, rctx: RepoContext, binding: dict, repo: str, tag: str) -> dict | None:
+    """Authenticate the original single-plan owner, its live record and its published release."""
+    path = ck._runs_dir() / (binding["last_key"] + ".json")
+    last = ck.read_record(rctx, path)
+    approvals = (last or {}).get("approvals") or {}
+    if not isinstance(approvals, dict) or not isinstance(approvals.get("classes"), list):
+        return None
+    key = ck._secret(create=False)
+    signature = (last or {}).get("approvals_hmac")
+    if (not last or key is None or not isinstance(signature, str)
+            or re.fullmatch(r"[0-9a-f]{64}", signature) is None
+            or not hmac.compare_digest(signature, _sign(ck, last, key))):
+        return None
+    blockers = last.get("blockers", [])
+    if not isinstance(blockers, list) or any(not isinstance(blocker, dict) or blocker.get("open") for blocker in blockers):
+        return None
+    if (not last or last.get("schema") != 1 or last.get("repo") != repo
+            or last.get("nonce") != binding["last_nonce"] or last.get("plan") != binding["plan"]
+            or last.get("plan_sha256") != binding["plan_hash"]
+            or approvals.get("page_sha256") != binding["last_page"]
+            or approvals.get("repo") != repo or approvals.get("source_branch") != binding["branch"]
+            or approvals.get("target_branch") != "develop" or not ck._has_class(last, "carry-gaps")):
+        return None
+    try:
+        root = Path(last.get("repo_root", ""))
+        if (ck.record_key(root, last["repo"].lower(), "plan:" + binding["plan"]) != path.stem
+                or not root.is_absolute() or str(root.resolve()) != str(root) or last.get("worktree") != str(root)):
+            return None
+    except (OSError, TypeError, ValueError):
+        return None
+    try:
+        ctx = ck.Context(str(root / binding["plan"]), rctx.budget)
+        state = ck._load_schema1(ctx, last, None, ck.RecordState())
+    except (ck.Malformed, OSError, ValueError):
+        return None
+    if (state.record is None or state.forced is not None or ctx.key_repo != last["repo"].lower()
+            or rctx.key_repo != last["repo"].lower()
+            or not (common := _common_dir(rctx, rctx.root)) or common != _common_dir(rctx, root)):
+        return None
+    rc, tag_commit = rctx.run([rctx.git, "--no-replace-objects", "-C", str(rctx.root), "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"])
+    if rc == -1:
+        raise ObservationUnavailable("migration.publication")
+    if rc != 0 or tag_commit.strip() != binding["release"]:
+        return None
+    publications = _memo(rctx, "_published_carry")
+    publication_key = (last["repo"], binding["release"], tag)
+    publication = publications.get(publication_key) or shipped(ck, rctx, last["repo"], tag)
+    if publication == "cannot-verify":
+        raise ObservationUnavailable("migration.publication")
+    if publication != "met":
+        return None
+    publications[publication_key] = publication
+    return last
+
+
+V217_CARRY_RECONCILIATION = {
+    "minor_key": "b01ca91820c42a99c320cfc30e47afa7b07fac56c6d760e98259cc6490913816",
+    "minor_nonce": "cd8ced1a69e505c7e3824bdb5a15be65",
+    "minor_page": "97dfa7a67d9b646ef19aa191741fb0b3921cc0c99e130f3de9226cb527841d93",
+    "start": "1c5ca6fbba1a2b17c4ac538b620e3cd185fe47cf",
+    "last_key": "5d2aec715bf4f249df3e0a80de257d4fd62f68eb1c9da6917c80f89af514710b",
+    "last_nonce": "37213638357f0c7838e9e178ac7947e5",
+    "last_page": "342398082e2bc915c72020a99d70b41a447f4a65a366339664f5bd5c1007ac83",
+    "plan": "docs/releases/v2/v2.17/plans/v2.17.0-local-product-completion.md",
+    "plan_hash": "0870940e84cee4eeb7a9b3f9637abe1bbd8381e3c768c3064e37878f1ee08c39",
+    "branch": "codex/v217-local-agent-completion",
+    "release": "21d2327e679d43a5a3ed67ba2aa822221f4fe30b",
+}
+
+
+def _v217_parent(ck, rctx: RepoContext) -> dict | None:
+    """Authenticate the original minor independently of a projected member."""
+    binding = V217_CARRY_RECONCILIATION
+    repo = "bendourthe/Nexus-AI"
+    parent = ck.read_record(rctx, ck._runs_dir() / (binding["minor_key"] + ".json"))
+    if (not parent or parent.get("repo") != repo or parent.get("nonce") != binding["minor_nonce"]
+            or parent.get("start_head") != binding["start"]
+            or (parent.get("approvals") or {}).get("page_sha256") != binding["minor_page"]
+            or not _verified(ck, rctx, "v2.17", parent, minor_protocol=MINOR_AMENDMENT_PROTOCOL,
+                             execution_protocol=MINOR_EXECUTION_PROTOCOL)):
+        return None
+    members = effective_members(ck, parent)
+    if sorted(m["version"] for m in members) != ["v2.17.0", "v2.17.2"]:
+        return None
+    root = Path(parent["repo_root"])
+    if (ck.record_key(root, repo.lower(), "minor:v2.17") != binding["minor_key"]
+            or not (common := _common_dir(rctx, rctx.root)) or common != _common_dir(rctx, root)):
+        return None
+    return parent
+
+
+V217_HOLD = frozenset({"T005", "T006", "T007", "T009", "T010"})
+V217_HOLD_EVIDENCE = (
+    "docs/releases/v2/v2.17/development/v2.17.2-runtime-qualification.md",
+    "docs/releases/v2/v2.17/development/v2.17.2-embedding-eval-rerun.md",
+    "docs/releases/v2/v2.17/development/v2.17.2-last-phase-evidence.md",
+)
+
+
+def _v217_identity(member: dict, plan: str, digest: str) -> bool:
+    """The signed archive preserves the original identity while re-freezing repaired links."""
+    archived = member.get("archived")
+    if archived is None:
+        return member.get("plan_path") == plan and member.get("plan_sha256") == digest
+    return (isinstance(archived, dict) and archived.get("from") == plan
+            and archived.get("original_sha256") == digest
+            and member.get("plan_path") == plan.replace("docs/releases/", "docs/archives/", 1))
+
+
+def v217_hold_tasks(ck, ctx, record: dict | None) -> frozenset[str]:
+    """Q2 and Q3 skip scoring after failed qualification. Never mark those tasks executed."""
+    repo, tag = "bendourthe/Nexus-AI", "v2.17.2"
+    release = "c18f42b39b5839c4de5d22bf44d702de7bc04317"
+    plan = "docs/releases/v2/v2.17/plans/v2.17.2-adoption-november-model-wave.md"
+    active, archive = "docs/releases/v2/v2.17", "docs/archives/v2/v2.17"
+    if (not record or record.get("version") != tag or record.get("repo") != repo
+            or record.get("scope") != "member" or ctx.key_repo != repo.lower() or ctx.rel != record.get("plan_path")
+            or not _v217_identity(record, plan, "90f2f675b1f9481b0bec6588e5d0e65b52643758af6690ac69facdbd7b79f378")
+            or (ctx.rel != plan and ck.plan_hash_text(ctx.text) != record.get("plan_sha256"))
+            or [tid for tid, checked, _ in ctx.tasks if not checked] != sorted(V217_HOLD)):
+        return frozenset()
+    parent = _v217_parent(ck, ctx)
+    if not parent or ck.project(parent, tag) != record:
+        return frozenset()
+    rc, sha = ctx.run([ctx.git, "--no-replace-objects", "-C", str(ctx.root), "rev-parse",
+                       "--verify", f"refs/tags/{tag}^{{commit}}"])
+    if rc or sha.strip() != release or shipped(ck, ctx, repo, tag) != "met":
+        return frozenset()
+    ref = f"refs/tags/{tag}^{{}}"
+    rc, remote = ctx.run([ctx.git, "-C", str(ctx.root), "ls-remote", "--tags", "origin", ref])
+    if rc or remote.split() != [release, ref]:
+        return frozenset()
+    for rel in (plan, *V217_HOLD_EVIDENCE):
+        status, published = _ledger_blob(ctx, release, rel, no_replace=True)
+        current_rel = rel if ctx.rel == plan else rel.replace(active, archive)
+        path = ctx.root / current_rel
+        try:
+            if (status != "met" or path.resolve(strict=True) != path or not path.is_file()
+                    or path.stat().st_size > 1024 * 1024):
+                return frozenset()
+            current = path.read_text(encoding="utf-8")
+            if rel == plan and current != ctx.text:
+                return frozenset()
+            published = published.replace("\r\n", "\n")
+            if current_rel != rel:
+                current = archive_normalized_plan(current, current_rel, archive, active)
+                published = archive_normalized_plan(published, rel, archive, active)
+            if current != published:
+                return frozenset()
+        except (OSError, UnicodeError, RuntimeError):
+            return frozenset()
+    return V217_HOLD
+
+
+def _v217_snapshot(rctx: RepoContext, record: dict, ledgers: list[Ledger]) -> tuple | None:
+    """One read-only snapshot per ledger pass. A projected member cannot prove its own authority."""
+    import check_plan_completion as ck
+    from minor_close import rewrite_links, rewrite_mentions
+
+    binding = V217_CARRY_RECONCILIATION
+    repo = "bendourthe/Nexus-AI"
+    parent = _v217_parent(ck, rctx)
+    if not parent:
+        return None
+    members = effective_members(ck, parent)
+    member = next(m for m in members if m["version"] == "v2.17.0")
+    if (not _v217_identity(member, binding["plan"], binding["plan_hash"])
+            or record != (ck.project(parent, "v2.17.0") if record.get("scope") == "member" else parent)):
+        return None
+    last = _published_carry_plan(ck, rctx, binding, repo, "v2.17.0")
+    if last is None:
+        return None
+    named = _carry_named(_carry_entry(last) or {})
+    indexes = []
+    active, archived = "docs/releases/v2/v2.17", "docs/archives/v2/v2.17"
+
+    def moved(rel):
+        return archived + rel[len(active):] if rel == active or rel.startswith(active + "/") else rel
+
+    for minor in ((2, 17), (2, 18)):
+        matching = [ledger for ledger in ledgers if ledger.minor == minor]
+        if len(matching) != 1 or matching[0].problems:
+            return None
+        current = matching[0]
+        rel = f"docs/releases/v2/v2.{minor[1]}/known-gaps.md"
+        status, blob = _ledger_blob(rctx, binding["release"], rel, no_replace=True)
+        if status == "cannot-verify":
+            raise ObservationUnavailable("migration.publication")
+        if status != "met":
+            return None
+        for text, path in ((blob, rel), (current.text, current.rel)):
+            text, _ = rewrite_links(text.replace("\r\n", "\n"), path.rsplit("/", 1)[0],
+                                    moved(path).rsplit("/", 1)[0], moved)
+            text, _ = rewrite_mentions(text, active, archived, markdown=True)
+            items, problems = parse_ledger_full(text)
+            index = {i.gid: i for i in items}
+            if problems or len(index) != len(items):
+                return None
+            indexes.append(index)
+    return named, *indexes
+
+
+def _v217_match(snapshot: tuple, item: GapItem, target: GapItem) -> bool:
+    """Compare the published carry itself. Later resolution is a separate decision."""
+    named, source, present, destination, current = snapshot
+    old, now = source.get(item.gid), present.get(item.gid)
+    sent, received = destination.get(target.gid), current.get(target.gid)
+    if not old or not now or not sent or not received:
+        return False
+    if (old.state != "migrated" or old.target != "v2.18.0" or sent.state != "open"
+            or section_version(old.section) != "v2.17.0" or section_version(sent.section) != "v2.18.0"
+            or (old.title, old.body, old.section) != (now.title, now.body, now.section)
+            or sent.section != received.section or sent.provenance() != received.provenance()
+            or ("v2.17", item.gid, "user-deferred") not in sent.provenance()):
+        return False
+    if any(i.sensitive() for i in (old, now, sent, received)) and f"v2.17#{item.gid}" not in named:
+        return False
+    if (sent.title, sent.body) == (received.title, received.body):
+        return True
+    # The DF-115 anchor belongs to the following heading but the parser attaches it to QG-9.
+    if target.gid == "QG-9" and sent.title == received.title:
+        return received.body == sent.body + '<a id="df-115---candidate-runtime-compatibility-blocks-scoring"></a>\n'
+    if target.gid == "DF-115" and item.gid == "DF-129" and received.state == "resolved":
+        return (received.title == sent.title + " - RESOLVED 2026-12-09 (watch)"
+                and received.body == sent.body + "- **Disposition (2026-12-09)**: Closed as the approved "
+                "compatibility watch. Reopen when the reference host is quiet and an authorized isolated Ollama "
+                "instance can serve the candidate. See the [rerun conditions]"
+                "(../../../archives/v2/v2.17/development/v2.17.2-embedding-eval-rerun.md).\n\n")
+    return False
+
+
 def reconciled_v414_carry(
     rctx: RepoContext, record: dict | None, ledgers: list[Ledger], ledger: Ledger, item: GapItem,
     copy: GapItem,
@@ -8300,56 +8531,8 @@ def reconciled_v414_carry(
     parent_path = getattr(record, "record_path", rctx.scoped_record_path("minor:v4.14"))
     if parent_path.stem != binding["minor_key"] or not _verified(ck, rctx, "v4.14", record, minor_protocol=MINOR_AMENDMENT_PROTOCOL, execution_protocol=MINOR_EXECUTION_PROTOCOL):
         return False
-    path = ck._runs_dir() / (binding["last_key"] + ".json")
-    last = ck.read_record(rctx, path)
-    approvals = (last or {}).get("approvals") or {}
-    if not isinstance(approvals, dict) or not isinstance(approvals.get("classes"), list):
+    if _published_carry_plan(ck, rctx, binding, "bendourthe/Nexus-Hub", "v4.14.8") is None:
         return False
-    key = ck._secret(create=False)
-    signature = (last or {}).get("approvals_hmac")
-    if (not last or key is None or not isinstance(signature, str)
-            or re.fullmatch(r"[0-9a-f]{64}", signature) is None
-            or not hmac.compare_digest(signature, _sign(ck, last, key))):
-        return False
-    blockers = last.get("blockers", [])
-    if not isinstance(blockers, list) or any(not isinstance(blocker, dict) or blocker.get("open") for blocker in blockers):
-        return False
-    if (not last or last.get("schema") != 1 or last.get("repo") != "bendourthe/Nexus-Hub"
-            or last.get("nonce") != binding["last_nonce"] or last.get("plan") != binding["plan"]
-            or last.get("plan_sha256") != binding["plan_hash"]
-            or approvals.get("page_sha256") != binding["last_page"]
-            or approvals.get("repo") != "bendourthe/Nexus-Hub" or approvals.get("source_branch") != binding["branch"]
-            or approvals.get("target_branch") != "develop" or not ck._has_class(last, "carry-gaps")):
-        return False
-    try:
-        root = Path(last.get("repo_root", ""))
-        if (ck.record_key(root, last["repo"].lower(), "plan:" + binding["plan"]) != path.stem
-                or not root.is_absolute() or str(root.resolve()) != str(root) or last.get("worktree") != str(root)):
-            return False
-    except (OSError, TypeError, ValueError):
-        return False
-    try:
-        ctx = ck.Context(str(root / binding["plan"]), rctx.budget)
-        state = ck._load_schema1(ctx, last, None, ck.RecordState())
-    except (ck.Malformed, OSError, ValueError):
-        return False
-    if (state.record is None or state.forced is not None or ctx.key_repo != last["repo"].lower()
-            or rctx.key_repo != last["repo"].lower()
-            or not (common := _common_dir(rctx, rctx.root)) or common != _common_dir(rctx, root)):
-        return False
-    rc, tag_commit = rctx.run([rctx.git, "--no-replace-objects", "-C", str(rctx.root), "rev-parse", "--verify", "refs/tags/v4.14.8^{commit}"])
-    if rc == -1:
-        raise ObservationUnavailable("migration.publication")
-    if rc != 0 or tag_commit.strip() != binding["release"]:
-        return False
-    publications = _memo(rctx, "_v414_published_carry")
-    publication_key = (last["repo"], binding["release"])
-    publication = publications.get(publication_key) or shipped(ck, rctx, last["repo"], "v4.14.8")
-    if publication == "cannot-verify":
-        raise ObservationUnavailable("migration.publication")
-    if publication != "met":
-        return False
-    publications[publication_key] = publication
     active, archived = "docs/releases/v4/v4.14", "docs/archives/v4/v4.14"
 
     def moved(rel: str) -> str:
@@ -8386,6 +8569,7 @@ def reconciled_v414_carry(
 def verify_migration(
     rctx: RepoContext, record: dict | None, run_token: str,
     ledgers: list[Ledger], ledger: Ledger, item: GapItem, *, _decline_evaluation: tuple | None = None,
+    _carry_pass: dict | None = None,
 ) -> tuple[str, str]:
     """(status, reason id) for one `- MIGRATED to vX.Y.Z` item in the gap scope.
 
@@ -8439,6 +8623,14 @@ def verify_migration(
         return "unmet", "migration-target-not-next-minor"
     copy = found[1]
     gate, reason = migration_gate(rctx, record, ledger.minor, item.gid, item, _decline_evaluation=_decline_evaluation)
+    if (gate == "unmet" and reason == "migration-not-approved" and record
+            and record.get("repo") == "bendourthe/Nexus-AI" and run_token == "v2.17"
+            and ledger.minor == (2, 17) and target == "v2.18.0" and copy_reason == "migration-copy-complete"):
+        cache = {} if _carry_pass is None else _carry_pass
+        if "v2.17" not in cache:
+            cache["v2.17"] = _v217_snapshot(rctx, record, ledgers)
+        if cache["v2.17"] and _v217_match(cache["v2.17"], item, copy):
+            gate, reason = "met", "published-plan-carry"
     if (gate == "unmet" and reason == "migration-not-approved"
             and reconciled_v414_carry(rctx, record, ledgers, ledger, item, copy)):
         gate, reason = "met", "published-plan-carry"
@@ -8670,6 +8862,7 @@ def gaps_minor_status(
     if unreadable:
         return "cannot-verify", notices
     scope = [l for l in ledgers if l.minor <= run_minor]
+    carry_pass = {}
     excluded = excluded_ledgers(ck, rctx, token, record, scope)
     if excluded is None:
         return "cannot-verify", notices + ["gaps.minor scope undecidable"]
@@ -8691,7 +8884,7 @@ def gaps_minor_status(
                 notices.append(f"gaps.minor open {ledger.token()}#{item.gid}")
                 unmet = True
                 continue
-            verdict, reason = verify_migration(rctx, record, token, ledgers, ledger, item)
+            verdict, reason = verify_migration(rctx, record, token, ledgers, ledger, item, _carry_pass=carry_pass)
             if verdict != "met":
                 notices.append(f"gaps.minor migration {ledger.token()}#{item.gid} {reason}")
                 unmet = unmet or verdict == "unmet"

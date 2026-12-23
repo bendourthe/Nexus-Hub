@@ -1,4 +1,4 @@
-"""Isolated signed authorities qualify only the published v4.14 carry reconciliation."""
+"""Isolated signed authorities for published carry reconciliation."""
 
 from __future__ import annotations
 
@@ -25,43 +25,57 @@ DESTINATION_TEXT = (
 
 @pytest.fixture
 def reconciliation(tmp_path, monkeypatch):
+    return signed_case(tmp_path, monkeypatch, "v4.14", "v4.14.8", "bendourthe/Nexus-Hub",
+                       PLAN, range(7), "V414_CARRY_RECONCILIATION")
+
+
+def signed_case(tmp_path, monkeypatch, minor_token, version, repository, plan, patches, binding_name):
     """Synthetic Git history and signed records, exclusively in the temporary run store."""
     repo = Close(tmp_path, monkeypatch)
-    repo.write(SOURCE, SOURCE_TEXT)
-    repo.write(DESTINATION, DESTINATION_TEXT)
+    if minor_token == "v4.14":
+        repo.write(SOURCE, SOURCE_TEXT)
+        repo.write(DESTINATION, DESTINATION_TEXT)
+    else:
+        repo.write(NA_SOURCE, SOURCE_TEXT.replace("v4.14.8", version).replace("v4.15", "v2.18")
+                   .replace("### Open Items", "### Security"))
+        repo.write(NA_DEST, DESTINATION_TEXT.replace("v4.14.8", version).replace("v4.15", "v2.18")
+                   .replace("### Open Items", "### Security"))
     members = []
-    for patch in range(7):
-        rel = f"docs/releases/v4/v4.14/plans/v4.14.{patch}-fixture.md"
-        text = f"# Fixture\n\n**Version**: v4.14.{patch}\n\n- [x] T001 Preserve fixture src/file.txt\n"
+    for patch in patches:
+        rel = f"docs/releases/{minor_token.split('.')[0]}/{minor_token}/plans/{minor_token}.{patch}-fixture.md"
+        text = f"# Fixture\n\n**Version**: {minor_token}.{patch}\n\n- [x] T001 Preserve fixture src/file.txt\n"
         repo.write(rel, text)
-        members.append({"version": f"v4.14.{patch}", "plan_path": rel, "plan_sha256": ck.plan_hash_text(text)})
-    repo.write(PLAN, "# Fixture\n\n**Version**: v4.14.8\n\n- [x] T001 Preserve fixture src/file.txt\n")
+        members.append({"version": f"{minor_token}.{patch}", "plan_path": rel, "plan_sha256": ck.plan_hash_text(text)})
+    repo.write(plan, f"# Fixture\n\n**Version**: {version}\n\n- [x] T001 Preserve fixture src/file.txt\n")
     repo.commit("synthetic published carry")
-    _git(repo.work, "tag", "v4.14.8")
+    _git(repo.work, "tag", version)
     monkeypatch.setattr(cm, "shipped", lambda *args: "met")
-    _git(repo.work, "remote", "set-url", "--push", "origin", "https://github.com/bendourthe/Nexus-Hub.git")
+    _git(repo.work, "remote", "set-url", "--push", "origin", f"https://github.com/{repository}.git")
     rctx = repo.rctx()
-    minor_path = rctx.scoped_record_path("minor:v4.14")
-    last_path = rctx.scoped_record_path("plan:" + PLAN)
-    binding = dict(cm.V414_CARRY_RECONCILIATION)
+    minor_path = rctx.scoped_record_path("minor:" + minor_token)
+    last_path = rctx.scoped_record_path("plan:" + plan)
+    binding = dict(getattr(cm, binding_name))
     binding.update(minor_key=minor_path.stem, last_key=last_path.stem, start=repo.head(),
-                   release=repo.head(), plan_hash=ck.plan_hash_text(repo.read(PLAN)))
-    monkeypatch.setattr(cm, "V414_CARRY_RECONCILIATION", binding)
+                   release=repo.head(), plan_hash=ck.plan_hash_text(repo.read(plan)))
+    monkeypatch.setattr(cm, binding_name, binding)
+    binding["plan"] = plan
     minor = {
-        "schema": 2, "scope": "minor", "minor": "v4.14", "repo": "bendourthe/Nexus-Hub",
+        "schema": 2, "scope": "minor", "minor": minor_token, "repo": repository,
         "repo_root": str(repo.work.resolve()), "worktree": str(repo.work.resolve()),
         "nonce": binding["minor_nonce"], "start_head": repo.head(), "members": members,
         "approvals": {"page_sha256": binding["minor_page"], "classes": []},
     }
     last = {
-        "schema": 1, "repo": "bendourthe/Nexus-Hub", "repo_root": str(repo.work.resolve()),
+        "schema": 1, "repo": repository, "repo_root": str(repo.work.resolve()),
         "worktree": str(repo.work.resolve()), "nonce": binding["last_nonce"],
-        "plan": PLAN, "plan_sha256": binding["plan_hash"],
-        "approvals": {"page_sha256": binding["last_page"], "repo": "bendourthe/Nexus-Hub",
+        "plan": plan, "plan_sha256": binding["plan_hash"],
+        "approvals": {"page_sha256": binding["last_page"], "repo": repository,
                       "source_branch": binding["branch"], "target_branch": "develop",
                       "classes": [{"class": "carry-gaps"}]},
         "blockers": [], "pause": None,
     }
+    if minor_token == "v2.17":
+        last["approvals"]["classes"][0]["named"] = ["v2.17#BG-30"]
     secret = ck._secret(create=True)
     minor["approvals_hmac"] = ck._sign(minor, secret)
     repo.runs.mkdir(exist_ok=True)
@@ -74,6 +88,60 @@ def reconciliation(tmp_path, monkeypatch):
 
     save_last()
     return repo, rctx, minor, last, save_last
+
+
+NA_SOURCE = "docs/releases/v2/v2.17/known-gaps.md"
+NA_DEST = "docs/releases/v2/v2.18/known-gaps.md"
+
+
+@pytest.fixture
+def nexus_ai(tmp_path, monkeypatch):
+    return signed_case(tmp_path, monkeypatch, "v2.17", "v2.17.0", "bendourthe/Nexus-AI",
+                       "docs/releases/v2/v2.17/plans/v2.17.0-fixture.md", [0, 2], "V217_CARRY_RECONCILIATION")
+
+
+def check_ai(case, view=None):
+    repo, ctx, parent, _, _ = case
+    ledgers, errors = cm.load_ledgers(repo.work)
+    assert not errors
+    source = next(ledger for ledger in ledgers if ledger.minor == (2, 17))
+    assert source.items[0].sensitive()
+    return cm.verify_migration(ctx, view or parent, "v2.17", ledgers, source, source.items[0])
+
+
+def test_signed_named_carry_and_member_projection(nexus_ai):
+    repo, _, parent, _, _ = nexus_ai
+    before = {p.name: p.read_bytes() for p in repo.runs.glob("*.json")}
+    assert check_ai(nexus_ai) == ("met", "approved-migration")
+    member = ck.project(parent, "v2.17.0")
+    assert check_ai(nexus_ai, member)[0] == "met"
+    member["nonce"] = "changed"
+    assert check_ai(nexus_ai, member)[0] == "unmet"
+    assert before == {p.name: p.read_bytes() for p in repo.runs.glob("*.json")}
+    # A later pass in the same process must reauthenticate the plan.
+    nexus_ai[3]["approvals_hmac"] = "0" * 64
+    nexus_ai[4](sign=False)
+    assert check_ai(nexus_ai)[0] == "unmet"
+
+
+@pytest.mark.parametrize("change", [
+    "unnamed", "wrong-id", "changed-copy", "changed-parent", "unpublished", "wrong-release",
+])
+def test_nexus_ai_refuses_unproven_carry(nexus_ai, monkeypatch, change):
+    repo, _, parent, last, save = nexus_ai
+    if change in ("unnamed", "wrong-id"):
+        last["approvals"]["classes"][0]["named"] = [] if change == "unnamed" else ["v2.17#BG-3"]
+        save()
+    elif change == "changed-copy":
+        for path in (NA_SOURCE, NA_DEST):
+            repo.write(path, repo.read(path).replace("Existing reviewed work", "Different work"))
+    elif change == "changed-parent":
+        parent["nonce"] = "different"
+    elif change == "wrong-release":
+        monkeypatch.setitem(cm.V217_CARRY_RECONCILIATION, "release", "0" * 40)
+    else:
+        monkeypatch.setattr(cm, "shipped", lambda *args: "unmet")
+    assert check_ai(nexus_ai) == ("unmet", "migration-not-approved")
 
 
 def verify(case):
