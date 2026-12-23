@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.12] - 2026-12-23
+
+This release adds no opt-in surface and changes no opt-in capability: it fixes Nexus Hub Settings relay generation 4 behavior found in the owner's run of v4.16.11 and adds a vendor-version gate.
+
+### Fixed
+
+- Nexus Hub Settings: the effort label of a Claude Code chat that has no message yet (a restored or new tab) now follows a panel change. The label redraw waited for a session id that the vendor sends only with the first message.
+- Claude Code Fast is turned on and off with the vendor's own `/fast on` and `/fast off` command (relay generation 4), read back with `get_settings`; the synthetic `result` line is removed. A refusal shows the vendor's sentence in the row.
+- The confirmation card is smaller (one row per rating: label, dots, short sentence) and opens directly under the control that was clicked (the Fast row, or the Manual, Auto or Fully automated option).
+- The confirmation card opens at the click, ahead of background work. It waited in the job queue behind quiet refreshes that start the engine and came seconds late under load. A person's choice now also runs before a waiting refresh. The card names the approval mode it asks about, so it stays under the clicked option when another job's end redraws the panel first.
+
+### Changed
+
+- Nexus Hub Settings is version 0.10.4. The relay generation is 4, so a window that still runs an older relay is named in the panel's reload line. The relay compares no vendor version number and reads back every live step; the audit is in `docs/reference/settings-vendor-dependencies.md`.
+
+### Added
+
+- `npm run test:real-clients:latest` runs the owner scenarios against the vendor builds installed on the machine, the newest marketplace builds and the pinned builds. New scenario `owner-nomsg`, card geometry checks, and `docs/reference/settings-vendor-dependencies.md` (audit of every vendor-version dependency).
+
 ## [4.16.11] - 2026-12-21
 
 This release adds no opt-in surface and changes no opt-in capability: it fixes the Nexus Hub Settings panel and relay found in the owner's acceptance run of 0.10.2 (extension 0.10.3) and extends the repository test gate that repeats that run. No capability usage gate entry applies.

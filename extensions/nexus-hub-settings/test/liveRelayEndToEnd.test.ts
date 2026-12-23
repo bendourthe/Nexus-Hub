@@ -28,9 +28,15 @@ process.stdin.on("data", (chunk) => {
     const line = rest.slice(0, end); rest = rest.slice(end + 1);
     let m; try { m = JSON.parse(line); } catch { continue; }
     log(m);
+    if (m.type === "user" && /^\\/fast (on|off)$/.test(m.message.content)) {
+      fast = m.message.content.endsWith("on");
+      out({ type: "assistant", message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: fast ? "Fast mode ON" : "Fast mode OFF" }] } });
+      out({ type: "result", subtype: "success", num_turns: 0, fast_mode_state: fast ? "on" : "off" });
+      continue;
+    }
     if (m.type !== "control_request") { continue; }
     const r = m.request, ok = (response) => out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, ...(response ? { response } : {}) } });
-    if (r.subtype === "initialize") { ok({ current_permission_mode: mode, fast_mode_state: fast ? "on" : "off" }); }
+    if (r.subtype === "initialize") { ok({ current_permission_mode: mode, ...(process.env.STAND_IN_NO_READBACK === "1" ? {} : { fast_mode_state: fast ? "on" : "off" }) }); }
     else if (r.subtype === "get_settings") { ok({ effective: process.env.STAND_IN_NO_READBACK === "1" ? {} : { fastMode: fast }, applied: { effort, ultracode: false } }); }
     else if (r.subtype === "apply_flag_settings") { if (typeof r.settings.fastMode === "boolean") { fast = r.settings.fastMode; } if (typeof r.settings.effortLevel === "string") { effort = r.settings.effortLevel; } ok(); }
     else if (r.subtype === "set_permission_mode") { mode = r.mode; ok({ mode }); if (process.env.STAND_IN_NO_READBACK !== "1") { out({ type: "system", subtype: "status", status: null, permissionMode: mode }); } }
@@ -123,7 +129,8 @@ describe("Claude Code through the compiled relay", () => {
     // A person confirmed in the host window; the host signs the grants.
     authority!.issue("fast", "all", "on"); authority!.issue("approval", "claude", "bypassPermissions");
     await until(() => entry()?.fast?.effective === "on" && entry()?.approval?.effective === "bypassPermissions" ? true : undefined, "both values read back");
-    expect(logged().find((m) => m.request?.subtype === "apply_flag_settings")).toMatchObject({ request: { settings: { fastMode: true } } });
+    // Fast is asked the way the vendor's own toggle asks: the /fast slash command, not a flag request.
+    expect(logged().find((m) => m.type === "user")).toMatchObject({ message: { content: "/fast on" } });
     expect(logged().find((m) => m.request?.subtype === "set_permission_mode")).toMatchObject({ request: { mode: "bypassPermissions" } });
     expect(entry()).toMatchObject({ fast: { requested: "on", acknowledged: true, effective: "on" }, approval: { requested: "bypassPermissions", acknowledged: true, effective: "bypassPermissions" } });
     // The vendor's own lines reach the client, and the relay's own requests never do.

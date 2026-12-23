@@ -53,6 +53,23 @@ export async function clickDialog(page, pattern) {
   return text;
 }
 
+/**
+ * Setup only: click `pattern` in a modal dialog whenever it shows up within `waitMs`, and return the texts clicked. A slow editor draws
+ * the vendor's trust dialog late, after the point where a fixed wait ended; a dialog that never comes costs at most `waitMs` and is no
+ * error. Never use it inside a measured interval: it can only add setup time.
+ */
+export async function acceptDialog(page, pattern, waitMs = 20000, settleMs = 1500) {
+  const clicked = [], end = Date.now() + waitMs;
+  let last = 0;
+  while (Date.now() < end) {
+    const text = await clickDialog(page, pattern).catch(() => null);
+    if (text) { clicked.push(text); last = Date.now(); await sleep(500); continue; }
+    if (clicked.length && Date.now() - last >= settleMs) { break; }
+    await sleep(250);
+  }
+  return clicked;
+}
+
 /** After opening a new chat: the vendor webview of `kind` whose text does not contain any of the earlier messages. */
 export async function freshFrame(page, kind, used, timeout = 40000) {
   const end = Date.now() + timeout;

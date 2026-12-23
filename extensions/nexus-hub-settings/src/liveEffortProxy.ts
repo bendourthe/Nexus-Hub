@@ -171,27 +171,28 @@ export const WRAPPER_CONTRACT = {
     launchSettings: ["env.CLAUDE_CODE_EFFORT_LEVEL", "fastMode"],
     /** `get_settings` is also sent as a read-only check after a turn result and at most once a minute while idle. */
     injectedRequests: ["apply_flag_settings", "get_settings", "set_permission_mode"],
+    /** Lines written to the process (as a user message, the way the vendor's own "Toggle fast mode" does): the slash command `/fast on` and `/fast off`. */
+    injectedSlashCommands: ["/fast on", "/fast off"],
     /** The only keys of `apply_flag_settings.settings` the wrapper sends. `set_permission_mode` carries one `mode`. */
     flagSettings: ["effortLevel", "ultracode", "fastMode"],
     /**
      * Lines written to the client (never to the process): `system/session_metadata` after an effort change was read back, so
-     * the chat's own label redraws; and, only while no turn runs, one `result` in the vendor's own background-task shape
-     * (`num_turns` 0, origin `task-notification`) that carries `fast_mode_state`, the one field the chat's Fast mark reads.
+     * the chat's own label redraws. Nothing else: the Fast mark is drawn from the process's own answer to `/fast`.
      */
-    injectedClientLines: ["system/session_metadata", "result"],
+    injectedClientLines: ["system/session_metadata"],
     /** The first `initialize` response is delayed, never altered, until the effort is read back or the cap passes. */
     heldResponses: ["initialize"],
   },
 } as const;
 /**
- * The relay generation this build writes into every status record (generation 3: Codex approvals reviewer and Claude Code Fast mark; generation 2: Codex Fast tier overlay, first-turn effort, Claude Code label redraw and pinned-effort report). A relay process keeps the code it started
+ * The relay generation this build writes into every status record (generation 4: Claude Code Fast through the vendor's own `/fast` command and the effort label redraw in a chat with no message yet; generation 3: Codex approvals reviewer and Claude Code Fast mark; generation 2: Codex Fast tier overlay, first-turn effort, Claude Code label redraw and pinned-effort report). A relay process keeps the code it started
  * with: a Codex app-server lives as long as its window, and a Claude Code chat as long as the chat. After an upgrade a
  * window can therefore still hold relays of the previous release until it reloads, and those never apply a newer
  * feature (observed 2026-12-19: every Codex app-server of the owner's windows ran the v4.16.7 relay, which has no Fast
  * or approval handling). A status record without this number, or with a lower one, comes from such a process. Raise it
  * whenever a release changes what a running relay can do.
  */
-export const RELAY_GENERATION = 3;
+export const RELAY_GENERATION = 4;
 /** The longest the first Claude `initialize` response is held, in total, before it is released untouched. */
 export const INITIALIZE_HOLD_CAP_MS = 6000;
 /** Codex app-server versions whose protocol the wrapper knows. Another major version passes through unchanged. */
@@ -235,6 +236,10 @@ interface Pending {
   wanted: Effort | null; mapped: string | null; thread?: string;
   /** For the field requests: which live fields the request carries, and the values sent. */
   fields?: ("fast" | "approval")[]; fast?: boolean; claudeMode?: string; codex?: CodexTarget;
+  /** What the vendor said in answer to `/fast`, kept for the note when the read-back disagrees. */
+  said?: string;
+  /** The `fast_mode_state` of the result that ended `/fast`, and whether `/fast` was already repeated once because it disagreed with the read-back. */
+  state?: string; repeated?: boolean;
 }
 /** Notified when the relay applies a stricter value itself, so a held looser grant stops applying. */
 export interface ProtocolHooks { tightened?: (field: "fast" | "claude" | "codex") => void }
@@ -279,6 +284,9 @@ export class EffortProtocol {
   private readonly excludedThreads = new Set<string>();
   private readonly models = new Map<string, string[]>();
   private claudeBusy = false;
+  /** The id of the pending `/fast` request, and what the process said in answer to it. */
+  private slashFast: string | null = null;
+  private slashSaid = "";
   private fallbackModel: string | undefined;
   private heldInitialize: string | undefined;
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -353,8 +361,11 @@ export class EffortProtocol {
     const id = this.prefix + ++this.serial;
     request = { ...request, revision: request.revision ?? this.revision };
     this.pending.set(id, request);
+    // Fast is asked the way the vendor's own toggle asks: the `/fast on` slash command, a local command that costs no model call.
+    const slash = this.provider === "claude" && request.type === "claude-field" && request.fields![0] === "fast";
     const timer = setTimeout(() => {
       if (!this.pending.delete(id)) { return; }
+      if (this.slashFast === id) { this.slashFast = null; }
       this.timers.delete(id); this.claudeBusy = false; this.releaseInitialize();
       if (request.type === "claude-check") { this.claude.stale = true; this.publishClaude(); this.resumeApply(); return; }
       if (request.fields || request.type === "claude-field" || request.type === "claude-field-read") { this.fieldFailed(request, "the vendor did not answer"); return; }
@@ -362,9 +373,11 @@ export class EffortProtocol {
       if (thread) { thread.stale = true; }
       this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: request.mapped, sessions: this.provider === "claude" ? 1 : this.threads.size, error: "The native client did not acknowledge the live effort update." });
       if (this.superseded(request)) { this.apply(); }
-    }, 5000);
+    }, slash ? 9000 : 5000);
     timer.unref?.(); this.timers.set(id, timer);
-    const packet = this.provider === "claude"
+    if (slash) { this.slashFast = id; this.slashSaid = ""; }
+    const packet = slash ? { type: "user", message: { role: "user", content: request.fast ? "/fast on" : "/fast off" } }
+      : this.provider === "claude"
       ? { type: "control_request", request_id: id, request: this.claudeRequest(request) }
       : { jsonrpc: "2.0", id, method: "thread/settings/update", params: this.codexParams(request) };
     this.native(JSON.stringify(packet) + "\n");
@@ -418,8 +431,12 @@ export class EffortProtocol {
     const key = `${this.fastDesired}|${this.fastRevision}`;
     // Fast is already on according to the vendor (the `initialize` answer or a read-back): no confirmation is needed.
     if (this.fastDesired && !this.fastGranted && field.effective === "on") { field.acked = true; field.note = null; field.attempted = key; return null; }
+    // Already what the panel wants, by the vendor's own read-back: nothing to send.
+    if (field.effective === fastWord(this.fastDesired) && field.attempted !== key) { field.acked = true; field.note = null; field.attempted = key; return null; }
     if (this.fastDesired && !this.fastGranted) { field.note = "waiting for confirmation"; field.acked = false; return null; }
     if (field.attempted === key) { return null; }
+    // `/fast` is a user message: it waits while a turn runs, and runs when that turn's result arrives.
+    if (this.claudeTurnOpen) { return null; }
     field.attempted = key; field.note = null; field.acked = false; field.effective = null;
     return { type: "claude-field", fields: ["fast"], fast: this.fastDesired, wanted: this.wanted, mapped: null };
   }
@@ -640,23 +657,17 @@ export class EffortProtocol {
   /**
    * The Claude Code webview re-reads the session's applied settings when the process reports `session_metadata` with an
    * `effort_level` (observed in 2.1.353); the process itself says nothing after `apply_flag_settings`, so its effort label
-   * stays on the old value. One line goes to the client only, never to the process, and only once the session id is known.
+   * stays on the old value. One line goes to the client only, never to the process, with the session id when the vendor has sent one.
    */
   private redrawClaudeLabel(level: string): void {
-    if (!this.claudeSessionId) { return; }
-    this.client(JSON.stringify({ type: "system", subtype: "session_metadata", metadata: { effort_level: level }, session_id: this.claudeSessionId, uuid: randomUUID() }) + "\n");
-  }
-  /**
-   * The Claude Code chat draws its Fast mark from the `fast_mode_state` of a `result` line and of `system/init`. Replaying
-   * `init` leaves the chat busy (tried 2026-12-20), so one quiet `result` is written instead, in the shape the vendor itself
-   * uses for a finished background task: it ends no turn, counts none and only sets the mark. Skipped while a turn runs: the
-   * vendor then draws the state from that turn's own result.
-   */
-  private redrawClaudeFast(state: string): void {
-    if (!this.claudeSessionId || this.claudeTurnOpen) { return; }
-    this.client(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 0, origin: { kind: "task-notification" }, duration_ms: 0, total_cost_usd: null, fast_mode_state: state, session_id: this.claudeSessionId, uuid: randomUUID() }) + "\n");
+    // The vendor sends `system/init` (the session id) only with the first message, so a chat with no message yet has no id:
+    // the line is then sent without one (the webview re-reads the applied settings whatever the id).
+    this.client(JSON.stringify({ type: "system", subtype: "session_metadata", metadata: { effort_level: level }, ...this.claudeSessionId ? { session_id: this.claudeSessionId } : {}, uuid: randomUUID() }) + "\n");
   }
   private recordClaudeEffective(response: Packet, mapped: string | null): void {
+    // The read-back also says whether Fast is on: a chat that already matches the panel is never sent `/fast` (it would print a line in the chat).
+    const fastNow = object(response.response) && object(response.response.effective) ? response.response.effective.fastMode : undefined;
+    if (typeof fastNow === "boolean" && !this.slashFast) { this.claudeFast.effective = fastWord(fastNow); }
     const settings = object(response.response) && object(response.response.applied) ? response.response.applied : {};
     if (typeof settings.effort !== "string") { return; }
     // A pinned effort wins over the control channel in the vendor and the read-back still reports the requested value.
@@ -763,7 +774,21 @@ export class EffortProtocol {
     try { packet = JSON.parse(line); } catch { this.client(line); return; }
     if (!object(packet)) { this.client(line); return; }
     this.lastTraffic = this.now();
-    if (this.provider === "claude" && packet.type === "result") { this.claudeTurnOpen = false; }
+    if (this.provider === "claude" && packet.type === "assistant" && this.slashFast && object(packet.message) && Array.isArray(packet.message.content)) {
+      for (const part of packet.message.content) { if (object(part) && typeof part.text === "string") { this.slashSaid = part.text.replace(/\s+/g, " ").trim().slice(0, 120); } }
+    }
+    if (this.provider === "claude" && packet.type === "result") {
+      const wasOpen = this.claudeTurnOpen; this.claudeTurnOpen = false;
+      const own = this.slashFast ? this.pending.get(this.slashFast) : undefined;
+      if (own && this.slashFast) {
+        // The process answered `/fast`: the read-back (`get_settings`) decides what is in effect, never this line alone.
+        const id = this.slashFast; this.slashFast = null; this.pending.delete(id); clearTimeout(this.timers.get(id)); this.timers.delete(id);
+        this.client(line);
+        this.send({ ...own, type: "claude-field-read", said: this.slashSaid, state: typeof packet.fast_mode_state === "string" ? packet.fast_mode_state : undefined });
+        return;
+      }
+      if (wasOpen && this.fastDesired !== null) { this.client(line); this.applyFields(); return; }
+    }
     if (this.provider === "claude" && packet.type === "system" && packet.subtype === "init" && typeof packet.session_id === "string") { this.claude.key = entryKey(packet.session_id); this.claudeSessionId = packet.session_id; }
     // `system` `init` documents `permissionMode`; build 2.1.353 also sends it in `system` `status` after a change.
     if (this.provider === "claude" && packet.type === "system" && (packet.subtype === "init" || packet.subtype === "status") && typeof packet.permissionMode === "string") { this.observeClaudeMode(packet.permissionMode); this.publishClaude(); }
@@ -796,12 +821,18 @@ export class EffortProtocol {
         return;
       }
       if (own.type === "claude-field-read") {
-        this.claudeBusy = false;
         const effective = object(response.response) && object(response.response.effective) ? response.response.effective.fastMode : undefined;
+        // Seen on 2.1.354: the first `/fast on` that also switches the model ends with a result that still says "off" while the
+        // read-back says "on", so the chat's mark stays off. The vendor's own answer to the same command, once, settles it.
+        if (own.said !== undefined && !own.repeated && typeof effective === "boolean" && effective === own.fast && own.state !== undefined && own.state !== fastWord(effective)) {
+          this.send({ ...own, type: "claude-field", repeated: true }); return;
+        }
+        this.claudeBusy = false;
         this.claudeFast.acked = true;
         this.claudeFast.effective = typeof effective === "boolean" ? fastWord(effective) : this.claudeFast.effective;
-        if (typeof effective === "boolean") { this.redrawClaudeFast(fastWord(effective)); }
-        this.claudeFast.note = typeof effective === "boolean" ? null : "acknowledged; the vendor gave no read-back";
+        const wanted = own.fast;
+        this.claudeFast.note = typeof effective !== "boolean" ? "acknowledged; the vendor gave no read-back" : effective === wanted || own.said === undefined ? null : `not changed: ${own.said || "Claude Code did not turn it " + fastWord(!!wanted)}`;
+        if (typeof effective === "boolean" && effective !== wanted) { this.claudeFast.acked = false; }
         this.publishClaude(); this.nextRequest();
         return;
       }

@@ -16,7 +16,7 @@ export async function instrument(frame) {
     // The spinner is drawn in the click handler: the page's own clock says how long after the click event it was on screen,
     // whatever the host's round trip to the test is (a slow editor answers the test late, not the person).
     rig.clickAt = null; rig.spinnerAt = null;
-    window.addEventListener("click", () => { rig.clickAt = performance.now(); rig.spinnerAt = null; }, true);
+    window.addEventListener("click", (e) => { rig.clickAt = performance.now(); rig.spinnerAt = null; rig.clicks.push({ t: Math.round(performance.now()), value: (e.target.closest && e.target.closest("button") ? e.target.closest("button").getAttribute("data-value") : null) }); }, true);
     new MutationObserver(() => { if (rig.clickAt !== null && rig.spinnerAt === null && document.querySelector("[data-loading] .spinner, .confirm-dialog")) { rig.spinnerAt = performance.now(); } }).observe(app, { childList: true, subtree: true, attributes: true });
   });
 }
@@ -42,7 +42,10 @@ export async function realClick(page, frame, selector, holdMs = 70) {
   let box = null;
   for (let attempt = 0; attempt < 5 && !box; attempt++) { box = await frame.locator(selector).first().boundingBox({ timeout: 4000 }).catch(() => null); if (!box) { await sleep(60); } }
   if (!box) { return false; }
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  // What the workbench has on top at that point: a toast or a hover card over the webview would take the click.
+  realClick.last = { selector, x: Math.round(x), y: Math.round(y), top: await page.evaluate(([px, py]) => { const e = document.elementFromPoint(px, py); return e ? `${e.tagName}.${String(e.className).slice(0, 90)}` : null; }, [x, y]).catch(() => null) };
+  await page.mouse.move(x, y);
   await page.mouse.down(); await sleep(holdMs); await page.mouse.up();
   return true;
 }
@@ -79,3 +82,16 @@ export const cardAnatomy = (frame) => frame.evaluate(() => {
   const visible = [...d.children].filter((c) => !c.classList.contains("confirm-actions")).map((c) => c.innerText.replace(/\s+/g, " ").trim()).join(" ");
   return { title: d.querySelector(".confirm-title")?.textContent, summary: d.querySelector(".confirm-summary")?.textContent, rows, extras: d.querySelectorAll("details, table, .confirm-points").length, words: visible.split(/\s+/).filter(Boolean).length, buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) };
 });
+
+/** Where the card sits and how big it is: the gap below the control that was clicked, the card height, and whether every rating is one row (label, dots, sentence). */
+export const cardGeometry = (frame, selector) => frame.evaluate((sel) => {
+  const d = document.querySelector(".confirm-dialog"), clicked = document.querySelector(sel);
+  if (!d || !clicked) { return null; }
+  const control = clicked.closest(".session-row, button.approval-choice") || clicked;
+  const dr = d.getBoundingClientRect(), cr = control.getBoundingClientRect();
+  const rows = [...d.querySelectorAll(".confirm-rating")].map((row) => {
+    const label = row.querySelector(".rating-label").getBoundingClientRect(), dots = row.querySelector(".rating-dots").getBoundingClientRect(), note = row.querySelector(".rating-note").getBoundingClientRect(), r = row.getBoundingClientRect();
+    return { label: row.querySelector(".rating-label").textContent, rowHeight: Math.round(r.height), noteHeight: Math.round(note.height), sameLine: Math.abs(label.top - dots.top) < 8 && Math.abs(note.top + note.height / 2 - (dots.top + dots.height / 2)) < note.height, noteRightOfDots: note.left >= dots.right - 1 };
+  });
+  return { gapBelowControl: Math.round(dr.top - cr.bottom), cardHeight: Math.round(dr.height), cardWidth: Math.round(dr.width), rows };
+}, selector);
