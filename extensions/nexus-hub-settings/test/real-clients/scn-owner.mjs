@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { RIG, HUB, sleep, readRequests, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, clickDialog, sessionStatuses } from "./drive.mjs";
+import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, clickDialog, acceptDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, spinnerDelay, effortState, fastState, approvalState, confirmState, cardAnatomy, realClick, panelText } from "./panel.mjs";
 import { settingsTraffic, approvalRequests, tapClear } from "./tapread.mjs";
 import { claudeUi, codexUi, until, openCodexModelMenu, codexFastMenu, dismissCodexTour } from "./owner-lib.mjs";
@@ -60,9 +60,9 @@ const codexMain = (since) => readRequests().slice(since).filter((r) => /response
 /** Open the panel, the two ongoing chats (one message each) and park the Codex sidebar for new chats. */
 export async function ownerSetup(page, out, prefix, options = {}) {
   const ctx = { prefix, page, out };
-  await clickDialog(page, /Trust folder/);
+  await acceptDialog(page, /Trust folder/);
   await palette(page, "Nexus Hub: Open Settings");
-  await clickDialog(page, /Trust folder/);
+  await acceptDialog(page, /Trust folder/);
   ctx.nexus = (await waitFrames(page, "nexus")).nexus; await instrument(ctx.nexus); await sleep(3000);
   if (await ctx.nexus.locator('button[data-setting="resolve"]').count()) { await realClick(page, ctx.nexus, 'button[data-setting="resolve"]'); await sleep(5000); }
   // After a window reload the vendors restore their old chats: close the editors and tell old views from the ones opened here by identity.
@@ -70,7 +70,7 @@ export async function ownerSetup(page, out, prefix, options = {}) {
   const before = await frames(page);
   ctx.preexisting = { claude: before.claude, codex: before.codex };
   const awaitNew = async (kind, known) => { const end = Date.now() + 60000; while (Date.now() < end) { const f = (await frames(page))[kind].find((x) => !known.includes(x)); if (f) { return f; } await sleep(700); } throw new Error(`no new ${kind} webview`); };
-  await palette(page, "Claude Code: Open in New Tab"); ctx.claude = await awaitNew("claude", before.claude); await sleep(2500); await clickDialog(page, /Trust folder/); await sleep(1500);
+  await palette(page, "Claude Code: Open in New Tab"); ctx.claude = await awaitNew("claude", before.claude); await acceptDialog(page, /Trust folder/); await sleep(1500);
   await palette(page, "New Codex Agent", 6000); ctx.codex = await awaitNew("codex", before.codex); await sleep(3000);
   out[`${prefix}.setup.codexTourClicks`] = await dismissCodexTour(ctx.codex);
   let n = readRequests().length;

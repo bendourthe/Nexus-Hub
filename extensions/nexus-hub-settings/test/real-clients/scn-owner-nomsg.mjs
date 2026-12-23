@@ -2,18 +2,18 @@
 // a panel effort change too. The relay only learns the session id from the first `system/init`, which the vendor sends
 // with the first message, so a chat with no message is the case that decides what the relay may rely on.
 import { sleep, check, screenshot, readRequests } from "./lib.mjs";
-import { palette, waitFrames, frames, clickDialog, sendClaude } from "./drive.mjs";
+import { palette, waitFrames, frames, clickDialog, acceptDialog, sendClaude } from "./drive.mjs";
 import { instrument, realClick, fastState } from "./panel.mjs";
 import { claudeUi, until } from "./owner-lib.mjs";
 import { sessionStatuses } from "./drive.mjs";
 
 export async function ownerNomsgScenario(page, out) {
   const log = (k, v) => { out[k] = v; console.log("[nomsg]", k, JSON.stringify(v).slice(0, 500)); };
-  await clickDialog(page, /Trust folder/);
+  await acceptDialog(page, /Trust folder/);
   await palette(page, "Nexus Hub: Open Settings");
-  await clickDialog(page, /Trust folder/);
+  await acceptDialog(page, /Trust folder/);
   const nexus = (await waitFrames(page, "nexus")).nexus; await instrument(nexus); await sleep(3000);
-  const open = async (known) => { await palette(page, "Claude Code: Open in New Tab", 4000); const end = Date.now() + 40000; while (Date.now() < end) { const f = (await frames(page)).claude.find((x) => !known.includes(x)); if (f) { await sleep(2500); await clickDialog(page, /Trust folder/); return f; } await sleep(600); } throw new Error("no new claude webview"); };
+  const open = async (known) => { await palette(page, "Claude Code: Open in New Tab", 4000); const end = Date.now() + 40000; while (Date.now() < end) { const f = (await frames(page)).claude.find((x) => !known.includes(x)); if (f) { await acceptDialog(page, /Trust folder/); return f; } await sleep(600); } throw new Error("no new claude webview"); };
   const empty = await open([]);
   const used = await open([empty]);
   await sendClaude(used, "nomsg control message"); await sleep(10000);

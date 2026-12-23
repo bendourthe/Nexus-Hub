@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { HUB, sleep, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, clickDialog } from "./drive.mjs";
+import { palette, waitFrames, clickDialog, acceptDialog } from "./drive.mjs";
 import { instrument, effortState, realClick, panelText } from "./panel.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
 
@@ -13,9 +13,9 @@ export async function ownerClicksScenario(page, out) {
   let nexus;
   if (process.env.NEXUS_CLICKS_WITH_CHATS === "1") { const ctx = await ownerSetup(page, out, "clicks", { quick: true }); nexus = ctx.nexus; }
   else {
-    await clickDialog(page, /Trust folder/);
+    await acceptDialog(page, /Trust folder/);
     await palette(page, "Nexus Hub: Open Settings");
-    await clickDialog(page, /Trust folder/);
+    await acceptDialog(page, /Trust folder/);
     nexus = (await waitFrames(page, "nexus")).nexus; await instrument(nexus); await sleep(3000);
   }
   await nexus.evaluate(() => {

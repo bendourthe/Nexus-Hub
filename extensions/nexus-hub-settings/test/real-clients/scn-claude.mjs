@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { RIG, HUB, CLAUDE_DIR, sleep, readRequests, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, frames, sendClaude, clickDialog, sessionStatuses } from "./drive.mjs";
+import { palette, waitFrames, frames, sendClaude, clickDialog, acceptDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, rigStats, effortState, fastState, approvalState, confirmState, fastCardPlacement, forbiddenPanelText, realClick, panelText } from "./panel.mjs";
 
 const shot = async (page, name) => screenshot(page, name);
@@ -29,7 +29,7 @@ export async function claudeScenario(page, out) {
   log("files.baseline", files());
   await palette(page, "Claude Code: Open in New Tab");
   fr = await waitFrames(page, "claude"); const chat = fr.claude[0];
-  await sleep(2500); await clickDialog(page, /Trust folder/); await sleep(1500);
+  await acceptDialog(page, /Trust folder/); await sleep(1500);
 
   // 1. First message in chat A.
   let n = readRequests().length;
