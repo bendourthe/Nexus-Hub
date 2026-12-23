@@ -13,6 +13,9 @@ This change adds no opt-in surface and changes no opt-in capability: it fixes Ne
 
 ### Fixed
 
+- Claude Code now starts at High effort on the current models (`claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2`). The installer declared High only for older models, so the current ones ran at the vendor default, Medium.
+- An upgrade no longer adds effort levels for new Claude models when you saved a different level, or cleared one (for example with `/effort auto`). Run `/effort` to choose a level for the new models.
+- `nexus-hub settings` no longer reports `not-covered` for a Claude model that your user-level `CLAUDE_CODE_EFFORT_LEVEL` value covers.
 - Nexus Hub Settings: the effort label of a Claude Code chat that has no message yet (a restored or new tab) now follows a panel change. The label redraw waited for a session id that the vendor sends only with the first message.
 - Claude Code Fast is turned on and off with the vendor's own `/fast on` and `/fast off` command (relay generation 4), read back with `get_settings`; the synthetic `result` line is removed. A refusal shows the vendor's sentence in the row.
 - The confirmation card is smaller (one row per rating: label, dots, short sentence) and opens directly under the control that was clicked (the Fast row, or the Manual, Auto or Fully automated option).
