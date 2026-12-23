@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { RIG, HUB, sleep, readRequests, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, clickDialog, acceptDialog, sessionStatuses } from "./drive.mjs";
+import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, acceptDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, spinnerDelay, effortState, fastState, approvalState, confirmState, cardAnatomy, realClick, panelText } from "./panel.mjs";
 import { settingsTraffic, approvalRequests, tapClear } from "./tapread.mjs";
 import { claudeUi, codexUi, until, openCodexModelMenu, codexFastMenu, dismissCodexTour } from "./owner-lib.mjs";

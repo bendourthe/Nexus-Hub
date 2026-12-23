@@ -3,7 +3,7 @@
 // and the chat reports the effort it really uses. The case the relay cannot blank is `scn-pinned-relay.mjs`.
 import path from "node:path";
 import { sleep, readRequests, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, frames, sendClaude, clickDialog, acceptDialog, sessionStatuses } from "./drive.mjs";
+import { palette, waitFrames, frames, sendClaude, acceptDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, effortState, realClick, panelText } from "./panel.mjs";
 
 const mainTurns = (since) => readRequests().slice(since).filter((r) => r.url.startsWith("/v1/messages") && r.body && Array.isArray(r.body.tools) && r.body.tools.length > 0);

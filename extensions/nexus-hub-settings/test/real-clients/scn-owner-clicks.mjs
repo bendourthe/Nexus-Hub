@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { HUB, sleep, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, clickDialog, acceptDialog } from "./drive.mjs";
+import { palette, waitFrames, acceptDialog } from "./drive.mjs";
 import { instrument, effortState, realClick, panelText } from "./panel.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
 

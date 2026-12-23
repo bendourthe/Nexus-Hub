@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { RIG, HUB, sleep, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, sendClaude, sendCodex, clickDialog, acceptDialog } from "./drive.mjs";
+import { palette, waitFrames, sendClaude, sendCodex, acceptDialog } from "./drive.mjs";
 import { instrument, rigStats, realClick, forbiddenPanelText } from "./panel.mjs";
 
 const STOPS = ["low", "medium", "high", "xhigh", "max", "ultra"];

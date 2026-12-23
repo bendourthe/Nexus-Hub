@@ -2,7 +2,7 @@
 // a panel effort change too. The relay only learns the session id from the first `system/init`, which the vendor sends
 // with the first message, so a chat with no message is the case that decides what the relay may rely on.
 import { sleep, check, screenshot, readRequests } from "./lib.mjs";
-import { palette, waitFrames, frames, clickDialog, acceptDialog, sendClaude } from "./drive.mjs";
+import { palette, waitFrames, frames, acceptDialog, sendClaude } from "./drive.mjs";
 import { instrument, realClick, fastState } from "./panel.mjs";
 import { claudeUi, until } from "./owner-lib.mjs";
 import { sessionStatuses } from "./drive.mjs";

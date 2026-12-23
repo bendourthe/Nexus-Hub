@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { RIG, HUB, CLAUDE_DIR, sleep, readRequests, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, frames, sendClaude, clickDialog, acceptDialog, sessionStatuses } from "./drive.mjs";
+import { palette, waitFrames, frames, sendClaude, acceptDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, rigStats, effortState, fastState, approvalState, confirmState, fastCardPlacement, forbiddenPanelText, realClick, panelText } from "./panel.mjs";
 
 const shot = async (page, name) => screenshot(page, name);
