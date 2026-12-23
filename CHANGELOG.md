@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-This change adds no opt-in surface and changes no opt-in capability: it fixes Nexus Hub Settings relay generation 4 behavior found in the owner's run of v4.16.11 and adds a vendor-version gate.
+## [4.16.12] - 2026-12-23
+
+This release adds no opt-in surface and changes no opt-in capability: it fixes Nexus Hub Settings relay generation 4 behavior found in the owner's run of v4.16.11 and adds a vendor-version gate.
 
 ### Fixed
 
