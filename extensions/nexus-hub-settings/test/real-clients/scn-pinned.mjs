@@ -3,7 +3,7 @@
 // and the chat reports the effort it really uses. The case the relay cannot blank is `scn-pinned-relay.mjs`.
 import path from "node:path";
 import { sleep, readRequests, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, frames, sendClaude, clickDialog, sessionStatuses } from "./drive.mjs";
+import { palette, waitFrames, frames, sendClaude, acceptDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, effortState, realClick, panelText } from "./panel.mjs";
 
 const mainTurns = (since) => readRequests().slice(since).filter((r) => r.url.startsWith("/v1/messages") && r.body && Array.isArray(r.body.tools) && r.body.tools.length > 0);
@@ -17,7 +17,7 @@ export const pinnedScenario = () => async (page, out) => {
   const { nexus } = await waitFrames(page, "nexus"); await instrument(nexus); await sleep(3000);
   await palette(page, "Claude Code: Open in New Tab");
   let fr = await waitFrames(page, "claude"); const chat = fr.claude[0];
-  await sleep(2500); await clickDialog(page, /Trust folder/); await sleep(1500);
+  await acceptDialog(page, /Trust folder/); await sleep(1500);
   let n = readRequests().length;
   await sendClaude(chat, "pinned A1"); await sleep(12000);
   log("A1.efforts", efforts(n));

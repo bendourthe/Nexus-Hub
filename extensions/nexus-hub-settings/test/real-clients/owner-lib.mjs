@@ -154,11 +154,23 @@ export function resetEditorState() {
 /** Start the editor once so the extension writes its launch settings (the vendors have already started by then), then close it. */
 export async function warmLaunch() {
   killRigProcesses(); seed(); startFake();
+  // A clean install has no Nexus launchers yet: drop the ones an earlier run left, so the wait below measures this launch.
+  try {
+    const file = path.join(RIG, "vscode", "data", "user-data", "User", "settings.json"); const user = JSON.parse(fs.readFileSync(file, "utf8"));
+    delete user["claudeCode.claudeProcessWrapper"]; if (String(user["chatgpt.cliExecutable"] ?? "").includes(".nexus-hub")) { user["chatgpt.cliExecutable"] = TAP_EXE; }
+    fs.writeFileSync(file, JSON.stringify(user, null, 2));
+  } catch { /* no settings file yet */ }
   const app = await launchCode();
   try {
     // Cursor and Antigravity ask for workspace trust whatever the setting says; Nexus installs its launchers only in a trusted window.
     if (process.env.NEXUS_REAL_CLIENTS_HOST_EXE) { const page = await app.firstWindow(); await sleep(25000); const { clickDialog } = await import("./drive.mjs"); await clickDialog(page, /Trust/).catch(() => undefined); }
-    await sleep(Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS || 30000));
+    // Not a fixed wait: an editor starts in 4 to 150 seconds, depending on the load of the machine. Wait until both launch settings name Nexus
+    // (cap: NEXUS_REAL_CLIENTS_WARM_MS, 180 s for the portable and the installed editors alike), then a few seconds more. A setup wait only: no check limit uses it.
+    const cap = Number(process.env.NEXUS_REAL_CLIENTS_WARM_MS || 180000), began = Date.now();
+    const ready = () => { const l = launchSettings(); return String(l.claude).includes(".nexus-hub") && String(l.codex).includes(".nexus-hub"); };
+    while (Date.now() - began < cap && !ready()) { await sleep(2000); }
+    console.log(`[warm] launch settings ${ready() ? "written" : "NOT written"} after ${Math.round((Date.now() - began) / 1000)} s`);
+    await sleep(3000);
   } finally { await app.close().catch(() => undefined); killPids(); }
   const l = launchSettings();
   if (!String(l.claude).includes(".nexus-hub") || !String(l.codex).includes(".nexus-hub")) { throw new Error(`the Nexus extension did not write its launch settings: ${JSON.stringify(l)}`); }

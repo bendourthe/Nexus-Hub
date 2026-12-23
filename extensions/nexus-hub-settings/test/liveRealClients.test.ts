@@ -17,10 +17,10 @@ function session(provider: "claude" | "codex") {
   return { bridge, native, client, states, send, receive, sent, toClient };
 }
 type Session = ReturnType<typeof session>;
-function claude(): Session {
+function claude(fast = "off"): Session {
   const s = session("claude");
   s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
-  s.receive({ type: "control_response", response: { request_id: "init", subtype: "success", response: { current_permission_mode: "default", fast_mode_state: "off" } } });
+  s.receive({ type: "control_response", response: { request_id: "init", subtype: "success", response: { current_permission_mode: "default", fast_mode_state: fast } } });
   s.receive({ type: "system", subtype: "init", session_id: "11111111-2222-3333-4444-555555555555" });
   return s;
 }
@@ -68,8 +68,9 @@ describe("an effort pinned in the chat's environment", () => {
   });
 
   it("still applies Fast, which a pin does not affect", () => {
-    const s = claude(); s.bridge.setClaudePin("medium"); s.bridge.setEffort("low"); s.bridge.setFast(false, false, "r1");
-    expect(s.sent().at(-1)).toMatchObject({ request: { subtype: "apply_flag_settings", settings: { fastMode: false } } });
+    const s = claude("on"); s.bridge.setClaudePin("medium"); s.bridge.setEffort("low"); s.bridge.setFast(false, false, "r1");
+    // Fast is on in the vendor: the panel's Off goes out as the vendor's own /fast command, whatever the pin.
+    expect(s.sent().some((p) => p.type === "user" && p.message.content === "/fast off")).toBe(true);
   });
 
   it("reads a pin from the project and user settings files, the highest layer first, and ignores an unreadable one", () => {
