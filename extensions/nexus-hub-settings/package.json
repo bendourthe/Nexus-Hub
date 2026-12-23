@@ -2,7 +2,7 @@
   "name": "nexus-hub-settings",
   "displayName": "Nexus Hub",
   "description": "Set one shared effort preference and control the main Nexus-Hub protections from a compact settings panel",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "publisher": "nexus-hub",
   "icon": "icon.png",
   "repository": {
@@ -210,7 +210,8 @@
     "generate-icons": "node scripts/generate-icon-font.js",
     "verify:package": "node scripts/verify-package-contents.js",
     "test:real-clients:setup": "node test/real-clients/setup.mjs",
-    "test:real-clients": "node test/real-clients/run.mjs"
+    "test:real-clients": "node test/real-clients/run.mjs",
+    "test:real-clients:latest": "node test/real-clients/latest.mjs"
   },
   "devDependencies": {
     "@types/node": "20.19.43",

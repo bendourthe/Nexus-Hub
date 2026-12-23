@@ -545,8 +545,8 @@ describe("approvals confirmation dialog", () => {
     id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks. Any command can run.", confirmLabel: "Apply",
     ratings: [
       { label: "Speed", level: 5, better: "high", note: "No pauses." },
-      { label: "Automation", level: 5, better: "high", note: "Runs can finish unattended." },
-      { label: "Risk", level: 5, better: "low", note: "Commands run without asking." },
+      { label: "Automation", level: 5, better: "high", note: "Unattended." },
+      { label: "Risk", level: 5, better: "low", note: "Runs unasked." },
     ],
   };
   const approvals = approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false);
@@ -561,18 +561,56 @@ describe("approvals confirmation dialog", () => {
     const section = app.querySelector(".approvals-section")!;
     expect(section.contains(dialog)).toBe(true);
     expect(app.querySelector(".confirm-backdrop")).toBeNull();
-    expect([...section.children].slice(0, 3).map((node) => node.id || node.tagName.toLowerCase() + (node.getAttribute("role") ?? ""))).toEqual(["approvals-title", "divdialog", "approvals"]);
+    // The card opens directly under the option that was clicked, inside the list of options.
+    expect([...section.children].slice(0, 2).map((node) => node.id)).toEqual(["approvals-title", "approvals"]);
+    const group = app.querySelector("#approvals")!; const target = group.querySelector("[aria-checked='true']")!;
+    expect(dialog.previousElementSibling).toBe(target);
     expect(document.activeElement).toBe(dialog);
     expect(scrolled).toHaveBeenCalledTimes(1);
-    expect(app.querySelector("#approvals")!.hasAttribute("inert")).toBe(true);
+    expect([...group.querySelectorAll("button.approval-choice")].every((node) => node.hasAttribute("inert"))).toBe(true);
     expect(app.querySelector(".effort-section")!.hasAttribute("inert")).toBe(true);
     expect(dialog.hasAttribute("inert")).toBe(false);
+  });
+  describe("the card says which option it is about", () => {
+    const fallbackApprovals = approvalsView({ ...showReport(), approvals: approvalsReport("fallback") }, false);
+    const cardFor = (value: "manual" | "auto" | "full-auto"): ViewModel["confirm"] => ({ ...confirmView, title: `Switch to ${value}`, value } as ViewModel["confirm"]);
+    // The end of an earlier job redraws the panel busy and then idle before the card's own model arrives.
+    function clickThenEarlierJobEnds(view: typeof approvals, value: "manual" | "auto" | "full-auto"): HTMLElement {
+      panel.render(fresh({ approvals: view }));
+      app.querySelector<HTMLButtonElement>(`#approvals button[data-value='${value}']`)!.click();
+      panel.render(fresh({ approvals: view, busy: true }));
+      panel.render(fresh({ approvals: view, busy: false }));
+      panel.render(fresh({ approvals: view, confirm: cardFor(value) }));
+      return app.querySelector<HTMLElement>("[role='dialog']")!;
+    }
+    it.each([["a saved mode", approvals], ["no saved mode", fallbackApprovals]] as const)("places the card under the clicked option with %s", (_name, view) => {
+      const dialog = clickThenEarlierJobEnds(view, "manual");
+      expect((dialog.previousElementSibling as HTMLElement).getAttribute("data-value")).toBe("manual");
+      expect(app.querySelector("#approvals button[data-value='manual']")!.getAttribute("aria-checked")).toBe("true");
+    });
+    it("shows Applying and the spinner on the clicked option after Apply, although the draft was cleared earlier", () => {
+      // A mode other than the one in force (the fallback acts as Manual), so the draft is not dropped as already held.
+      const dialog = clickThenEarlierJobEnds(fallbackApprovals, "auto");
+      [...dialog.querySelectorAll("button")].find((node) => node.textContent === "Apply")!.click();
+      panel.render(fresh({ approvals: fallbackApprovals, busy: true }));
+      const chosen = app.querySelector("#approvals button[data-value='auto']")!;
+      expect(chosen.textContent).toContain("Auto - Applying...");
+      expect(chosen.querySelector(".spinner")).not.toBeNull();
+    });
+    it("puts the choice back to the saved mode at once on Cancel", () => {
+      const dialog = clickThenEarlierJobEnds(approvals, "manual");
+      [...dialog.querySelectorAll("button")].find((node) => node.textContent === "Cancel")!.click();
+      expect(app.querySelector("[role='dialog']")).toBeNull();
+      const checked = [...app.querySelectorAll("#approvals button.approval-choice")].filter((node) => node.getAttribute("aria-checked") === "true");
+      expect(checked.map((node) => node.getAttribute("data-value"))).toEqual([approvals!.value]);
+      expect(app.querySelector("#approvals .spinner")).toBeNull();
+    });
   });
   it("puts the cards back and focuses the chosen card when the window closes", () => {
     open();
     panel.render(fresh({ approvals }));
     expect(app.querySelector("[role='dialog']")).toBeNull();
-    expect(app.querySelector("#approvals")!.hasAttribute("inert")).toBe(false);
+    expect([...app.querySelectorAll("#approvals button.approval-choice")].some((node) => node.hasAttribute("inert"))).toBe(false);
     expect(app.querySelector(".effort-section")!.hasAttribute("inert")).toBe(false);
     expect((document.activeElement as HTMLElement).getAttribute("data-focus")?.startsWith("approval:")).toBe(true);
   });
@@ -593,7 +631,7 @@ describe("approvals confirmation dialog", () => {
     expect(rows.map((row) => row.getAttribute("data-tone"))).toEqual(["good", "good", "bad"]);
     expect(rows.map((row) => [row.querySelectorAll(".rating-dot").length, row.querySelectorAll(".rating-dot.filled").length])).toEqual([[5, 5], [5, 5], [5, 5]]);
     expect(rows[2]!.querySelector("[role='img']")!.getAttribute("aria-label")).toBe("Risk 5 of 5");
-    expect(rows[2]!.querySelector(".rating-note")!.textContent).toBe("Commands run without asking.");
+    expect(rows[2]!.querySelector(".rating-note")!.textContent).toBe("Runs unasked.");
     // Middle values are orange, and for Risk and Cost a low value is the good one.
     panel.render(fresh({ approvals, confirm: { ...confirmView, ratings: [{ label: "Speed", level: 3, better: "high", note: "x" }, { label: "Risk", level: 1, better: "low", note: "y" }, { label: "Cost", level: 4, better: "low", note: "z" }] } } as Partial<ViewModel>));
     expect([...app.querySelectorAll(".confirm-rating")].map((row) => row.getAttribute("data-tone"))).toEqual(["mid", "good", "bad"]);

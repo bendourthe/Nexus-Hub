@@ -65,6 +65,7 @@ ROLLBACK_SECONDS = 120.0  # a rollback gets its own budget, never the spent one 
 LINK_CHECK_TIMEOUT = 600.0
 MAX_TEXT_BYTES = 5_000_000
 REFERENCE_MAX_BYTES = 2 * 1024 * 1024
+RELEASE_HISTORY_JSON_MAX_BYTES = 4 * 1024 * 1024
 REFERENCE_DISPLAY_LIMIT = 100
 MOVE_BATCH_FILES = 32
 MOVE_ARG_UNITS = 30_000  # UTF-16 units, below CreateProcessW's complete command-line limit.
@@ -496,13 +497,17 @@ def reference_inventory(root: Path, files: list[str], moves: list[tuple[str, str
                         "reason": "protected archive JSON; metadata-only classification; body not read"})
                 continue
             result["scanned"] += 1
+            limit = REFERENCE_MAX_BYTES
+            if (rel.startswith("docs/releases/") and path.suffix.lower() == ".json" and historical_reference(rel)
+                    and any(rel.startswith(source + "/") for source, _ in moves)):
+                limit = RELEASE_HISTORY_JSON_MAX_BYTES
             with path.open("rb") as handle:
                 opened = os.fstat(handle.fileno())
                 if not safe_reference_path(root, rel) or (opened.st_dev, opened.st_ino) != (initial.st_dev, initial.st_ino):
                     raise OSError("changed identity")
-                raw = handle.read(REFERENCE_MAX_BYTES + 1)
+                raw = handle.read(limit + 1)
                 after = os.fstat(handle.fileno())
-            if len(raw) > REFERENCE_MAX_BYTES or (after.st_size, after.st_mtime_ns) != (initial.st_size, initial.st_mtime_ns):
+            if len(raw) > limit or (after.st_size, after.st_mtime_ns) != (initial.st_size, initial.st_mtime_ns):
                 raise OSError("size limit or changed input")
             try:
                 text = raw.decode("utf-8-sig")
@@ -549,7 +554,7 @@ def reference_inventory(root: Path, files: list[str], moves: list[tuple[str, str
         except (OSError, ValueError, UnicodeDecodeError, RecursionError):
             result["omitted"] += 1
             result["incomplete"] = True
-            add(rel, 1, "unverified", remedy="Input unreadable, aliased, invalid, changed, or over two MiB; archive is unavailable.")
+            add(rel, 1, "unverified", remedy="Input unreadable, aliased, invalid, changed or over its size limit. Archive is unavailable.")
     result["display_omitted"] = max(0, result["total_findings"] - len(result["findings"]))
     del result["not_read"][max(0, REFERENCE_DISPLAY_LIMIT - len(result["findings"])):]
     result["not_read_display_omitted"] = result["classified_historical"] - len(result["not_read"])
@@ -1292,11 +1297,11 @@ _UNCHECKED_TASK_RE = re.compile(r"^- \[ \] T\d+\b", re.MULTILINE)
 
 
 def _has_unaccepted_tasks(rctx: ck.RepoContext, record: dict | None, plan: cm.Plan) -> bool:
-    """Retain unchecked-task refusal except the one authenticated unmeasured task."""
+    """Require authenticated evidence for every unchecked task."""
     unchecked = [match.group(0).rsplit(" ", 1)[-1] for match in _UNCHECKED_TASK_RE.finditer(plan.text)]
     if not unchecked:
         return False
-    if len(unchecked) != 1 or record is None:
+    if record is None or (len(unchecked) != 1 and plan.version != "v2.17.2"):
         return True
     try:
         projected = ck.project(record, plan.version)
@@ -1305,6 +1310,8 @@ def _has_unaccepted_tasks(rctx: ck.RepoContext, record: dict | None, plan: cm.Pl
         ctx = ck.Context(str(rctx.root / plan.rel), rctx.budget)
         if ctx.text != plan.text:
             return True
+        if plan.version == "v2.17.2":
+            return unchecked != sorted(cm.v217_hold_tasks(ck, ctx, projected))
         return not cm.t027_task_deferred(ck, ctx, projected, task_id=unchecked[0])
     except (ck.Malformed, cm.MinorMalformed, OSError, ValueError, AttributeError):
         return True
@@ -1338,6 +1345,7 @@ def register_refusals(
         return [Refused("no-register", rel)]
     out = [Refused("register-unparsed", f"{rel} {problem}") for problem in ledger.problems]
     plan_run = (record or {}).get("schema") == ck.SCHEMA
+    carry_pass = {}
     for item in ledger.items:
         if item.state == "open":
             out.append(Refused("open-gap", f"{token}#{item.gid}"))
@@ -1346,7 +1354,7 @@ def register_refusals(
             if not cm.plan_migration_met(ledgers, ledger, item, proof_cache=rctx.migration_proof_lines):
                 out.append(Refused("unverified-migration", f"{token}#{item.gid} migration-target-missing"))
         elif item.state == "migrated":
-            status, reason = cm.verify_migration(rctx, record, token, ledgers, ledger, item)
+            status, reason = cm.verify_migration(rctx, record, token, ledgers, ledger, item, _carry_pass=carry_pass)
             if status != "met":
                 out.append(Refused("unverified-migration", f"{token}#{item.gid} {reason}"))
     header = cm.ledger_header(ledger.text)

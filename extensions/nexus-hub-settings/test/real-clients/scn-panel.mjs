@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { RIG, HUB, sleep, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, sendClaude, sendCodex, clickDialog } from "./drive.mjs";
+import { palette, waitFrames, sendClaude, sendCodex, acceptDialog } from "./drive.mjs";
 import { instrument, rigStats, realClick, forbiddenPanelText } from "./panel.mjs";
 
 const STOPS = ["low", "medium", "high", "xhigh", "max", "ultra"];
@@ -14,7 +14,7 @@ export async function panelScenario(page, out) {
   await palette(page, "Nexus Hub: Open Settings");
   const { nexus } = await waitFrames(page, "nexus"); await instrument(nexus); await sleep(2500);
   // Open one Claude chat and one Codex chat, as in the owner's window, so both relays are connected.
-  await palette(page, "Claude Code: Open in New Tab"); let fr = await waitFrames(page, "claude"); await sleep(2500); await clickDialog(page, /Trust folder/); await sleep(1500);
+  await palette(page, "Claude Code: Open in New Tab"); let fr = await waitFrames(page, "claude"); await acceptDialog(page, /Trust folder/); await sleep(1500);
   await sendClaude(fr.claude[0], "panel rig claude"); await sleep(9000);
   await palette(page, "New Codex Agent", 6000); fr = await waitFrames(page, "codex"); await sleep(2000);
   await sendCodex(fr.codex[0], "panel rig codex"); await sleep(9000);
