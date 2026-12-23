@@ -9,8 +9,8 @@
 //      approves; a cancel changes nothing.
 import fs from "node:fs";
 import path from "node:path";
-import { RIG, sleep, readRequests, check, screenshot } from "./lib.mjs";
-import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, clickDialog } from "./drive.mjs";
+import { RIG, HUB, sleep, readRequests, check, screenshot } from "./lib.mjs";
+import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, acceptDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, spinnerDelay, effortState, fastState, approvalState, confirmState, cardAnatomy, realClick, panelText } from "./panel.mjs";
 import { settingsTraffic, approvalRequests, tapClear } from "./tapread.mjs";
 import { claudeUi, codexUi, until, openCodexModelMenu, codexFastMenu, dismissCodexTour } from "./owner-lib.mjs";
@@ -60,9 +60,9 @@ const codexMain = (since) => readRequests().slice(since).filter((r) => /response
 /** Open the panel, the two ongoing chats (one message each) and park the Codex sidebar for new chats. */
 export async function ownerSetup(page, out, prefix, options = {}) {
   const ctx = { prefix, page, out };
-  await clickDialog(page, /Trust folder/);
+  await acceptDialog(page, /Trust folder/);
   await palette(page, "Nexus Hub: Open Settings");
-  await clickDialog(page, /Trust folder/);
+  await acceptDialog(page, /Trust folder/);
   ctx.nexus = (await waitFrames(page, "nexus")).nexus; await instrument(ctx.nexus); await sleep(3000);
   if (await ctx.nexus.locator('button[data-setting="resolve"]').count()) { await realClick(page, ctx.nexus, 'button[data-setting="resolve"]'); await sleep(5000); }
   // After a window reload the vendors restore their old chats: close the editors and tell old views from the ones opened here by identity.
@@ -70,7 +70,7 @@ export async function ownerSetup(page, out, prefix, options = {}) {
   const before = await frames(page);
   ctx.preexisting = { claude: before.claude, codex: before.codex };
   const awaitNew = async (kind, known) => { const end = Date.now() + 60000; while (Date.now() < end) { const f = (await frames(page))[kind].find((x) => !known.includes(x)); if (f) { return f; } await sleep(700); } throw new Error(`no new ${kind} webview`); };
-  await palette(page, "Claude Code: Open in New Tab"); ctx.claude = await awaitNew("claude", before.claude); await sleep(2500); await clickDialog(page, /Trust folder/); await sleep(1500);
+  await palette(page, "Claude Code: Open in New Tab"); ctx.claude = await awaitNew("claude", before.claude); await acceptDialog(page, /Trust folder/); await sleep(1500);
   await palette(page, "New Codex Agent", 6000); ctx.codex = await awaitNew("codex", before.codex); await sleep(3000);
   out[`${prefix}.setup.codexTourClicks`] = await dismissCodexTour(ctx.codex);
   let n = readRequests().length;
@@ -84,6 +84,18 @@ export async function ownerSetup(page, out, prefix, options = {}) {
   return ctx;
 }
 
+/** The facts that decide where a missed change was lost: panel selection, saved preference, and each relay's request, acknowledgment and effective value. */
+async function diagnose(ctx) {
+  const prefs = (() => { try { return JSON.parse(fs.readFileSync(path.join(HUB, "preferences.json"), "utf8")); } catch { return null; } })();
+  return {
+    at: new Date().toISOString(),
+    panel: await effortState(ctx.nexus).catch(() => null),
+    notice: await ctx.nexus.evaluate(() => [...document.querySelectorAll(".notice, [role=status], [role=alert]")].map((n) => n.innerText.replace(/\s+/g, " ").trim()).filter(Boolean).join(" | ")).catch(() => null),
+    preferences: prefs,
+    relays: sessionStatuses().map((s) => ({ provider: s.provider, relay: s.relay, requested: s.requested, applied: s.applied, error: s.error, updatedAgoMs: Date.now() - (s.updatedAt ?? 0), entries: Object.values(s.entries ?? {}).map((e) => ({ requested: e.requested, acknowledged: e.acknowledged, effective: e.effective, manual: e.manual, stale: e.stale })) })),
+  };
+}
+
 export async function ownerChecks(ctx) {
   const { page, out, prefix } = ctx;
   const id = (name) => `${prefix}.${name}`;
@@ -93,7 +105,23 @@ export async function ownerChecks(ctx) {
   // Some editors (Cursor: "Cursor is now Grok Build") raise a toast that covers a control; a person closes it, so does the gate.
   const clearToasts = async () => { for (const close of await page.locator(".notifications-toasts .codicon-notifications-clear, .notifications-toasts .codicon-close").all().catch(() => [])) { await close.click({ timeout: 1500 }).catch(() => undefined); } };
   const showPanel = async () => { await clearToasts(); await palette(page, "Nexus Hub: Open Settings", 1500); };
-  const clickPanel = async (selector) => { await instrument(ctx.nexus).catch(() => undefined); const ok = await realClick(page, ctx.nexus, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); } return Date.now(); };
+  // A click the panel page never received (the pointer was over something else) is a rig loss, not a Nexus one: it is
+  // recorded as a failed check, the click is repeated once so the rest of the run still means something.
+  const lostClicks = [];
+  const clickPanel = async (selector) => {
+    await instrument(ctx.nexus).catch(() => undefined);
+    const count = () => ctx.nexus.evaluate(() => window.__rig.clicks.length).catch(() => -1);
+    const before = await count();
+    let ok = await realClick(page, ctx.nexus, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); }
+    const at = Date.now(); await sleep(500);
+    if (await count() === before) {
+      lostClicks.push({ selector, ...realClick.last, state: await effortState(ctx.nexus).catch(() => null) });
+      out[`rig.lostClicks`] = lostClicks;
+      ok = await realClick(page, ctx.nexus, selector); if (!ok) { throw new Error(`panel control not found: ${selector}`); }
+      return Date.now();
+    }
+    return at;
+  };
 
   /** Sample the panel every `every` ms: is the card up, does anything say "Applying", does a pressed control show its spinner? */
   const sample = async (ms, every = 100) => {
@@ -114,6 +142,8 @@ export async function ownerChecks(ctx) {
   /** Judge one vendor UI value: PASS within WITHIN_MS of the click, with the eventual outcome kept for the diagnosis. */
   const judge = async (name, since, readUi, pick, expected) => {
     const first = await until(readUi, (v) => expected.test(pick(v) ?? ""), Math.max(0, WITHIN_MS - (Date.now() - since)), 200);
+    // A miss is never retried away: keep what the panel, the saved preference and every relay record said at that moment.
+    if (!first.ok) { out[`diag.${name}`] = await diagnose(ctx).catch((e) => String(e)); }
     const seen = first.ok ? first : await until(readUi, (v) => expected.test(pick(v) ?? ""), EXTRA_MS, 500);
     ck(name, first.ok, { shows: pick(first.value ?? {}) ?? null, wanted: String(expected), withinMs: first.ok ? Date.now() - since : null, eventuallyShows: seen.ok ? "yes (after the 5 s limit, no message sent)" : `never within ${EXTRA_MS / 1000} s more: ${pick(seen.value ?? {}) ?? null}` });
     return { ok: first.ok };
@@ -310,5 +340,6 @@ export async function ownerChecks(ctx) {
     }
   }
   log("panel.final", await panelText(ctx.nexus, 1500));
+  ck("rig.noLostPanelClicks", lostClicks.length === 0, lostClicks);
   void tailText;
 }

@@ -659,6 +659,112 @@ def test_core_seed_ownership_cases(
     assert settings.read_bytes() == first
 
 
+_NEW_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2")
+_OLDER_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1")
+
+
+def _older_install(**changes: object) -> dict[str, object]:
+    """Settings from an install that predates the newest model defaults."""
+    return {
+        "model": "opus",
+        "effortLevel": "high",
+        "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"},
+        "modelSettings": {model: {"effortLevel": "high"} for model in _OLDER_MODELS},
+        **changes,
+    }
+
+
+_SEEDED = {
+    "effortLevel": "high",
+    **{f"modelSettings.{model}.effortLevel": "high" for model in _OLDER_MODELS},
+}
+
+
+@pytest.mark.parametrize(("label", "runner"), RUNNERS)
+def test_upgrade_extends_recorded_high_seeds_to_new_models(
+    tmp_path: Path, label: str, runner: Runner
+) -> None:
+    settings, _ = _seed(tmp_path / label, _older_install())
+    _write_ownership(settings, _SEEDED)
+
+    proc = runner(tmp_path / label, settings.parent)
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    installed = json.loads(settings.read_text(encoding="utf-8"))["modelSettings"]
+    assert [installed.get(model) for model in _NEW_MODELS] == [{"effortLevel": "high"}] * 3
+
+
+@pytest.mark.parametrize(("label", "runner"), RUNNERS)
+@pytest.mark.parametrize(
+    "user_choice",
+    [
+        pytest.param({"effortLevel": "medium", "modelSettings": {}}, id="general-medium"),
+        pytest.param({"effortLevel": "xhigh"}, id="general-xhigh"),
+        pytest.param({"effortLevel": "low"}, id="general-low"),
+        pytest.param(
+            {"modelSettings": {"claude-opus-5-5": {"effortLevel": "medium"}}},
+            id="one-model-medium",
+        ),
+        pytest.param(
+            {
+                "modelSettings": {
+                    "claude-opus-4-8": {"autoCompactWindow": 1000000},
+                    "claude-sonnet-5": {"effortLevel": "low"},
+                }
+            },
+            id="older-model-low",
+        ),
+        pytest.param(
+            {
+                "modelSettings": {
+                    "claude-opus-5-5": {},
+                    **{model: {"effortLevel": "high"} for model in _OLDER_MODELS[1:]},
+                }
+            },
+            id="one-model-cleared",
+        ),
+        pytest.param({"modelSettings": {}}, id="every-model-cleared"),
+        pytest.param(
+            {"modelSettings": {"claude-opus-5-5": {"effortLevel": ["high"]}}},
+            id="one-item-list",
+        ),
+    ],
+)
+def test_upgrade_never_raises_effort_over_a_user_choice(
+    tmp_path: Path, label: str, runner: Runner, user_choice: dict[str, object]
+) -> None:
+    initial = _older_install(**user_choice)
+    settings, _ = _seed(tmp_path / label, initial)
+    # The record still names High seeds, so a changed value proves the user's edit.
+    _write_ownership(settings, _SEEDED)
+
+    for _ in range(2):
+        proc = runner(tmp_path / label, settings.parent)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+
+    installed = json.loads(settings.read_text(encoding="utf-8"))
+    assert installed["effortLevel"] == initial["effortLevel"]
+    assert installed["modelSettings"] == initial["modelSettings"]
+
+
+@pytest.mark.parametrize(("label", "runner"), RUNNERS)
+def test_model_entry_without_a_different_effort_still_gets_defaults(
+    tmp_path: Path, label: str, runner: Runner
+) -> None:
+    """Another saved per-model setting is not an effort choice."""
+    settings, _ = _seed(
+        tmp_path / label,
+        {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 1000000}}},
+    )
+
+    proc = runner(tmp_path / label, settings.parent)
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    installed = json.loads(settings.read_text(encoding="utf-8"))["modelSettings"]
+    assert installed["claude-opus-5-5"] == {"autoCompactWindow": 1000000, "effortLevel": "high"}
+    assert [installed.get(model) for model in _NEW_MODELS] == [{"effortLevel": "high"}] * 3
+
+
 @pytest.mark.parametrize(("label", "runner"), RUNNERS)
 @pytest.mark.parametrize(
     "bad_record",

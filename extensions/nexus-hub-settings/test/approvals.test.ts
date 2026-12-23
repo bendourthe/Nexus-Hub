@@ -251,10 +251,14 @@ describe("approvals panel section", () => {
 class Bridge implements BridgeLike {
   actions: ActionSpec[] = [];
   report: ShowReport = report("auto");
-  async show(): Promise<ShowReport> { return structuredClone(this.report); }
+  /** When set, show() waits for it: a background re-read that is still running. */
+  gate: Promise<void> | null = null;
+  calls: string[] = [];
+  async show(): Promise<ShowReport> { this.calls.push("show"); if (this.gate) { await this.gate; } return structuredClone(this.report); }
   async explain(control: string): Promise<ExplainData> { return structuredClone(explains()[control] as ExplainData); }
   async action(spec: ActionSpec): Promise<ActionOutcome> {
     this.actions.push(spec);
+    this.calls.push(spec.dryRun ? "dry" : "write");
     const doc: ActionDoc = {
       schema_version: 1, action: "set", control: "approvals", value: spec.value, exit_code: 0,
       confirmation: { required: spec.value !== "manual", kind: null },
@@ -287,7 +291,7 @@ describe("approvals confirmation card", () => {
       expect(level("manual", label)).toBeLessThan(level("auto", label));
       expect(level("auto", label)).toBeLessThan(level("full-auto", label));
     }
-    expect(confirmFor("full-auto").ratings.find((row) => row.label === "Risk")).toMatchObject({ level: 5, better: "low", note: "Commands run without asking." });
+    expect(confirmFor("full-auto").ratings.find((row) => row.label === "Risk")).toMatchObject({ level: 5, better: "low", note: "Runs unasked." });
     expect(confirmFor("manual").ratings.find((row) => row.label === "Risk")).toMatchObject({ level: 1, better: "low" });
   });
 });
@@ -378,6 +382,175 @@ describe("approvals controller flow", () => {
     await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
     expect(confirm).not.toHaveBeenCalled();
     expect(bridge.actions.at(-1)!.token).toBeUndefined();
+  });
+});
+
+describe("the card does not wait for background work", () => {
+  let bridge: Bridge;
+  const confirm = vi.fn(async () => true);
+  const controller = (trusted = true): SettingsController => new SettingsController({
+    bridge, ui: { confirm: confirm as never, openExternal: vi.fn() as never }, inspect: (key) => layers(key), panelConfirm: () => true,
+    isTrusted: () => trusted, project: () => "C:\\work\\project", profile: () => "Default", platform: "windows",
+  });
+  const hold = (): (() => void) => { let open!: () => void; bridge.gate = new Promise<void>((resolve) => { open = resolve; }); return () => { bridge.gate = null; open(); }; };
+  beforeEach(() => { stub.reset(); bridge = new Bridge(); confirm.mockClear(); });
+
+  it("raises the card while a background refresh is still running, and writes only after the answer", async () => {
+    const c = controller();
+    await c.handle({ type: "ready" });
+    bridge.actions = []; bridge.calls = [];
+    const release = hold();
+    const background = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls).toContain("show"));
+    const pending = c.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    expect(c.current().confirm?.title).toBe("Switch to Fully automated");
+    expect(bridge.actions).toEqual([]);
+    // The person answers while the refresh still runs: nothing is written yet, and the card stays until the job has asked its own questions.
+    const id = c.current().confirm!.id;
+    await c.handle({ type: "confirm", id, accepted: true });
+    expect(bridge.actions).toEqual([]);
+    release();
+    await background;
+    const next = await pending;
+    expect(bridge.calls.filter((call) => call !== "show")).toEqual(["dry", "write"]);
+    expect(bridge.actions.map((a) => a.token ? "token" : "none")).toEqual(["none", "token"]);
+    expect(next.confirm).toBeUndefined();
+  });
+
+  it("keeps the open card when the background refresh finishes and rebuilds the model", async () => {
+    const c = controller();
+    await c.handle({ type: "ready" });
+    const release = hold();
+    const background = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls.length).toBeGreaterThan(1));
+    const pending = c.handle({ type: "set", control: "approvals", value: "auto", tool: null });
+    const id = c.current().confirm!.id;
+    release();
+    await background;
+    expect(c.current().confirm?.id).toBe(id);
+    c.cancelConfirm();
+    expect((await pending).notice?.text).toBe("Cancelled. Nothing was written.");
+    expect(bridge.actions.every((a) => a.dryRun === true)).toBe(true);
+  });
+
+  it("raises the card of a click made right after Cancel while the refresh still runs", async () => {
+    const c = controller();
+    await c.handle({ type: "ready" });
+    bridge.actions = [];
+    const release = hold();
+    const background = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls.length).toBeGreaterThan(1));
+    const first = c.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    await c.handle({ type: "confirm", id: c.current().confirm!.id, accepted: false });
+    expect(c.current().confirm).toBeUndefined();
+    const second = c.handle({ type: "set", control: "approvals", value: "auto", tool: null });
+    expect(c.current().confirm?.title).toBe("Switch to Auto");
+    expect(bridge.actions).toEqual([]);
+    release();
+    await background;
+    await first;
+    c.cancelConfirm();
+    await second;
+    expect(bridge.actions.every((a) => a.dryRun === true)).toBe(true);
+  });
+
+  it("answers the open card as declined when a second click replaces it", async () => {
+    const c = controller();
+    await c.handle({ type: "ready" });
+    bridge.actions = [];
+    const release = hold();
+    const background = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls.length).toBeGreaterThan(1));
+    const first = c.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    const firstId = c.current().confirm!.id;
+    const second = c.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    expect(c.current().confirm?.title).toBe("Switch to Manual");
+    expect(c.current().confirm?.id).not.toBe(firstId);
+    await c.handle({ type: "confirm", id: firstId, accepted: true });
+    expect(c.current().confirm?.title).toBe("Switch to Manual");
+    release();
+    await background;
+    expect((await first).notice?.text).toBe("Cancelled. Nothing was written.");
+    await c.handle({ type: "confirm", id: c.current().confirm!.id, accepted: true });
+    await second;
+    expect(bridge.actions.filter((a) => a.dryRun !== true).map((a) => a.value)).toEqual(["manual"]);
+  });
+
+  it("makes the card say which mode it is about, also when a second click replaces the first card", async () => {
+    const c = controller();
+    await c.handle({ type: "ready" });
+    const release = hold();
+    const background = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls.length).toBeGreaterThan(1));
+    const first = c.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    expect(c.current().confirm?.value).toBe("full-auto");
+    const second = c.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    expect(c.current().confirm?.value).toBe("manual");
+    release();
+    await background;
+    expect(c.current().confirm?.value).toBe("manual");
+    await first;
+    c.cancelConfirm();
+    await second;
+  });
+
+  it("raises no early card when the person may not change anything", async () => {
+    const c = controller(false);
+    await c.handle({ type: "ready" });
+    const release = hold();
+    const background = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls.length).toBeGreaterThan(1));
+    const pending = c.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    expect(c.current().confirm).toBeUndefined();
+    release();
+    await background;
+    // The old path still asks once the job has its turn; it is not raised early.
+    await vi.waitFor(() => expect(c.current().confirm).toBeDefined());
+    c.cancelConfirm();
+    await pending;
+  });
+
+  it("never lets a background effort reconciliation decline the card a person is looking at", async () => {
+    const c = controller();
+    await c.handle({ type: "ready" });
+    // Drift: an installed tool no longer matches the saved effort, so the quiet refresh writes the effort itself (doSet "effort").
+    const effort = bridge.report.records.filter((row) => row.control === "effort");
+    bridge.report.records.push({ ...effort[0]!, tool: "internal", surface: "cli", state: "in-effect", value: "high", matches_default: true });
+    Object.assign(effort.find((row) => row.tool === "codex")!, { state: "in-effect", value: "low", matches_default: false });
+    bridge.actions = [];
+    const release = hold();
+    const background = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls).toContain("show"));
+    const pending = c.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    const id = c.current().confirm!.id;
+    release();
+    await background;
+    // The reconciliation ran its own effort write while the card stayed open and unanswered.
+    expect(bridge.actions.some((a) => a.control === "effort" && a.dryRun !== true)).toBe(true);
+    expect(c.current().confirm?.id).toBe(id);
+    expect(bridge.actions.some((a) => a.control === "approvals")).toBe(false);
+    await c.handle({ type: "confirm", id, accepted: true });
+    await pending;
+    expect(bridge.actions.filter((a) => a.control === "approvals" && a.dryRun !== true)).toHaveLength(1);
+  });
+
+  it("runs a person's choice before a refresh that is still waiting, never in the middle of one that runs", async () => {
+    const c = controller();
+    await c.handle({ type: "ready" });
+    bridge.calls = [];
+    const release = hold();
+    const running = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls).toEqual(["show"]));
+    const waiting = c.synchronizeDefaults();
+    const choice = c.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    release();
+    await running;
+    await vi.waitFor(() => expect(c.current().confirm).toBeDefined());
+    await c.handle({ type: "confirm", id: c.current().confirm!.id, accepted: true });
+    await choice;
+    await waiting;
+    // The running refresh finishes first, then the person's choice (its dry run), then the refresh that waited.
+    expect(bridge.calls.slice(0, 2)).toEqual(["show", "dry"]);
   });
 });
 

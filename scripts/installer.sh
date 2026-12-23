@@ -7,7 +7,7 @@ set -e
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-NEXUS_HUB_VERSION="4.16.11"
+NEXUS_HUB_VERSION="4.16.13"
 
 # --- Window Title ---
 printf '\033]0;Nexus-Hub Installer\007'
@@ -1084,7 +1084,16 @@ install_core_settings() {
         ($scalar.present and ((($prior | has("effortLevel")) and $prior.effortLevel == $scalar.value) | not)) as $user_scalar |
         ($env.present and ((($prior | has("env.CLAUDE_CODE_EFFORT_LEVEL")) and $prior["env.CLAUDE_CODE_EFFORT_LEVEL"] == $env.value) | not)) as $user_env |
         ($user_scalar or $user_env) as $user_pair |
-        (($user_scalar and $scalar.value != $t.effortLevel) or $user_env) as $user_alternative |
+        ([$e.modelSettings | objects | to_entries[] | select(.value | type == "object" and has("effortLevel"))
+            | ("modelSettings." + .key + ".effortLevel") as $k | .value.effortLevel as $level
+            | select($level != $t.effortLevel and ((($prior | has($k)) and $prior[$k] == $level) | not))]
+            | length > 0) as $user_model |
+        # A recorded per-model level that is now absent was cleared by the user.
+        ([($ownership.removed // [])[], ($prior | keys[]), $skip[]
+            | select(startswith("modelSettings.") and endswith(".effortLevel")) | .[14:-12] as $model
+            | select(($e.modelSettings | objects | .[$model] | objects | has("effortLevel")) // false | not)]
+            | length > 0) as $user_cleared |
+        (($user_scalar and $scalar.value != $t.effortLevel) or $user_env or $user_model or $user_cleared) as $user_alternative |
         {config:$e,owned:$prior,removed:($ownership.removed // []),blocked:[]}
         | if ($desired | has("env.CLAUDE_CODE_EFFORT_LEVEL") | not) and (($skip | index("env.CLAUDE_CODE_EFFORT_LEVEL")) == null) then
             if $env.present and (.owned | has("env.CLAUDE_CODE_EFFORT_LEVEL")) and $env.value == .owned["env.CLAUDE_CODE_EFFORT_LEVEL"]

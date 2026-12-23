@@ -164,7 +164,7 @@ function Get-SanitizedBranchName {
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-$script:NexusHubVersion = "4.16.11"
+$script:NexusHubVersion = "4.16.13"
 
 $Host.UI.RawUI.WindowTitle = "Nexus-Hub Installer"
 $script:InstallerTitle = "Nexus-Hub Installer"
@@ -1261,7 +1261,7 @@ function Install-CoreSettings {
     }
     function Test-CoreEqual {
         param($Left, $Right)
-        return (($Left | ConvertTo-Json -Depth 100 -Compress) -ceq ($Right | ConvertTo-Json -Depth 100 -Compress))
+        return ((ConvertTo-Json -InputObject $Left -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $Right -Depth 100 -Compress))
     }
     try {
         $existingJson = Read-JsonDocument $settingsFile
@@ -1345,7 +1345,23 @@ function Install-CoreSettings {
         $userScalar = $scalar.Present -and -not ($owned.Contains('effortLevel') -and (Test-CoreEqual $scalar.Value $owned['effortLevel']))
         $userEnv = $effortEnv.Present -and -not ($owned.Contains('env.CLAUDE_CODE_EFFORT_LEVEL') -and (Test-CoreEqual $effortEnv.Value $owned['env.CLAUDE_CODE_EFFORT_LEVEL']))
         $userPair = $userScalar -or $userEnv
-        $userAlternative = ($userScalar -and -not (Test-CoreEqual $scalar.Value $templateJson['effortLevel'])) -or $userEnv
+        $userModel = $false
+        if ($existingJson['modelSettings'] -is [Collections.IDictionary]) {
+            foreach ($model in $existingJson['modelSettings'].GetEnumerator()) {
+                if ($model.Value -isnot [Collections.IDictionary]) { continue }
+                $level = Get-CoreSlot $model.Value 'effortLevel'; $modelKey = 'modelSettings.'+$model.Key+'.effortLevel'
+                if ($level.Present -and -not (Test-CoreEqual $level.Value $templateJson['effortLevel']) -and
+                    -not ($owned.Contains($modelKey) -and (Test-CoreEqual $level.Value $owned[$modelKey]))) { $userModel = $true }
+            }
+        }
+        # A recorded per-model level that is now absent was cleared by the user.
+        foreach ($key in @($removed) + @($owned.Keys) + @($ownedSkip)) {
+            if ($key -cnotmatch '^modelSettings\.(.+)\.effortLevel$') { continue }
+            $modelName = $Matches[1]; $entry = $null
+            if ($existingJson['modelSettings'] -is [Collections.IDictionary]) { $entry = $existingJson['modelSettings'][$modelName] }
+            if ($entry -isnot [Collections.IDictionary] -or -not (Get-CoreSlot $entry 'effortLevel').Present) { $userModel = $true }
+        }
+        $userAlternative = ($userScalar -and -not (Test-CoreEqual $scalar.Value $templateJson['effortLevel'])) -or $userEnv -or $userModel
         if (-not $desired.Contains('env.CLAUDE_CODE_EFFORT_LEVEL') -and -not $ownedSkip.Contains('env.CLAUDE_CODE_EFFORT_LEVEL')) {
             if ($effortEnv.Present -and $owned.Contains('env.CLAUDE_CODE_EFFORT_LEVEL') -and (Test-CoreEqual $effortEnv.Value $owned['env.CLAUDE_CODE_EFFORT_LEVEL'])) {
                 [void](Set-CoreValue $existingJson 'env.CLAUDE_CODE_EFFORT_LEVEL' $null -Remove)

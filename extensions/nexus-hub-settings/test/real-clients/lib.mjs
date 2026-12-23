@@ -28,8 +28,17 @@ export const CODE_EXE = HOST_EXE || path.join(RIG, "vscode", "Code.exe");
 export const PORT = Number(process.env.FAKE_PORT || 8799);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Record one pass or fail with the observation behind it; the runner exits non-zero when any check failed. */
+// CPU and memory load, so a timing failure can be read against what the machine was doing (CPU is the share since the last call).
+const cpuTotals = () => { let idle = 0, total = 0; for (const c of os.cpus()) { for (const v of Object.values(c.times)) { total += v; } idle += c.times.idle; } return { idle, total }; };
+let cpuMark = cpuTotals();
+export function loadNow() {
+  const now = cpuTotals(), span = now.total - cpuMark.total;
+  const cpuPercentSinceLast = span > 0 ? Math.round(100 * (1 - (now.idle - cpuMark.idle) / span)) : null;
+  cpuMark = now;
+  return { cpuPercentSinceLast, freeMemoryMB: Math.round(os.freemem() / 1048576), totalMemoryMB: Math.round(os.totalmem() / 1048576) };
+}
 export function check(out, id, ok, detail) {
-  (out.checks ??= []).push({ id, ok: !!ok, detail });
+  (out.checks ??= []).push({ id, ok: !!ok, detail, ...(ok ? {} : { load: loadNow() }) });
   console.log(`[check] ${ok ? "PASS" : "FAIL"} ${id}${detail === undefined ? "" : " " + String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 300)}`);
 }
 /** A screenshot of the window, cropped so that neither edge is larger than 1500 px (larger images are rejected by the image pipeline). */
@@ -55,6 +64,8 @@ export function rigEnv() {
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${PORT}`, ANTHROPIC_API_KEY: "dummy", ANTHROPIC_AUTH_TOKEN: "",
     FAKE_OPENAI_KEY: "dummy", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_ENTRYPOINT: "claude-vscode",
+    // The rig has no Anthropic account: these two documented variables make Claude Code treat Fast mode as available (docs: "Use fast mode behind proxies and LLM gateways").
+    CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK: "1", CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS: "1",
   });
   for (const k of ["ANTHROPIC_MODEL", "OPENAI_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN", "ELECTRON_RUN_AS_NODE"]) { delete env[k]; }
   return env;
@@ -86,7 +97,14 @@ export function ensureTap() {
   fs.mkdirSync(TAP_DIR, { recursive: true });
   const marker = path.join(TAP_DIR, "installed.marker");
   const sourceHash = createHash("sha256").update(fs.readFileSync(TAP_SOURCE)).digest("hex").slice(0, 16);
+  /** The tap runs the Codex binary of whichever vendor build is installed now (the version gate swaps builds). */
+  const writeConfig = () => {
+    const vendors = path.join(RIG, "vscode", "data", "extensions");
+    const dir = fs.readdirSync(vendors).find((d) => d.startsWith("openai.chatgpt-"));
+    fs.writeFileSync(path.join(TAP_DIR, "tap.cfg"), `${path.join(vendors, dir, "bin", "windows-x86_64", "codex.exe")}\n${path.join(LOGS, "tap")}\n`);
+  };
   if (fs.existsSync(marker)) {
+    writeConfig();
     // The tap source changed since it was compiled: compile it again in place; the editor settings already name it.
     if (!fs.readFileSync(marker, "utf8").includes(sourceHash)) {
       killRigProcesses();

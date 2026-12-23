@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 308
+**Open items**: 317
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 151 | 5 |
+| Deferred (DF) | 160 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6678,6 +6678,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Extended in v4.16.11 (2026-12-21)**: after installing 0.10.3 and reloading each VS Code window once, check by hand what the owner acceptance gate checked on a fake model server: the warning card opens at the click and nothing says "Applying" before you approve; a spinner shows at the click; Cancel puts the radio back; one confirmation applies in a second open window; Codex Auto shows "Approve for me" and Claude Code shows Fast in a chat that is already open. The checks that need your own logins and one billed Codex message (effort, `service_tier` and approval mode on a real `turn/start`) stay as in v4.16.10.
 
+**Extended in v4.16.12 (2026-12-22)**: after installing 0.10.4 and reloading each VS Code window once, check by hand what the gate checked on a fake model server: a Claude Code tab with no message follows an effort change in the panel; Fast on and off in Claude Code run `/fast on` and `/fast off` and print the vendor line. The `/fast` check on the owner's own subscription needs usage credits and the switch to Opus 5.5 and was run only in the rig with the documented `CLAUDE_CODE_SKIP_FAST_MODE_*` variables; if the account refuses it, the row shows the vendor sentence.
+
 #### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
 
 **Source phase**: v4.16.7 Phase 2
@@ -6793,3 +6795,93 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: `owner-multiwindow` (two windows of one editor, a change in window A read in window B's chats and panel within 5 seconds) passed 50 of 50 in VS Code. It was not run in Cursor or Antigravity, whose own windows hand over a second launch differently. Window B's panel took 2.5 to 3.8 seconds to follow window A, so the margin to the 5 second limit is thin on a busy machine.
 
 **Owner**: settings extension maintainer. **Severity**: low. **Status**: open. **Suggested next step**: run `owner-multiwindow` through the host launcher for Cursor and Antigravity, and shorten the panel's re-read after a file change.
+
+#### DF-215: An unexplained Cursor miss at the Low effort step
+
+**Source phase**: v4.16.12 Phase 1
+
+**Plan reference**: [v4.16.12 plan](plans/v4.16.12-control-hub-robust-live-settings.md), sub-task 1.3
+
+**Reason**: in one pre-release run in Cursor 3.33.23 the effort Low step stayed on Medium for 25 seconds in `effort.open.low.claude`, `effort.open.low.codex`, `effort.new.low.claude` and `effort.newTab.low.claude`, while Medium, High, Extra high and Max passed in the same run. A second Cursor run stopped in the warm launch (a slow editor start in the rig) and the run on the final commit passed every effort step. The cause is not found and the miss was not reproduced. The `owner-clicks` scenario records every panel click, flags a click that took no effect, repeats it once and keeps the relay records on a miss, so the next occurrence names its cause.
+
+**Owner**: settings extension maintainer. **Severity**: low. **Status**: open. **Suggested next step**: run `owner-clicks` through the host launcher in Cursor after the next panel change, and close the item after three clean runs or on the first recorded cause.
+
+#### DF-216: An unexplained page.screenshot timeout in owner-clean under heavy machine load
+
+**Source phase**: v4.16.12 Phase 1
+
+**Plan reference**: [v4.16.12 plan](plans/v4.16.12-control-hub-robust-live-settings.md), sub-task 1.3
+
+**Reason**: in one latest-build run (Claude Code 2.1.355, Codex 26.1218.42203) `owner-clean` stopped after 7 checks with `page.screenshot: Timeout 20000ms exceeded` while the machine was at about 90% CPU with 3.5 GB free, mostly the owner's own programs (an Android emulator, WSL, Docker, java). It did not recur in any later scenario run, which started only with CPU below 60% and 6 GB free. The cause is not found; the gate now records CPU and memory at the start of each scenario and at every failure, so the next occurrence carries its load figures. The same run's light-theme card failures were the late-card defect fixed in this release.
+
+**Owner**: settings extension maintainer. **Severity**: low (gate only). **Status**: open. **Suggested next step**: if it recurs under the start conditions, read the recorded load and the window state at the failure, and decide whether the screenshot limit needs a retry.
+
+#### DF-217: The installer does not say when it holds back effort entries for new Claude models
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 1.3
+
+**Reason**: a person with a general `xhigh` or `low`, or with a different or cleared level for one model, gets no new per-model entry on upgrade. Claude Code ignores the general level for current models, so those models run at the vendor default, `medium`. The installer keeps the choice but prints nothing.
+
+**Owner**: installer maintainer. **Severity**: low. **Status**: open. **Suggested next step**: print one line that names `/effort` when new entries are held back.
+
+#### DF-218: A per-model `maxEffortLevel` is not treated as an effort choice
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 2.4
+
+**Reason**: the upgrade rule compares `effortLevel` only. A person who set only a cap for one model still receives High for the new models.
+
+**Owner**: installer maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether a cap below the declared level should hold back new entries.
+
+#### DF-219: `nexus-hub init` writes High for every listed Claude model without reading the user's own levels
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 2.4
+
+**Reason**: a new project settings file carries `modelSettings` for every listed model, and the user's own levels are not read first. Which file wins in a running client is not confirmed.
+
+**Owner**: Claude integration maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: test the precedence in the client, then decide whether the project file should carry `modelSettings`.
+
+#### DF-220: An invalid saved effort level holds back new entries without a warning
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 2.4
+
+**Reason**: a value such as `null` counts as a different choice, so an upgrade adds nothing for the new models and does not say why. Holding back is the plan's stated rule.
+
+**Owner**: installer maintainer. **Severity**: low. **Status**: open. **Suggested next step**: add a warning that names the invalid entry.
+
+#### DF-221: The installer and the settings extension start Claude effort at different levels
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 1.1
+
+**Reason**: the installer declares High, and the settings extension starts at Medium.
+
+**Owner**: v4.18.0 T018. **Severity**: low. **Status**: open. **Suggested next step**: choose one starting value in v4.18.0.
+
+#### DF-222: The settings proof tool names older Claude models as current
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 2.5
+
+**Reason**: `scripts/dev/settings_proof_spike.py` has its own model list, and `claude_effort()` cannot read `auto (currently ...)`.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: read the IDs from `claude_model_ids.json` and return the full text.
+
+#### DF-223: The fallback model map was refreshed for one vendor only
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 1.2
+
+**Reason**: the Anthropic column was read on 2026-12-22, but `verified_as_of` stays 2026-10-29 because the other three vendors were not read again. The Cursor model IDs in the plan's routing table are not confirmed either.
+
+**Owner**: model-routing maintainer. **Severity**: low. **Status**: open. **Suggested next step**: refresh all four vendors together and confirm the Cursor IDs.
