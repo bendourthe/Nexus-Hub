@@ -77,9 +77,10 @@ def _shared_key_findings(catalog: dict, root: Path) -> list[str]:
                 findings.append(f"{write['id']}: shared key {'.'.join(path)} is absent from platform-defaults")
                 continue
             if path[0] == "modelSettings":
-                ids = set(json.loads(IDS_PATH.read_text(encoding="utf-8"))["ids"])
-                if set(value) != ids:
-                    findings.append(f"{write['id']}: modelSettings ids disagree with claude_model_ids.json")
+                # Older ids may stay, so users who still run those models keep their default.
+                missing = [mid for mid in json.loads(IDS_PATH.read_text(encoding="utf-8"))["ids"] if not (value.get(mid) or {}).get("effortLevel")]
+                if missing:
+                    findings.append(f"{write['id']}: configs/platform-defaults.json has no effort default for current model(s) {', '.join(missing)}")
                 continue
             values = write["values"]
             if isinstance(values, list) and values and isinstance(value, (str, bool)) and value not in values:
@@ -123,6 +124,27 @@ def test_claude_model_ids_match_the_model_map() -> None:
     model_map = json.loads(MODEL_MAP_PATH.read_text(encoding="utf-8"))
     expected = [model_map["tiers"][tier]["Anthropic"] for tier in ("frontier", "strong", "standard", "fast")]
     assert json.loads(IDS_PATH.read_text(encoding="utf-8"))["ids"] == expected
+
+
+def _root_with_model_settings(tmp_path: Path, change) -> Path:
+    defaults = json.loads(PLATFORM_DEFAULTS_PATH.read_text(encoding="utf-8"))
+    change(defaults["platforms"]["claude"]["settings"]["modelSettings"])
+    target = tmp_path / "configs" / "platform-defaults.json"
+    target.parent.mkdir()
+    target.write_text(json.dumps(defaults), encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("change", [lambda ids, mid: ids.pop(mid), lambda ids, mid: ids[mid].clear()], ids=["absent", "no-effort"])
+def test_a_current_model_without_an_effort_default_is_reported(catalog: dict, tmp_path: Path, change) -> None:
+    current = json.loads(IDS_PATH.read_text(encoding="utf-8"))["ids"][1]
+    findings = _shared_key_findings(catalog, _root_with_model_settings(tmp_path, lambda ids: change(ids, current)))
+    assert any(current in finding and "configs/platform-defaults.json" in finding for finding in findings)
+
+
+def test_an_older_model_may_keep_its_effort_default(catalog: dict, tmp_path: Path) -> None:
+    root = _root_with_model_settings(tmp_path, lambda ids: ids.update({"claude-older-1-0": {"effortLevel": "high"}}))
+    assert _shared_key_findings(catalog, root) == []
 
 
 def test_omitted_keys_are_baked_from_platform_defaults(catalog: dict) -> None:

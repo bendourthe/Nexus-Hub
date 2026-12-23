@@ -18,8 +18,8 @@
     "claude": {
       "display_name": "Claude Code",
       "source_url": "https://code.claude.com/docs/en/configuration",
-      "verified": "2026-10-16",
-      "doc_statement": "Targeted effort verification 2026-10-16: the official model-config, settings-reference, and env-vars pages document per-model modelSettings effort, saved by /effort, and the overriding CLAUDE_CODE_EFFORT_LEVEL variable. A user-scope top-level effortLevel does not set the Opus 5.5 default. Settings accept low, medium, high, or xhigh, not max. The models overview names the four current canonical model IDs seeded below; recognized provider forms resolve to their canonical entry. Attribution evidence remains dated 2026-09-14. Subagent evidence remains dated 2026-10-16: definition pins precede CLAUDE_CODE_SUBAGENT_MODEL, built-in Explore and Plan need a separate force flag, and that flag is not seeded.",
+      "verified": "2026-12-22",
+      "doc_statement": "Targeted effort verification 2026-12-22: the model-config page states that from Claude Code v2.1.354 the opus alias resolves to Opus 5.6 and sonnet to Sonnet 5.6, that a user-file top-level effortLevel is ignored for Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2, and newer models, and that these models default to medium. The models overview lists claude-fable-5-2, claude-opus-5-6, claude-sonnet-5-6, and claude-haiku-5-5 as current. Targeted effort verification 2026-10-16: the official model-config, settings-reference, and env-vars pages document per-model modelSettings effort, saved by /effort, and the overriding CLAUDE_CODE_EFFORT_LEVEL variable. A user-scope top-level effortLevel does not set the Opus 5.5 default. Settings accept low, medium, high, or xhigh, not max. The models overview named the then-current canonical model IDs, which stay seeded below; recognized provider forms resolve to their canonical entry. Attribution evidence remains dated 2026-09-14. Subagent evidence remains dated 2026-10-16: definition pins precede CLAUDE_CODE_SUBAGENT_MODEL, built-in Explore and Plan need a separate force flag, and that flag is not seeded.",
       "settings": {
         "effortLevel": "high",
         "model": "opus",
@@ -31,6 +31,15 @@
           "pr": ""
         },
         "modelSettings": {
+          "claude-opus-5-6": {
+            "effortLevel": "high"
+          },
+          "claude-sonnet-5-6": {
+            "effortLevel": "high"
+          },
+          "claude-fable-5-2": {
+            "effortLevel": "high"
+          },
           "claude-opus-5-5": {
             "effortLevel": "high"
           },
@@ -50,7 +59,7 @@
         "model": "The opus alias selects the deliberate Opus session baseline; it is not a guarantee of the highest available model. Users can retain their own existing selection.",
         "attribution": "Empty commit and pr strings disable Claude attribution in generated commit messages and pull-request descriptions. Official settings documentation verified 2026-09-14: https://code.claude.com/docs/en/configuration . Portable Git hooks independently reject attribution trailers.",
         "env.CLAUDE_CODE_SUBAGENT_MODEL": "The sonnet alias sets the normal default for custom agents without their own model declaration. Phase 2 pinned all reasoning-sensitive shipped agents to opus before this seed was delivered. The existing opus session baseline remains unchanged. Savings depend on the previous model and usage; no measured saving is claimed. Aliases follow the account provider mapping and do not guarantee availability. Invocation and definition choices normally win; an independently configured force override can defeat definition pins. Built-in Explore and Plan are unchanged without that force flag. Set this key to inherit for a durable opt-out; an existing user value is never replaced.",
-        "modelSettings": "Seed high for the current canonical model IDs verified on 2026-10-16. Stop seeding the effort env override so /effort and Nexus-Hub Settings can persist choices. New model IDs require this list to be refreshed. Existing user values are preserved; only a current value equal to a recorded Nexus-Hub seed can be upgraded. A matching recorded legacy effort env seed is retired, never replaced with another overriding value. No record means user-owned. A later user choice equal to the last seed is indistinguishable and may upgrade; record this residual in release notes."
+        "modelSettings": "Seed high for the current canonical model IDs verified on 2026-12-22 and keep the earlier IDs for users who still run them. Stop seeding the effort env override so /effort and Nexus-Hub Settings can persist choices. New model IDs require this list to be refreshed. Existing user values are preserved, and no new model entry is added when a user saved a different effort level, either generally or for any single model; only a current value equal to a recorded Nexus-Hub seed can be upgraded. A matching recorded legacy effort env seed is retired, never replaced with another overriding value. No record means user-owned. A later user choice equal to the last seed is indistinguishable and may upgrade; record this residual in release notes."
       },
       "derived_artifacts": [
         {

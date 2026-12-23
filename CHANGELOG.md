@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code now starts at High effort on the current models (`claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2`). The installer declared High only for older models, so the current ones ran at the vendor default, Medium.
+- An upgrade no longer adds effort levels for new Claude models when you saved a different level, or cleared one (for example with `/effort auto`). Run `/effort` to choose a level for the new models.
+- `nexus-hub settings` no longer reports `not-covered` for a Claude model that your user-level `CLAUDE_CODE_EFFORT_LEVEL` value covers.
+
 ## [4.16.12] - 2026-12-23
 
 This release adds no opt-in surface and changes no opt-in capability: it fixes Nexus Hub Settings relay generation 4 behavior found in the owner's run of v4.16.11 and adds a vendor-version gate.

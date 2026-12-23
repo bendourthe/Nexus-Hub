@@ -351,6 +351,18 @@ def test_claude_effort_covers_each_current_model_or_reports_the_gap(machine: Any
     assert machine.records(admitted)["effort", "claude", "cli"]["value"].startswith("mixed (")
 
 
+def test_claude_env_level_covers_a_model_without_its_own_entry(machine: Any, admitted: dict[str, Any]) -> None:
+    """The env value outranks per-model entries, so a newly released model is covered by it."""
+    saved = {"effortLevel": "medium", "modelSettings": {"claude-opus-5-5": {"effortLevel": "medium"}}}
+
+    machine.put("claude-user", {**saved, "env": {"CLAUDE_CODE_EFFORT_LEVEL": "medium"}})
+    agreed = machine.records(admitted)["effort", "claude", "cli"]
+    assert (agreed["state"], agreed["value"]) == ("in-effect", "medium")
+
+    machine.put("claude-user", {**saved, "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"}})
+    assert machine.records(admitted)["effort", "claude", "cli"]["state"] == "overridden-by"
+
+
 def test_top_level_effort_alone_does_not_cover_current_models(machine: Any, admitted: dict[str, Any]) -> None:
     machine.put("claude-user", {"effortLevel": "xhigh"})
 
