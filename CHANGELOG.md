@@ -16,6 +16,7 @@ This change adds no opt-in surface and changes no opt-in capability: it fixes Ne
 - Nexus Hub Settings: the effort label of a Claude Code chat that has no message yet (a restored or new tab) now follows a panel change. The label redraw waited for a session id that the vendor sends only with the first message.
 - Claude Code Fast is turned on and off with the vendor's own `/fast on` and `/fast off` command (relay generation 4), read back with `get_settings`; the synthetic `result` line is removed. A refusal shows the vendor's sentence in the row.
 - The confirmation card is smaller (one row per rating: label, dots, short sentence) and opens directly under the control that was clicked (the Fast row, or the Manual, Auto or Fully automated option).
+- The confirmation card opens at the click, ahead of background work. It waited in the job queue behind quiet refreshes that start the engine and came seconds late under load. A person's choice now also runs before a waiting refresh. The card names the approval mode it asks about, so it stays under the clicked option when another job's end redraws the panel first.
 
 ### Changed
 

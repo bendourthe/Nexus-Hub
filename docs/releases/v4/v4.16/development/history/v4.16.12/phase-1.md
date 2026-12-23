@@ -8,6 +8,8 @@ Recorded 2026-12-22 in worktree `2026-12-21-settings-robust-live`.
 - Panel: a compact rated card, one row per rating, placed directly under the clicked control (`7a26df6a9`).
 - Vendor dependency audit `docs/reference/settings-vendor-dependencies.md`, with no version comparison and a read-back on every live step (`7a26df6a9`, decision record of 2026-12-22).
 - Gate: `owner-nomsg`, `owner-clicks` with a lost-click detector, card geometry, warm-launch polling, `npm run test:real-clients:latest`, and a Codex tap that follows the installed build (`398be3c7d`, `f083916a2`, `5b73c27ad`, `aab41425f`).
+- The confirmation card is raised at the click ahead of background work, a person's choice runs before a waiting quiet refresh, and the card names its approval mode (`caf0cc4b4`, `318f1d136`).
+- Gate setup: 180 s warm launch, a bounded wait for the vendor's trust dialog, CPU and memory records, a wait-for-quiet script (`d58b8356a`, `4679f3ffd`, `d23263d82`).
 - Settings extension 0.10.4 (`c8507f89c`).
 
 ## Not done
@@ -24,7 +26,9 @@ Recorded 2026-12-22 in worktree `2026-12-21-settings-robust-live`.
 | Cursor 3.33.23 | 100 | 8 |
 | Antigravity IDE 1.107.0 | 99 | 9 |
 
-Vendor build sets (`owner-clean`): owner 99 of 108, latest 99 of 108, pinned 99 of 108. Multi-window (VS Code): 50 passed, 0 failed.
+Final gate commit `318f1d136`.
+
+Newest vendor builds (Claude Code 2.1.357, Codex 26.1218.51550): `owner-nomsg` 16 of 16, `owner-clean` 99 of 108, `owner-card` 36 of 36. Multi-window (VS Code): 50 passed, 0 failed.
 
 ## CI impact
 

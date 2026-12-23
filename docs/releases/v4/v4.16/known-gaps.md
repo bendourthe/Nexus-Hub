@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 309
+**Open items**: 310
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 152 | 5 |
+| Deferred (DF) | 153 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6805,3 +6805,13 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: in one pre-release run in Cursor 3.33.23 the effort Low step stayed on Medium for 25 seconds in `effort.open.low.claude`, `effort.open.low.codex`, `effort.new.low.claude` and `effort.newTab.low.claude`, while Medium, High, Extra high and Max passed in the same run. A second Cursor run stopped in the warm launch (a slow editor start in the rig) and the run on the final commit passed every effort step. The cause is not found and the miss was not reproduced. The `owner-clicks` scenario records every panel click, flags a click that took no effect, repeats it once and keeps the relay records on a miss, so the next occurrence names its cause.
 
 **Owner**: settings extension maintainer. **Severity**: low. **Status**: open. **Suggested next step**: run `owner-clicks` through the host launcher in Cursor after the next panel change, and close the item after three clean runs or on the first recorded cause.
+
+#### DF-216: An unexplained page.screenshot timeout in owner-clean under heavy machine load
+
+**Source phase**: v4.16.12 Phase 1
+
+**Plan reference**: [v4.16.12 plan](plans/v4.16.12-control-hub-robust-live-settings.md), sub-task 1.3
+
+**Reason**: in one latest-build run (Claude Code 2.1.355, Codex 26.1218.42203) `owner-clean` stopped after 7 checks with `page.screenshot: Timeout 20000ms exceeded` while the machine was at about 90% CPU with 3.5 GB free, mostly the owner's own programs (an Android emulator, WSL, Docker, java). It did not recur in any later scenario run, which started only with CPU below 60% and 6 GB free. The cause is not found; the gate now records CPU and memory at the start of each scenario and at every failure, so the next occurrence carries its load figures. The same run's light-theme card failures were the late-card defect fixed in this release.
+
+**Owner**: settings extension maintainer. **Severity**: low (gate only). **Status**: open. **Suggested next step**: if it recurs under the start conditions, read the recorded load and the window state at the failure, and decide whether the screenshot limit needs a retry.
