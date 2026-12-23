@@ -351,7 +351,9 @@ def _resolve_group(group: Group, snap: Snapshot, claude_ids: list[str]) -> dict[
     if native.entries is not None:  # per-model entries: every current model needs its own
         if not (native.found or any(natives[w["id"]].found for w in admitted[1:])):
             return done("tool-default")
-        return done("not-covered", ", ".join(native.missing)) if native.missing else done("in-effect")
+        # A user-level env value outranks every entry; one that disagreed is already in `hits`.
+        covered = any(w["key_path"] == ["env", "CLAUDE_CODE_EFFORT_LEVEL"] and natives[w["id"]].found and _control_values(w, natives[w["id"]].value) for w in admitted)
+        return done("not-covered", ", ".join(native.missing)) if native.missing and not covered else done("in-effect")
     return done("in-effect" if native.found else "tool-default")
 
 

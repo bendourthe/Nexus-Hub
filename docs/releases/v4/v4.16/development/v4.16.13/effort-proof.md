@@ -26,7 +26,7 @@ The repair moves Opus 5.6, Sonnet 5.6, and Fable 5.2 from the vendor default to 
 ## Limits
 
 - `claude_effort()` in `scripts/dev/settings_proof_spike.py` returns `unreadable` for `Effort level: auto (currently medium)`, so this proof records the full text.
-- A signed-in session was not tested here. Task T014 covers it.
+- A signed-in session was not tested here. The [last-phase evidence](../v4.16.13-last-phase-evidence.md) records that check.
 - An organization setting can override user settings. That case was not tested.
 
 ## Input for v4.18.0 T018

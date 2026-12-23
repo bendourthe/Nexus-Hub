@@ -1088,7 +1088,12 @@ install_core_settings() {
             | ("modelSettings." + .key + ".effortLevel") as $k | .value.effortLevel as $level
             | select($level != $t.effortLevel and ((($prior | has($k)) and $prior[$k] == $level) | not))]
             | length > 0) as $user_model |
-        (($user_scalar and $scalar.value != $t.effortLevel) or $user_env or $user_model) as $user_alternative |
+        # A recorded per-model level that is now absent was cleared by the user.
+        ([($ownership.removed // [])[], ($prior | keys[]), $skip[]
+            | select(startswith("modelSettings.") and endswith(".effortLevel")) | .[14:-12] as $model
+            | select(($e.modelSettings | objects | .[$model] | objects | has("effortLevel")) // false | not)]
+            | length > 0) as $user_cleared |
+        (($user_scalar and $scalar.value != $t.effortLevel) or $user_env or $user_model or $user_cleared) as $user_alternative |
         {config:$e,owned:$prior,removed:($ownership.removed // []),blocked:[]}
         | if ($desired | has("env.CLAUDE_CODE_EFFORT_LEVEL") | not) and (($skip | index("env.CLAUDE_CODE_EFFORT_LEVEL")) == null) then
             if $env.present and (.owned | has("env.CLAUDE_CODE_EFFORT_LEVEL")) and $env.value == .owned["env.CLAUDE_CODE_EFFORT_LEVEL"]

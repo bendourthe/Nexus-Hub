@@ -1261,7 +1261,7 @@ function Install-CoreSettings {
     }
     function Test-CoreEqual {
         param($Left, $Right)
-        return (($Left | ConvertTo-Json -Depth 100 -Compress) -ceq ($Right | ConvertTo-Json -Depth 100 -Compress))
+        return ((ConvertTo-Json -InputObject $Left -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $Right -Depth 100 -Compress))
     }
     try {
         $existingJson = Read-JsonDocument $settingsFile
@@ -1353,6 +1353,13 @@ function Install-CoreSettings {
                 if ($level.Present -and -not (Test-CoreEqual $level.Value $templateJson['effortLevel']) -and
                     -not ($owned.Contains($modelKey) -and (Test-CoreEqual $level.Value $owned[$modelKey]))) { $userModel = $true }
             }
+        }
+        # A recorded per-model level that is now absent was cleared by the user.
+        foreach ($key in @($removed) + @($owned.Keys) + @($ownedSkip)) {
+            if ($key -cnotmatch '^modelSettings\.(.+)\.effortLevel$') { continue }
+            $modelName = $Matches[1]; $entry = $null
+            if ($existingJson['modelSettings'] -is [Collections.IDictionary]) { $entry = $existingJson['modelSettings'][$modelName] }
+            if ($entry -isnot [Collections.IDictionary] -or -not (Get-CoreSlot $entry 'effortLevel').Present) { $userModel = $true }
         }
         $userAlternative = ($userScalar -and -not (Test-CoreEqual $scalar.Value $templateJson['effortLevel'])) -or $userEnv -or $userModel
         if (-not $desired.Contains('env.CLAUDE_CODE_EFFORT_LEVEL') -and -not $ownedSkip.Contains('env.CLAUDE_CODE_EFFORT_LEVEL')) {

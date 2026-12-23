@@ -659,7 +659,7 @@ def test_core_seed_ownership_cases(
     assert settings.read_bytes() == first
 
 
-_NEW_MODEL = "claude-opus-5-6"
+_NEW_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2")
 _OLDER_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1")
 
 
@@ -690,8 +690,8 @@ def test_upgrade_extends_recorded_high_seeds_to_new_models(
     proc = runner(tmp_path / label, settings.parent)
 
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    installed = json.loads(settings.read_text(encoding="utf-8"))
-    assert installed["modelSettings"][_NEW_MODEL] == {"effortLevel": "high"}
+    installed = json.loads(settings.read_text(encoding="utf-8"))["modelSettings"]
+    assert [installed.get(model) for model in _NEW_MODELS] == [{"effortLevel": "high"}] * 3
 
 
 @pytest.mark.parametrize(("label", "runner"), RUNNERS)
@@ -713,6 +713,20 @@ def test_upgrade_extends_recorded_high_seeds_to_new_models(
                 }
             },
             id="older-model-low",
+        ),
+        pytest.param(
+            {
+                "modelSettings": {
+                    "claude-opus-5-5": {},
+                    **{model: {"effortLevel": "high"} for model in _OLDER_MODELS[1:]},
+                }
+            },
+            id="one-model-cleared",
+        ),
+        pytest.param({"modelSettings": {}}, id="every-model-cleared"),
+        pytest.param(
+            {"modelSettings": {"claude-opus-5-5": {"effortLevel": ["high"]}}},
+            id="one-item-list",
         ),
     ],
 )
@@ -748,7 +762,7 @@ def test_model_entry_without_a_different_effort_still_gets_defaults(
     assert proc.returncode == 0, proc.stdout + proc.stderr
     installed = json.loads(settings.read_text(encoding="utf-8"))["modelSettings"]
     assert installed["claude-opus-5-5"] == {"autoCompactWindow": 1000000, "effortLevel": "high"}
-    assert installed[_NEW_MODEL] == {"effortLevel": "high"}
+    assert [installed.get(model) for model in _NEW_MODELS] == [{"effortLevel": "high"}] * 3
 
 
 @pytest.mark.parametrize(("label", "runner"), RUNNERS)
