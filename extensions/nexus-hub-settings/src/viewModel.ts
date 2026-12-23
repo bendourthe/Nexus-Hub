@@ -282,6 +282,8 @@ export interface ConfirmView {
   id: string;
   /** The control that asked; the panel draws the card next to it. Absent means the approval mode. */
   origin?: "fast" | "approvals";
+  /** The approval mode the card asks about; the panel draws the card under that option and shows it as chosen while the card is open. */
+  value?: ApprovalValue;
   title: string;
   summary: string;
   confirmLabel: string;
@@ -706,29 +708,29 @@ const CARD_LINES: Record<ApprovalValue, string> = {
 };
 const CARD_RATINGS: Record<ApprovalValue, ConfirmRating[]> = {
   manual: [
-    { label: "Speed", level: 2, better: "high", note: "Waits for your answers." },
-    { label: "Automation", level: 1, better: "high", note: "You decide every step." },
-    { label: "Risk", level: 1, better: "low", note: "Nothing runs unasked." },
+    { label: "Speed", level: 2, better: "high", note: "Waits for you." },
+    { label: "Automation", level: 1, better: "high", note: "You decide." },
+    { label: "Risk", level: 1, better: "low", note: "Asks first." },
   ],
   auto: [
     { label: "Speed", level: 4, better: "high", note: "Few pauses." },
-    { label: "Automation", level: 3, better: "high", note: "Routine work runs alone." },
-    { label: "Risk", level: 3, better: "low", note: "The tool decides what is risky." },
+    { label: "Automation", level: 3, better: "high", note: "Routine alone." },
+    { label: "Risk", level: 3, better: "low", note: "Tool decides." },
   ],
   "full-auto": [
     { label: "Speed", level: 5, better: "high", note: "No pauses." },
-    { label: "Automation", level: 5, better: "high", note: "Runs can finish unattended." },
-    { label: "Risk", level: 5, better: "low", note: "Commands run without asking." },
+    { label: "Automation", level: 5, better: "high", note: "Unattended." },
+    { label: "Risk", level: 5, better: "low", note: "Runs unasked." },
   ],
 };
 export const FAST_RATINGS: ConfirmRating[] = [
-  { label: "Speed", level: 5, better: "high", note: "Replies arrive sooner." },
-  { label: "Cost", level: 5, better: "low", note: "Uses more usage credits." },
+  { label: "Speed", level: 5, better: "high", note: "Replies sooner." },
+  { label: "Cost", level: 5, better: "low", note: "Uses credits." },
 ];
 
 /** The in-panel confirmation: a title, one line and rated rows. Nothing else is drawn. */
 export function approvalsConfirmView(value: ApprovalValue): Omit<ConfirmView, "id"> {
-  return { title: `Switch to ${APPROVAL_LABELS[value]}`, summary: CARD_LINES[value], confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
+  return { value, title: `Switch to ${APPROVAL_LABELS[value]}`, summary: CARD_LINES[value], confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
 }
 
 export interface PreferencesSummary {

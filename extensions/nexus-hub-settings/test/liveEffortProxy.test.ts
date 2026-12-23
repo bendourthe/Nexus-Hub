@@ -150,7 +150,9 @@ describe("live effort protocol boundary", () => {
     s.receive({ type: "control_response", response: { request_id: apply.request_id, subtype: "success", response: {} } });
     const read = JSON.parse(s.native.at(-1)!); expect(read.request.subtype).toBe("get_settings");
     s.receive({ type: "control_response", response: { request_id: read.request_id, subtype: "success", response: { applied: { effort: "xhigh", ultracode: true } } } });
-    expect(s.client).toEqual([JSON.stringify(initialized)]); expect(s.states.at(-1)).toMatchObject({ applied: true, requested: "ultra" });
+    // A chat with no message yet has no session id (the vendor sends `init` with the first message): the label redraw still goes out, without one.
+    expect(s.client[0]).toBe(JSON.stringify(initialized)); expect(s.client).toHaveLength(2);
+    expect(JSON.parse(s.client[1]!)).toMatchObject({ type: "system", subtype: "session_metadata", metadata: { effort_level: "xhigh" } }); expect(JSON.parse(s.client[1]!).session_id).toBeUndefined(); expect(s.states.at(-1)).toMatchObject({ applied: true, requested: "ultra" });
     const beforeRefresh = s.native.length;
     s.send({type: "control_request", request_id: "refresh", request: {subtype: "initialize"}});
     const refreshed = {type: "control_response", response: {request_id: "refresh", subtype: "success", response: {fast_mode_state: "on"}}};

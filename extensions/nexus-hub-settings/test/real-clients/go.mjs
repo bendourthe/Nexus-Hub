@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_DIR, HUB, seed, startFake, launchCode, killPids, killRigProcesses, sleep, RIG, screenshot } from "./lib.mjs";
 import { resetState } from "./drive.mjs";
+import { loadNow } from "./lib.mjs";
 
 const which = process.argv[2] || "all";
 const scenarios = {
@@ -21,6 +22,8 @@ const scenarios = {
   // Two windows of the same editor: a change in window A's panel must show in window B's chats and panel. Opens its own windows.
   // Experiments for the vendor-impossible items (evidence, not a release check).
   // The confirmation card in a dark and a light theme: screenshots and dot contrast.
+  "owner-nomsg": () => import("./scn-owner-nomsg.mjs").then((m) => m.ownerNomsgScenario),
+  "owner-clicks": () => import("./scn-owner-clicks.mjs").then((m) => m.ownerClicksScenario),
   "owner-card": () => import("./scn-owner-card.mjs").then((m) => m.ownerCardScenario),
   "owner-exp2": () => import("./scn-owner-exp2.mjs").then((m) => m.ownerExp2Scenario),
   "owner-exp": () => import("./scn-owner-exp.mjs").then((m) => m.ownerExpScenario),
@@ -29,7 +32,7 @@ const scenarios = {
 const headless = new Set(["pinned-relay", "owner-upgrade", "owner-multiwindow"]);
 // The release gate is what the owner checks by eye: what the vendor chat shows in an open chat (clean install and after an
 // upgrade), plus the panel's own behavior. `claude`, `codex` and `pinned-blanked` judge by the model request and stay as secondary evidence.
-const list = which === "all" ? ["owner-clean", "owner-pin", "owner-upgrade", "owner-multiwindow", "panel", "pinned-relay"] : which === "owner" ? ["owner-clean", "owner-pin", "owner-upgrade", "owner-multiwindow"] : which === "legacy" ? ["claude", "codex", "pinned-blanked"] : [which];
+const list = which === "all" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-upgrade", "owner-multiwindow", "panel", "pinned-relay"] : which === "owner" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-upgrade", "owner-multiwindow"] : which === "legacy" ? ["claude", "codex", "pinned-blanked"] : [which];
 fs.mkdirSync(path.join(RIG, "shots"), { recursive: true }); fs.mkdirSync(path.join(RIG, "results"), { recursive: true });
 /** The extension writes the launch settings at first activation, after the vendor extensions already started; warm once. */
 async function warm() {
@@ -52,12 +55,12 @@ for (const name of list) {
     fs.writeFileSync(path.join(CLAUDE_DIR, "settings.json"), JSON.stringify({ effortLevel: "high", fastMode: false, env: { CLAUDE_CODE_EFFORT_LEVEL: "high" } }, null, 2));
     fs.writeFileSync(path.join(HUB, "preferences.json"), JSON.stringify({ default_effort: "high" }, null, 2));
   }
-  const out = { startedAt: new Date().toISOString(), scenario: name };
+  const out = { startedAt: new Date().toISOString(), scenario: name, loadAtStart: loadNow() };
   let activePage = null;
   if (name === "owner-card") { await (await import("./scn-owner-card.mjs")).ownerCardPrepare(out); }
   if (name === "owner-exp2") { await (await import("./scn-owner-exp2.mjs")).ownerExp2Prepare(out); }
   if (name === "owner-exp") { await (await import("./scn-owner-exp.mjs")).ownerExpPrepare(out); }
-  if (name === "owner-clean" || name === "owner-pin") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
+  if (name === "owner-clean" || name === "owner-pin" || name === "owner-nomsg" || name === "owner-clicks") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
   const app = headless.has(name) ? { close: async () => undefined } : await launchCode();
   try {
     const page = headless.has(name) ? null : await app.firstWindow();
@@ -68,7 +71,7 @@ for (const name of list) {
     const minutes = name.startsWith("owner-") ? 45 : 25;
     const limit = new Promise((_, reject) => { setTimeout(() => reject(new Error(`scenario ${name} exceeded ${minutes} minutes`)), minutes * 60 * 1000).unref(); });
     await Promise.race([(async () => (await scenarios[name]())(page, out))(), limit]);
-  } catch (error) { out.error = String(error?.stack || error); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
+  } catch (error) { out.error = String(error?.stack || error); out.loadAtFailure = loadNow(); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
   finally { if (name.startsWith("owner-")) { (await import("./owner-lib.mjs")).unmirrorOwnerBaseline(); } fs.writeFileSync(path.join(RIG, "results", `${name}${tag}.json`), JSON.stringify(out, null, 2)); for (const [src, dst] of [["requests.jsonl", `${name}${tag}-requests.jsonl`]]) { try { fs.copyFileSync(path.join(RIG, "logs", src), path.join(RIG, "results", dst)); } catch { /* none written */ } } await app.close().catch(() => {}); killPids(); try { fs.rmSync(path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true, force: true }); fs.cpSync(path.join(RIG, "logs", "tap"), path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true }); } catch { /* no tap */ } }
 }
 

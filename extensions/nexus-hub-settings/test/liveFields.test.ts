@@ -16,10 +16,10 @@ function session(provider: "claude" | "codex") {
 }
 type Session = ReturnType<typeof session>;
 
-function claude(mode = "default"): Session {
+function claude(mode = "default", fast = "off"): Session {
   const s = session("claude");
   s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
-  s.receive({ type: "control_response", response: { request_id: "init", subtype: "success", response: { current_permission_mode: mode, fast_mode_state: "off" } } });
+  s.receive({ type: "control_response", response: { request_id: "init", subtype: "success", response: { current_permission_mode: mode, fast_mode_state: fast } } });
   return s;
 }
 const claudeAnswer = (s: Session, body: Json = {}, subtype = "success"): void => { const request = s.sent().at(-1)!; s.receive({ type: "control_response", response: { request_id: request.request_id, subtype, ...(subtype === "success" ? { response: body } : { error: body.error }) } }); };
@@ -55,64 +55,81 @@ describe("strictness", () => {
 });
 
 describe("Claude Code Fast through the relay", () => {
-  const results = (s: Session): Json[] => s.client.map((line) => JSON.parse(line) as Json).filter((packet) => packet.type === "result");
-  it("writes one quiet result with the Fast state to the client when no turn runs, so the chat's Fast mark follows", () => {
-    const s = claude(); s.receive({ type: "system", subtype: "init", session_id: "sess-1" });
-    s.bridge.setFast(false, false, "r1"); claudeAnswer(s); claudeAnswer(s, { effective: { fastMode: false } });
-    expect(results(s)).toHaveLength(1);
-    expect(results(s)[0]).toMatchObject({ type: "result", subtype: "success", num_turns: 0, origin: { kind: "task-notification" }, fast_mode_state: "off", session_id: "sess-1" });
-    // It goes to the client only, never to the process.
-    expect(s.native.join("")).not.toContain("task-notification");
-  });
-  it("writes nothing while a turn runs, and again once that turn's own result has arrived", () => {
-    const s = claude(); s.receive({ type: "system", subtype: "init", session_id: "sess-1" });
-    s.send({ type: "user", message: { role: "user", content: "hello" } });
-    s.bridge.setFast(false, false, "r1"); claudeAnswer(s); claudeAnswer(s, { effective: { fastMode: false } });
-    expect(results(s)).toHaveLength(0);
-    s.receive({ type: "result", subtype: "success", num_turns: 1, fast_mode_state: "off", session_id: "sess-1" });
-    const before = results(s).length;
-    s.bridge.setFast(true, true, "r2");
-    claudeAnswer(s); claudeAnswer(s, { effective: { fastMode: true } });
-    expect(results(s).length).toBe(before + 1);
-    expect(results(s).at(-1)).toMatchObject({ fast_mode_state: "on" });
-  });
-  it("sends Fast off without a grant, reads it back, and only then reports it in effect", () => {
-    const s = claude(); s.bridge.setFast(false, false, "r1");
-    expect(s.sent().at(-1)).toMatchObject({ request: { subtype: "apply_flag_settings", settings: { fastMode: false } } });
+  // Fast is asked the way the vendor's own toggle asks: the `/fast on` or `/fast off` slash command as a user message.
+  const slash = (s: Session): string[] => s.sent().filter((p) => p.type === "user").map((p) => p.message.content as string);
+  const flags = (s: Session): Json[] => s.sent().filter((p) => p.request?.subtype === "apply_flag_settings" && "fastMode" in p.request.settings);
+  /** The process answers a slash command with a quiet assistant line and a result that carries `fast_mode_state`. */
+  const slashAnswer = (s: Session, said: string, state: string): void => {
+    s.receive({ type: "assistant", message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: said }] } });
+    s.receive({ type: "result", subtype: "success", num_turns: 0, fast_mode_state: state });
+  };
+  const asked = (s: Session): Session => { s.bridge.setFast(false, false, "r1"); return s; };
+  const fastClaude = (): Session => claude("default", "on");
+  it("sends Fast off as /fast off (no flag request, nothing written to the client), reads it back, and only then reports it in effect", () => {
+    const s = asked(fastClaude());
+    expect(slash(s)).toEqual(["/fast off"]); expect(flags(s)).toHaveLength(0);
     expect(s.entry().fast).toMatchObject({ requested: "off", acknowledged: false, effective: null });
-    claudeAnswer(s);
+    slashAnswer(s, "Fast mode OFF", "off");
     expect(s.sent().at(-1)).toMatchObject({ request: { subtype: "get_settings" } });
     expect(s.entry().fast!.effective).toBeNull();
     claudeAnswer(s, { effective: { fastMode: false }, applied: {} });
     expect(s.entry().fast).toEqual({ requested: "off", acknowledged: true, effective: "off", note: null });
     expect(s.tightened).toEqual(["fast"]);
+    // The vendor's own lines reach the chat untouched; the relay adds none of its own.
+    expect(s.client.map((l) => JSON.parse(l).type).filter((t) => t === "result")).toHaveLength(1);
+    expect(s.client.join("")).not.toContain("task-notification");
   });
-
+  it("sends nothing when the vendor's read-back already says Fast is what the panel wants", () => {
+    const s = claude(); s.bridge.setModels("test", new Map([["test", [...EFFORTS]]])); s.bridge.setEffort("medium", "r0");
+    claudeAnswer(s); claudeAnswer(s, { applied: { effort: "medium", ultracode: false }, effective: { fastMode: false } });
+    asked(s);
+    expect(slash(s)).toEqual([]); expect(s.entry().fast).toMatchObject({ requested: "off", acknowledged: true, effective: "off" });
+  });
+  it("waits while a turn runs, and sends /fast when that turn's result arrives", () => {
+    const s = fastClaude(); s.send({ type: "user", message: { role: "user", content: "hello" } });
+    const before = slash(s).length;
+    asked(s);
+    expect(slash(s)).toHaveLength(before);
+    s.receive({ type: "result", subtype: "success", num_turns: 1, fast_mode_state: "on" });
+    expect(slash(s).at(-1)).toBe("/fast off");
+  });
   it("sends nothing for Fast on without a grant and says it is waiting for confirmation", () => {
     const s = claude(); const before = s.native.length;
     s.bridge.setFast(true, false, "r1");
     expect(s.native).toHaveLength(before);
     expect(s.entry().fast).toMatchObject({ requested: "on", acknowledged: false, note: "waiting for confirmation" });
   });
-
-  it("sends Fast on once a grant arrives, and keeps in effect empty when the vendor gives no read-back", () => {
+  it("sends /fast on once a grant arrives, and keeps in effect empty when the vendor gives no read-back", () => {
     const s = claude(); s.bridge.setFast(true, false, "r1"); s.bridge.setFast(true, true, "r1");
-    expect(s.sent().at(-1)).toMatchObject({ request: { subtype: "apply_flag_settings", settings: { fastMode: true } } });
-    claudeAnswer(s); claudeAnswer(s, { applied: {} });
+    expect(slash(s)).toEqual(["/fast on"]);
+    slashAnswer(s, "Fast mode ON", "on"); claudeAnswer(s, { applied: {} });
     expect(s.entry().fast).toMatchObject({ requested: "on", acknowledged: true, effective: null, note: "acknowledged; the vendor gave no read-back" });
-    expect(s.sent().filter((p) => p.request?.subtype === "apply_flag_settings")).toHaveLength(1);
+    expect(slash(s)).toHaveLength(1);
   });
-
-  it("reports the vendor's refusal and does not retry it", () => {
-    const s = claude(); s.bridge.setFast(false, false, "r1");
-    claudeAnswer(s, { error: "fast mode is not available" }, "error");
-    expect(s.entry().fast).toMatchObject({ acknowledged: false, effective: null, note: "not changed: fast mode is not available" });
-    s.bridge.setFast(false, false, "r1");
-    expect(s.sent().filter((p) => p.request?.subtype === "apply_flag_settings")).toHaveLength(1);
+  it("says what the vendor said when the read-back disagrees, and does not retry", () => {
+    const s = claude(); s.bridge.setFast(true, true, "r1");
+    slashAnswer(s, "Fast mode requires usage credits", "off"); claudeAnswer(s, { effective: { fastMode: false }, applied: {} });
+    expect(s.entry().fast).toMatchObject({ acknowledged: false, effective: "off", note: "not changed: Fast mode requires usage credits" });
+    s.bridge.setFast(true, true, "r1");
+    expect(slash(s)).toHaveLength(1);
+  });
+  it("repeats /fast once when its result still says off while the read-back says on (seen on 2.1.354), and never a second time", () => {
+    const s = claude(); s.bridge.setFast(true, true, "r1");
+    slashAnswer(s, "Fast mode ON - model set to Opus 5.5", "off"); claudeAnswer(s, { effective: { fastMode: true }, applied: {} });
+    expect(slash(s)).toEqual(["/fast on", "/fast on"]);
+    slashAnswer(s, "Fast mode ON", "off"); claudeAnswer(s, { effective: { fastMode: true }, applied: {} });
+    expect(slash(s)).toHaveLength(2);
+    expect(s.entry().fast).toMatchObject({ acknowledged: true, effective: "on", note: null });
+  });
+  it("reports a vendor that never answers /fast instead of claiming success", () => {
+    vi.useFakeTimers();
+    const s = asked(fastClaude());
+    vi.advanceTimersByTime(9500);
+    expect(s.entry().fast).toMatchObject({ acknowledged: false, effective: null, note: "not changed: the vendor did not answer" });
   });
 
   it("leaves a session alone when the user chose a speed inside the chat", () => {
-    const s = claude(); s.bridge.setFast(false, false, "r1"); claudeAnswer(s); claudeAnswer(s, { effective: { fastMode: false } });
+    const s = claude(); s.bridge.setFast(false, false, "r1"); s.receive({ type: "result", subtype: "success", num_turns: 0, fast_mode_state: "off" }); claudeAnswer(s, { effective: { fastMode: false } });
     s.send({ type: "control_request", request_id: "chat-1", request: { subtype: "apply_flag_settings", settings: { fastMode: true } } });
     expect(s.native.at(-1)).toBe(JSON.stringify({ type: "control_request", request_id: "chat-1", request: { subtype: "apply_flag_settings", settings: { fastMode: true } } }) + "\n");
     expect(s.entry().fast).toMatchObject({ note: "set in the chat" });
