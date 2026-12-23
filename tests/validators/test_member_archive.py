@@ -50,6 +50,31 @@ import completion_minor as cm
 import minor_close as mc
 
 
+def test_archive_batch_matches_individual_history_checks(monkeypatch, tmp_path):
+    landing = cm.Landing(excluded={"move"})
+    landing.uncertain.append(("ambiguous", {"uncertain"}))
+    monkeypatch.setattr(cm, "archive_landing", lambda *_: landing)
+    history = {"work": (0, "move real"), "archive": (0, "move"), "missing": (0, ""),
+               "failed": (1, "real"), "uncertain": (0, "ambiguous")}
+
+    class Context:
+        root = tmp_path
+        git = "git"
+        task_exclude = "earlier"
+
+        def run(self, argv):
+            assert argv[-5:-1] == ["HEAD", "^start", "^earlier", "--"]
+            return history[argv[-1]]
+
+    ctx = Context()
+    expected = {p: cm.archive_task_status(ctx, "v2.17.0", p, "start", {}) for p in history}
+    assert expected == {"work": "met", "archive": "unmet", "missing": "unmet",
+                        "failed": "cannot-verify", "uncertain": "cannot-verify"}
+    assert cm.archive_task_batch(ctx, "v2.17.0", list(history), "start", {}) == expected
+    monkeypatch.setattr(cm, "archive_landing", lambda *_: None)
+    assert set(cm.archive_task_batch(ctx, "v2.17.0", list(history), "start", {}).values()) == {"cannot-verify"}
+
+
 @pytest.mark.parametrize("archived", [False, True], ids=["merged", "archived-current-plan"])
 def test_v415_no_change_historical_publication_survives_later_sibling_inputs(tmp_path, monkeypatch, archived):
     """The factory's independent merge trust is tested in its owner; this exercises real Git receipt history."""
@@ -495,6 +520,29 @@ def test_an_incomplete_member_is_never_archived(members: Members, tasks: str, ex
     result = members.archive_member("--apply")
     assert result.returncode == 3 and expected in result.stdout.splitlines(), result.stdout
     assert _git(members.work, "ls-files") == tree and "archived" not in members.member()
+
+
+def test_large_archive_preserves_task_verdicts(members: Members, monkeypatch: pytest.MonkeyPatch) -> None:
+    changed = {f"src/part{i}.txt": f"change {i}\n" for i in range(4, 20)}
+    tasks = "".join(f"- [x] T{i:03} Update part {path}\n" for i, path in enumerate(changed, 4))
+    tasks += "- [x] T020 Repeat path src/part4.txt\n- [ ] T021 Still open src/part4.txt\n"
+    members.setup(tasks=UNTOUCHED + WORKED + tasks, during=changed)
+    before = members.lines()
+    members.force_archive(monkeypatch)
+    members.merge_archive()
+    calls = []
+    batch = cm.archive_task_batch
+
+    def observe(ctx, version, paths, start, record):
+        calls.append(paths)
+        return batch(ctx, version, paths, start, record)
+
+    monkeypatch.setattr(cm, "archive_task_batch", observe)
+    after = members.lines()
+    assert len(calls) == 1 and calls[0].count("src/part4.txt") == 1
+    for i in range(1, 22):
+        key = f"task.T{i:03}"
+        assert before[key] == after[key] == ("unmet" if i in (2, 21) else "met")
 
 
 def test_the_archive_commit_never_satisfies_a_task(members: Members, monkeypatch: pytest.MonkeyPatch) -> None:

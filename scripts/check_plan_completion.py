@@ -1328,7 +1328,16 @@ def evaluate(ctx: Context, record: dict | None, *, task_authority: V415TaskAutho
     held = _minor_module().v217_hold_tasks(sys.modules[__name__], ctx, record)
     if held:
         ctx.notices.append("v2.17.2 HOLD, skipped without scoring: " + ", ".join(sorted(held)))
+    history: dict[str, str] = {}
+    if (start and not start_problem and record and task_authority is None and outcome is None
+            and not held and _minor_module().archive_active(record)):
+        paths = list(dict.fromkeys(p for _, checked, p in ctx.tasks if checked and p and DATE_PLACEHOLDER not in p))
+        if len(paths) >= 16 and _start_is_ancestor(ctx, start):
+            history = _minor_module().archive_task_batch(ctx, ctx.version, paths, start, record)
     for tid, checked, path in ctx.tasks:
+        if checked and path in history:
+            results.append((f"task.{tid}", history[path]))
+            continue
         if tid in held:
             results.append((f"task.{tid}", "n/a"))
             continue
