@@ -9,14 +9,14 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.11 更新内容
+## v4.16.12 更新内容
 
-- Nexus 面板中的警告卡片现在会在点击时立即打开，先于任何更改生效，并用几行评级（速度、自动化、风险）取代表格（Nexus Hub Settings 0.10.3）。
-- 点击时会显示加载动画，取消会立即恢复原来的选择，一次确认现在会应用到所有已打开的窗口。
-- 升级后只需重新加载一次窗口，Codex 的自动模式会显示“Approve for me”，Claude Code 在已打开的对话中也会显示快速模式。
-- 真实编辑器测试现在会在发布前于 VS Code、Cursor 和 Antigravity 中重复所有者自己的验收流程。
+- 在尚无消息的 Claude Code 对话中，强度标签现在会随面板中的更改而更新（Nexus Hub Settings 0.10.4）。
+- Claude Code 的快速模式现在使用供应商自己的 `/fast` 命令开启和关闭；若被拒绝，面板会显示供应商给出的原因。
+- 确认卡片更小，即使面板在后台忙碌也会在点击时立即打开，并紧贴在你点击的选项下方。
+- 设置中继不再依赖供应商的版本号，真实编辑器测试现在也会针对最新的供应商版本运行。
 
-[版本详情与早期版本](CHANGELOG.md#41611---2026-12-21)
+[版本详情与早期版本](CHANGELOG.md#41612---2026-12-23)
 
 ## 安装
 
