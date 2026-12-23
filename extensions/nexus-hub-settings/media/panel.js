@@ -192,6 +192,8 @@
       if (!a) { return null; }
       var selected = a.fallback ? "" : a.guardMissing ? a.requested : a.value;
       if (drafts.approvals !== undefined) { selected = drafts.approvals; }
+      // While an approvals card is open, the card itself says which option it is about; local click memory may be gone by then.
+      if (model.confirm && model.confirm.origin !== "fast" && model.confirm.value) { selected = model.confirm.value; }
       var busy = busyNow(), applying = busy && approvedChoice && !model.confirm;
       var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title" });
       var dialog = model.confirm && model.confirm.origin !== "fast" ? confirmDialog() : null;
@@ -261,7 +263,11 @@
         if (answeredConfirm === c.id) { return; }
         answeredConfirm = c.id;
         if (c.origin !== "fast") {
-          if (accepted) { approvedChoice = true; }
+          if (accepted) {
+            // The card knows the option; the draft and the spinner may have been cleared by another job's end. setDraft resets approvedChoice, so it comes first.
+            if (c.value) { setDraft("approvals", c.value); startLoading("approvals"); }
+            approvedChoice = true;
+          }
           // Cancel: the choice goes back to the mode in force at once, before the engine answers.
           else { delete drafts.approvals; delete draftMeta.approvals; approvedChoice = false; stopLoading(); }
         }

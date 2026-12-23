@@ -571,6 +571,41 @@ describe("approvals confirmation dialog", () => {
     expect(app.querySelector(".effort-section")!.hasAttribute("inert")).toBe(true);
     expect(dialog.hasAttribute("inert")).toBe(false);
   });
+  describe("the card says which option it is about", () => {
+    const fallbackApprovals = approvalsView({ ...showReport(), approvals: approvalsReport("fallback") }, false);
+    const cardFor = (value: "manual" | "auto" | "full-auto"): ViewModel["confirm"] => ({ ...confirmView, title: `Switch to ${value}`, value } as ViewModel["confirm"]);
+    // The end of an earlier job redraws the panel busy and then idle before the card's own model arrives.
+    function clickThenEarlierJobEnds(view: typeof approvals, value: "manual" | "auto" | "full-auto"): HTMLElement {
+      panel.render(fresh({ approvals: view }));
+      app.querySelector<HTMLButtonElement>(`#approvals button[data-value='${value}']`)!.click();
+      panel.render(fresh({ approvals: view, busy: true }));
+      panel.render(fresh({ approvals: view, busy: false }));
+      panel.render(fresh({ approvals: view, confirm: cardFor(value) }));
+      return app.querySelector<HTMLElement>("[role='dialog']")!;
+    }
+    it.each([["a saved mode", approvals], ["no saved mode", fallbackApprovals]] as const)("places the card under the clicked option with %s", (_name, view) => {
+      const dialog = clickThenEarlierJobEnds(view, "manual");
+      expect((dialog.previousElementSibling as HTMLElement).getAttribute("data-value")).toBe("manual");
+      expect(app.querySelector("#approvals button[data-value='manual']")!.getAttribute("aria-checked")).toBe("true");
+    });
+    it("shows Applying and the spinner on the clicked option after Apply, although the draft was cleared earlier", () => {
+      // A mode other than the one in force (the fallback acts as Manual), so the draft is not dropped as already held.
+      const dialog = clickThenEarlierJobEnds(fallbackApprovals, "auto");
+      [...dialog.querySelectorAll("button")].find((node) => node.textContent === "Apply")!.click();
+      panel.render(fresh({ approvals: fallbackApprovals, busy: true }));
+      const chosen = app.querySelector("#approvals button[data-value='auto']")!;
+      expect(chosen.textContent).toContain("Auto - Applying...");
+      expect(chosen.querySelector(".spinner")).not.toBeNull();
+    });
+    it("puts the choice back to the saved mode at once on Cancel", () => {
+      const dialog = clickThenEarlierJobEnds(approvals, "manual");
+      [...dialog.querySelectorAll("button")].find((node) => node.textContent === "Cancel")!.click();
+      expect(app.querySelector("[role='dialog']")).toBeNull();
+      const checked = [...app.querySelectorAll("#approvals button.approval-choice")].filter((node) => node.getAttribute("aria-checked") === "true");
+      expect(checked.map((node) => node.getAttribute("data-value"))).toEqual([approvals!.value]);
+      expect(app.querySelector("#approvals .spinner")).toBeNull();
+    });
+  });
   it("puts the cards back and focuses the chosen card when the window closes", () => {
     open();
     panel.render(fresh({ approvals }));

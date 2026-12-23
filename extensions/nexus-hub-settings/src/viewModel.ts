@@ -282,6 +282,8 @@ export interface ConfirmView {
   id: string;
   /** The control that asked; the panel draws the card next to it. Absent means the approval mode. */
   origin?: "fast" | "approvals";
+  /** The approval mode the card asks about; the panel draws the card under that option and shows it as chosen while the card is open. */
+  value?: ApprovalValue;
   title: string;
   summary: string;
   confirmLabel: string;
@@ -728,7 +730,7 @@ export const FAST_RATINGS: ConfirmRating[] = [
 
 /** The in-panel confirmation: a title, one line and rated rows. Nothing else is drawn. */
 export function approvalsConfirmView(value: ApprovalValue): Omit<ConfirmView, "id"> {
-  return { title: `Switch to ${APPROVAL_LABELS[value]}`, summary: CARD_LINES[value], confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
+  return { value, title: `Switch to ${APPROVAL_LABELS[value]}`, summary: CARD_LINES[value], confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
 }
 
 export interface PreferencesSummary {

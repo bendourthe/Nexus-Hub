@@ -476,6 +476,24 @@ describe("the card does not wait for background work", () => {
     expect(bridge.actions.filter((a) => a.dryRun !== true).map((a) => a.value)).toEqual(["manual"]);
   });
 
+  it("makes the card say which mode it is about, also when a second click replaces the first card", async () => {
+    const c = controller();
+    await c.handle({ type: "ready" });
+    const release = hold();
+    const background = c.synchronizeDefaults();
+    await vi.waitFor(() => expect(bridge.calls.length).toBeGreaterThan(1));
+    const first = c.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    expect(c.current().confirm?.value).toBe("full-auto");
+    const second = c.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    expect(c.current().confirm?.value).toBe("manual");
+    release();
+    await background;
+    expect(c.current().confirm?.value).toBe("manual");
+    await first;
+    c.cancelConfirm();
+    await second;
+  });
+
   it("raises no early card when the person may not change anything", async () => {
     const c = controller(false);
     await c.handle({ type: "ready" });
