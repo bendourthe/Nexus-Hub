@@ -50,6 +50,15 @@ _FALLBACK_SETTINGS = {
         "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
     },
     "modelSettings": {
+        "claude-opus-5-6": {
+            "effortLevel": "high",
+        },
+        "claude-sonnet-5-6": {
+            "effortLevel": "high",
+        },
+        "claude-fable-5-2": {
+            "effortLevel": "high",
+        },
         "claude-opus-5-5": {
             "effortLevel": "high",
         },

@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 310
+**Open items**: 317
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 153 | 5 |
+| Deferred (DF) | 160 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6815,3 +6815,73 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: in one latest-build run (Claude Code 2.1.355, Codex 26.1218.42203) `owner-clean` stopped after 7 checks with `page.screenshot: Timeout 20000ms exceeded` while the machine was at about 90% CPU with 3.5 GB free, mostly the owner's own programs (an Android emulator, WSL, Docker, java). It did not recur in any later scenario run, which started only with CPU below 60% and 6 GB free. The cause is not found; the gate now records CPU and memory at the start of each scenario and at every failure, so the next occurrence carries its load figures. The same run's light-theme card failures were the late-card defect fixed in this release.
 
 **Owner**: settings extension maintainer. **Severity**: low (gate only). **Status**: open. **Suggested next step**: if it recurs under the start conditions, read the recorded load and the window state at the failure, and decide whether the screenshot limit needs a retry.
+
+#### DF-217: The installer does not say when it holds back effort entries for new Claude models
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 1.3
+
+**Reason**: a person with a general `xhigh` or `low`, or with a different or cleared level for one model, gets no new per-model entry on upgrade. Claude Code ignores the general level for current models, so those models run at the vendor default, `medium`. The installer keeps the choice but prints nothing.
+
+**Owner**: installer maintainer. **Severity**: low. **Status**: open. **Suggested next step**: print one line that names `/effort` when new entries are held back.
+
+#### DF-218: A per-model `maxEffortLevel` is not treated as an effort choice
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 2.4
+
+**Reason**: the upgrade rule compares `effortLevel` only. A person who set only a cap for one model still receives High for the new models.
+
+**Owner**: installer maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether a cap below the declared level should hold back new entries.
+
+#### DF-219: `nexus-hub init` writes High for every listed Claude model without reading the user's own levels
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 2.4
+
+**Reason**: a new project settings file carries `modelSettings` for every listed model, and the user's own levels are not read first. Which file wins in a running client is not confirmed.
+
+**Owner**: Claude integration maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: test the precedence in the client, then decide whether the project file should carry `modelSettings`.
+
+#### DF-220: An invalid saved effort level holds back new entries without a warning
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 2.4
+
+**Reason**: a value such as `null` counts as a different choice, so an upgrade adds nothing for the new models and does not say why. Holding back is the plan's stated rule.
+
+**Owner**: installer maintainer. **Severity**: low. **Status**: open. **Suggested next step**: add a warning that names the invalid entry.
+
+#### DF-221: The installer and the settings extension start Claude effort at different levels
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 1.1
+
+**Reason**: the installer declares High, and the settings extension starts at Medium.
+
+**Owner**: v4.18.0 T018. **Severity**: low. **Status**: open. **Suggested next step**: choose one starting value in v4.18.0.
+
+#### DF-222: The settings proof tool names older Claude models as current
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 2.5
+
+**Reason**: `scripts/dev/settings_proof_spike.py` has its own model list, and `claude_effort()` cannot read `auto (currently ...)`.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: read the IDs from `claude_model_ids.json` and return the full text.
+
+#### DF-223: The fallback model map was refreshed for one vendor only
+
+**Source phase**: v4.16.13 Phase 2
+
+**Plan reference**: [v4.16.13 plan](plans/v4.16.13-adoption-opus-5-6-guidance.md), sub-task 1.2
+
+**Reason**: the Anthropic column was read on 2026-12-22, but `verified_as_of` stays 2026-10-29 because the other three vendors were not read again. The Cursor model IDs in the plan's routing table are not confirmed either.
+
+**Owner**: model-routing maintainer. **Severity**: low. **Status**: open. **Suggested next step**: refresh all four vendors together and confirm the Cursor IDs.

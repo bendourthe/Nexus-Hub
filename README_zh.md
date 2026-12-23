@@ -9,14 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.12 更新内容
+## v4.16.13 更新内容
 
-- 在尚无消息的 Claude Code 对话中，强度标签现在会随面板中的更改而更新（Nexus Hub Settings 0.10.4）。
-- Claude Code 的快速模式现在使用供应商自己的 `/fast` 命令开启和关闭；若被拒绝，面板会显示供应商给出的原因。
-- 确认卡片更小，即使面板在后台忙碌也会在点击时立即打开，并紧贴在你点击的选项下方。
-- 设置中继不再依赖供应商的版本号，真实编辑器测试现在也会针对最新的供应商版本运行。
+- Claude Code 现在会在当前的 Claude 模型（Opus 5.6、Sonnet 5.6 和 Fable 5.2）上默认使用 High 强度。此前安装程序只列出了较旧的模型，因此这些模型以 Medium 运行。
+- 升级会保留你自己的强度选择：如果你保存过其他级别，或清除过某个级别，安装程序就不会为新模型添加级别。运行 `/effort` 即可自行选择。
+- 当你自己的 `CLAUDE_CODE_EFFORT_LEVEL` 设置已覆盖某个 Claude 模型时，`nexus-hub settings` 不再显示该模型未被覆盖。
 
-[版本详情与早期版本](CHANGELOG.md#41612---2026-12-23)
+[版本详情与早期版本](CHANGELOG.md#41613---2026-12-23)
 
 ## 安装
 

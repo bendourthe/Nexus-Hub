@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.12 -->
+<!-- nexus-hub-version: 4.16.13 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,14 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.12
+## What's New in v4.16.13
 
-- In a Claude Code chat with no message yet, the effort label now follows a panel change (Nexus Hub Settings 0.10.4).
-- Claude Code Fast is turned on and off with the vendor's own `/fast` command, and a refusal shows the vendor's sentence in the panel.
-- The confirmation card is smaller, opens at your click even while the panel is busy in the background, and sits right under the option you clicked.
-- The settings relay no longer depends on a vendor version number, and the real-editor test now also runs against the newest vendor builds.
+- Claude Code now starts at High effort on the current Claude models (Opus 5.6, Sonnet 5.6 and Fable 5.2). They ran at Medium before, because the installer named only older models.
+- An upgrade keeps your own effort choice: if you saved a different level, or cleared one, the installer adds no level for the new models. Run `/effort` to choose one.
+- `nexus-hub settings` no longer says that a Claude model is not covered when your own `CLAUDE_CODE_EFFORT_LEVEL` setting covers it.
 
-[Release details and earlier versions](CHANGELOG.md#41612---2026-12-23)
+[Release details and earlier versions](CHANGELOG.md#41613---2026-12-23)
 
 ## Installation
 
