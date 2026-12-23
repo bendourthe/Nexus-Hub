@@ -50,6 +50,8 @@ While you are already on the vendor's documentation, re-check that platform's **
 
 The same evidence rule governs both contracts: a lever is recorded only when a **fetched official vendor page** names it. Never a blog, forum, aggregator, issue tracker, or analogy to a similar-looking platform. "No lever documented" is a valid and expected result.
 
+When a lever is declared **per model**, also compare its entries with the vendor's current models. List the model that each alias Nexus-Hub installs resolves to, from the vendor's current page, and report every such model with no entry in `configs/platform-defaults.json`. The local coverage test is offline and compares only our own files, so a new vendor model leaves it green while installs silently fall back to the vendor default.
+
 ### Step 3 - Diff against the contract doc
 
 For each surface, compare the verified format to the contract doc row. Classify each as MATCH, DRIFT (path/format changed), or UNVERIFIED. Summarize the diffs before changing anything.
@@ -112,6 +114,7 @@ If a lever row goes unverified this cycle, record it in the log as unverified an
 - [ ] `python scripts/check_platform_contract_freshness.py --version <release-version>` exits 0.
 - [ ] Every platform in `docs/policy/platform-defaults-levers.md` (when the file exists) is classified MATCH / DRIFT / UNVERIFIED for this cycle, and a dated row is appended to its re-verification log.
 - [ ] Any lever DRIFT is reflected in BOTH `docs/policy/platform-defaults-levers.md` and `configs/platform-defaults.json`, and `python scripts/sync_platform_defaults.py --check` exits 0.
+- [ ] For each per-model lever, the models that installed aliases resolve to today were compared with the declared entries, and any model without an entry is reported.
 - [ ] No `verified_for_version` marker, freshness script, or CI check was added for the lever contract; it remains advisory.
 - [ ] `make validate` passes and the integration test suite is green.
 
