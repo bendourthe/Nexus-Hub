@@ -8,3 +8,5 @@ Reviewed 2026-12-22 against the v4.16.13 changes to four handbook inputs.
 The handbook says that a matching recorded value can upgrade, that a changed value or explicit removal stays with the user, and that per-model settings supply the saved effort default. All three statements remain correct, and the handbook names no model. No handbook text changed, so the rendered output digest and the existing build and browser checks stay valid.
 
 Every installer line cited in `guides/website/nexus-hub-guide.html` was remapped through an exact line comparison of the old and new installers.
+
+Rechecked 2026-12-23 after merging the v4.16.12 release preparation. That merge changed only the version marker in each installer (4.16.11 to 4.16.12), on one line each, so no cited line moved and no handbook claim changed.
