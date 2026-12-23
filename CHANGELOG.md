@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.13] - 2026-12-23
+
+This release adds no opt-in surface and changes no opt-in capability: it corrects the default effort level for the current Claude models and keeps your own effort choice on an upgrade.
+
 ### Fixed
 
 - Claude Code now starts at High effort on the current models (`claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2`). The installer declared High only for older models, so the current ones ran at the vendor default, Medium.

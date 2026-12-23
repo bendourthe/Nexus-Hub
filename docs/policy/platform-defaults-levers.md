@@ -487,3 +487,7 @@ This release does not change a seeded behavioral default. The [release platform 
 ### 2026-12-22 - v4.16.13 Claude effort check
 
 Only the Claude effort lever and current model IDs were re-read. The key names and the file path are unchanged. DRIFT in coverage: the `opus`, `sonnet`, and `fable` aliases had moved to models with no per-model entry, so a fresh install ran them at the vendor default. The entries were added. The other Claude levers and every other platform keep their earlier verification dates.
+
+### 2026-12-23 - v4.16.13 advisory release review
+
+This release changes one seeded default: the effort entries for current Claude models, checked on 2026-12-22 as recorded above. The [release platform review](../releases/v4/v4.16/development/v4.16.13-platform-verification.md) carries the v4.15.25 hook review for the other platforms.
