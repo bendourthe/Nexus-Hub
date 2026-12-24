@@ -11,6 +11,8 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const host = process.argv[2];
+// lib.mjs reads the editor to drive when it is first imported, so it is named before that import.
+process.env.NEXUS_REAL_CLIENTS_HOST_EXE = host === "cursor" ? path.join(path.resolve(process.env.NEXUS_REAL_CLIENTS_CACHE || "."), "host-app", "Cursor.exe") : path.join(process.env.LOCALAPPDATA, "Programs", "Antigravity IDE", "Antigravity IDE.exe");
 const { RIG, HOME, HUB, REPO, rigEnv, installHub, forgetEditorState, sleep, check, screenshot, findPython, pids, killPids, killRigProcesses, loadNow } = await import("./lib.mjs");
 const { HOSTS, hostExe, hostApp, prepareHostCache } = await import("./host-lib.mjs");
 if (!HOSTS[host]) { throw new Error(`unknown host ${host}`); }
@@ -18,9 +20,11 @@ const VSCODE_RIG = path.join(path.dirname(RIG), "vscode-rig");
 const inside = (file, root) => path.resolve(file).toLowerCase().startsWith(path.resolve(root).toLowerCase() + path.sep);
 // Every write below goes to the rig's own home: refuse anything else before the first one.
 if (path.basename(RIG) !== `rig-${host}` || !inside(HOME, RIG) || !inside(HUB, HOME)) { throw new Error(`not a rig home for ${host}: ${HOME}`); }
-process.env.NEXUS_REAL_CLIENTS_HOST_EXE = hostExe(host);
+if (hostExe(host).toLowerCase() !== process.env.NEXUS_REAL_CLIENTS_HOST_EXE.toLowerCase()) { throw new Error(`unexpected editor for ${host}: ${hostExe(host)}`); }
 const EXT = path.join(RIG, "ext-own");
 process.env.NEXUS_REAL_CLIENTS_EXT_DIR = EXT;
+// Both editors are started directly and driven over their debugging port: Cursor refuses the launcher of the automation library.
+process.env.NEXUS_REAL_CLIENTS_HOST_CDP = "1";
 
 const out = { startedAt: new Date().toISOString(), scenario: `owner-editors-${host}`, loadAtStart: loadNow(), home: HOME };
 const log = (k, v) => { out[k] = v; console.log("[editors]", k, JSON.stringify(v).slice(0, 700)); };
@@ -45,13 +49,24 @@ const four = (p, e, sandbox, files) => ({ permissionPreset: P + p, autoExecution
 const AG = { manual: four("DEFAULT", "PROCEED_IN_SANDBOX", true, "ASK"), auto: four("AUTO", "AUTO", true, "ASK"), "full-auto": four("TURBO", "EAGER", false, "ALLOW") };
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
 /** What each vendor's file says, in the panel's words: a mode name, "absent" or "other". */
-const cursorFileMode = () => { if (!fs.existsSync(CURSOR_FILE)) { return "absent"; } const v = readJson(CURSOR_FILE)?.approvalMode; return v === "manual" ? "manual" : v === "unrestricted" ? "full-auto" : `other:${v}`; };
+const cursorFileMode = () => { if (!fs.existsSync(CURSOR_FILE)) { return "absent"; } const json = readJson(CURSOR_FILE); if (!json) { return "unreadable"; } const v = json.approvalMode; return v === "manual" ? "manual" : v === "unrestricted" ? "full-auto" : `other:${v}`; };
 const agFileMode = () => {
+  if (fs.existsSync(AG_FILE) && !readJson(AG_FILE)) { return "unreadable"; }
   const u = readJson(AG_FILE)?.userSettings; if (!u) { return "absent"; }
   const asks = (u.globalPermissionGrants?.ask ?? []).includes("command(*)");
   const mode = Object.entries(AG).find(([, want]) => Object.entries(want).every(([k, v]) => u[k] === v))?.[0] ?? "other";
   return mode === "manual" ? (asks ? "manual" : "other:default-without-ask-rule") : asks ? `other:${mode}-with-ask-rule` : mode;
 };
+
+/** What the panel may show as selected: only a mode the editor's own file proves, and a plain line when it has none. */
+function provenOnly(tag, state) {
+  const proven = fileMode();
+  const label = host === "cursor" ? "Cursor" : "Antigravity";
+  ck(`${tag}.selectedIsProven`, state.selected === null || state.selected === proven, { selected: state.selected, file: proven, line: state.line });
+  if (proven === "absent" || proven === "unreadable") {
+    ck(`${tag}.unknownModeLine`, state.selected === null && state.line === `${label}'s own mode is not known.`, { selected: state.selected, line: state.line });
+  }
+}
 
 /** A clean rig state: no Nexus record, both editors "installed" in this home, and each file loose as a person may have it. */
 function seedState() {
@@ -95,7 +110,7 @@ const panelState = (frame) => frame.evaluate(() => ({
 }));
 const { palette, clickDialog } = await import("./drive.mjs");
 const { realClick, instrument } = await import("./panel.mjs");
-const { until, buildVsix } = await import("./owner-lib.mjs");
+const { until, buildVsix, buildTagVsix, previousTag } = await import("./owner-lib.mjs");
 
 async function openPanel(page) {
   await palette(page, "Nexus Hub: Open Settings", 1500);
@@ -133,7 +148,8 @@ async function cursorSettings(page) {
   await page.keyboard.press("Control+Shift+J"); await sleep(3000);
   await page.evaluate(() => { const l = [...document.querySelectorAll(".cursor-settings-sidebar-cell-label")].find((e) => e.textContent === "Agents"); l?.closest(".cursor-settings-sidebar-cell")?.click(); }); await sleep(1500);
 }
-const cursorLabel = (page) => page.evaluate(() => { const t = document.body.innerText, i = t.indexOf("Run Mode"); return i < 0 ? null : t.slice(i, i + 260).replace(/\s*\n\s*/g, " | "); });
+// The section heading stands on its own line; other settings mention "Run Mode" inside a sentence.
+const cursorLabel = (page) => page.evaluate(() => { const t = document.body.innerText, i = t.search(/(^|\n)\s*Run Mode( \([^)\n]*\))?\s*\n/); return i < 0 ? null : t.slice(i, i + 330).trim().replace(/\s*\n\s*/g, " | "); });
 // Cursor draws no run-mode name on a chat; its settings page states the mode in force.
 const CURSOR_LABEL = { manual: /Enforced by ~\/\.cursor\/permissions\.json/i, "full-auto": /All commands will run without approval/i };
 
@@ -168,18 +184,49 @@ try {
   prepareHostCache(host);
   seedState();
   buildVsix(path.resolve(REPO), vsix);
-  log("extensions", installOwn(vsix));
-  ck("onlyOwnAgent", !out.extensions.some((n) => /anthropic\.claude|openai\./i.test(n)), out.extensions);
+  const { launchCode } = await import("./lib.mjs");
+  let page = null;
+  const startEditor = async () => {
+    app = await launchCode();
+    page = await app.firstWindow(); page.setDefaultTimeout(20000);
+    await sleep(Number(process.env.NEXUS_REAL_CLIENTS_START_MS || 45000));
+    await clickDialog(page, /Trust/).catch(() => undefined);
+  };
+  const stopEditor = async () => { await app.close().catch(() => undefined); app = null; killPids(); killRigProcesses(); };
+
+  // ---- the owner's starting point: the previous release in use, with a mode saved by its own engine ------------------
+  const tag = previousTag();
+  const old = buildTagVsix(tag);
+  installHub(old.root);
+  installOwn(old.vsix);
   forgetEditorState(path.dirname(userSettings));
   editorSettings(userSettings);
-  const { launchCode } = await import("./lib.mjs");
-  app = await launchCode();
-  const page = await app.firstWindow(); page.setDefaultTimeout(20000);
-  await sleep(Number(process.env.NEXUS_REAL_CLIENTS_START_MS || 45000));
-  await clickDialog(page, /Trust/).catch(() => undefined);
-  let panel = await openPanel(page);
-  await sleep(4000);
-  const start = await panelState(panel);
+  await startEditor();
+  await openPanel(page).catch((error) => log("previous.panel", String(error).split("\n")[0]));
+  await stopEditor();
+  const savedMode = spawnSync(findPython(), [path.join(HUB, "scripts", "nexus_hub_cli.py"), "settings", "set", "approvals", "manual", "--json"], { cwd: HUB, windowsHide: true, encoding: "utf8", env: rigEnv(), timeout: 120000 });
+  log("previous.savedMode", { tag, status: savedMode.status, text: String(savedMode.stdout + savedMode.stderr).slice(0, 300) });
+
+  // ---- the upgrade, then what each state of the editor's own file shows before any click ------------------------------
+  installHub(REPO);
+  log("extensions", installOwn(vsix));
+  ck("onlyOwnAgent", !out.extensions.some((n) => /anthropic\.claude|openai\./i.test(n)), out.extensions);
+  const file = host === "cursor" ? CURSOR_FILE : AG_FILE;
+  const seeded = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  const put = (content) => { if (content === null) { fs.rmSync(file, { force: true }); } else { fs.writeFileSync(file, content); } };
+  const variants = [["unreadableFile", "{ this is not json"], ...(host === "cursor" ? [["fileSaysUnrestricted", JSON.stringify({ approvalMode: "unrestricted" })]] : [["noFile", null]]), ["asTheOwnerLeftIt", seeded]];
+  let panel = null, start = null;
+  for (const [index, [name, content]] of variants.entries()) {
+    put(content);
+    await startEditor();
+    panel = await openPanel(page);
+    await sleep(6000);
+    start = await panelState(panel);
+    log(`beforeClick.${name}`, { file: fileMode(), selected: start.selected, line: start.line, values: start.values });
+    await screenshot(page, `editors-${host}-before-${name}`);
+    provenOnly(`beforeClick.${name}`, start);
+    if (index < variants.length - 1) { await stopEditor(); }
+  }
   log("panel.start", start);
   await screenshot(page, `editors-${host}-start`);
   const offered = host === "cursor" ? ["manual", "full-auto"] : ["manual", "auto", "full-auto"];
@@ -230,9 +277,10 @@ try {
     const at = await choose(codePage, codePanel, mode);
     // Cursor has no Auto: its own file takes Manual.
     const wanted = host === "cursor" && mode === "auto" ? "manual" : mode;
-    const file = await until(async () => fileMode(), (v) => v === wanted, 8000, 200);
-    ck(`vscodePick.${mode}.thisEditorFile`, file.ok, { file: file.value ?? fileMode(), wanted });
     const otherWanted = host === "antigravity" && mode === "auto" ? "manual" : mode;
+    // Both files are awaited: this editor's may already hold the wanted value from the pick before (Cursor keeps Manual for Auto).
+    const file = await until(async () => `${fileMode()}|${otherFile()}`, (v) => v === `${wanted}|${otherWanted}`, 8000, 200);
+    ck(`vscodePick.${mode}.thisEditorFile`, fileMode() === wanted, { file: fileMode(), wanted, both: file.value });
     ck(`vscodePick.${mode}.otherEditorFile`, otherFile() === otherWanted, { file: otherFile(), wanted: otherWanted });
     await vendorShows(page, wanted, at, `vscodePick.${mode}.vendorLabel`);
     await screenshot(page, `editors-${host}-vscode-${mode}`);

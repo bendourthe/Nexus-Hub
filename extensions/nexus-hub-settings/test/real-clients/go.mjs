@@ -19,6 +19,8 @@ const scenarios = {
   "owner-pin": () => import("./scn-owner-pin.mjs").then((m) => m.ownerPinScenario),
   // The owner's saved "Full access" pick with open, blank and new sessions, and one confirmation across a reload.
   "owner-saved": () => import("./scn-owner-saved.mjs").then((m) => m.ownerSavedScenario),
+  // The owner's saved Codex pick: a new tab from the Nexus button shows the panel's effort and Fast before any message.
+  "owner-newtab": () => import("./scn-owner-newtab.mjs").then((m) => m.ownerNewTabScenario),
   // One confirmation across a reload, an editor restart, a second window and a chat after the grant's 15 minutes.
   "owner-kept": () => import("./scn-owner-kept.mjs").then((m) => (_page, out) => m.ownerKeptScenario(out)),
   // Installs the previous release, upgrades over it with windows open, reloads twice. Opens its own windows.
@@ -36,7 +38,7 @@ const scenarios = {
 const headless = new Set(["pinned-relay", "owner-upgrade", "owner-multiwindow", "owner-kept"]);
 // The release gate is what the owner checks by eye: what the vendor chat shows in an open chat (clean install and after an
 // upgrade), plus the panel's own behavior. `claude`, `codex` and `pinned-blanked` judge by the model request and stay as secondary evidence.
-const list = which === "all" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-saved", "owner-kept", "owner-clicks", "owner-upgrade", "owner-multiwindow", "panel", "pinned-relay"] : which === "owner" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-saved", "owner-kept", "owner-clicks", "owner-upgrade", "owner-multiwindow"] : which === "legacy" ? ["claude", "codex", "pinned-blanked"] : [which];
+const list = which === "all" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-saved", "owner-newtab", "owner-kept", "owner-clicks", "owner-upgrade", "owner-multiwindow", "panel", "pinned-relay"] : which === "owner" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-saved", "owner-newtab", "owner-kept", "owner-clicks", "owner-upgrade", "owner-multiwindow"] : which === "legacy" ? ["claude", "codex", "pinned-blanked"] : [which];
 fs.mkdirSync(path.join(RIG, "shots"), { recursive: true }); fs.mkdirSync(path.join(RIG, "results"), { recursive: true });
 /** The extension writes the launch settings at first activation, after the vendor extensions already started; warm once. */
 async function warm() {
@@ -64,7 +66,7 @@ for (const name of list) {
   if (name === "owner-card") { await (await import("./scn-owner-card.mjs")).ownerCardPrepare(out); }
   if (name === "owner-exp2") { await (await import("./scn-owner-exp2.mjs")).ownerExp2Prepare(out); }
   if (name === "owner-exp") { await (await import("./scn-owner-exp.mjs")).ownerExpPrepare(out); }
-  if (name === "owner-clean" || name === "owner-pin" || name === "owner-saved" || name === "owner-nomsg" || name === "owner-clicks") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
+  if (name === "owner-clean" || name === "owner-pin" || name === "owner-saved" || name === "owner-newtab" || name === "owner-nomsg" || name === "owner-clicks") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
   const app = headless.has(name) ? { close: async () => undefined } : await launchCode();
   try {
     const page = headless.has(name) ? null : await app.firstWindow();
@@ -81,15 +83,19 @@ for (const name of list) {
 
 // Summary: every check of every scenario that ran, and a non-zero exit when one failed or a scenario crashed.
 const summary = [];
+const limits = [];
 for (const name of list) {
   try {
     const result = JSON.parse(fs.readFileSync(path.join(RIG, "results", `${name}.json`), "utf8"));
     for (const item of result.checks ?? []) { summary.push({ scenario: name, ...item }); }
+    for (const item of result.limits ?? []) { limits.push({ scenario: name, ...item }); }
     if (result.error) { summary.push({ scenario: name, id: "scenario.completed", ok: false, detail: result.error.split("\n")[0] }); }
   } catch (error) { summary.push({ scenario: name, id: "scenario.result", ok: false, detail: String(error) }); }
 }
 fs.writeFileSync(path.join(RIG, "results", "summary.json"), JSON.stringify(summary, null, 2));
 const failed = summary.filter((item) => !item.ok);
+fs.writeFileSync(path.join(RIG, "results", "limits.json"), JSON.stringify(limits, null, 2));
 console.log(`\n${summary.length - failed.length} of ${summary.length} checks passed`);
+for (const item of limits) { console.log(`LIMIT (${item.observed ? "seen" : "not seen"}) ${item.scenario}: ${item.id} ${item.detail}`.slice(0, 400)); }
 for (const item of failed) { console.log(`FAIL ${item.scenario}: ${item.id} ${typeof item.detail === "string" ? item.detail : JSON.stringify(item.detail)}`.slice(0, 400)); }
 process.exit(failed.length ? 1 : 0);
