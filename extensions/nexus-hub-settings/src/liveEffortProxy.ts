@@ -1511,12 +1511,14 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
     reread(); syncLive();
     const poller = setInterval(() => protocol.poll(), 15000); poller.unref();
     const liveTimer = setInterval(syncLive, 500); liveTimer.unref();
+    // A published choice is picked up sooner than the poll, which stays for the grant and for a watch that fails.
+    fs.watchFile(approvalFile, { interval: 150, persistent: false }, syncLive);
     child.once("exit", () => { clearInterval(poller); clearInterval(liveTimer); });
     for (const file of [config.preferences, eventFile]) { fs.watchFile(file, { interval: 250, persistent: false }, reread); }
-    relayLines(process.stdin, (line) => protocol.fromClient(line), (bytes) => child.stdin.write(bytes), () => { fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); child.stdin.end(); });
+    relayLines(process.stdin, (line) => protocol.fromClient(line), (bytes) => child.stdin.write(bytes), () => { fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); fs.unwatchFile(approvalFile, syncLive); child.stdin.end(); });
     relayLines(child.stdout, (line) => protocol.fromNative(line), (bytes) => process.stdout.write(bytes), () => undefined);
     child.once("exit", () => {
-      fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); clearTimeout(statusTimer);
+      fs.unwatchFile(config.preferences, reread); fs.unwatchFile(eventFile, reread); fs.unwatchFile(approvalFile, syncLive); clearTimeout(statusTimer);
       for (const file of [statusFile, statusFile + ".tmp"]) { try { fs.unlinkSync(file); } catch { /* Only this process's unique status files are removed. */ } }
     });
   }

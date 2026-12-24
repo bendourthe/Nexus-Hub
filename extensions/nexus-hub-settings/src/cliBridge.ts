@@ -374,13 +374,15 @@ export class CliBridge {
       return Promise.reject(error);
     }
     const argv = [...interpreter.args, cli, ...args];
+    // The panel never shows the state a real `set` reads back, and reading it starts both vendor command lines.
+    const skip: Record<string, string> = args[1] === "set" && !args.includes("--dry-run") ? { NEXUS_SETTINGS_SKIP_READBACK: "1" } : {};
     const command = [interpreter.command, ...argv].map((part) => quoteArg(part, this.platform)).join(" ");
     return new Promise<CliResult>((resolve, reject) => {
       // Off the extension host thread: a slow process creation must not hold back a click.
       offThreadExec(
         interpreter.command,
         argv,
-        { cwd: this.root(), env: this.childEnv(extraEnv), timeout: this.timeoutMs, maxBuffer: MAX_BUFFER, shell: false, windowsHide: true },
+        { cwd: this.root(), env: this.childEnv({ ...skip, ...extraEnv }), timeout: this.timeoutMs, maxBuffer: MAX_BUFFER, shell: false, windowsHide: true },
         (failure, out, err) => {
           if (!failure) {
             resolve({ exitCode: 0, stdout: out, stderr: err, command });

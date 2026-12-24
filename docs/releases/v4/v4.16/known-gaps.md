@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 330
+**Open items**: 331
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 173 | 5 |
+| Deferred (DF) | 174 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -7061,3 +7061,18 @@ Two answer orders can also leave a wrong record. Neither has been seen with the 
 - The `again` flag, which sends the panel's value once more after a turn that carried a saved pick, is its own path beside the other ways an update is retried. It could be folded into them.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: simplify after this release, with the current tests unchanged.
+
+#### DF-237: Further time cuts between a panel choice and the open chats
+
+**Source phase**: timing of a panel approval choice (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: two small cuts ship now (the panel skips the version read-back, and the relay watches the published choice). The larger ones change reviewed behavior and need their own review. All sizes are estimates; no time was measured.
+
+- A stricter choice is already published to open chats before the settings are written. If that write then fails, open chats stay on the strict side while the panel shows the saved value.
+- Publishing Manual at the confirmation of a looser choice: about 15 to 25 product lines, security-sensitive. It has a queue risk: a publish made outside the job queue can be overwritten by an earlier, slower, looser job until the Manual job runs, so it needs a guard. A failed write would also need the error text to add "Open chats were set to Manual; the saved setting was not changed", which does not exist today.
+- A signal from the engine once the choice is sealed, so the panel need not wait for the process to end: about 30 to 40 product lines. It changes the reviewed rule that a grant is signed only after the write succeeded.
+- An engine process that stays running, to avoid starting Python for each call: a large change.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: log five points in the real-editor gate (preview finished, confirmation, engine exit, choice published, chat updated), then decide from the measurements.

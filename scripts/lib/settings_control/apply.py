@@ -72,6 +72,8 @@ TOKEN_NAME = "settings-panel-token.json"
 TOKEN_SECONDS = 30
 NONCE_ENV = "NEXUS_SETTINGS_PANEL_NONCE"
 NONCE_MIN = 32
+# The panel sets this on `set`: it never shows the state afterwards, and reading it starts both vendor command lines.
+SKIP_READBACK_ENV = "NEXUS_SETTINGS_SKIP_READBACK"
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@\[\]-]{0,127}\Z")
 MODEL_VALUE_LIMIT = 200
 EXIT_OK, EXIT_PARTIAL, EXIT_USAGE, EXIT_REFUSED, EXIT_NOTHING = 0, 1, 2, 3, 4
@@ -943,7 +945,7 @@ def set_control(
     if control_id == "fast" and not dry_run:
         _sync_fast_defaults(ctx)
     code = _exit_code(results, editor)
-    after = [] if dry_run else _safe_after(ctx, control_id, tool)
+    after = [] if dry_run or ctx.env.get(SKIP_READBACK_ENV) == "1" else _safe_after(ctx, control_id, tool)
     return {
         "schema_version": SCHEMA_VERSION, "action": "set", "control": control_id, "value": value, "tool": tool,
         "dry_run": dry_run, "confirmation": confirmation, "results": results, "editor_writes": editor,

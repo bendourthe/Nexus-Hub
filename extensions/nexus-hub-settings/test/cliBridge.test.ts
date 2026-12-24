@@ -502,6 +502,18 @@ describe("actions", () => {
     expect((plain.doc as unknown as { nonce: string | null }).nonce).toBeNull();
   });
 
+  it("asks the engine to skip the read-back for a real set only", async () => {
+    const { bridge } = install("token");
+    const skip = async (spec: Parameters<typeof bridge.action>[0]): Promise<unknown> => {
+      await bridge.action(spec);
+      return (launched.at(-1)!.options.env as NodeJS.ProcessEnv).NEXUS_SETTINGS_SKIP_READBACK;
+    };
+
+    expect(await skip({ action: "set", control: "effort", value: "high", tool: null })).toBe("1");
+    expect(await skip({ action: "set", control: "effort", value: "high", dryRun: true })).toBeUndefined();
+    expect(await skip({ action: "reset", control: "effort", tool: "claude" })).toBeUndefined();
+  });
+
   it("writes a confirmation for a reset", async () => {
     const { bridge } = install("token");
 

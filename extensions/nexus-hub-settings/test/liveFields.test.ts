@@ -176,6 +176,21 @@ describe("Claude Code approval mode through the relay", () => {
     expect(modes(s)).toEqual(["default", "auto"]);
   });
 
+  // The target is watched and polled, so the relay can read it several times before the grant for it is there.
+  it.each(["claude", "codex"] as const)("keeps a looser %s target that is read before its grant, and applies it once when the grant arrives", (provider) => {
+    const s = provider === "claude" ? claude("default") : codex();
+    const target = provider === "claude" ? claudeTarget("bypassPermissions", "a1") : { revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } };
+    const granted = provider === "claude" ? { claude: "bypassPermissions" } : { codex: "never|danger-full-access" };
+    const asked = (): number => provider === "claude" ? modes(s).length : updates(s).length;
+    s.bridge.setApproval(target, {});
+    s.bridge.setApproval(target, {});
+    expect(asked()).toBe(0);
+    expect(s.entry().approval).toMatchObject({ note: "waiting for confirmation" });
+    s.bridge.setApproval(target, granted);
+    s.bridge.setApproval(target, granted);
+    expect(asked()).toBe(1);
+  });
+
   it("treats any change from an unknown current mode as looser", () => {
     const s = session("claude");
     s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
