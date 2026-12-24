@@ -433,6 +433,9 @@ export class SettingsController {
       this.model.liveEffort = await this.deps.liveEffort?.();
       this.model.uiEffort = this.deps.uiEffort?.();
       this.model.features = await this.deps.features?.({ show: report.records, liveEffort: this.model.liveEffort, uiEffort: this.model.uiEffort });
+      // What the person confirmed stands only while the value stays.
+      const approvals = this.model.approvals;
+      this.deps.liveControl?.()?.keep?.({ fast: this.model.fast?.nexus || undefined, approval: !approvals ? undefined : approvals.fallback ? "" : approvals.guardMissing ? approvals.requested ?? undefined : approvals.value });
       this.model.tabNotes = tabNotesFor(this.deps.tabButtons?.() ?? { codex: false, antigravity: false });
         this.model.applicationIssues = effortApplicationIssues(this.model);
       this.model.hubVersion = this.deps.hubVersion?.();
@@ -676,7 +679,8 @@ export class SettingsController {
     // The approval mode always shows its summary window when the panel is open (a mode that is not weaker needs only one click);
     // the token is still sent only when the engine required a confirmation.
     const summary = control === "approvals" && !required && this.deps.panelConfirm?.() === true ? this.confirmText(control, plan.doc, pre.apply).panel : undefined;
-    const grants = required && this.deps.liveControl?.() ? this.grantsFor(control, value) : [];
+    // A click on the card of this exact value is a confirmation, whether or not the engine needed one.
+    const grants = (required || !!summary) && this.deps.liveControl?.() ? this.grantsFor(control, value) : [];
     if (asked && !(control === "fast" && !required)) {
       if (!(await asked)) {
         return this.done({ level: "info", text: "Cancelled. Nothing was written." });
@@ -687,7 +691,7 @@ export class SettingsController {
       }
     } else if (asked) {
       // Fast needed no question after all.
-    } else if (grants.length) {
+    } else if (required && grants.length) {
       // A looser value reaches open chats only through a grant, signed after a person's click and after the write. The
       // owner chose the panel card (2026-12-19): its answer must carry the one-time id the host issued for this question.
       if (!(await this.confirmed(this.confirmText(control, plan.doc, pre.apply)))) {
@@ -716,7 +720,10 @@ export class SettingsController {
     }
     lines.push(...pre.skipped.map((s) => `skipped: ${s.reason}`));
     // A looser value is signed and published only after the write succeeded (a partial write, exit 1, still changed files).
-    if (required && (out.exitCode === 0 || out.exitCode === 1)) { if (grants.length) { this.deps.liveControl!()!.issue(grants); } this.publishLive(control, value, true); }
+    if (out.exitCode === 0 || out.exitCode === 1) {
+      if (required) { if (grants.length) { this.deps.liveControl!()!.issue(grants, value); } this.publishLive(control, value, true); }
+      else if (grants.length) { this.deps.liveControl!()!.issue(grants, value); }
+    }
     const outcome = this.outcome(out.doc.results ?? [], pre.apply, pre.skipped);
     const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";

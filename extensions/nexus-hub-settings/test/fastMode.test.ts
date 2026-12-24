@@ -217,7 +217,7 @@ describe("Fast mode through the engine", () => {
     expect(bridge.actions.every((spec) => spec.dryRun === true)).toBe(true);
     await controller.handle({ type: "confirm", id: seen!.id, accepted: true });
     await pending;
-    expect(live.issue).toHaveBeenCalledWith([{ kind: "fast", provider: "all", value: "on" }]);
+    expect(live.issue).toHaveBeenCalledWith([{ kind: "fast", provider: "all", value: "on" }], "on");
     expect(bridge.actions.find((spec) => !spec.dryRun)).toMatchObject({ control: "fast", value: "on" });
   });
 

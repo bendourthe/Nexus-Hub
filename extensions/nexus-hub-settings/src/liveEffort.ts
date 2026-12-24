@@ -8,7 +8,8 @@ import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
 import { APPROVAL_TARGETS_FILE, RELAY_GENERATION, effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
-import { GrantAuthority, GrantMirror, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
+import { GRANT_TTL_MS, GrantAuthority, GrantMirror, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
+import { CONFIRMATIONS_KEY, parseConfirmed, type Confirmed, type SecretStore } from "./confirmations";
 import type { ApprovalTargets } from "./viewModel";
 import { pruneRuntime } from "./runtimeRetention";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
@@ -495,27 +496,78 @@ export interface GrantSpec { kind: GrantKind; provider: GrantProvider; value: st
  * object's memory and is never written.
  */
 export interface LiveControl {
-  issue(grants: GrantSpec[]): void;
+  /** `choice` is the panel value the person confirmed (`on`, or an approval mode); it stays confirmed until it changes. */
+  issue(grants: GrantSpec[], choice?: string): void;
   /** End every grant of one kind: a stricter value was chosen. */
   revoke(kind: GrantKind): void;
+  /** The values the panel holds now; a kept confirmation of any other value is forgotten. `undefined` means not known. */
+  keep?(current: { fast?: string; approval?: string }): void;
   /** Tell the relays which approval values Nexus wants (a plain file; a looser value still needs a grant). */
   publishApprovals(targets: ApprovalTargets | null): void;
   dispose(): void;
 }
 /** How often this window looks for a confirmation another window signed; the relays poll every 500 ms. */
 export const MIRROR_INTERVAL_MS = 500;
-export function createLiveControl(hub: string, pid: number = process.pid): LiveControl {
+/** A kept confirmation is signed again well before the previous grant ends, so a relay that starts late finds one. */
+export const RENEW_AFTER_MS = GRANT_TTL_MS / 3;
+export function createLiveControl(hub: string, pid: number = process.pid, store?: SecretStore): LiveControl {
   const directory = controlDirectory(path.join(hub, "live-effort"));
   const authority = new GrantAuthority(directory, pid);
   authority.start();
   // A looser value another window of this user confirmed also reaches this window's chats (see GrantMirror).
-  const mirror = new GrantMirror(directory, authority, pid);
+  // What the person confirmed, and when this window last signed it. Writes to the store run one after another.
+  let confirmed: Confirmed[] = [], signedAt = 0, disposed = false, queue: Promise<unknown> = Promise.resolve();
+  const later = (step: () => unknown): void => { queue = queue.then(step).catch(() => undefined); };
+  const sign = (list: Confirmed[]): void => {
+    if (disposed || !list.length) { return; }
+    signedAt = Date.now();
+    // Not the person's click of this moment: an older stricter choice made in another window must still win.
+    for (const item of list) { mirror.noteLocal(authority.issue(item.kind, item.provider, item.value, "both", undefined, item.at), false); }
+  };
+  const same = (a: Confirmed, b: Confirmed): boolean => a.kind === b.kind && a.provider === b.provider && a.value === b.value;
+  /** Read what is stored now and sign it: at start, when another window changed it, and on a timer. */
+  const restore = (renew: boolean): void => later(async () => {
+    if (!store) { return; }
+    const stored = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
+    const fresh = stored.filter((item) => !confirmed.some((held) => same(held, item)));
+    confirmed = stored;
+    sign(renew ? stored : fresh);
+  });
+  const save = (change: (list: Confirmed[]) => Confirmed[]): void => later(async () => {
+    if (!store) { return; }
+    const before = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
+    confirmed = change(before);
+    if (JSON.stringify(confirmed) === JSON.stringify(before)) { return; }
+    if (confirmed.length) { await store.store(CONFIRMATIONS_KEY, JSON.stringify(confirmed)); } else { await store.delete(CONFIRMATIONS_KEY); }
+  });
+  /** `before`: only confirmations older than a revoke end with it. */
+  const forget = (kind: GrantKind, before = Infinity): void => save((list) => list.filter((item) => item.kind !== kind || item.at >= before));
+  const mirror = new GrantMirror(directory, authority, pid, undefined, undefined, forget);
+  restore(true);
+  const watch = store?.onDidChange?.((event) => { if (event.key === CONFIRMATIONS_KEY) { restore(false); } });
+  const renewTimer = setInterval(() => { if (confirmed.length && Date.now() - signedAt >= RENEW_AFTER_MS) { restore(true); } }, 30_000);
+  renewTimer.unref();
   const mirrorTimer = setInterval(() => { try { mirror.sync(); } catch { /* A record that cannot be read is skipped. */ } }, MIRROR_INTERVAL_MS);
   mirrorTimer.unref();
   const file = path.join(hub, APPROVAL_TARGETS_FILE);
   return {
-    issue(grants): void { for (const grant of grants) { mirror.noteLocal(authority.issue(grant.kind, grant.provider, grant.value), true); } },
-    revoke(kind): void { mirror.noteLocal(authority.revoke(kind), true); },
+    issue(grants, choice): void {
+      const signed = grants.map((grant) => { const payload = authority.issue(grant.kind, grant.provider, grant.value); mirror.noteLocal(payload, true); return { ...grant, at: payload.epoch }; });
+      if (!choice || !signed.length) { return; }
+      signedAt = Date.now();
+      save((list) => [...list.filter((item) => !grants.some((grant) => grant.kind === item.kind)), ...signed.map((grant) => ({ ...grant, choice }))]);
+    },
+    revoke(kind): void { mirror.noteLocal(authority.revoke(kind), true); forget(kind); },
+    keep(current): void {
+      later(async () => {
+        if (!store) { return; }
+        const stored = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
+        for (const kind of ["fast", "approval"] as const) {
+          const now = current[kind];
+          if (now !== undefined && stored.some((item) => item.kind === kind && item.choice !== now)) { mirror.noteLocal(authority.revoke(kind), true); forget(kind); }
+        }
+      });
+    },
     publishApprovals(targets): void {
       const temporary = `${file}.${randomUUID()}.tmp`;
       try {
@@ -524,6 +576,6 @@ export function createLiveControl(hub: string, pid: number = process.pid): LiveC
         fsSync.renameSync(temporary, file);
       } finally { try { fsSync.unlinkSync(temporary); } catch { /* The atomic move consumed it. */ } }
     },
-    dispose(): void { clearInterval(mirrorTimer); authority.stop(); },
+    dispose(): void { disposed = true; watch?.dispose(); clearInterval(renewTimer); clearInterval(mirrorTimer); authority.stop(); },
   };
 }

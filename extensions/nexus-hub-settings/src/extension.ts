@@ -316,7 +316,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   let liveEffort: Awaited<ReturnType<typeof installLiveEffort>>;
   // The signer for live Fast and approval changes: it exists only while a relay is installed, and its key lives in this window's memory.
   let liveControl: LiveControl | undefined;
-  const ensureLiveControl = (): void => { if (liveEffort && !liveControl) { try { liveControl = createLiveControl(hub); } catch { liveControl = undefined; } } };
+  const ensureLiveControl = (): void => { if (liveEffort && !liveControl) { try { liveControl = createLiveControl(hub, process.pid, context.secrets); } catch { liveControl = undefined; } } };
   context.subscriptions.push({ dispose: () => { liveControl?.dispose(); liveControl = undefined; } });
   const vendorMaps = (): VendorMaps => { try { return readVendorMaps(JSON.parse(fs.readFileSync(path.join(hub, "scripts", "lib", "settings_control", "catalog.json"), "utf8")) as unknown); } catch { return {}; } };
   let nativeUi: Awaited<ReturnType<typeof installNativeUi>>;

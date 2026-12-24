@@ -194,7 +194,7 @@ export const WRAPPER_CONTRACT = {
  * or approval handling). A status record without this number, or with a lower one, comes from such a process. Raise it
  * whenever a release changes what a running relay can do.
  */
-export const RELAY_GENERATION = 4;
+export const RELAY_GENERATION = 5;
 /** The longest the first Claude `initialize` response is held, in total, before it is released untouched. */
 export const INITIALIZE_HOLD_CAP_MS = 6000;
 /** Codex app-server versions whose protocol the wrapper knows. Another major version passes through unchanged. */
@@ -244,7 +244,7 @@ interface Pending {
   state?: string; repeated?: boolean;
 }
 /** Notified when the relay applies a stricter value itself, so a held looser grant stops applying. */
-export interface ProtocolHooks { tightened?: (field: "fast" | "claude" | "codex") => void }
+export interface ProtocolHooks { tightened?: (field: "fast" | "claude" | "codex", picked?: boolean) => void }
 
 /** Owns only effort fields and its own request IDs. Vendor requests and permissions remain intact. */
 export class EffortProtocol {
@@ -549,7 +549,7 @@ export class EffortProtocol {
   private pickedInChat(state: ThreadState): void {
     const field = state.approval ??= newField();
     field.manual = true; field.acked = false; field.note = "set in the chat";
-    this.hooks.tightened?.("codex");
+    this.hooks.tightened?.("codex", true);
     this.codexState();
   }
   /**
@@ -631,13 +631,13 @@ export class EffortProtocol {
     if (this.provider === "claude" && method === "apply_flag_settings" && object(request.settings) && typeof request.settings.fastMode === "boolean") {
       // Not yet read back by the vendor, so not "in effect".
       this.claudeFast.effective = null;
-      if (this.fastDesired !== null && request.settings.fastMode !== this.fastDesired) { this.claudeFast.manual = true; this.claudeFast.note = "set in the chat"; this.hooks.tightened?.("fast"); }
+      if (this.fastDesired !== null && request.settings.fastMode !== this.fastDesired) { this.claudeFast.manual = true; this.claudeFast.note = "set in the chat"; this.hooks.tightened?.("fast", true); }
       this.publishClaude();
     }
     if (this.provider === "codex" && method === "initialize") { this.experimental = object(request.capabilities) && request.capabilities.experimentalApi === true; }
     if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.serviceTier === "string") {
       const state = this.threads.get(request.threadId);
-      if (state?.fast && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired) { state.fast.manual = true; state.fast.note = "set in the chat"; this.hooks.tightened?.("fast"); this.codexState(); }
+      if (state?.fast && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired) { state.fast.manual = true; state.fast.note = "set in the chat"; this.hooks.tightened?.("fast", true); this.codexState(); }
     }
     // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`, or the
     // reasoning effort of its collaboration mode. The first turn of a thread carries the vendor's own default and a later
@@ -692,7 +692,7 @@ export class EffortProtocol {
     if (!target) { return; }
     if (mode === target) { if (this.claudeModeRead) { field.effective = mode; } if (!fromClient) { field.acked = true; field.note = null; } return; }
     field.effective = mode;
-    if (fromClient || (field.acked && !this.claudeBusy)) { field.manual = true; field.note = "set in the chat"; this.hooks.tightened?.("claude"); }
+    if (fromClient || (field.acked && !this.claudeBusy)) { field.manual = true; field.note = "set in the chat"; this.hooks.tightened?.("claude", true); }
     else if (!this.claudeBusy) { this.applyFields(); }
   }
   /** A read-only look at the session's own settings; it shares the busy flag with an apply. */
@@ -1154,7 +1154,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
     const protocol = new EffortProtocol(config.provider, (line) => child.stdin.write(line), (line) => process.stdout.write(line), (state) => {
       status = JSON.stringify({ ...state, relay: RELAY_GENERATION, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, startedAt, updatedAt: Date.now() }); retries = 40;
       clearTimeout(statusTimer); publishStatus();
-    }, Date.now, { tightened: (field) => { if (field === "fast") { grants.forgetFast(); } else { grants.forgetApproval(field); } } });
+    }, Date.now, { tightened: (field, picked) => { if (field === "fast") { grants.forgetFast(picked); } else { grants.forgetApproval(field, picked); } } });
     protocol.setClaudePin(claudePin);
     try {
       if (config.modelsCache) {
