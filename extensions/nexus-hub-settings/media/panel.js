@@ -88,7 +88,9 @@
         // A choice that equals what the engine already holds needs no request.
         if (key === "effort" && message.value === preferences().effort) { delete drafts.effort; continue; }
         if (message.type === "setFastMode" && model.sessionDefaults && model.sessionDefaults.fastMode === message.value) { continue; }
-        if (key === "approvals" && model.approvals && message.value === model.approvals.value && model.approvals.hostToolsMatch !== false) { delete drafts.approvals; continue; }
+        var own = key === "approvals" && model.approvals && model.approvals.own;
+        // Where the editor's own file says otherwise, the same value is still worth sending.
+        if (key === "approvals" && model.approvals && message.value === model.approvals.value && model.approvals.hostToolsMatch !== false && !(own && own.selected !== undefined && own.selected !== message.value)) { delete drafts.approvals; continue; }
         dispatch(message);
         // The draft now waits for this request's own busy cycle, not one of the request before it.
         if (draftMeta[key]) { draftMeta[key].seenBusy = false; draftMeta[key].at = Date.now(); }
@@ -198,6 +200,8 @@
       var offered = a.options.filter(function (option) { return !model.agentOptions || model.agentOptions.approvals.indexOf(option.value) >= 0; });
       if (!offered.length) { return null; }
       var selected = a.fallback ? "" : a.guardMissing ? a.requested : a.value;
+      var own = a.own, ownOnly = !!(own && own.only);
+      if (own && own.selected !== undefined) { selected = own.selected; }
       if (drafts.approvals !== undefined) { selected = drafts.approvals; }
       // While an approvals card is open, the card itself says which option it is about; local click memory may be gone by then.
       if (model.confirm && model.confirm.origin !== "fast" && model.confirm.value) { selected = model.confirm.value; }
@@ -206,20 +210,23 @@
       var dialog = model.confirm && model.confirm.origin !== "fast" ? confirmDialog() : null;
       offered.forEach(function (option, index) {
         var checked = option.value === selected;
-        var label = option.value === "full-auto" && a.guardMissing ? option.label + " (runs as Auto here: no guard)" : option.label;
+        var label = option.value === "full-auto" && a.guardMissing && !ownOnly ? option.label + " (runs as Auto here: no guard)" : option.label;
         var choice = button("", "approval:" + option.value, function () {
           if (blocked()) { return; }
           setDraft("approvals", option.value);
           paintChoice(group, "approvals", option.value);
           startLoading("approvals", group.querySelector("button[data-value='" + option.value + "']"));
           send({ type: "set", control: "approvals", value: option.value, tool: null }, "approvals");
-        }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (index === 0 && !offered.some(function (item) { return item.value === selected; })) ? "0" : "-1", "aria-describedby": "approval-outcome-" + option.value });
+        }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (index === 0 && !offered.some(function (item) { return item.value === selected; })) ? "0" : "-1", "aria-describedby": ownOnly ? null : "approval-outcome-" + option.value });
         var applyingThis = applying && drafts.approvals === option.value;
         choice.appendChild(text("span", applyingThis ? label + " - Applying..." : label, "approval-label"));
         if (applyingThis) { choice.setAttribute("data-applying", "true"); }
         if (loadingNow("approvals") && drafts.approvals === option.value) { showSpinner(choice); }
-        choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
-        choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
+        // The outcome texts describe Claude Code and Codex runs, which an editor's own agent does not have.
+        if (!ownOnly) {
+          choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
+          choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
+        }
         choice.addEventListener("keydown", function (event) {
           if (blocked()) { return; }
           var count = offered.length;
@@ -239,13 +246,14 @@
       if (dialog && !group.contains(dialog)) { group.appendChild(dialog); }
       if (dialog) { Array.from(group.querySelectorAll("button.approval-choice")).forEach(function (node) { node.setAttribute("inert", ""); }); }
       children.push(group);
+      if (own && own.line) { children.push(text("p", own.line, "hint follow-line own-line")); }
       if (!busy && a.pending) {
         children.push(text("p", "Some open chats keep their current mode.", "hint follow-line"));
       }
       if (!busy && !a.fallback && !a.hostToolsMatch) {
         children.push(button("Apply to host tools", "approvals-apply", function () { send({ type: "set", control: "approvals", value: a.value, tool: null }, "approvals"); }, { class: "action-button" }));
       }
-      if (tools.length) {
+      if (tools.length && !ownOnly) {
         children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
       }
       if (dialog) { children.forEach(function (node) { if (node !== group && node.setAttribute) { node.setAttribute("inert", ""); } }); }

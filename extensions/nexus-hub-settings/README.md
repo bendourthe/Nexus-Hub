@@ -47,6 +47,10 @@ All native patching and every restore run as one pass at a time across every edi
 
 Earlier releases also registered lifecycle and effort hooks on unlisted builds by text anchors (`nativeRecovery.ts`, `nativeEffort.ts`) and edited the Codex menu there. Those recipes now have ids (`native-recovery-anchor`, `native-effort-anchor`, `codex-tab-menu`) and run only on a build whose list entry names them; no entry names the anchor recipes yet. The first start of this release gives every earlier change in the running editor a receipt and restores the ones made to unqualified builds: it finds files that carry the Nexus-Hub marker and selects the saved original whose re-patch equals the file's current bytes. A listed build that the anchor recipes already handled is upgraded in place to the exact adapter, and one receipt covers both layers. Registration syntax-checks the modified module; an ambiguous or missing anchor on a qualified build is refused with the build named. Native process readback, adapter availability and visible picker behavior are distinct checks; see the [repair evidence](../../docs/releases/v4/v4.15/development/settings-portability-repair.md).
 
+### Cursor's and Antigravity's Own Agent
+
+Inside Cursor the panel offers Manual and Fully automated for Cursor's own agent; inside Antigravity IDE it offers Manual, Auto and Fully automated. A mode picked in any editor is written to every installed editor. The selection shown there is read from the editor's own file. Effort and Fast are not offered for these agents. Details: [settings control contract](../../docs/policy/settings-control-contract.md#editor-agent-approvals-v41615).
+
 ### Fast and Approvals in Open Chats
 
 Since 0.10.0 the connection also changes Fast and the approval mode in chats that are already open, and in new Codex chats, through the vendors' own requests (Claude Code `apply_flag_settings` and `set_permission_mode`; Codex `thread/settings/update`, plus an overlay of the approval fields the Codex client sends with its own `thread/start`, `thread/resume` and `turn/start`). What it does not do:

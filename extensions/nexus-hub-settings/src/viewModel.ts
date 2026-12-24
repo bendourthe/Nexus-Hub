@@ -5,9 +5,9 @@ import { CONTROLS, COULD_NOT_CHECK, TIMING_WORDS, hostLabel, isWorking, type Fea
 import type { SessionDefaults } from "./sessionDefaults";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorLayers } from "./editorWrites";
-import { ExplainData, ExplainWrite, ModeChoice, ShowRecord, ShowReport, State, Surface } from "./types";
+import { EditorAgentReport, ExplainData, ExplainWrite, ModeChoice, ShowRecord, ShowReport, State, Surface } from "./types";
 import { INSTALL_COMMAND } from "./cliBridge";
-import type { AgentOptions } from "./agents";
+import type { AgentOptions, OwnAgent } from "./agents";
 
 /**
  * Pure mapping from the engine's JSON to what the webview draws. Nothing here talks
@@ -308,11 +308,34 @@ export interface ApprovalsView {
   mismatches: string[];
   /** One short line per installed host that has a step left for the user. */
   rows: ApprovalRowView[];
+  /** The editors' own agents, as the engine read their files. */
+  editors?: Record<string, EditorAgentReport>;
+  /** Set inside Cursor or Antigravity when that editor's own agent can be controlled. */
+  own?: OwnAgentView;
   /** True when an open chat waits for a person to confirm a looser mode; the panel then offers the confirmation. */
   pending?: boolean;
   /** A short success line after a mode was applied; the panel removes it after a few seconds. */
   applied: string | null;
   options: ApprovalOption[];
+}
+
+export interface OwnAgentView {
+  /** Replaces the shared selection; "" selects nothing. Absent keeps the shared value. */
+  selected?: ApprovalValue | "";
+  /** True when no other agent is in this editor, so the choices describe only its own. */
+  only: boolean;
+  line: string | null;
+}
+
+/** What Cursor's or Antigravity's panel shows: the state comes from that editor's file, never from memory. */
+export function ownAgentView(view: ApprovalsView, editor: OwnAgent, only: boolean): OwnAgentView | undefined {
+  const state = view.editors?.[editor];
+  if (!state?.offers.length) { return undefined; }
+  const shared = view.fallback ? null : view.guardMissing ? view.requested : view.value;
+  const autoInCursor = editor === "cursor" && shared === "auto" && state.selected === "manual";
+  const line = autoInCursor ? "Auto is on. Cursor uses Manual." : editor === "antigravity" && state.custom ? "Custom (set in Antigravity)." : null;
+  const selected = autoInCursor || (editor === "antigravity" && state.custom) ? "" : only ? state.selected ?? "" : undefined;
+  return { only, line, ...(selected === undefined ? {} : { selected }) };
 }
 
 const APPROVAL_LABELS: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
@@ -685,6 +708,7 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
     guardMissing: found.requested === "full-auto" && found.value === "auto" && found.reason === "no-guard",
     mismatches: found.mismatches ?? [],
     rows: [],
+    editors: found.editors ?? {},
     applied: null,
     options,
   };
@@ -695,7 +719,7 @@ export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue):
   // A few labeled lines only: the owner found the full list unreadable. The panel card keeps the detail behind "Why".
   const option = view.options.find((item) => item.value === value);
   const manual = (option?.toolRows ?? []).filter((row) => !row.settable).map((row) => row.label);
-  const parts = [`${APPROVAL_LABELS[value]}: ${APPROVAL_OUTCOMES[value]}`, "", `Still stops: ${STOPS_SHORT}`];
+  const parts = [`${APPROVAL_LABELS[value]}: ${APPROVAL_OUTCOMES[value]}`, ...(value === "manual" ? [] : [cardLine(value, view.editors)]), "", `Still stops: ${STOPS_SHORT}`];
   if (manual.length > 0) { parts.push(`Not set by Nexus Hub: ${manual.join(", ")}.`); }
   if ((option?.toolLines ?? []).includes(BYPASS_TOGGLE_NOTE)) { parts.push(BYPASS_TOGGLE_SHORT); }
   return parts.join("\n");
@@ -706,9 +730,15 @@ const BYPASS_TOGGLE_SHORT = 'Claude Code: bypass needs "Allow dangerously skip p
 /** The one line a confirmation card shows under its title; the longer outcome text stays on the choice itself. */
 const CARD_LINES: Record<ApprovalValue, string> = {
   manual: "Asks before every action.",
-  auto: "Asks only for risky actions.",
-  "full-auto": "Never asks. Any command can run.",
+  auto: "Asks only when risky, in every editor.",
+  "full-auto": "Any command runs unasked, in every editor.",
 };
+/** The one sentence on a card. It names what differs for an installed editor, and nothing more. */
+function cardLine(value: ApprovalValue, editors: ApprovalsView["editors"]): string {
+  if (value === "auto" && editors?.cursor?.offers.length) { return "Every editor; Cursor has no Auto."; }
+  if (value === "full-auto" && editors?.antigravity?.offers.includes("full-auto")) { return "Every editor and Antigravity app; no sandbox."; }
+  return CARD_LINES[value];
+}
 const CARD_RATINGS: Record<ApprovalValue, ConfirmRating[]> = {
   manual: [
     { label: "Speed", level: 2, better: "high", note: "Waits for you." },
@@ -732,8 +762,8 @@ export const FAST_RATINGS: ConfirmRating[] = [
 ];
 
 /** The in-panel confirmation: a title, one line and rated rows. Nothing else is drawn. */
-export function approvalsConfirmView(value: ApprovalValue): Omit<ConfirmView, "id"> {
-  return { value, title: `Switch to ${APPROVAL_LABELS[value]}`, summary: CARD_LINES[value], confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
+export function approvalsConfirmView(value: ApprovalValue, editors?: ApprovalsView["editors"]): Omit<ConfirmView, "id"> {
+  return { value, title: `Switch to ${APPROVAL_LABELS[value]}`, summary: cardLine(value, editors), confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
 }
 
 export interface PreferencesSummary {

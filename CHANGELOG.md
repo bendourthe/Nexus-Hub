@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Nexus Hub Settings: approval mode for Cursor's own agent (Manual, Fully automated) and Antigravity IDE's own agent (Manual, Auto, Fully automated). A mode picked in any editor applies to every installed editor. A looser mode needs your confirmation. Activation: pick a mode in the panel. Check: read `approvalMode` in `~/.cursor/permissions.json` or `userSettings` in `~/.gemini/config/config.json`. Roll back with **Nexus-Hub: Undo vendor changes** in the editor; it restores only values Nexus Hub wrote and never looser than Manual. This does not grant control of effort or Fast in these editors, of a chat where you picked a mode in the editor's own menu, or over a team or administrator setting. Neither vendor documents these keys. See [the settings control contract](docs/policy/settings-control-contract.md#editor-agent-approvals-v41615).
+
 No new opt-in surface and no changed opt-in capability: this fixes Nexus Hub Settings behavior found in the owner's run of v4.16.12 (extension 0.10.5, relay generation 5).
 
 ### Fixed

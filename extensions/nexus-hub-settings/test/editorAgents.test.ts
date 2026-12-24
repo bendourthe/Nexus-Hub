@@ -1,0 +1,178 @@
+// @vitest-environment happy-dom
+/** Approval mode for Cursor's and Antigravity's own agent in the panel (plan v4.16.15). */
+import { createRequire } from "node:module";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { agentOptions, ownAgent } from "../src/agents";
+import { BridgeError, type ActionSpec } from "../src/cliBridge";
+import { SettingsController, type BridgeLike, type ControllerDeps } from "../src/controller";
+import { restoreEditorApprovals } from "../src/extension";
+import { panelModel } from "../src/settingsView";
+import type { ApprovalsReport, EditorAgentReport, ShowReport } from "../src/types";
+import { approvalsConfirmText, approvalsConfirmView, approvalsView, type ViewModel } from "../src/viewModel";
+import { approvalsReport, explains, layers, showReport } from "./fixtures";
+
+const panelModule = createRequire(import.meta.url)("../media/panel.js") as {
+  createPanel(doc: Document, post: (m: unknown) => void): { render(m: ViewModel): void };
+};
+
+const cursor = (selected: EditorAgentReport["selected"] = null): EditorAgentReport => ({ label: "Cursor", installed: true, offers: ["manual", "full-auto"], selected, custom: false });
+const antigravity = (selected: EditorAgentReport["selected"] = null, custom = false): EditorAgentReport => ({ label: "Antigravity", installed: true, offers: ["manual", "auto", "full-auto"], selected, custom });
+
+function report(value: "manual" | "auto" | "full-auto", editors: ApprovalsReport["editors"]): ShowReport {
+  return { ...showReport(), approvals: { ...approvalsReport("auto"), value, requested: value, source: "sealed", editors } };
+}
+
+function controllerFor(shown: ShowReport, appName: string, extensions: string[] = [], over: Partial<ControllerDeps> = {}): { controller: SettingsController; actions: ActionSpec[] } {
+  const actions: ActionSpec[] = [];
+  const bridge: BridgeLike = {
+    show: async () => structuredClone(shown),
+    explain: async (id) => explains()[id]!,
+    action: async (spec) => { actions.push(spec); return { exitCode: 0, message: "", doc: { action: "set", control: spec.control, value: spec.value, results: [], editor_writes: [] } } as never; },
+    recordEditorWrite: async () => undefined,
+    describe: () => "settings show",
+  };
+  const controller = new SettingsController({
+    bridge,
+    ui: { confirm: vi.fn(async () => true), openExternal: vi.fn(async () => true) },
+    inspect: (key) => layers(key, { registered: false }),
+    isTrusted: () => true,
+    project: () => undefined,
+    profile: () => "Default",
+    platform: "windows",
+    editorAppName: () => appName,
+    agents: (offers) => agentOptions({ hasExtension: (id) => extensions.includes(id), appName, offers }),
+    ...over,
+  });
+  return { controller, actions };
+}
+
+async function draw(shown: ShowReport, appName: string, extensions: string[] = []): Promise<HTMLElement> {
+  const { controller } = controllerFor(shown, appName, extensions);
+  await controller.refresh(true);
+  document.body.innerHTML = '<main id="app" data-logo="x"></main><div id="live-status"></div><div id="live-alert"></div>';
+  panelModule.createPanel(document, () => undefined).render(panelModel(controller.current()) as ViewModel);
+  return document.getElementById("app")!;
+}
+
+const values = (app: HTMLElement): (string | null)[] => [...app.querySelectorAll("#approvals button.approval-choice")].map((node) => node.getAttribute("data-value"));
+const checked = (app: HTMLElement): (string | null)[] => [...app.querySelectorAll("#approvals [aria-checked='true']")].map((node) => node.getAttribute("data-value"));
+const line = (app: HTMLElement): string | undefined => app.querySelector(".own-line")?.textContent ?? undefined;
+
+describe("which editor has an agent of its own", () => {
+  it.each([["Cursor", "cursor"], ["Antigravity IDE", "antigravity"], ["Visual Studio Code", null]])("reads %s", (name, editor) => {
+    expect(ownAgent(name)).toBe(editor);
+  });
+  it("offers only the approval modes the engine can write, and nothing in another editor", () => {
+    const offers = () => ["manual", "full-auto"] as const;
+    expect(agentOptions({ hasExtension: () => false, appName: "Cursor", offers })).toEqual({ effort: false, fast: false, approvals: ["manual", "full-auto"] });
+    expect(agentOptions({ hasExtension: () => false, appName: "Visual Studio Code", offers }).approvals).toEqual([]);
+  });
+});
+
+describe("the panel inside an editor with its own agent", () => {
+  beforeEach(() => { document.body.innerHTML = ""; });
+
+  it("offers Cursor two modes, no effort, no Fast and no run descriptions", async () => {
+    const app = await draw(report("manual", { cursor: cursor("manual") }), "Cursor");
+    expect(values(app)).toEqual(["manual", "full-auto"]);
+    expect(checked(app)).toEqual(["manual"]);
+    expect(app.querySelector(".effort-section, .no-agent, .approval-outcome, .approvals-section details")).toBeNull();
+    expect(line(app)).toBeUndefined();
+  });
+  it("selects nothing in Cursor when the shared value is Auto, and says so in one line", async () => {
+    const app = await draw(report("auto", { cursor: cursor("manual") }), "Cursor");
+    expect(checked(app)).toEqual([]);
+    expect(line(app)).toBe("Auto is on. Cursor uses Manual.");
+  });
+  it("takes the selection from the editor's file, not from the shared value", async () => {
+    expect(checked(await draw(report("manual", { antigravity: antigravity("full-auto") }), "Antigravity IDE"))).toEqual(["full-auto"]);
+    expect(checked(await draw(report("manual", { antigravity: antigravity(null) }), "Antigravity IDE"))).toEqual([]);
+  });
+  it.each([[[]], [["anthropic.claude-code"]]])("shows Custom with no option selected (other agents: %j)", async (extensions) => {
+    const app = await draw(report("manual", { antigravity: antigravity(null, true) }), "Antigravity IDE", extensions);
+    expect(checked(app)).toEqual([]);
+    expect(line(app)).toBe("Custom (set in Antigravity).");
+  });
+  it("adds no line in VS Code", async () => {
+    const app = await draw(report("auto", { cursor: cursor("manual") }), "Visual Studio Code", ["anthropic.claude-code"]);
+    expect(checked(app)).toEqual(["auto"]);
+    expect(line(app)).toBeUndefined();
+  });
+  it.each([[{}], [{ cursor: { ...cursor(), offers: [] } }]])("keeps the old notice when the engine offers nothing: %j", async (editors) => {
+    const app = await draw(report("manual", editors), "Cursor");
+    expect(app.querySelector(".no-agent")?.textContent).toBe("No agent here can be controlled.");
+    expect(app.querySelector("#approvals")).toBeNull();
+  });
+  it("sends the shared value again when the editor's file disagrees with it", async () => {
+    const shown = report("manual", { antigravity: antigravity(null, true) });
+    shown.approvals!.host_tools_match = true;
+    const { controller } = controllerFor(shown, "Antigravity IDE");
+    await controller.refresh(true);
+    document.body.innerHTML = '<main id="app" data-logo="x"></main>';
+    const posted: unknown[] = [];
+    panelModule.createPanel(document, (m) => void posted.push(m)).render(panelModel(controller.current()) as ViewModel);
+    document.querySelector<HTMLButtonElement>("[data-value='manual']")!.click();
+    expect(posted).toEqual([{ type: "set", control: "approvals", value: "manual", tool: null }]);
+  });
+});
+
+describe("the card", () => {
+  const editors = { cursor: cursor(), antigravity: antigravity() };
+  it("says a looser mode reaches every installed editor, in one sentence", () => {
+    expect(approvalsConfirmView("auto").summary).toBe("Asks only when risky, in every editor.");
+    expect(approvalsConfirmView("auto", editors).summary).toBe("Every editor; Cursor has no Auto.");
+    expect(approvalsConfirmView("full-auto").summary).toBe("Any command runs unasked, in every editor.");
+    expect(approvalsConfirmView("full-auto", editors).summary).toBe("Every editor and Antigravity app; no sandbox.");
+    expect(approvalsConfirmView("manual", editors).summary).toBe("Asks before every action.");
+  });
+  it("says the same in the window shown when the panel is closed", () => {
+    const view = approvalsView(report("manual", editors))!;
+    expect(approvalsConfirmText(view, "full-auto")).toContain("no sandbox");
+  });
+});
+
+describe("Undo vendor changes", () => {
+  const bridge = (action: () => Promise<unknown>) => ({ action: action as never });
+  it("asks the engine to restore the editors' modes and names each result", async () => {
+    const action = vi.fn(async () => ({ exitCode: 1, message: "", doc: { results: [{ tool: "cursor", status: "restored" }, { tool: "antigravity", status: "drifted" }, { tool: "cursor", status: "refused", detail: "does not parse" }] } }));
+    expect(await restoreEditorApprovals(bridge(action))).toEqual([
+      "Restored Cursor approval mode.",
+      "Kept Antigravity approval mode: it changed since Nexus Hub set it.",
+      "Not restored Cursor approval mode: does not parse",
+    ]);
+    expect(action).toHaveBeenCalledWith({ action: "reset", control: "editor_approvals", tool: null });
+  });
+  it("says nothing without an engine, and reports any other failure", async () => {
+    expect(await restoreEditorApprovals(bridge(async () => { throw new BridgeError("no-install", "x", "", ""); }))).toEqual([]);
+    expect(await restoreEditorApprovals(bridge(async () => { throw new Error("boom"); }))).toEqual(["Not restored editor approval modes: boom"]);
+  });
+});
+
+describe("what a set reports", () => {
+  const rows = [{ tool: "internal", status: "written" }, { tool: "antigravity", status: "written" }, { tool: "cursor", status: "refused", detail: "~/.cursor/permissions.json does not parse" }];
+  function withRows(confirmation: object | undefined): { controller: SettingsController; revoke: ReturnType<typeof vi.fn> } {
+    const revoke = vi.fn();
+    const shown = report("full-auto", { cursor: cursor(), antigravity: antigravity("full-auto") });
+    const bridge: BridgeLike = {
+      show: async () => structuredClone(shown),
+      explain: async (id) => explains()[id]!,
+      action: async (spec) => ({ exitCode: 1, message: "", doc: { action: "set", control: spec.control, value: spec.value, confirmation, results: rows.map((row) => ({ ...row, status: spec.dryRun && row.status === "written" ? "would-write" : row.status })), editor_writes: [] } }) as never,
+      recordEditorWrite: async () => undefined,
+      describe: () => "settings show",
+    };
+    const liveControl = () => ({ revoke, issue: vi.fn(), publishApprovals: vi.fn(), keep: vi.fn() }) as never;
+    return { controller: controllerFor(shown, "Cursor", [], { bridge, liveControl }).controller, revoke };
+  }
+  it("names the editor that did not change in the notice line", async () => {
+    const { controller } = withRows(undefined);
+    await controller.refresh(true);
+    const model = await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    expect(model.notice?.text).toContain("Saved for: Nexus-Hub, Antigravity. Not changed: Cursor (refused: ~/.cursor/permissions.json does not parse).");
+  });
+  it("treats a stricter mode as stricter even when one editor's file needed a click", async () => {
+    const { controller, revoke } = withRows({ required: true, editor_only: true });
+    await controller.refresh(true);
+    await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    expect(revoke).toHaveBeenCalledWith("approval");
+  });
+});

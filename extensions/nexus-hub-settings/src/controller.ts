@@ -42,6 +42,7 @@ import {
   appliedHosts,
   liveFieldLines,
   waitingForConfirmation,
+  ownAgentView,
   type VendorMaps,
   tabNotesFor,
   capabilitiesFor,
@@ -52,7 +53,7 @@ import {
   restartReasons,
   type ApprovalValue,
 } from "./viewModel";
-import type { AgentOptions } from "./agents";
+import { ownAgent, type AgentOptions, type OwnAgent } from "./agents";
 
 /**
  * The panel's brain, independent of any webview. It asks the engine for the truth
@@ -94,8 +95,8 @@ export interface ControllerDeps {
   profile: () => string;
   platform: string;
   codexAvailable?: () => boolean;
-  /** The controls the agents in this editor take. */
-  agents?: () => AgentOptions;
+  /** The controls the agents in this editor take; `offers` names the modes the engine can write for the editor's own agent. */
+  agents?: (offers: (editor: OwnAgent) => readonly ApprovalValue[]) => AgentOptions;
   liveEffort?: () => Promise<LiveEffortSummary | undefined>;
   /** The extension host's grant signer and approval-target publisher; absent where no relay is installed. */
   liveControl?: () => LiveControl | undefined;
@@ -397,7 +398,7 @@ export class SettingsController {
   }
 
   private label(tool: string): string {
-    return this.report?.tools[tool]?.label ?? (tool === "internal" ? "Nexus-Hub" : tool);
+    return this.report?.tools[tool]?.label ?? this.report?.approvals?.editors?.[tool]?.label ?? (tool === "internal" ? "Nexus-Hub" : tool);
   }
 
   private async reload(notice: Notice | null, full: boolean): Promise<ViewModel> {
@@ -414,7 +415,7 @@ export class SettingsController {
       this.report = report;
       this.model = buildModel({ report, explains: this.explains, inspect: this.inspect, trusted: this.deps.isTrusted(), profile, notice });
       this.model.codexAvailable = this.deps.codexAvailable?.() ?? false;
-      this.model.agentOptions = this.deps.agents?.();
+      this.model.agentOptions = this.deps.agents?.((editor) => report.approvals?.editors?.[editor]?.offers ?? []);
       this.model.liveEffort = await this.deps.liveEffort?.();
       this.model.uiEffort = this.deps.uiEffort?.();
       this.model.features = await this.deps.features?.({ show: report.records, liveEffort: this.model.liveEffort, uiEffort: this.model.uiEffort });
@@ -437,6 +438,9 @@ export class SettingsController {
         const relayed = this.deps.liveControl?.() ? appliedHosts(this.model.liveEffort, approvalTargets(report, this.model.approvals.value, this.deps.vendorMaps?.() ?? {})) : [];
         this.model.approvals.rows = approvalRows(report, this.model.features, relayed);
         this.model.approvals.pending = waitingForConfirmation(this.model, "approval");
+        const editor = ownAgent(this.deps.editorAppName?.() ?? "");
+        // Effort is offered only by an agent extension, so without it the choices belong to the editor's own agent alone.
+        if (editor) { this.model.approvals.own = ownAgentView(this.model.approvals, editor, !this.model.agentOptions?.effort); }
       }
       // What the person confirmed stands only while the value stays.
       const approvals = this.model.approvals;
@@ -506,7 +510,7 @@ export class SettingsController {
     }
     if (control === "approvals" && this.model.approvals) {
       const value = doc.value as ApprovalValue, open = this.openLine(value);
-      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, value) + (open ? "\n" + open : ""), confirmLabel: "Apply change", panel: approvalsConfirmView(value) };
+      return { message: "Lower a safety barrier?", detail: approvalsConfirmText(this.model.approvals, value) + (open ? "\n" + open : ""), confirmLabel: "Apply change", panel: approvalsConfirmView(value, this.model.approvals.editors) };
     }
     const parts = ["This change lowers a safety barrier for NEW sessions. Nexus-Hub will write:", ...lines.map((l) => `  - ${l}`)];
     if (control === "posture") {
@@ -534,7 +538,7 @@ export class SettingsController {
   private frontCard(control: string, value: string): Omit<ConfirmView, "id"> | undefined {
     if (this.deps.panelConfirm?.() !== true) { return undefined; }
     if (control === "approvals" && this.model.approvals?.options.some((option) => option.value === value)) {
-      return approvalsConfirmView(value as ApprovalValue);
+      return approvalsConfirmView(value as ApprovalValue, this.model.approvals.editors);
     }
     return control === "fast" && value === "on" ? this.fastCard() : undefined;
   }
@@ -669,6 +673,8 @@ export class SettingsController {
       return this.done({ level: "warn", text: "Nothing was written: nothing can be written for this choice.", lines: results.map((r) => statusLine(r, (t) => this.label(t))).slice(0, MAX_LINES) });
     }
     const required = plan.doc.confirmation?.required === true;
+    // A question asked only because an editor's own file would loosen does not make the chosen mode a looser one.
+    const loosens = required && plan.doc.confirmation?.editor_only !== true;
     // Fast asks only when the engine requires it: a card the engine did not ask for is closed again, never answered for the person.
     if (raised && control === "fast" && !required) { this.settleConfirm(true, raised.id); }
     // The approval mode always shows its summary window when the panel is open (a mode that is not weaker needs only one click);
@@ -696,7 +702,7 @@ export class SettingsController {
       return this.done({ level: "info", text: "Cancelled. Nothing was written." });
     }
     // A stricter value needs no grant and no successful write to be right: tell the relays and end the held grants first.
-    if (!required) { this.publishLive(control, value, false); }
+    if (!loosens) { this.publishLive(control, value, false); }
     const written = await this.attempt({ action: "set", control, value, tool, token: required ? { action: "set", control, value, tool } : undefined });
     if ("error" in written) {
       return written.error;
@@ -716,7 +722,7 @@ export class SettingsController {
     lines.push(...pre.skipped.map((s) => `skipped: ${s.reason}`));
     // A looser value is signed and published only after the write succeeded (a partial write, exit 1, still changed files).
     if (out.exitCode === 0 || out.exitCode === 1) {
-      if (required) { if (grants.length) { this.deps.liveControl!()!.issue(grants, value); } this.publishLive(control, value, true); }
+      if (loosens) { if (grants.length) { this.deps.liveControl!()!.issue(grants, value); } this.publishLive(control, value, true); }
       else if (grants.length) { this.deps.liveControl!()!.issue(grants, value); }
     }
     const outcome = this.outcome(out.doc.results ?? [], pre.apply, pre.skipped);

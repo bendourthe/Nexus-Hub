@@ -542,7 +542,7 @@ it("disables unsupported Fast mode without changing the shared preference", () =
 
 describe("approvals confirmation dialog", () => {
   const confirmView = {
-    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks. Any command can run.", confirmLabel: "Apply",
+    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Any command runs unasked, in every editor.", confirmLabel: "Apply",
     ratings: [
       { label: "Speed", level: 5, better: "high", note: "No pauses." },
       { label: "Automation", level: 5, better: "high", note: "Unattended." },
