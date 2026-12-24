@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 329
+**Open items**: 330
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 172 | 5 |
+| Deferred (DF) | 173 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6913,10 +6913,11 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: while the panel's mode name is the default, a `thread/start` that states built-in values stricter than the panel is recorded as that chat's pick (rig run on bec3edd2f, build 26.1215.41732, and a stand-in; the recording itself was not run in the editor). The webview's own request was not seen directly: that it states the name when the menu is not used is inferred. What is left:
 
 - A pick looser than the panel on `thread/start` is held to the panel, because internal threads and a composer without a loaded default can state values too. A looser pick takes effect only when made after the first message.
-- With no name given as the default (no grant for the mode, a stricter value in `config.toml`, a base profile the server does not allow, no answer to `config/read` yet), the new chat states the pick Codex saved and no pick is recorded. Without a grant it stays there. With a grant, the relay's update can land before the first turn: the first turn runs the saved pick, later turns run the panel's mode, and the chip can read the saved pick until the second message (seen in the rig for a menu pick before this change; inferred for this case).
+- **High, open:** with no name given as the default (a stricter value in `config.toml`, `config/read` not answered yet, or the last `config/read` was for another folder, because one flag serves the whole relay), a stricter pick in a blank chat is not stored. A resume, a grant that arrives later or an unanswered effort update can then send that chat to the panel's looser mode. A later turn that states nothing is not loosened by the turn itself; the chat moves only by the relay's own update. The chip can read the earlier pick until the next message (seen in the rig for a menu pick before the recording rule; inferred for these cases).
+- Recording without a name was proposed and not built: after an editor start no grant exists until the window has signed one again, and a new chat that states an older saved pick in that interval would keep it until the next panel choice. How often the composer starts a chat in that interval was not measured.
 - A helper thread is left out when it is `ephemeral` or states a thread source other than `user` (read from build 26.1215.41732, not run). A helper with neither mark that states stricter values would store a pick for a chat nobody opens. A menu pick made in a composer that sends another thread source is not recorded.
 
-**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the blank-chat pick in the rig; decide the no-name case.
+**Owner**: settings maintainer. **Severity**: high. **Status**: open. **Suggested next step**: measure in the rig, after an editor start, when the window signs the grant against the first `config/read` and `thread/start`; then decide the condition for recording without a name.
 
 #### DF-226: A removed editor whose data folder remains still receives a looser approval mode
 
@@ -7017,7 +7018,9 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - A chat whose settings do not equal the panel's mode keeps Codex's own label and stays subject to the saved pick.
 - A name is taken off a chat opened by a start, resume or fork answer with a settings message that carries no collaboration mode. That the webview accepts such a message was not observed.
 - A second turn that still states the saved pick after a new panel choice is not sent the panel's value again.
-- A name stays on a chat while the chat runs that mode, also after the panel moved or the grant ended. A turn that carries it then runs no looser than the panel, and runs Manual without the grant, so until the server reports the new values the chip can read looser than that turn. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
+- A name stays on a chat while the chat runs that mode, also after the panel moved to another mode or the grant ended; with no panel mode it is taken off. A turn that carries it then runs no looser than the panel, and runs Manual without the grant, so until the server reports the new values the chip can read looser than that turn. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
+- A turn that states nothing keeps what the server holds, so after a grant ends it still runs the old mode.
+- A fork does not inherit the name its source chat shows from an earlier panel mode.
 - A turn or a resume of a chat the relay has no record of is filled with nothing, so it runs what the server holds, also when the panel is stricter.
 - A client without the experimental API gets no update from the relay, so its open chats are never loosened.
 - `thread/startAeon` is read as `thread/start` and `turn/addUserMessage` as `turn/start` (request shapes read from builds 26.1215.41732 and 26.1218.51550, neither run). A user message answered `steered` or `duplicate` records nothing.
@@ -7032,10 +7035,23 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: seen in the real-client rig on bec3edd2f; the cause was not established.
+**Reason**: seen in the real-client rig on bec3edd2f, before the change that keeps a name while the chat runs its mode (52ac1aedb); the cause was not established.
 
 - "Ask for approval" for 31 to 75 ms in new chats during the first send.
 - "Full access" for 27 to 63 ms in new chats during the first send (60 to 188 ms in an earlier batch).
 - "Custom" for at least 212 ms in the first chat after an editor start.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: record the messages the webview gets during a first send and match them to the redraws.
+
+#### DF-236: Two later simplifications of the Codex relay's chat record
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: left for later to keep the release change small; no wrong behavior is known from either.
+
+- A chat's values are recorded twice (policy, sandbox and reviewer, and the settings view), and each path that changes one must change the other. They could become one record.
+- The `again` flag, which sends the panel's value once more after a turn that carried a saved pick, is its own path beside the other ways an update is retried. It could be folded into them.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: simplify after this release, with the current tests unchanged.
