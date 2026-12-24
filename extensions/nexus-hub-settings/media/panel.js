@@ -167,12 +167,12 @@
         sessionToggle("fast", "Fast mode", model.sessionDefaults && model.sessionDefaults.fastMode, "setFastMode", "May increase usage or cost.", !model.editorCapabilities || model.editorCapabilities.fastMode),
       ].concat(fastExtras()));
     }
-    // The Fast card (when Fast asked) and the button that confirms Fast for open chats sit right under the Fast switch.
+    // The Fast card (when Fast asked), or one line when an open chat does not follow, sits right under the Fast switch.
     function fastExtras() {
       var extras = [];
       var card = model.confirm && model.confirm.origin === "fast" ? confirmDialog() : null;
       if (card) { extras.push(card); }
-      if (model.fastPending && !card) { extras.push(el("div", { class: "fast-confirm" }, [button("Confirm Fast for open chats", "fast-confirm", function () { send({ type: "applyFast" }); }, { class: "action-button", "data-setting": "confirmFast", disabled: model.readOnly })])); }
+      if (model.fastPending && !card) { extras.push(text("p", "Some open chats keep their current speed.", "hint follow-line")); }
       return extras;
     }
     // Shows a chosen radio at once, in place, so the control under the pointer is never replaced.
@@ -233,7 +233,7 @@
       if (dialog) { Array.from(group.querySelectorAll("button.approval-choice")).forEach(function (node) { node.setAttribute("inert", ""); }); }
       children.push(group);
       if (!busy && a.pending) {
-        children.push(button("Confirm for open chats", "approvals-confirm-open", function () { send({ type: "applyApprovals" }); }, { class: "action-button", "data-setting": "applyApprovals", disabled: model.readOnly }));
+        children.push(text("p", "Some open chats keep their current mode.", "hint follow-line"));
       }
       if (!busy && !a.fallback && !a.hostToolsMatch) {
         children.push(button("Apply to host tools", "approvals-apply", function () { send({ type: "set", control: "approvals", value: a.value, tool: null }, "approvals"); }, { class: "action-button" }));

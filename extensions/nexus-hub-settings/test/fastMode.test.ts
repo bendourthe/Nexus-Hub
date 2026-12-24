@@ -179,23 +179,13 @@ describe("Fast mode through the engine", () => {
     expect(model.sessionDefaults?.fastMode).toBe(true);
   });
 
-  it("leaves a vendor value alone until the person applies it", async () => {
+  it("leaves a vendor value alone on load", async () => {
     bridge.records = [fastRecord("internal", { value: "off", state: "in-effect" }), fastRecord("claude"), fastRecord("codex", { value: "on", state: "in-effect" })];
     engine(false);
     const controller = make();
     const model = await controller.handle({ type: "ready" });
 
     expect(model.fast!.rows.find((row) => row.host === "codex")).toMatchObject({ differs: true, vendor: "on" });
-    expect(bridge.actions).toEqual([]);
-
-    await controller.handle({ type: "applyFast" });
-    expect(bridge.actions.filter((spec) => !spec.dryRun).map((spec) => [spec.control, spec.value])).toEqual([["fast", "off"]]);
-  });
-
-  it("does not apply when Nexus holds no Fast value", async () => {
-    const controller = make();
-    await controller.handle({ type: "ready" });
-    await controller.handle({ type: "applyFast" });
     expect(bridge.actions).toEqual([]);
   });
 
@@ -257,11 +247,9 @@ describe("Fast mode through the engine", () => {
 describe("Fast messages", () => {
   const model = (nexus: "on" | "off" | null, readOnly = false) => ({ readOnly, fast: { nexus, rows: [] }, controls: [] }) as never;
 
-  it("accepts applyFast only with a Nexus value and without extra fields", () => {
-    expect(validateMessage({ type: "applyFast" }, model("on"))).toEqual({ ok: true, message: { type: "applyFast" } });
-    expect(validateMessage({ type: "applyFast" }, model(null)).ok).toBe(false);
-    expect(validateMessage({ type: "applyFast", value: "on" }, model("on")).ok).toBe(false);
-    expect(validateMessage({ type: "applyFast" }, model("on", true)).ok).toBe(false);
+  it("has no message that applies a value to open chats by itself", () => {
+    expect(validateMessage({ type: "applyFast" }, model("on")).ok).toBe(false);
+    expect(validateMessage({ type: "applyApprovals" }, model("on")).ok).toBe(false);
   });
 
   it("keeps setFastMode a boolean", () => {

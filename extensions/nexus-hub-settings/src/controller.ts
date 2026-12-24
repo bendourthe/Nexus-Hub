@@ -361,26 +361,6 @@ export class SettingsController {
           // A request for the value already held (a queued second press) asks nothing and writes nothing.
           if (this.model.fast?.nexus === (message.value ? "on" : "off")) { return this.reload(null, false); }
           return this.doSet("fast", message.value ? "on" : "off", null, early);
-        case "applyFast": {
-          // Writes the Nexus value to the vendor settings again: the only way a differing vendor value is changed.
-          const nexus = this.model.fast?.nexus;
-          if (!this.deps.isTrusted() || !nexus) { return this.reload(null, false); }
-          return this.doSet("fast", nexus, null);
-        }
-        case "applyApprovals": {
-          // A looser mode the relay is holding back, or one a window reload forgot: one confirmation, then one grant.
-          const live = this.deps.liveControl?.(), mode = this.model.approvals?.value;
-          if (!this.deps.isTrusted() || !live || !mode) { return this.reload(null, false); }
-          const grants = this.grantsFor("approvals", mode);
-          if (!grants.length) { return this.reload({ level: "info", text: "No open chat can follow this mode: the engine reported no value for it." }, false); }
-          const open = this.openLine(mode);
-          const card = this.model.approvals ? { ...approvalsConfirmView(mode), title: `Apply ${APPROVAL_LABEL_TEXT[mode]} to open chats`, confirmLabel: "Apply to open chats" } : undefined;
-          const request = { message: "Apply the approval mode to open chats?", detail: `${APPROVAL_LABEL_TEXT[mode]} may be looser than what some open chats use now.\n${open}`, confirmLabel: "Apply to open chats", ...(card ? { panel: card } : {}) };
-          if (!(await this.confirmed(request))) { return this.reload({ level: "info", text: "Cancelled. No chat was changed." }, false); }
-          live.issue(grants);
-          live.publishApprovals(approvalTargets(this.report, mode, this.deps.vendorMaps?.() ?? {}));
-          return this.reload({ level: "info", text: "Requested the approval mode for open chats. It applies on their next turn." }, false);
-        }
         case "setCodexTabs":
           if (this.deps.isTrusted()) { await this.deps.setCodexTabs?.(message.value); }
           return this.reload(null, false);
@@ -433,9 +413,6 @@ export class SettingsController {
       this.model.liveEffort = await this.deps.liveEffort?.();
       this.model.uiEffort = this.deps.uiEffort?.();
       this.model.features = await this.deps.features?.({ show: report.records, liveEffort: this.model.liveEffort, uiEffort: this.model.uiEffort });
-      // What the person confirmed stands only while the value stays.
-      const approvals = this.model.approvals;
-      this.deps.liveControl?.()?.keep?.({ fast: this.model.fast?.nexus || undefined, approval: !approvals ? undefined : approvals.fallback ? "" : approvals.guardMissing ? approvals.requested ?? undefined : approvals.value });
       this.model.tabNotes = tabNotesFor(this.deps.tabButtons?.() ?? { codex: false, antigravity: false });
         this.model.applicationIssues = effortApplicationIssues(this.model);
       this.model.hubVersion = this.deps.hubVersion?.();
@@ -456,6 +433,9 @@ export class SettingsController {
         this.model.approvals.rows = approvalRows(report, this.model.features, relayed);
         this.model.approvals.pending = waitingForConfirmation(this.model, "approval");
       }
+      // What the person confirmed stands only while the value stays.
+      const approvals = this.model.approvals;
+      this.deps.liveControl?.()?.keep?.({ fast: this.model.fast?.nexus || undefined, approval: !approvals ? undefined : approvals.fallback ? "" : approvals.guardMissing ? approvals.requested ?? undefined : approvals.value });
     } catch (error) {
       this.report = null;
       this.model = errorModel(profile, this.deps.platform, bridgeCard(error, this.deps.bridge.describe()), notice);

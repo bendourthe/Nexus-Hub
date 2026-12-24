@@ -708,16 +708,12 @@ it("draws no feature states, effort effect lines, tab notes or Fast and approval
   expect(app.querySelector(".feature-state, .effort-effect, .feature-label")).toBeNull();
   expect(app.textContent).not.toMatch(/Codex reads the saved effort|requested High|waiting for confirmation|Antigravity tab/);
 });
-it("offers the host's confirmation for Fast under the Fast switch, only where an open chat waits", () => {
+it("says in one line that an open chat does not follow Fast, with no button", () => {
   panel.render(fresh({ fastPending: true }));
-  const fast = app.querySelector(".effort-section [data-setting='fast']")!;
-  const confirm = button("Confirm Fast for open chats");
-  expect(app.querySelector(".effort-section")!.contains(confirm)).toBe(true);
-  expect(fast.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  confirm.click();
-  expect(posted.at(-1)).toEqual({ type: "applyFast" });
+  expect(app.querySelector(".effort-section .follow-line")?.textContent).toBe("Some open chats keep their current speed.");
+  expect([...app.querySelectorAll("button")].some((node) => /Confirm/.test(node.textContent ?? ""))).toBe(false);
   panel.render(fresh({ fastPending: false }));
-  expect([...app.querySelectorAll("button")].some((node) => node.textContent === "Confirm Fast for open chats")).toBe(false);
+  expect(app.querySelector(".follow-line")).toBeNull();
 });
 describe("the Fast confirmation card", () => {
   const view = { id: "fast0123456789abc", origin: "fast" as const, title: "Turn on Fast mode", summary: "Faster replies from Claude Code and Codex.", footer: "applies to new chats", confirmLabel: "Turn on", pros: ["Replies arrive faster."], cons: ["Costs more."], rows: [], manual: [], why: [], sections: [{ label: "Files and keys", lines: ["a file"] }] };
@@ -750,13 +746,13 @@ it("says in one plain line which running providers Nexus Hub cannot reach, and n
   panel.render(fresh({ notControlled: [] } as Partial<ViewModel>));
   expect(app.querySelector(".failure-line")).toBeNull();
 });
-it("offers the approval confirmation for open chats only while one waits, and posts one plain message", () => {
+it("says in one line that an open chat does not follow the mode, with no button", () => {
   const withApprovals = (pending: boolean): ViewModel => { const model = fresh({}); model.approvals = { ...approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, true)!, rows: [], pending }; return model; };
   panel.render(withApprovals(false));
-  expect([...app.querySelectorAll("button")].some((node) => node.textContent === "Confirm for open chats")).toBe(false);
+  expect(app.querySelector(".follow-line")).toBeNull();
   panel.render(withApprovals(true));
-  button("Confirm for open chats").click();
-  expect(posted.at(-1)).toEqual({ type: "applyApprovals" });
+  expect(app.querySelector(".approvals-section .follow-line")?.textContent).toBe("Some open chats keep their current mode.");
+  expect([...app.querySelectorAll("button")].some((node) => /Confirm/.test(node.textContent ?? ""))).toBe(false);
 });
 it("disables Restart with its reason instead of explaining after a click", () => {
   panel.render(fresh({ codexAvailable: true, editorCapabilities: { extensionSettings: true, fastMode: true }, restartReasons: { codex: "This editor does not provide Developer: Restart Extension Host." } }));

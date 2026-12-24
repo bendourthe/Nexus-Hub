@@ -205,27 +205,20 @@ describe("the approval mode through the relay, from the host", () => {
     expect((confirm.mock.calls[0]?.[0] as { detail?: string } | undefined)?.detail ?? "").not.toContain("Values sent: Claude Code");
   });
 
-  it("confirms a held looser mode for open chats on request: one window, then grants and a fresh target", async () => {
-    bridge.sealed = "auto";
+  it("takes a click on the card of the shown mode as the confirmation, even when the engine needs none", async () => {
+    bridge.sealed = "auto"; panelOpen = true;
     liveEffort = summary({ sessions: [row({ approval: { requested: "auto", acknowledged: false, effective: null, note: "waiting for confirmation" } })] });
     const controller = make();
+    let id: string | undefined;
+    controller.onChange((m) => { if (m.confirm) { id = m.confirm.id; } });
     const ready = await controller.handle({ type: "ready" });
     expect(ready.approvals!.pending).toBe(true);
-    expect(validateMessage({ type: "applyApprovals" }, ready).ok).toBe(true);
-    expect(validateMessage({ type: "applyApprovals", mode: "auto" }, ready).ok).toBe(false);
-    await controller.handle({ type: "applyApprovals" });
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect((confirm.mock.calls[0]![0] as { detail: string }).detail).toContain("Values sent: ");
+    const done = controller.handle({ type: "set", control: "approvals", value: "auto", tool: null });
+    await vi.waitFor(() => expect(id).toBeDefined());
+    await controller.handle({ type: "confirm", id: id!, accepted: true });
+    await done;
     expect(live.issue).toHaveBeenCalledTimes(1);
-    expect(live.publishApprovals).toHaveBeenCalledTimes(1);
-  });
-
-  it("changes nothing when the request to confirm for open chats is declined", async () => {
-    bridge.sealed = "auto"; confirm.mockResolvedValue(false);
-    const controller = make(); await controller.handle({ type: "ready" });
-    await controller.handle({ type: "applyApprovals" });
-    expect(live.issue).not.toHaveBeenCalled();
-    expect(live.publishApprovals).not.toHaveBeenCalled();
+    expect(live.issue.mock.calls[0]![1]).toBe("auto");
   });
 
   it("says Applied to open chats that Nexus controls on a relay, and keeps the old words without one", async () => {
