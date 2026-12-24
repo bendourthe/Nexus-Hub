@@ -113,12 +113,32 @@ describe("the panel inside an editor with its own agent", () => {
     expect(checked(drawn)).toEqual([]);
     expect([...drawn.querySelectorAll(".own-line")].map((node) => node.textContent)).toEqual([said]);
   });
-  it("keeps the shared selection when the editor's file agrees or says nothing", async () => {
-    for (const editors of [{ cursor: cursor("manual") }, { cursor: cursor() }]) {
-      const drawn = await draw(report("manual", editors), "Cursor", ["anthropic.claude-code"]);
-      expect(checked(drawn)).toEqual(["manual"]);
-      expect(line(drawn)).toBeUndefined();
-    }
+  it("keeps the shared selection when the editor's file agrees", async () => {
+    const drawn = await draw(report("manual", { cursor: cursor("manual") }), "Cursor", ["anthropic.claude-code"]);
+    expect(checked(drawn)).toEqual(["manual"]);
+    expect(line(drawn)).toBeUndefined();
+  });
+  it.each([
+    ["Cursor", { cursor: cursor() }, [], "Cursor's own mode is not known."],
+    ["Cursor", { cursor: cursor() }, ["anthropic.claude-code"], "Cursor's own mode is not known."],
+    ["Antigravity IDE", { antigravity: antigravity() }, [], "Antigravity's own mode is not known."],
+    ["Antigravity IDE", { antigravity: antigravity() }, ["anthropic.claude-code"], "Antigravity's own mode is not known."],
+  ])("selects nothing in %s when its own value is not known", async (app, editors, extensions, said) => {
+    const drawn = await draw(report("manual", editors), app, extensions);
+    expect(values(drawn)).toContain("manual");
+    expect(checked(drawn)).toEqual([]);
+    expect([...drawn.querySelectorAll(".own-line")].map((node) => node.textContent)).toEqual([said]);
+  });
+  it.each([[[]], [["anthropic.claude-code"]]])("sends Manual again while Cursor's own mode is not known (other agents: %j)", async (extensions) => {
+    const shown = report("manual", { cursor: cursor() });
+    shown.approvals!.host_tools_match = true;
+    const { controller } = controllerFor(shown, "Cursor", extensions);
+    await controller.refresh(true);
+    document.body.innerHTML = '<main id="app" data-logo="x"></main>';
+    const posted: unknown[] = [];
+    panelModule.createPanel(document, (m) => void posted.push(m)).render(panelModel(controller.current()) as ViewModel);
+    document.querySelector<HTMLButtonElement>("[data-value='manual']")!.click();
+    expect(posted).toEqual([{ type: "set", control: "approvals", value: "manual", tool: null }]);
   });
   it("knows a rebranded Cursor by its URI scheme", async () => {
     const { controller } = controllerFor(report("manual", { cursor: cursor("manual") }), "Grok Build", [], { editorScheme: () => "cursor", agents: (offers) => agentOptions({ hasExtension: () => false, appName: "Grok Build cursor", offers }) });

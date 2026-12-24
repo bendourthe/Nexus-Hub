@@ -330,23 +330,22 @@ def _mode_of(spec: Editor, values: dict[str, Any]) -> str | None:
 
 
 def state(ctx: apply.Context) -> dict[str, Any]:
-    """For `show`: what each editor's file says now. `offers` is empty when the control must be hidden."""
+    """For `show`: what each editor's file says now. Neither `selected` nor `custom` means its own mode is not
+    known (no value, or a file that cannot be read): the options stay, and a click writes or reports why not."""
     found: dict[str, Any] = {}
     for name, spec in EDITORS.items():
         here = installed(ctx, name)
         current = read(ctx, name) if here else Read(None, {})
-        usable = current.loaded is not None and (
-            current.loaded.exists or spec.may_create
-        )
-        selected = _mode_of(spec, current.values) if usable else None
+        readable = current.loaded is not None
+        selected = _mode_of(spec, current.values) if readable else None
         found[name] = {
             "label": spec.label,
             "installed": here,
             "offers": [m for m in apply.APPROVAL_VALUES if m in spec.modes]
-            if usable
+            if here
             else [],
             "selected": selected,
-            "custom": usable
+            "custom": readable
             and selected is None
             and any(key != _RULE or on for key, on in current.values.items()),
         }

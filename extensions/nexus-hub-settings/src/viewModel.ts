@@ -338,10 +338,13 @@ export function ownAgentView(view: ApprovalsView, editor: OwnAgent, only: boolea
     : state.selected ? (state.selected === shared ? null : `${state.label} is on ${APPROVAL_LABELS[state.selected]}.`)
     : state.custom ? `Custom (set in ${state.label}).` : null;
   // A chat the person set to Turbo stays there whatever the panel says, so Antigravity says so; the file wins.
+  // No value in the editor's file, or a file that cannot be read: the editor follows a pick the panel cannot see.
+  const unknown = !state.selected && !state.custom;
   const line = autoInCursor ? "Auto is on. Cursor uses Manual."
+    : unknown ? `${state.label}'s own mode is not known.`
     : differs ?? (editor !== "antigravity" ? null
       : state.custom ? "Custom (set in Antigravity)." : "A chat where you picked a mode keeps it.");
-  const selected = autoInCursor || differs || (editor === "antigravity" && state.custom) ? "" : only ? state.selected ?? "" : undefined;
+  const selected = autoInCursor || unknown || differs || (editor === "antigravity" && state.custom) ? "" : only ? state.selected ?? "" : undefined;
   return { only, line, ...(selected === undefined ? {} : { selected }) };
 }
 

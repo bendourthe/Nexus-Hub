@@ -191,7 +191,8 @@ def test_an_unreadable_or_unknown_file_is_left_alone_and_the_others_still_get_st
     )
     assert rows(doc, other)[0]["status"] == "written"
     state = editor_agents.state(machine.context(catalog))[editor]
-    assert state["offers"] == [] and state["selected"] is None
+    # The options stay, so the person can click; the file reads as not known, never as a mode.
+    assert state["offers"] and state["selected"] is None and state["custom"] is False
 
 
 def test_a_failed_rename_never_writes_in_place(
@@ -624,3 +625,23 @@ def test_a_stricter_pick_made_while_a_looser_one_is_confirmed_wins(
     doc = editor_agents.write(person(ctx), planned, False, "full-auto")
     assert cursor_mode(machine) == "manual"
     assert doc[0]["status"] == "skipped"
+
+
+def test_an_editor_without_a_value_is_offered_and_not_known(
+    machine: Machine, catalog: dict[str, Any]
+) -> None:
+    install(machine, "cursor", "antigravity")
+    state = editor_agents.state(machine.context(catalog))
+    for name in ("cursor", "antigravity"):
+        assert state[name]["offers"] and state[name]["selected"] is None
+        assert state[name]["custom"] is False
+
+
+def test_manual_writes_an_absent_value_even_when_manual_is_already_sealed(
+    machine: Machine, catalog: dict[str, Any]
+) -> None:
+    choose(machine, catalog, "manual")
+    install(machine, "cursor")
+    doc = choose(machine, catalog, "manual")
+    assert cursor_mode(machine) == "manual"
+    assert rows(doc, "cursor")[0]["status"] == "written"
