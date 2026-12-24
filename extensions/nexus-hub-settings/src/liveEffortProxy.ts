@@ -152,10 +152,32 @@ export interface LiveState {
   entries?: Record<string, SessionEntry>;
   /** True when more sessions existed than the entry cap. */
   truncated?: boolean;
-  /** Chats in which a person picked a value themselves; the window leaves them out of its kept confirmation. */
-  picks?: ChatPick[];
 }
+/** A chat in which a person picked a value themselves; a window leaves it out of its kept confirmation. */
 export interface ChatPick { chat: string; kind: "fast" | "approval"; at: number }
+/** True when a value is no looser than the approval mode's name. The engine catalog cannot widen what a click means. */
+export function withinMode(choice: string, provider: Provider, value: string): boolean {
+  if (choice === "full-auto") { return true; }
+  if (choice !== "auto") { return false; }
+  if (provider === "claude") { return !looser(CLAUDE_MODE_RANK, "auto", value); }
+  const [policy, sandbox] = value.split("|");
+  return !looser(CODEX_POLICY_RANK, "on-request", policy!) && !looser(CODEX_SANDBOX_RANK, "workspace-write", sandbox!);
+}
+/** Where relays leave their picks,beside their status records. Unlike those, a pick outlives the relay and the window. */
+export const picksDirectory = (statusDirectory: string): string => path.join(path.dirname(statusDirectory), "picks");
+export const PICK_FILE = /^(claude|codex)-(fast|approval)-([A-Za-z0-9-]{1,40})\.json$/;
+/** Written at once, so a window that reloads right after the pick still finds it. A record can only restrict. */
+export function recordPick(statusDirectory: string, provider: Provider, pick: ChatPick): void {
+  const file = path.join(picksDirectory(statusDirectory), `${provider}-${pick.kind}-${pick.chat}.json`);
+  if (!PICK_FILE.test(path.basename(file))) { return; }
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify({ at: pick.at }));
+    fs.renameSync(`${file}.${process.pid}.tmp`, file);
+  } catch { /* The relay still leaves the chat out itself; only a later relay would not know. */ }
+}
+/** The kinds of looser value a chat can be left out of. */
+type Reach = "fast" | "claude" | "codex";
 /**
  * Everything the wrapper may change. Every other line, in both directions, passes through byte-identical, with its
  * own line ending; `test/wrapperContract.test.ts` holds the wrapper to this list.
@@ -245,8 +267,11 @@ interface Pending {
   /** The `fast_mode_state` of the result that ended `/fast`, and whether `/fast` was already repeated once because it disagreed with the read-back. */
   state?: string; repeated?: boolean;
 }
-/** Notified when the relay applies a stricter value itself, so a held looser grant stops applying. */
-export interface ProtocolHooks { tightened?: (field: "fast" | "claude" | "codex", picked?: boolean) => void }
+/**
+ * `tightened`: the relay applies a stricter panel value to everything it serves, so a held looser grant stops applying.
+ * `picked`: a person picked a value inside one chat.
+ */
+export interface ProtocolHooks { tightened?: (field: "fast" | "claude") => void; picked?: (pick: ChatPick) => void }
 
 /** Owns only effort fields and its own request IDs. Vendor requests and permissions remain intact. */
 export class EffortProtocol {
@@ -266,9 +291,11 @@ export class EffortProtocol {
   private fastRevision = "";
   private approvalDesired: ApprovalDesired | null = null;
   private approvalGranted: { claude?: string; codex?: string } = {};
-  /** Chats the signed grants leave out, and the picks this process saw. */
+  /** Chats the signed grants leave out, and when each held choice was made. */
   private except = { fast: new Set<string>(), claude: new Set<string>(), codex: new Set<string>() };
-  private readonly picks = new Map<string, ChatPick>();
+  private since: { fast?: number; claude?: number; codex?: number } = {};
+  /** `kind|chat` to the time of the pick this process saw; "" is a Claude Code chat that has no id yet. */
+  private readonly picks = new Map<string, number>();
   /** The chat a Claude Code process was started to resume; its id is known before the first message. */
   private resumed: string | null = null;
   /** True when the Codex client enabled the experimental API at `initialize`; without it `thread/settings/update` is refused. */
@@ -305,12 +332,25 @@ export class EffortProtocol {
   constructor(private readonly provider: Provider, private readonly native: (line: string) => void, private readonly client: (line: string) => void, private readonly emitState: (state: LiveState) => void, private readonly now: () => number = Date.now, private readonly hooks: ProtocolHooks = {}) {}
 
   /** Adds the per-session entries to every state the relay publishes. */
-  private report(state: LiveState): void { this.emitState({ ...state, ...this.snapshot(), ...(this.picks.size ? { picks: [...this.picks.values()].slice(-MAX_EXCEPT) } : {}) }); }
+  private report(state: LiveState): void { this.emitState({ ...state, ...this.snapshot() }); }
   setResumed(chat: string | null): void { this.resumed = chat && CHAT_ID.test(chat) ? chat : null; }
   private claudeChats(): string[] { return [this.resumed, this.claudeSessionId].filter((id): id is string => !!id); }
-  private leftOut(kind: "fast" | "claude" | "codex", chats: readonly (string | undefined)[]): boolean { return chats.some((id) => !!id && this.except[kind].has(id)); }
+  /**
+   * True when the held looser value must not reach this chat: the signed grant names it, or a person picked something
+   * in it after making that choice. Only the chat itself is affected; a later choice in the panel takes it over.
+   */
+  private leftOut(kind: Reach, chats: readonly (string | undefined)[]): boolean {
+    const pickKind = kind === "fast" ? "fast" : "approval", since = this.since[kind] ?? 0;
+    // A Claude Code process is one chat, so a pick made before it had an id is this chat's too.
+    const all = this.provider === "claude" ? [...chats, ""] : chats;
+    return all.some((id) => id !== undefined && (this.except[kind].has(id) || (this.picks.get(`${pickKind}|${id}`) ?? -1) >= since));
+  }
   private picked(kind: ChatPick["kind"], chats: readonly string[]): void {
-    for (const chat of chats) { if (CHAT_ID.test(chat)) { this.picks.delete(`${kind}|${chat}`); this.picks.set(`${kind}|${chat}`, { chat, kind, at: this.now() }); } }
+    for (const chat of chats.length ? chats : [""]) { this.keepPick(kind, chat, this.now()); }
+  }
+  private keepPick(kind: ChatPick["kind"], chat: string, at: number): void {
+    this.picks.set(`${kind}|${chat}`, at);
+    if (CHAT_ID.test(chat)) { this.hooks.picked?.({ chat, kind, at }); }
   }
   private snapshot(): { entries?: Record<string, SessionEntry>; truncated?: boolean } {
     const all: [string, SessionEntry][] = [];
@@ -416,11 +456,11 @@ export class EffortProtocol {
   private isFastTier(tier: unknown): boolean { return tier === this.fastTier || tier === "fast"; }
 
   /** What Nexus wants for Fast. A looser value (on) is sent only while `granted`; a stricter one (off) never needs a grant. */
-  setFast(desired: boolean | null, granted: boolean, revision = "", except: readonly string[] = []): void {
+  setFast(desired: boolean | null, granted: boolean, revision = "", except: readonly string[] = [], since?: number): void {
     if (this.unknown) { return; }
-    const same = except.length === this.except.fast.size && except.every((id) => this.except.fast.has(id));
+    const same = since === this.since.fast && except.length === this.except.fast.size && except.every((id) => this.except.fast.has(id));
     if (same && this.fastDesired === desired && this.fastGranted === granted && this.fastRevision === revision) { return; }
-    this.except.fast = new Set(except);
+    this.except.fast = new Set(except); this.since.fast = since;
     if (this.fastRevision !== revision) { this.claudeFast.manual = false; for (const thread of this.threads.values()) { if (thread.fast) { thread.fast.manual = false; } } }
     this.fastDesired = desired; this.fastGranted = granted; this.fastRevision = revision;
     if (desired === false) { this.hooks.tightened?.("fast"); }
@@ -428,10 +468,11 @@ export class EffortProtocol {
     this.publishFields();
   }
   /** What Nexus wants for the approval mode, and the exact looser values a person confirmed. */
-  setApproval(desired: ApprovalDesired | null, granted: { claude?: string; codex?: string }, except: { claude?: readonly string[]; codex?: readonly string[] } = {}): void {
+  setApproval(desired: ApprovalDesired | null, granted: { claude?: string; codex?: string }, except: { claude?: readonly string[]; codex?: readonly string[] } = {}, since: { claude?: number; codex?: number } = {}): void {
     if (this.unknown) { return; }
-    const unchanged = (["claude", "codex"] as const).every((key) => (except[key] ?? []).length === this.except[key].size && (except[key] ?? []).every((id) => this.except[key].has(id)));
+    const unchanged = (["claude", "codex"] as const).every((key) => since[key] === this.since[key] && (except[key] ?? []).length === this.except[key].size && (except[key] ?? []).every((id) => this.except[key].has(id)));
     this.except.claude = new Set(except.claude ?? []); this.except.codex = new Set(except.codex ?? []);
+    this.since.claude = since.claude; this.since.codex = since.codex;
     const same = unchanged && this.approvalDesired?.revision === desired?.revision && JSON.stringify(this.approvalDesired) === JSON.stringify(desired) && JSON.stringify(this.approvalGranted) === JSON.stringify(granted);
     if (same) { return; }
     if (this.approvalDesired?.revision !== desired?.revision) { this.claudeApproval.manual = false; for (const thread of this.threads.values()) { if (thread.approval) { thread.approval.manual = false; } } }
@@ -467,7 +508,7 @@ export class EffortProtocol {
     if (field.manual) { field.note = "set in the chat"; return null; }
     if (this.claudeMode === target) { field.acked = true; if (this.claudeModeRead) { field.effective = target; } field.note = null; field.attempted = `${target}|${this.approvalDesired!.revision}`; return null; }
     const loosening = looser(CLAUDE_MODE_RANK, this.claudeMode, target);
-    if (loosening && this.leftOut("claude", this.claudeChats())) { field.note = "set in the chat"; field.acked = false; return null; }
+    if (loosening && this.approvalGranted.claude === target && this.leftOut("claude", this.claudeChats())) { field.note = "set in the chat"; field.acked = false; return null; }
     if (loosening && this.approvalGranted.claude !== target) { field.note = "waiting for confirmation"; field.acked = false; return null; }
     const key = `${target}|${this.approvalDesired!.revision}|${loosening ? "granted" : "stricter"}`;
     if (field.attempted === key) { return null; }
@@ -503,11 +544,11 @@ export class EffortProtocol {
       const custom = (state.policy !== undefined && !CODEX_POLICY_RANK.includes(state.policy)) || (state.sandbox !== undefined && !CODEX_SANDBOX_RANK.includes(state.sandbox));
       if (field.manual) { field.note = "set in the chat"; }
       else if (custom) { blocked(field, "a custom setting in this chat is left as it is"); }
-      else if (loosening && this.leftOut("codex", [thread])) { blocked(field, "set in the chat"); }
+      else if (loosening && codexGranted(this.approvalGranted.codex, target) && this.leftOut("codex", [thread])) { blocked(field, "set in the chat"); }
       else if (state.policy === target.approvalPolicy && state.sandbox === target.sandbox && reviewerSame) { field.acked = true; if (state.readback) { field.effective = field.requested; } field.note = null; field.attempted = key; }
       else if (loosening && !codexGranted(this.approvalGranted.codex, target)) { blocked(field, "waiting for confirmation"); }
       else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
-      else if (field.attempted !== key) { field.attempted = key; field.note = null; field.acked = false; field.effective = null; if (!loosening) { this.hooks.tightened?.("codex"); } fields.push("approval"); codex = target; }
+      else if (field.attempted !== key) { field.attempted = key; field.note = null; field.acked = false; field.effective = null; fields.push("approval"); codex = target; }
     } else if (state.approval) { state.approval.requested = null; }
     return fields.length ? { type: "codex-field", fields, fast, codex, thread, wanted: this.wanted, mapped: null } : null;
   }
@@ -574,7 +615,6 @@ export class EffortProtocol {
     const field = state.approval ??= newField();
     field.manual = true; field.acked = false; field.note = "set in the chat";
     for (const [id, thread] of this.threads) { if (thread === state) { this.picked("approval", [id]); } }
-    this.hooks.tightened?.("codex", true);
     this.codexState();
   }
   /**
@@ -659,13 +699,13 @@ export class EffortProtocol {
     if (this.provider === "claude" && method === "apply_flag_settings" && object(request.settings) && typeof request.settings.fastMode === "boolean") {
       // Not yet read back by the vendor, so not "in effect".
       this.claudeFast.effective = null;
-      if (this.fastDesired !== null && request.settings.fastMode !== this.fastDesired) { this.claudeFast.manual = true; this.claudeFast.note = "set in the chat"; this.picked("fast", this.claudeChats()); this.hooks.tightened?.("fast", true); }
+      if (this.fastDesired !== null && request.settings.fastMode !== this.fastDesired) { this.claudeFast.manual = true; this.claudeFast.note = "set in the chat"; this.picked("fast", this.claudeChats()); }
       this.publishClaude();
     }
     if (this.provider === "codex" && method === "initialize") { this.experimental = object(request.capabilities) && request.capabilities.experimentalApi === true; }
     if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.serviceTier === "string") {
       const state = this.threads.get(request.threadId);
-      if (state?.fast && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired) { state.fast.manual = true; state.fast.note = "set in the chat"; this.picked("fast", [request.threadId]); this.hooks.tightened?.("fast", true); this.codexState(); }
+      if (state?.fast && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired) { state.fast.manual = true; state.fast.note = "set in the chat"; this.picked("fast", [request.threadId]); this.codexState(); }
     }
     // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`, or the
     // reasoning effort of its collaboration mode. The first turn of a thread carries the vendor's own default and a later
@@ -720,7 +760,7 @@ export class EffortProtocol {
     if (!target) { return; }
     if (mode === target) { if (this.claudeModeRead) { field.effective = mode; } if (!fromClient) { field.acked = true; field.note = null; } return; }
     field.effective = mode;
-    if (fromClient || (field.acked && !this.claudeBusy)) { field.manual = true; field.note = "set in the chat"; this.picked("approval", this.claudeChats()); this.hooks.tightened?.("claude", true); }
+    if (fromClient || (field.acked && !this.claudeBusy)) { field.manual = true; field.note = "set in the chat"; this.picked("approval", this.claudeChats()); }
     else if (!this.claudeBusy) { this.applyFields(); }
   }
   /** A read-only look at the session's own settings; it shares the busy flag with an apply. */
@@ -824,8 +864,12 @@ export class EffortProtocol {
       if (wasOpen && this.fastDesired !== null) { this.client(line); this.applyFields(); return; }
     }
     if (this.provider === "claude" && packet.type === "system" && packet.subtype === "init" && typeof packet.session_id === "string") { this.claude.key = entryKey(packet.session_id); this.claudeSessionId = packet.session_id;
-      // A resumed chat that got a new id keeps its exclusion under that id too.
-      if (this.resumed && this.resumed !== packet.session_id) { if (this.except.claude.has(this.resumed)) { this.picked("approval", [packet.session_id]); } if (this.except.fast.has(this.resumed)) { this.picked("fast", [packet.session_id]); } } }
+      // A pick made before the chat had an id, and the exclusion of a resumed chat that got a new one, are kept under it.
+      for (const [kind, reach] of [["approval", "claude"], ["fast", "fast"]] as const) {
+        const resumed = !!this.resumed && this.resumed !== packet.session_id && this.except[reach].has(this.resumed);
+        const at = this.picks.get(`${kind}|`) ?? (resumed ? this.since[reach] ?? this.now() : undefined);
+        if (at !== undefined) { this.keepPick(kind, packet.session_id, at); }
+      } }
     // `system` `init` documents `permissionMode`; build 2.1.353 also sends it in `system` `status` after a change.
     if (this.provider === "claude" && packet.type === "system" && (packet.subtype === "init" || packet.subtype === "status") && typeof packet.permissionMode === "string") { this.observeClaudeMode(packet.permissionMode); this.publishClaude(); }
     const response = this.provider === "claude" && object(packet.response) ? packet.response : packet;
@@ -1194,7 +1238,10 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
     const protocol = new EffortProtocol(config.provider, (line) => child.stdin.write(line), (line) => process.stdout.write(line), (state) => {
       status = JSON.stringify({ ...state, relay: RELAY_GENERATION, pid: process.pid, childPid: child.pid, clientPid: Number.isInteger(clientPid) && clientPid > 0 ? clientPid : undefined, startedAt, updatedAt: Date.now() }); retries = 40;
       clearTimeout(statusTimer); publishStatus();
-    }, Date.now, { tightened: (field, picked) => { if (field === "fast") { grants.forgetFast(picked); } else { grants.forgetApproval(field, picked); } } });
+    }, Date.now, {
+      tightened: (field) => { if (field === "fast") { grants.forgetFast(); } else { grants.forgetApproval(field); } },
+      picked: (pick) => recordPick(config.statusDirectory, config.provider, pick),
+    });
     protocol.setClaudePin(claudePin);
     protocol.setResumed(resumed);
     try {
@@ -1216,8 +1263,8 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
     const syncLive = (): void => {
       const granted: Granted = grants.refresh();
       const fast = readFastDefault(sessionFile);
-      protocol.setFast(fast?.value ?? null, granted.fast, fast?.revision ?? "", granted.except.fast);
-      protocol.setApproval(readApprovalTargets(approvalFile), { claude: granted.claude, codex: granted.codex }, granted.except);
+      protocol.setFast(fast?.value ?? null, granted.fast, fast?.revision ?? "", granted.except.fast, granted.since.fast);
+      protocol.setApproval(readApprovalTargets(approvalFile), { claude: granted.claude, codex: granted.codex }, granted.except, granted.since);
     };
     reread(); syncLive();
     const poller = setInterval(() => protocol.poll(), 15000); poller.unref();

@@ -177,7 +177,9 @@ export class GrantAuthority {
 }
 
 /** What the relay may rely on right now. Held in memory only. */
-export interface Granted { fast: boolean; claude?: string; codex?: string; epoch: number; except: GrantedExcept }
+export interface Granted { fast: boolean; claude?: string; codex?: string; epoch: number; except: GrantedExcept; since: GrantedSince }
+/** When the person made each held choice: a pick in a chat made before it is taken over by it. */
+export interface GrantedSince { fast?: number; claude?: number; codex?: number }
 /** The chats each granted value does not reach. */
 export interface GrantedExcept { fast: string[]; claude: string[]; codex: string[] }
 interface Held { epoch: number; except: Set<string> }
@@ -196,8 +198,6 @@ export class GrantReader {
   private fast: Held | undefined;
   private readonly approvals = new Map<"claude" | "codex", Held & { value: string }>();
   private lastRefusal: string | undefined;
-  /** A pick inside a chat ends every choice of that kind made before it, however often it is signed again. */
-  private readonly pickedAt: Record<GrantKind, number> = { fast: 0, approval: 0 };
   constructor(private readonly directory: string, private readonly clientPid: number, private readonly now: () => number = Date.now) {}
 
   private publicKey(): { key: KeyObject; id: string } | undefined {
@@ -269,7 +269,6 @@ export class GrantReader {
       if (payload.kind === "revoke" || this.used.has(payload.nonce)) { continue; }
       this.used.add(payload.nonce);
       if (payload.epoch <= this.revokedUpTo[payload.kind]) { this.lastRefusal = "a record was revoked"; continue; }
-      if (payload.epoch <= this.pickedAt[payload.kind]) { this.lastRefusal = "a pick in a chat came after this confirmation"; continue; }
       // Two records of one choice (a window's own and a copy of another window's) leave out every chat either names.
       const except = (held: Held | undefined): Set<string> => new Set([...(held?.epoch === payload.epoch ? held.except : []), ...(payload.except ?? [])]);
       if (payload.kind === "fast" && payload.value === "on" && payload.epoch >= (this.fast?.epoch ?? 0)) { this.fast = { epoch: payload.epoch, except: except(this.fast) }; }
@@ -285,11 +284,15 @@ export class GrantReader {
   private clear(): void { this.fast = undefined; this.approvals.clear(); }
   granted(): Granted {
     const except = { fast: [...this.fast?.except ?? []], claude: [...this.approvals.get("claude")?.except ?? []], codex: [...this.approvals.get("codex")?.except ?? []] };
-    return { fast: !!this.fast, claude: this.approvals.get("claude")?.value, codex: this.approvals.get("codex")?.value, epoch: Math.max(this.revokedUpTo.fast, this.revokedUpTo.approval), except };
+    const since = { fast: this.fast?.epoch, claude: this.approvals.get("claude")?.epoch, codex: this.approvals.get("codex")?.epoch };
+    return { fast: !!this.fast, claude: this.approvals.get("claude")?.value, codex: this.approvals.get("codex")?.value, epoch: Math.max(this.revokedUpTo.fast, this.revokedUpTo.approval), except, since };
   }
-  /** The relay applied a stricter value itself, so a held looser value no longer applies. */
-  forgetFast(picked = false): void { this.fast = undefined; if (picked) { this.pickedAt.fast = this.now(); } }
-  forgetApproval(provider: "claude" | "codex", picked = false): void { this.approvals.delete(provider); if (picked) { this.pickedAt.approval = this.now(); } }
+  /**
+   * The relay applied a stricter panel value to everything it serves (Fast off, or its one Claude Code chat), so the
+   * held looser value no longer applies. A pick inside one chat never comes here: the relay leaves only that chat out.
+   */
+  forgetFast(): void { this.fast = undefined; }
+  forgetApproval(provider: "claude" | "codex"): void { this.approvals.delete(provider); }
   refusal(): string | undefined { return this.lastRefusal; }
 }
 

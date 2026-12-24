@@ -80,20 +80,7 @@ describe("kept confirmations", () => {
     other.stop();
   });
 
-  it("does not hand a relay the same confirmation again after a pick in a chat, but takes a new one", async () => {
-    const control = window();
-    control.issue(full, "full-auto"); await settle();
-    const reader = new GrantReader(controlDirectory(path.join(hub, "live-effort")), PID);
-    expect(reader.refresh().codex).toBe("never|danger-full-access");
-    await vi.advanceTimersByTimeAsync(1000);
-    reader.forgetApproval("codex", true);
-    await vi.advanceTimersByTimeAsync(GRANT_TTL_MS); // several renewals
-    expect(reader.refresh().codex).toBeUndefined();
-    control.issue(full, "full-auto"); await settle();
-    expect(reader.refresh().codex).toBe("never|danger-full-access");
-  });
-
-  it("takes a renewal again after the relay itself applied a stricter value to one chat", async () => {
+  it("takes a renewal again after the relay itself applied a stricter panel value", async () => {
     window().issue(full, "full-auto"); await settle();
     const reader = new GrantReader(controlDirectory(path.join(hub, "live-effort")), PID);
     reader.refresh(); reader.forgetApproval("codex");

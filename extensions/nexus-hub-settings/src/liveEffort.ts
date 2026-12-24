@@ -7,8 +7,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
-import { APPROVAL_TARGETS_FILE, RELAY_GENERATION, effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
-import { CHAT_ID, GRANT_TTL_MS, GrantAuthority, GrantMirror, MAX_CLOCK_AHEAD_MS, MAX_EXCEPT, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
+import { APPROVAL_TARGETS_FILE, PICK_FILE, RELAY_GENERATION, effort, resolveVendorBinary, withinMode, type Provider, type ProxyConfig } from "./liveEffortProxy";
+import { GRANT_TTL_MS, GrantAuthority, GrantMirror, MAX_CLOCK_AHEAD_MS, MAX_EXCEPT, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
 import { CONFIRMATIONS_KEY, parseConfirmed, type Confirmed, type SecretStore } from "./confirmations";
 import type { ApprovalTargets } from "./viewModel";
 import { pruneRuntime } from "./runtimeRetention";
@@ -511,25 +511,29 @@ export interface LiveControl {
 }
 /** How often this window looks for a confirmation another window signed; the relays poll every 500 ms. */
 export const MIRROR_INTERVAL_MS = 500;
-/** The picks the relays of this window report in their status records. A record can only add a pick, which restricts. */
-function readPicks(directory: string, pid: number): { provider: Provider; chat: string; kind: GrantKind; at: number }[] {
-  const picks: { provider: Provider; chat: string; kind: GrantKind; at: number }[] = [];
+interface LeftPick { provider: Provider; chat: string; kind: GrantKind; at: number; file: string }
+/** The picks any relay left, whichever window it served and whether it still runs. A record can only restrict. */
+function readPicks(directory: string): LeftPick[] {
+  const picks: LeftPick[] = [];
   let names: string[] = [];
   try { names = fsSync.readdirSync(directory); } catch { return picks; }
   for (const name of names) {
-    if (!/^\d+-[a-f0-9-]+\.json$/.test(name)) { continue; }
+    const match = PICK_FILE.exec(name);
+    if (!match) { continue; }
     try {
-      const metadata = fsSync.lstatSync(path.join(directory, name));
-      if (!metadata.isFile() || metadata.size > 65536) { continue; }
-      const state = JSON.parse(fsSync.readFileSync(path.join(directory, name), "utf8")) as { clientPid?: unknown; provider?: unknown; picks?: unknown };
-      if (state.clientPid !== pid || (state.provider !== "claude" && state.provider !== "codex") || !Array.isArray(state.picks)) { continue; }
-      for (const pick of state.picks.slice(0, MAX_EXCEPT) as { chat?: unknown; kind?: unknown; at?: unknown }[]) {
-        if (typeof pick?.chat === "string" && CHAT_ID.test(pick.chat) && (pick.kind === "fast" || pick.kind === "approval") && typeof pick.at === "number" && pick.at <= Date.now() + MAX_CLOCK_AHEAD_MS) { picks.push({ provider: state.provider, chat: pick.chat, kind: pick.kind, at: pick.at }); }
-      }
-    } catch { /* A partial record is read again on the next pass. */ }
+      const file = path.join(directory, name), metadata = fsSync.lstatSync(file);
+      if (!metadata.isFile() || metadata.size > 200) { continue; }
+      const { at } = JSON.parse(fsSync.readFileSync(file, "utf8")) as { at?: unknown };
+      if (typeof at === "number" && at <= Date.now() + MAX_CLOCK_AHEAD_MS) { picks.push({ provider: match[1] as Provider, kind: match[2] as GrantKind, chat: match[3]!, at, file }); }
+    } catch { /* A record that cannot be read is read again on the next pass. */ }
   }
   return picks;
 }
+const covers = (item: Confirmed, pick: LeftPick): boolean => item.kind === pick.kind && (item.provider === "all" || item.provider === pick.provider);
+/** The chats a confirmation leaves out: those it already names, and those where a person picked something since. */
+const chatsOf = (item: Confirmed, picks: LeftPick[]): string[] => [...new Set([...item.except ?? [], ...picks.filter((pick) => covers(item, pick) && pick.at >= item.at).map((pick) => pick.chat)])];
+/** An approval value may be signed only if it is no looser than the mode the person clicked. */
+const inMode = (grant: { kind: GrantKind; provider: GrantProvider; value: string }, choice: string): boolean => grant.kind !== "approval" || withinMode(choice, grant.provider as Provider, grant.value);
 /** A kept confirmation is signed again well before the previous grant ends, so a relay that starts late finds one. */
 export const RENEW_AFTER_MS = GRANT_TTL_MS / 3;
 export function createLiveControl(hub: string, pid: number = process.pid, store?: SecretStore): LiveControl {
@@ -547,7 +551,7 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
   /** Sign only what this window has read as the current choice: a stored item alone is never enough. */
   const sign = (list: Confirmed[]): void => {
     for (const item of list) {
-      if (disposed || shown[item.kind]?.choice !== item.choice) { continue; }
+      if (disposed || shown[item.kind]?.choice !== item.choice || !inMode(item, item.choice)) { continue; }
       signedAt = Date.now();
       signed.add(stamp(item));
       // Not the person's click of this moment: an older stricter choice made in another window must still win.
@@ -555,17 +559,31 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
     }
   };
   const unsigned = (list: Confirmed[]): Confirmed[] => list.filter((item) => !signed.has(stamp(item)));
-  /** Read what is stored now and sign it: at start, when another window changed it, and on a timer. */
-  const restore = (renew: boolean): void => later(async () => {
-    if (!store) { return; }
-    confirmed = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
-    loaded = true;
-    sign(renew ? confirmed : unsigned(confirmed));
-  });
+  const picked = path.join(hub, "live-effort", "picks");
+  /** Applied to everything read from the store, so nothing is signed for a chat a person has picked in since. */
+  const absorb = (list: Confirmed[]): Confirmed[] => {
+    const picks = readPicks(picked);
+    return list.flatMap((item) => {
+      const chats = chatsOf(item, picks);
+      if (chats.length === (item.except?.length ?? 0)) { return [item]; }
+      // More chats than a grant can name: the confirmation ends, and the person chooses again.
+      if (chats.length > MAX_EXCEPT) { mirror.noteLocal(authority.revoke(item.kind, undefined, item.at), true); return []; }
+      return [{ ...item, except: chats }];
+    });
+  };
+  /** A pick older than every confirmation it could restrict has been taken over by a later click. */
+  const prune = (list: Confirmed[]): void => {
+    for (const pick of readPicks(picked)) {
+      const over = list.filter((item) => covers(item, pick));
+      if (over.length && over.every((item) => item.at > pick.at)) { fsSync.rmSync(pick.file, { force: true }); }
+    }
+  };
   const save = (change: (list: Confirmed[]) => Confirmed[]): void => later(async () => {
     if (!store) { return; }
     const before = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
-    confirmed = change(before);
+    const changed = change(before);
+    prune(changed);
+    confirmed = absorb(changed);
     if (JSON.stringify(confirmed) === JSON.stringify(before)) { return; }
     if (confirmed.length) { await store.store(CONFIRMATIONS_KEY, JSON.stringify(confirmed)); } else { await store.delete(CONFIRMATIONS_KEY); }
     sign(unsigned(confirmed));
@@ -574,19 +592,22 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
   const forget = (kind: GrantKind, before = Infinity): void => save((list) => list.filter((item) => item.kind !== kind || item.at > before));
   const mirror = new GrantMirror(directory, authority, pid, undefined, undefined, forget,
     (record) => confirmed.find((item) => item.kind === record.kind && item.provider === record.provider && item.value === record.value && item.at === record.epoch)?.except ?? []);
-  /** Keep the chats in which a person picked something after confirming out of that confirmation, across reloads. */
+  /** Read what is stored now and sign it: at start, when another window changed it, and on a timer. */
+  const restore = (renew: boolean): void => {
+    later(async () => {
+      if (!store) { return; }
+      confirmed = absorb(parseConfirmed(await store.get(CONFIRMATIONS_KEY)));
+      loaded = true;
+      sign(renew ? confirmed : unsigned(confirmed));
+    });
+    // Writes the chats left out back into the store.
+    save((list) => list);
+  };
+  /** A new pick is taken into the store, and signed again, without waiting for the next renewal. */
   const excludePicked = (): void => {
     if (!confirmed.length) { return; }
-    const picks = readPicks(path.join(hub, "live-effort", "sessions"), pid);
-    const chatsOf = (item: Confirmed): string[] => [...new Set([...item.except ?? [], ...picks.filter((pick) => pick.kind === item.kind && pick.at > item.at && (item.provider === "all" || item.provider === pick.provider)).map((pick) => pick.chat)])];
-    if (!confirmed.some((item) => chatsOf(item).length > (item.except?.length ?? 0))) { return; }
-    save((list) => list.flatMap((item) => {
-      const chats = chatsOf(item);
-      if (chats.length === (item.except?.length ?? 0)) { return [item]; }
-      // More chats than a grant can name: the confirmation ends, and the person chooses again.
-      if (chats.length > MAX_EXCEPT) { mirror.noteLocal(authority.revoke(item.kind, undefined, item.at), true); return []; }
-      return [{ ...item, except: chats }];
-    }));
+    const picks = readPicks(picked);
+    if (confirmed.some((item) => chatsOf(item, picks).length > (item.except?.length ?? 0))) { save((list) => list); }
   };
   restore(true);
   const watch = store?.onDidChange?.((event) => { if (event.key === CONFIRMATIONS_KEY) { restore(false); } });
@@ -610,11 +631,14 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
     issue(grants, choice): void {
       // Manual is the strictest mode: it is never granted or stored.
       if (choice === "manual" && grants.some((grant) => grant.kind === "approval")) { return; }
-      const items = grants.map((grant) => { const payload = authority.issue(grant.kind, grant.provider, grant.value); mirror.noteLocal(payload, true); return { ...grant, choice: choice ?? "", at: payload.epoch }; });
+      // A value looser than the clicked mode's name is never signed, and the click then ends any older looser one.
+      const allowed = choice === undefined ? grants : grants.filter((grant) => inMode(grant, choice));
+      if (allowed.length < grants.length) { this.revoke("approval"); }
+      const items = allowed.map((grant) => { const payload = authority.issue(grant.kind, grant.provider, grant.value); mirror.noteLocal(payload, true); return { ...grant, choice: choice ?? "", at: payload.epoch }; });
       if (!choice || !items.length) { return; }
       signedAt = Date.now();
       for (const item of items) { shown[item.kind] = { choice, at: signedAt }; signed.add(stamp(item)); }
-      save((list) => [...list.filter((item) => !grants.some((grant) => grant.kind === item.kind)), ...items]);
+      save((list) => [...list.filter((item) => !allowed.some((grant) => grant.kind === item.kind)), ...items]);
     },
     revoke(kind): void { delete shown[kind]; mirror.noteLocal(authority.revoke(kind), true); forget(kind); },
     keep(current): void {
@@ -635,9 +659,10 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
           // A chat that was already loosened is not tightened by a revoke: tell the relays what is wanted now.
           if (kind === "approval" && current.targets !== undefined) { publishApprovals(current.targets); }
         }
-        confirmed = stored;
-        sign(unsigned(stored));
+        confirmed = absorb(stored);
+        sign(unsigned(confirmed));
       });
+      save((list) => list);
     },
     publishApprovals,
     dispose(): void { disposed = true; watch?.dispose(); clearInterval(renewTimer); clearInterval(mirrorTimer); authority.stop(); },

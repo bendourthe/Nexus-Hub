@@ -202,15 +202,16 @@ describe("Claude Code approval mode through the relay", () => {
     expect(s.entry().approval).toMatchObject({ note: "waiting for confirmation" });
   });
 
-  it("leaves a mode the user picked in the chat alone, and drops the held grant for it (review finding)", () => {
+  it("leaves a mode the user picked in the chat alone (review finding)", () => {
     const s = claude("default");
     s.bridge.setApproval(claudeTarget("bypassPermissions", "a1"), { claude: "bypassPermissions" });
     claudeAnswer(s, { mode: "bypassPermissions" });
     s.send({ type: "control_request", request_id: "chat-2", request: { subtype: "set_permission_mode", mode: "default" } });
     s.receive({ type: "control_response", response: { request_id: "chat-2", subtype: "success", response: { mode: "default" } } });
     expect(s.entry().approval).toMatchObject({ note: "set in the chat" });
-    expect(s.tightened).toContain("claude");
-    // A plain-file revision cannot bring the value back: the relay no longer holds the grant.
+    // A pick inside one chat leaves that chat out; it does not end the held grant.
+    expect(s.tightened).not.toContain("claude");
+    // A plain-file revision alone cannot bring the value back: no grant came with it.
     s.bridge.setApproval(claudeTarget("bypassPermissions", "a2"), {});
     expect(modes(s)).toEqual(["bypassPermissions"]);
     expect(s.entry().approval).toMatchObject({ note: "waiting for confirmation" });
@@ -352,7 +353,7 @@ describe("Codex approval overlay on the client's own requests", () => {
     expect(last(s).params.serviceTier).toBeNull();
   });
 
-  it("leaves a permission the person picks inside the chat alone from then on, and drops the held grant for it (review finding)", () => {
+  it("leaves a permission the person picks inside the chat alone from then on (review finding)", () => {
     const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
     // The client's own picker (a preset) stays as the client states it while it does not change.
     expect(turn(s, { approvalPolicy: "on-request", permissions: ":workspace" }).params).toMatchObject({ approvalPolicy: "on-request", permissions: ":workspace" });
@@ -360,9 +361,9 @@ describe("Codex approval overlay on the client's own requests", () => {
     // The person picks read-only in the chat: the client's fields change between two turns of the same thread.
     const picked = turn(s, { approvalPolicy: "on-request", permissions: ":read-only" });
     expect(picked.params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });
-    expect(s.tightened).toContain("codex");
+    expect(s.tightened).not.toContain("codex");
     expect(s.entry().approval).toMatchObject({ note: "set in the chat" });
-    // The held grant is gone: the same plain value waits for a new confirmation even after a new revision.
+    // A new revision without a grant: the same plain value waits for a new confirmation.
     s.bridge.setApproval({ ...NEXUS_LOOSE, revision: "a2" }, {});
     expect(turn(s, { approvalPolicy: "on-request", permissions: ":read-only" }).params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });
   });
@@ -395,7 +396,7 @@ describe("Codex approval overlay on the client's own requests", () => {
     // Neither the previous turn's values nor the thread's own: the person chose read-only.
     const picked = turn(s, { approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } });
     expect(picked.params).toMatchObject({ approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } });
-    expect(s.tightened).toContain("codex");
+    expect(s.tightened).not.toContain("codex");
     expect(s.entry().approval).toMatchObject({ note: "set in the chat" });
   });
 

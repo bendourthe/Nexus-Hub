@@ -7,7 +7,7 @@ import { CONFIRMATIONS_KEY, parseConfirmed, type SecretStore } from "../src/conf
 import { BridgeLike, SettingsController } from "../src/controller";
 import { GrantAuthority, GrantReader, controlDirectory } from "../src/grants";
 import { createLiveControl, type LiveControl } from "../src/liveEffort";
-import { APPROVAL_TARGETS_FILE, EFFORTS, EffortProtocol, readApprovalTargets, type LiveState } from "../src/liveEffortProxy";
+import { APPROVAL_TARGETS_FILE, EFFORTS, EffortProtocol, readApprovalTargets, recordPick, type ChatPick, type LiveState, type ProtocolHooks } from "../src/liveEffortProxy";
 import type { ActionDoc, ExplainData, ModeChoice, ShowReport } from "../src/types";
 import { readVendorMaps } from "../src/viewModel";
 import catalog from "../../../scripts/lib/settings_control/catalog.json";
@@ -65,11 +65,11 @@ const secrets = (): SecretStore & { data: Map<string, string> } => {
 let hub: string, store: ReturnType<typeof secrets>, engine: Engine, open: LiveControl[];
 const control = (): string => controlDirectory(path.join(hub, "live-effort"));
 const window_ = (pid = PID): LiveControl => { const made = createLiveControl(hub, pid, store); open.push(made); return made; };
-const controllerFor = (live: LiveControl): SettingsController => new SettingsController({
+const controllerFor = (live: LiveControl, maps = readVendorMaps(catalog)): SettingsController => new SettingsController({
   bridge: engine, ui: { confirm: (async () => true) as never, openExternal: vi.fn() as never },
   inspect: (key) => layers(key, { registered: stub.defaults[key] !== undefined, globalValue: stub.user[key], workspaceValue: stub.workspace[key] }),
   isTrusted: () => true, project: () => "C:\\work\\project", profile: () => "Default", platform: "windows",
-  liveControl: () => live, vendorMaps: () => readVendorMaps(catalog),
+  liveControl: () => live, vendorMaps: () => maps,
 });
 const settle = async (): Promise<void> => { await vi.advanceTimersByTimeAsync(10); };
 const stored = () => parseConfirmed(store.data.get(CONFIRMATIONS_KEY));
@@ -92,26 +92,63 @@ function codexRelay(threads: Record<string, Json> = { "thread-1": {} }, pid = PI
     const directory = path.join(hub, "live-effort", "sessions");
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(path.join(directory, "4242-0000-abcd.json"), JSON.stringify({ ...state, clientPid: pid }));
-  }, Date.now, { tightened: (field, picked) => { if (field === "fast") { reader.forgetFast(picked); } else { reader.forgetApproval(field, picked); } } });
+  }, Date.now, hooks(reader, "codex"));
   protocol.setModels("test", new Map([["test", [...EFFORTS]]]));
   const send = (packet: unknown) => protocol.fromClient(JSON.stringify(packet) + "\n");
   const receive = (packet: unknown) => protocol.fromNative(JSON.stringify(packet) + "\n");
   const sent = (): Json[] => native.map((line) => JSON.parse(line) as Json);
   const sync = (): void => {
     const granted = reader.refresh();
-    protocol.setApproval(readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE)), { claude: granted.claude, codex: granted.codex }, granted.except);
+    protocol.setApproval(readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE)), { claude: granted.claude, codex: granted.codex }, granted.except, granted.since);
   };
+  const syncFast = (revision = "r1"): void => { const granted = reader.refresh(); protocol.setFast(true, granted.fast, revision, granted.except.fast, granted.since?.fast); };
   send({ id: 1, method: "initialize", params: { capabilities: { experimentalApi: true } } });
   receive({ id: 1, result: { userAgent: "codex_vscode/0.179.0" } });
   let id = 2;
-  for (const [thread, values] of Object.entries(threads)) {
+  const openThread = (thread: string, values: Json = {}): void => {
     send({ id, method: "thread/resume", params: { threadId: thread } });
     receive({ id, result: { thread: { id: thread }, model: "test", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" }, approvalsReviewer: "user", ...values } });
     id += 1;
-  }
+  };
+  for (const [thread, values] of Object.entries(threads)) { openThread(thread, values); }
+  /** The params the relay forwards for a `turn/start` of the client. */
+  const turn = (thread: string, params: Json = {}): Json => { send({ id: id++, method: "turn/start", params: { threadId: thread, ...params } }); return sent().at(-1)!.params as Json; };
   const updates = (): Json[] => sent().filter((packet) => packet.method === "thread/settings/update").map((packet) => packet.params as Json);
-  return { protocol, reader, send, receive, sent, sync, updates, states };
+  /** Threads the relay itself loosened to full access (a pick the client sends is forwarded too, and is not one). */
+  const updated = (): string[] => updates().filter((params) => params.approvalPolicy === "never").map((params) => params.threadId as string);
+  return { protocol, reader, send, receive, sent, sync, syncFast, openThread, turn, updates, updated, states };
 }
+
+/** What `runProxy` does with the relay's hooks. */
+function hooks(reader: GrantReader, provider: "claude" | "codex"): ProtocolHooks {
+  return {
+    tightened: (field: string) => { if (field === "fast") { reader.forgetFast(); } else { reader.forgetApproval(field as "claude" | "codex"); } },
+    picked: (pick: ChatPick) => recordPick(path.join(hub, "live-effort", "sessions"), provider, pick),
+  } as ProtocolHooks;
+}
+
+/** A Claude Code relay of one chat, fed the same way. */
+function claudeRelay(resumed: string | null = null) {
+  const native: string[] = [];
+  const reader = new GrantReader(control(), PID);
+  const protocol = new EffortProtocol("claude", (line) => native.push(line), () => undefined, () => undefined, Date.now, hooks(reader, "claude"));
+  if (resumed) { protocol.setResumed(resumed); }
+  const send = (packet: unknown) => protocol.fromClient(JSON.stringify(packet) + "\n");
+  const receive = (packet: unknown) => protocol.fromNative(JSON.stringify(packet) + "\n");
+  const answer = (request: string, response: Json = {}) => receive({ type: "control_response", response: { request_id: request, subtype: "success", response } });
+  send({ type: "control_request", request_id: "i", request: { subtype: "initialize" } });
+  answer("i", { current_permission_mode: "default" });
+  const sync = (): void => { const granted = reader.refresh(); protocol.setApproval(readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE)), { claude: granted.claude }, granted.except, granted.since); };
+  /** The mode changes the relay itself asked for. */
+  const modes = (): Json[] => native.map((line) => JSON.parse(line) as Json).filter((packet) => packet.request?.subtype === "set_permission_mode" && packet.request_id !== "p");
+  /** The person picks a mode in the chat, and the vendor accepts it. */
+  const pick = (mode: string): void => { send({ type: "control_request", request_id: "p", request: { subtype: "set_permission_mode", mode } }); answer("p"); };
+  return { protocol, send, receive, answer, sync, modes, pick };
+}
+
+/** New targets with a new revision and no new confirmation, as another writer of the file would leave them. */
+const republish = (live: LiveControl): void => live.publishApprovals(readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE)));
+const fastClick = (live: LiveControl): void => live.issue([{ kind: "fast", provider: "all", value: "on" }], "on");
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -252,11 +289,11 @@ describe("a stricter pick in one chat survives a window reload", () => {
         const directory = path.join(hub, "live-effort", "sessions");
         fs.mkdirSync(directory, { recursive: true });
         fs.writeFileSync(path.join(directory, "4243-0000-abcd.json"), JSON.stringify({ ...state, clientPid: PID }));
-      });
+      }, Date.now, hooks(reader, "claude"));
       protocol.setResumed(resumed);
       protocol.fromClient(JSON.stringify({ type: "control_request", request_id: "i", request: { subtype: "initialize" } }) + "\n");
       protocol.fromNative(JSON.stringify({ type: "control_response", response: { request_id: "i", subtype: "success", response: { current_permission_mode: "default" } } }) + "\n");
-      const sync = (): void => { const granted = reader.refresh(); protocol.setApproval(readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE)), { claude: granted.claude }, granted.except); };
+      const sync = (): void => { const granted = reader.refresh(); protocol.setApproval(readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE)), { claude: granted.claude }, granted.except, granted.since); };
       const modes = () => native.map((line) => JSON.parse(line) as Json).filter((packet) => packet.request?.subtype === "set_permission_mode");
       return { protocol, sync, modes };
     };
@@ -313,5 +350,182 @@ describe("Fast reset to not set", () => {
     await controller.handle({ type: "ready" }); await settle(); // the report holds no Fast value
     expect(stored()).toEqual([]);
     expect(new GrantReader(control(), PID).refresh().fast).toBe(false);
+  });
+});
+
+describe("a pick in one chat affects only that chat", () => {
+  it("Codex approvals: other chats and later chats keep following, before and after a relay restart", async () => {
+    const first = await chosen("full-auto");
+    const relay = codexRelay({}); relay.sync();
+    relay.openThread("thread-a");
+    expect(relay.updated()).toEqual(["thread-a"]);
+    await vi.advanceTimersByTimeAsync(1000);
+    relay.send({ id: 40, method: "thread/settings/update", params: { threadId: "thread-a", approvalPolicy: "untrusted" } });
+    relay.sync();
+    relay.openThread("thread-b");
+    relay.sync();
+    relay.openThread("thread-c");
+    expect(relay.updated()).toEqual(["thread-a", "thread-b", "thread-c"]);
+    expect(relay.turn("thread-a")).toEqual({ threadId: "thread-a" });
+    expect(relay.turn("thread-b")).toMatchObject({ approvalPolicy: "never" });
+    republish(first.live); relay.sync();
+    expect(relay.updated()).toEqual(["thread-a", "thread-b", "thread-c"]);
+    await vi.advanceTimersByTimeAsync(1000);
+    first.live.dispose();
+    await controllerFor(window_()).handle({ type: "ready" }); await settle();
+    const restarted = codexRelay({ "thread-a": {}, "thread-b": {}, "thread-c": {} }); restarted.sync();
+    expect(restarted.updated()).toEqual(["thread-b", "thread-c"]);
+    expect(restarted.turn("thread-a")).toEqual({ threadId: "thread-a" });
+  });
+
+  it("Codex Fast: the same, and a new click takes the picked chat over", async () => {
+    const live = window_(); fastClick(live); await settle();
+    const relay = codexRelay({ "thread-a": {}, "thread-b": {} }); relay.syncFast();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(relay.turn("thread-a", { serviceTier: "default" }).serviceTier).toBe("default");
+    relay.syncFast();
+    relay.openThread("thread-c");
+    expect(relay.turn("thread-b", { serviceTier: null }).serviceTier).toBe("priority");
+    expect(relay.turn("thread-c", { serviceTier: null }).serviceTier).toBe("priority");
+    relay.syncFast("r2");
+    expect(relay.turn("thread-a", { serviceTier: null }).serviceTier).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    live.dispose();
+    const next = window_(); next.keep!({ fast: "on" }); await settle();
+    const restarted = codexRelay({ "thread-a": {}, "thread-b": {} }); restarted.syncFast();
+    expect(restarted.turn("thread-a", { serviceTier: null }).serviceTier).toBeNull();
+    expect(restarted.turn("thread-b", { serviceTier: null }).serviceTier).toBe("priority");
+    await vi.advanceTimersByTimeAsync(1000);
+    fastClick(next); await settle(); restarted.syncFast("r3");
+    expect(restarted.turn("thread-a", { serviceTier: null }).serviceTier).toBe("priority");
+  });
+
+  it("Claude Code: a pick before the first message stays with that chat, and a new click takes it over", async () => {
+    const first = await chosen("full-auto");
+    const relay = claudeRelay(); relay.sync();
+    relay.answer(relay.modes()[0]!.request_id, { mode: "bypassPermissions" });
+    await vi.advanceTimersByTimeAsync(1000);
+    relay.pick("default");
+    republish(first.live); relay.sync();
+    expect(relay.modes()).toHaveLength(1);
+    relay.receive({ type: "system", subtype: "init", session_id: "chat-x", permissionMode: "default" });
+    await vi.advanceTimersByTimeAsync(1000);
+    first.live.dispose();
+    const next = window_();
+    await controllerFor(next).handle({ type: "ready" }); await settle();
+    const same = claudeRelay("chat-x"); same.sync();
+    expect(same.modes()).toEqual([]);
+    const another = claudeRelay("chat-y"); another.sync();
+    expect(another.modes()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    next.issue([{ kind: "approval", provider: "claude", value: "auto" }], "full-auto"); republish(next); await settle();
+    same.sync();
+    expect(same.modes()).toHaveLength(1);
+  });
+
+  it("tightening one chat to the panel's mode does not stop another chat", async () => {
+    await chosen("auto");
+    const relay = codexRelay({}); relay.sync();
+    // Already reviewed automatically, so the only difference from the panel's mode is that this chat is looser.
+    relay.openThread("thread-a", { approvalPolicy: "never", sandbox: { type: "dangerFullAccess" }, approvalsReviewer: "guardian_subagent" });
+    relay.sync();
+    relay.openThread("thread-b", { sandbox: { type: "readOnly" } });
+    // Thread A is tightened to on-request; thread B is still loosened to it.
+    expect(relay.updates().filter((params) => params.approvalPolicy === "on-request").map((params) => params.threadId)).toEqual(["thread-a", "thread-b"]);
+  });
+});
+
+describe("a pick made just before the relay or the window ends", () => {
+  it("is kept although no window had read it", async () => {
+    const first = await chosen("full-auto");
+    const relay = codexRelay({ "thread-a": {} }); relay.sync();
+    await vi.advanceTimersByTimeAsync(1000);
+    relay.send({ id: 40, method: "thread/settings/update", params: { threadId: "thread-a", approvalPolicy: "untrusted" } });
+    first.live.dispose(); // the window reloads at once; the relay ends and removes its status record
+    fs.rmSync(path.join(hub, "live-effort", "sessions"), { recursive: true, force: true });
+    await controllerFor(window_()).handle({ type: "ready" }); await settle();
+    const restarted = codexRelay({ "thread-a": {}, "thread-b": {} }); restarted.sync();
+    expect(restarted.updated()).toEqual(["thread-b"]);
+  });
+});
+
+describe("the security review's list", () => {
+  it("Manual, then another reviewer in the targets file, loosens nothing", async () => {
+    const first = await chosen("full-auto");
+    await first.controller.handle({ type: "set", control: "approvals", value: "manual", tool: null }); await settle();
+    first.live.publishApprovals({ codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "auto_review" } });
+    const relay = codexRelay({ "thread-a": {} }); relay.sync();
+    expect(relay.updates()).toEqual([]);
+    expect(relay.turn("thread-b")).toEqual({ threadId: "thread-b" });
+  });
+
+  it("signs nothing after the clock is set back", async () => {
+    const first = await chosen("full-auto"); first.live.dispose();
+    fs.rmSync(path.join(control(), "grants"), { recursive: true, force: true });
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await controllerFor(window_()).handle({ type: "ready" }); await settle();
+    expect(new GrantReader(control(), PID).refresh().codex).toBeUndefined();
+    expect(stored()).toEqual([]);
+  });
+
+  it("drops an old stored item that was put back after Manual", async () => {
+    const first = await chosen("full-auto");
+    const old = store.data.get(CONFIRMATIONS_KEY)!;
+    await first.controller.handle({ type: "set", control: "approvals", value: "manual", tool: null }); await settle();
+    first.live.dispose();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    store.data.set(CONFIRMATIONS_KEY, old);
+    await controllerFor(window_()).handle({ type: "ready" }); await settle();
+    expect(stored()).toEqual([]);
+    expect(new GrantReader(control(), PID).refresh().codex).toBeUndefined();
+  });
+
+  it("keeps only clicked values when two windows write the store at once, and recovers a lost exclusion", async () => {
+    const full = [{ kind: "approval" as const, provider: "codex" as const, value: "never|danger-full-access|user" }];
+    const one = (await chosen("full-auto")).live, two = window_(process.ppid);
+    one.issue(full, "full-auto"); fastClick(two); await settle();
+    expect(stored().every((item) => [full[0]!.value, "on"].includes(item.value))).toBe(true);
+    one.issue(full, "full-auto"); await settle();
+    const relay = codexRelay({ "thread-a": {} }); relay.sync();
+    await vi.advanceTimersByTimeAsync(1000);
+    const before = store.data.get(CONFIRMATIONS_KEY)!;
+    relay.send({ id: 40, method: "thread/settings/update", params: { threadId: "thread-a", approvalPolicy: "untrusted" } });
+    await vi.advanceTimersByTimeAsync(1000);
+    store.data.set(CONFIRMATIONS_KEY, before); // another window's write, made from what it had read earlier
+    await vi.advanceTimersByTimeAsync(1000);
+    one.dispose(); two.dispose();
+    await controllerFor(window_()).handle({ type: "ready" }); await vi.advanceTimersByTimeAsync(1000);
+    const restarted = codexRelay({ "thread-a": {}, "thread-b": {} }); restarted.sync();
+    expect(restarted.updated()).toEqual(["thread-b"]);
+    expect(stored().find((item) => item.kind === "approval")!.except).toEqual(["thread-a"]);
+  });
+
+  it("an old-version revoke, dated at that window's start, is followed up by the settings read", async () => {
+    const started = Date.now();
+    await vi.advanceTimersByTimeAsync(5000);
+    const first = await chosen("full-auto");
+    const old = new GrantAuthority(control(), process.ppid); old.start();
+    old.revoke("approval", undefined, started);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(new GrantReader(control(), PID).refresh().codex).toBe("never|danger-full-access|user");
+    engine.sealed = "manual"; // what the old window wrote with its choice
+    await first.controller.handle({ type: "refresh" }); await settle();
+    expect(new GrantReader(control(), PID).refresh().codex).toBeUndefined();
+    expect(readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE))!.codex!.approvalPolicy).toBe("on-request");
+    old.stop();
+  });
+
+  it("signs nothing looser than the chosen mode's name when the engine catalog carries loose values", async () => {
+    const loose = readVendorMaps(catalog) as unknown as Record<string, Record<string, string>>;
+    const same: Record<string, string> = { claude: "bypassPermissions", codexPolicy: "never", codexSandbox: "danger-full-access", codexReviewer: "user" };
+    for (const [name, map] of Object.entries(loose)) { for (const key of Object.keys(map)) { map[key] = same[name] ?? map[key]!; } }
+    const signed = () => new GrantReader(control(), PID).refresh();
+    const controller = controllerFor(window_(), loose as never);
+    await controller.handle({ type: "ready" });
+    for (const value of ["auto", "manual", "full-auto", "auto"]) {
+      await controller.handle({ type: "set", control: "approvals", value, tool: null }); await settle();
+      if (value === "full-auto") { expect(signed().codex).toBe("never|danger-full-access|user"); }
+      else { expect([value, signed().claude, signed().codex, stored()]).toEqual([value, undefined, undefined, []]); }
+    }
   });
 });
