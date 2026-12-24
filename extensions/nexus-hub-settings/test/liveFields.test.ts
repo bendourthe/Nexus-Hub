@@ -501,7 +501,7 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     pick(FULL, B); turn(B, FULL); pick(ASK, B); pick(FULL);
     expect(turn(B, FULL)).toMatchObject(ASK);
   });
-  it("no longer honours its own looser pick once the chat stopped running it", () => {
+  it("no longer honors its own looser pick once the chat stopped running it", () => {
     const { turn, pick } = chats(manual, ASK);
     pick(FULL, B);
     expect(turn(B, ASK)).toMatchObject(ASK);

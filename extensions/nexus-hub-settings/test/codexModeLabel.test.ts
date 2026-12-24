@@ -123,7 +123,7 @@ describe("what the webview reads", () => {
 
 describe("what reaches the server", () => {
   const fixture = read("fixtures/codex-permission-fields.json");
-  const labelled = WRAPPER_CONTRACT.codex.labelledRequests as Record<string, readonly string[]>;
+  const labeled = WRAPPER_CONTRACT.codex.labelledRequests as Record<string, readonly string[]>;
   /** Fields the server itself validates against a fixed set of values: a profile name cannot travel in them. */
   const VALUE_ONLY = ["approvalPolicy", "approvalsReviewer", "sandbox", "sandboxPolicy"];
   const carrying: Record<string, Json> = {
@@ -138,12 +138,12 @@ describe("what reaches the server", () => {
     const fields = Object.fromEntries(Object.entries(fixture.methods as Record<string, string[]>)
       .map(([method, names]) => [method, names.filter((name) => !VALUE_ONLY.includes(name))])
       .filter(([, names]) => (names as string[]).length));
-    expect(fields).toEqual(Object.fromEntries(Object.entries(labelled).map(([method, names]) => [method, [...names].sort()])));
+    expect(fields).toEqual(Object.fromEntries(Object.entries(labeled).map(([method, names]) => [method, [...names].sort()])));
     // A new Codex build: generate the fixture again (see codex-permission-fields.mjs).
     expect(fixture.build).toBe(read("real-clients/versions.json").codex.version);
   });
 
-  const cases = Object.entries(labelled).flatMap(([method, fields]) => fields.map((field) => [method, field] as const));
+  const cases = Object.entries(labeled).flatMap(([method, fields]) => fields.map((field) => [method, field] as const));
   it.each(cases)("sends no Nexus name in %s %s, with or without a label shown", (method, field) => {
     for (const mode of [null, "Nexus Manual"] as const) {
       const s = codex();
