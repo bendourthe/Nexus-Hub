@@ -542,7 +542,7 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
   authority.start();
   // A looser value another window of this user confirmed also reaches this window's chats (see GrantMirror).
   // What the person confirmed, and when this window last signed it. Writes to the store run one after another.
-  let confirmed: Confirmed[] = [], signedAt = 0, disposed = false, loaded = !store, queue: Promise<unknown> = Promise.resolve();
+  let confirmed: Confirmed[] = [], signedAt = 0, disposed = false, unreadable = false, loaded = !store, queue: Promise<unknown> = Promise.resolve();
   // The value each kind holds, by this window's latest successful engine read or a click in it, and when that was.
   const shown: Partial<Record<GrantKind, { choice: string; at: number }>> = {};
   const signed = new Set<string>();
@@ -591,13 +591,19 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
   /** `before`: a revoke ends the confirmations made up to its own epoch, never a later one. */
   const forget = (kind: GrantKind, before = Infinity): void => save((list) => list.filter((item) => item.kind !== kind || item.at > before));
   const mirror = new GrantMirror(directory, authority, pid, undefined, undefined, forget,
-    (record) => confirmed.find((item) => item.kind === record.kind && item.provider === record.provider && item.value === record.value && item.at === record.epoch)?.except ?? []);
+    // The picks are read here too: a copy leaves them out even when nothing is stored or the store cannot be read.
+    (record) => chatsOf({ kind: record.kind as GrantKind, provider: record.provider, value: record.value, choice: "", at: record.epoch, except: confirmed.find((item) => item.kind === record.kind && item.provider === record.provider && item.value === record.value && item.at === record.epoch)?.except }, readPicks(picked)));
   /** Read what is stored now and sign it: at start, when another window changed it, and on a timer. */
   const restore = (renew: boolean): void => {
     later(async () => {
       if (!store) { return; }
-      confirmed = absorb(parseConfirmed(await store.get(CONFIRMATIONS_KEY)));
+      // A failed read signs nothing from the store; other windows' records are still carried, as with nothing stored.
+      let text: string | undefined;
+      try { text = await store.get(CONFIRMATIONS_KEY); }
+      catch (error) { unreadable = true; loaded = true; throw error; }
+      unreadable = false;
       loaded = true;
+      confirmed = absorb(parseConfirmed(text));
       sign(renew ? confirmed : unsigned(confirmed));
     });
     // Writes the chats left out back into the store.
@@ -611,7 +617,7 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
   };
   restore(true);
   const watch = store?.onDidChange?.((event) => { if (event.key === CONFIRMATIONS_KEY) { restore(false); } });
-  const renewTimer = setInterval(() => { if (confirmed.length && Date.now() - signedAt >= RENEW_AFTER_MS) { restore(true); } }, 30_000);
+  const renewTimer = setInterval(() => { if (unreadable || (confirmed.length && Date.now() - signedAt >= RENEW_AFTER_MS)) { restore(true); } }, 30_000);
   renewTimer.unref();
   const mirrorTimer = setInterval(() => {
     // The mirror waits for the stored items, so a copy of another window's record leaves out the same chats.
@@ -645,11 +651,16 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
       const readAt = current.readAt ?? Date.now();
       later(async () => {
         if (!store) { return; }
+        // Noted before the store is read, so a later retry can sign by it. A time left in the future by a clock that was
+        // set back does not block a newer read.
+        for (const kind of ["fast", "approval"] as const) {
+          const now = current[kind], at = shown[kind]?.at ?? 0;
+          if (now !== undefined && (readAt >= at || at > Date.now() + MAX_CLOCK_AHEAD_MS)) { shown[kind] = { choice: now, at: readAt }; }
+        }
         const stored = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
         for (const kind of ["fast", "approval"] as const) {
           const now = current[kind];
           if (now === undefined) { continue; }
-          if (readAt >= (shown[kind]?.at ?? 0)) { shown[kind] = { choice: now, at: readAt }; }
           // Only a confirmation older than this read, and the revoke carries that confirmation's own time: a window
           // that has not seen a newer click yet must not cancel it.
           const stale = stored.filter((item) => item.kind === kind && item.choice !== now && item.at < (current.readAt ?? Infinity));

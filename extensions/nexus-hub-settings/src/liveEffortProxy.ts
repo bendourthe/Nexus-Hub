@@ -171,8 +171,8 @@ export function recordPick(statusDirectory: string, provider: Provider, pick: Ch
   const file = path.join(picksDirectory(statusDirectory), `${provider}-${pick.kind}-${pick.chat}.json`);
   if (!PICK_FILE.test(path.basename(file))) { return; }
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify({ at: pick.at }));
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify({ at: pick.at }), { mode: 0o600 });
     fs.renameSync(`${file}.${process.pid}.tmp`, file);
   } catch { /* The relay still leaves the chat out itself; only a later relay would not know. */ }
 }
@@ -240,6 +240,17 @@ export function unknownProtocol(provider: Provider, packet: Packet): string | nu
   const agent = object(packet.result) ? packet.result.userAgent : undefined;
   return typeof agent === "string" ? null : "its initialize response has no userAgent";
 }
+/**
+ * The approval fields the relay knows, and the one other current field whose name sounds like them (checked against the
+ * app-server schema and captured requests of client 26.1218). Nested `config` keys are not looked at: today's client
+ * sends `features.request_permissions_tool` there.
+ */
+const KNOWN_MODE_KEYS = new Set(["approvalPolicy", "approvalsReviewer", "sandbox", "sandboxPolicy", "permissions", "cyberAccessProgram"]);
+/** True when a request states something about approval, sandbox, permission or access in a field of its own that the relay cannot read. */
+function statesUnknownMode(request: Packet): boolean {
+  const settings = object(request.collaborationMode) && object(request.collaborationMode.settings) ? Object.keys(request.collaborationMode.settings) : [];
+  return [...Object.keys(request), ...settings].some((key) => !KNOWN_MODE_KEYS.has(key) && /approv|sandbox|permission|access/i.test(key));
+}
 const fieldViews = (fast: FieldState | undefined, approval: FieldState | undefined): { fast?: FieldEntry; approval?: FieldEntry } => ({ ...fieldViews1("fast", fast), ...fieldViews1("approval", approval) });
 function fieldViews1<K extends "fast" | "approval">(key: K, state: FieldState | undefined): Partial<Record<K, FieldEntry>> { const view = fieldView(state); return view ? { [key]: view } as Record<K, FieldEntry> : {}; }
 const ending = (line: string): string => /\r?\n$/.exec(line)?.[0] ?? "";
@@ -255,7 +266,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null }; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null }; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -283,7 +294,7 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; mode?: string; thread?: string; policy?: string; sandbox?: string }>();
+  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; policy?: string; sandbox?: string }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
@@ -351,6 +362,17 @@ export class EffortProtocol {
   private keepPick(kind: ChatPick["kind"], chat: string, at: number): void {
     this.picks.set(`${kind}|${chat}`, at);
     if (CHAT_ID.test(chat)) { this.hooks.picked?.({ chat, kind, at }); }
+  }
+  /** Keep `chat` out of whatever any of `sources` is out of, by a pick or by the signed grant. */
+  private inherit(sources: readonly (string | null | undefined)[], chat: string): void {
+    for (const [kind, reach] of [["approval", this.provider], ["fast", "fast"]] as const) {
+      let at = -1;
+      for (const source of sources) {
+        if (source === undefined || source === null || source === chat) { continue; }
+        at = Math.max(at, this.picks.get(`${kind}|${source}`) ?? -1, this.except[reach].has(source) ? this.since[reach] ?? this.now() : -1);
+      }
+      if (at >= 0 && at > (this.picks.get(`${kind}|${chat}`) ?? -1)) { this.keepPick(kind, chat, at); }
+    }
   }
   private snapshot(): { entries?: Record<string, SessionEntry>; truncated?: boolean } {
     const all: [string, SessionEntry][] = [];
@@ -544,6 +566,7 @@ export class EffortProtocol {
       const custom = (state.policy !== undefined && !CODEX_POLICY_RANK.includes(state.policy)) || (state.sandbox !== undefined && !CODEX_SANDBOX_RANK.includes(state.sandbox));
       if (field.manual) { field.note = "set in the chat"; }
       else if (custom) { blocked(field, "a custom setting in this chat is left as it is"); }
+      else if (loosening && (state.foreign || state.policy === undefined || state.sandbox === undefined)) { blocked(field, "what this chat is set to is not known"); }
       else if (loosening && codexGranted(this.approvalGranted.codex, target) && this.leftOut("codex", [thread])) { blocked(field, "set in the chat"); }
       else if (state.policy === target.approvalPolicy && state.sandbox === target.sandbox && reviewerSame) { field.acked = true; if (state.readback) { field.effective = field.requested; } field.note = null; field.attempted = key; }
       else if (loosening && !codexGranted(this.approvalGranted.codex, target)) { blocked(field, "waiting for confirmation"); }
@@ -634,9 +657,10 @@ export class EffortProtocol {
   private overlayApproval(method: string, request: Packet): boolean {
     const target = this.approvalDesired?.codex;
     if (!target) { return false; }
-    // A turn that names no thread is not the shape the relay knows: nothing is filled in on the strength of a grant.
+    // A turn or a resume that names no thread may continue a chat that is left out: nothing is filled in on the strength
+    // of a grant, and neither is anything when the request states a mode the relay cannot read.
     const chat = typeof request.threadId === "string" ? request.threadId : undefined;
-    const granted = codexGranted(this.approvalGranted.codex, target) && (method !== "turn/start" || !!chat) && !this.leftOut("codex", [chat]);
+    const granted = codexGranted(this.approvalGranted.codex, target) && (method === "thread/start" || !!chat) && !statesUnknownMode(request) && !this.leftOut("codex", [chat]);
     let changed = false;
     // Who reviews: "Approve for me" only under a held grant; handing review back to the person is stricter and needs none.
     if (target.reviewer) {
@@ -672,9 +696,9 @@ export class EffortProtocol {
    * A tier the client names (a pick in the chat) and a thread whose Fast was picked in the chat are left alone, and with
    * Fast off or unset the client's own value passes unchanged.
    */
-  private overlayFast(request: Packet, state: ThreadState | undefined): boolean {
+  private overlayFast(method: string, request: Packet, state: ThreadState | undefined): boolean {
     if (this.fastDesired !== true || !this.fastGranted || state?.fast?.manual || this.leftOut("fast", [typeof request.threadId === "string" ? request.threadId : undefined])) { return false; }
-    if (typeof request.serviceTier === "string") { return false; }
+    if (typeof request.serviceTier === "string" || (method === "thread/resume" && typeof request.threadId !== "string")) { return false; }
     request.serviceTier = this.fastTier;
     return true;
   }
@@ -783,7 +807,7 @@ export class EffortProtocol {
     const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
-      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true }); }
+      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request) }); }
       // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
       if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
     }
@@ -793,6 +817,7 @@ export class EffortProtocol {
     let overlaid = false;
     if (this.provider === "codex" && object(request) && typeof method === "string" && ["thread/start", "thread/resume", "turn/start"].includes(method) && request.ephemeral !== true && !(typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) {
       const state = typeof request.threadId === "string" ? this.threads.get(request.threadId) : undefined;
+      if (state && statesUnknownMode(request)) { state.foreign = true; }
       // The client's own approval fields change between two requests of one thread when the person picked another
       // permission in the chat, and also when the client follows a change the relay itself made (it applies every
       // `thread/settings/updated` to its own state; observed with the real app-server on 2026-12-19). Only the first is a
@@ -806,7 +831,7 @@ export class EffortProtocol {
         state.lastClient = now;
       }
       if (!state?.approval?.manual) { overlaid = this.overlayApproval(method, request); }
-      if (this.overlayFast(request, state)) { overlaid = true; }
+      if (this.overlayFast(method, request, state)) { overlaid = true; }
     }
     if (this.provider === "codex" && method === "thread/settings/update" && object(request) && typeof request.threadId === "string" && (request.approvalPolicy !== undefined || request.sandboxPolicy !== undefined || request.permissions !== undefined || request.approvalsReviewer !== undefined)) {
       const state = this.threads.get(request.threadId);
@@ -863,13 +888,15 @@ export class EffortProtocol {
       }
       if (wasOpen && this.fastDesired !== null) { this.client(line); this.applyFields(); return; }
     }
-    if (this.provider === "claude" && packet.type === "system" && packet.subtype === "init" && typeof packet.session_id === "string") { this.claude.key = entryKey(packet.session_id); this.claudeSessionId = packet.session_id;
-      // A pick made before the chat had an id, and the exclusion of a resumed chat that got a new one, are kept under it.
-      for (const [kind, reach] of [["approval", "claude"], ["fast", "fast"]] as const) {
-        const resumed = !!this.resumed && this.resumed !== packet.session_id && this.except[reach].has(this.resumed);
-        const at = this.picks.get(`${kind}|`) ?? (resumed ? this.since[reach] ?? this.now() : undefined);
-        if (at !== undefined) { this.keepPick(kind, packet.session_id, at); }
-      } }
+    if (this.provider === "claude" && packet.type === "system" && packet.subtype === "init" && typeof packet.session_id === "string") {
+      const previous = this.claudeSessionId;
+      this.claude.key = entryKey(packet.session_id); this.claudeSessionId = packet.session_id;
+      // A new id in the same process (`/clear`, or a resume that got a new one) keeps the process's permission mode and
+      // Fast setting, so what a person picked there still stands: it moves to the new id. A chat started in another tab is
+      // another process and inherits nothing. A pick made before the first id is moved once.
+      this.inherit([this.resumed, previous, ""], packet.session_id);
+      this.picks.delete("approval|"); this.picks.delete("fast|");
+    }
     // `system` `init` documents `permissionMode`; build 2.1.353 also sends it in `system` `status` after a change.
     if (this.provider === "claude" && packet.type === "system" && (packet.subtype === "init" || packet.subtype === "status") && typeof packet.permissionMode === "string") { this.observeClaudeMode(packet.permissionMode); this.publishClaude(); }
     const response = this.provider === "claude" && object(packet.response) ? packet.response : packet;
@@ -1003,6 +1030,10 @@ export class EffortProtocol {
           else {
             const started: ThreadState = { model: typeof result.model === "string" ? result.model : original.model, applied: typeof result.reasoningEffort === "string" ? result.reasoningEffort : undefined, ...(typeof result.reasoningEffort === "string" ? { effective: result.reasoningEffort } : {}), at: this.now() };
             this.observeCodexSettings(started, result);
+            const source = original.source;
+            if (original.foreign || (source && this.threads.get(source)?.foreign)) { started.foreign = true; }
+            // A fork, or a resume answered with another id, stays as left out as the chat it continues.
+            if (source && source !== result.thread.id) { this.inherit([source], result.thread.id); }
             this.threads.set(result.thread.id, started); this.codexState();
           }
         }

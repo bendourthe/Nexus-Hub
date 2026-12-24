@@ -175,3 +175,36 @@ describe("signed grants", () => {
     expect(text).toContain("PUBLIC KEY");
   });
 });
+
+describe("a clock set back by more than a minute", () => {
+  const BACK = 10 * 60_000;
+
+  it("still accepts a revoke, and a click made afterwards", () => {
+    const host = authority(); host.issue("approval", "claude", "auto"); host.issue("approval", "codex", "never|danger-full-access");
+    const held = reader();
+    expect(held.refresh().claude).toBe("auto");
+    clock -= BACK;
+    host.revoke("approval");
+    expect(held.refresh()).toMatchObject({ claude: undefined, codex: undefined });
+    clock += 1000;
+    host.issue("approval", "claude", "auto");
+    expect(held.refresh().claude).toBe("auto");
+  });
+
+  it("does not bring the old grant back once the clock is right again, in a relay that starts then", () => {
+    const host = authority(); host.issue("approval", "claude", "auto");
+    clock -= BACK;
+    host.revoke("approval");
+    expect(reader().refresh().claude).toBeUndefined();
+    clock += BACK;
+    expect(reader().refresh().claude).toBeUndefined();
+  });
+
+  it("accepts a revoke signed before the clock was set back", () => {
+    const host = authority(); host.revoke("approval");
+    clock -= BACK;
+    const held = reader();
+    held.refresh();
+    expect(held.refusal()).toBeUndefined();
+  });
+});

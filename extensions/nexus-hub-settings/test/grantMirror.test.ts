@@ -131,3 +131,14 @@ describe("the live control of each window", () => {
     } finally { one.dispose(); other.dispose(); fs.rmSync(hub, { recursive: true, force: true }); }
   });
 });
+
+describe("more picked chats than a grant can name", () => {
+  it("skips the copy instead of cutting the list", () => {
+    const a = host(A), b = host(B);
+    const chats = Array.from({ length: 64 }, (_, index) => `chat-${index}`);
+    a.issue("approval", "codex", "never|danger-full-access", "both", undefined, clock, chats);
+    const mirror = new GrantMirror(directory, b, B, now, (other) => alive.has(other), undefined, () => ["one-more"]);
+    expect(mirror.sync()).toBe(0);
+    expect(relay(B).refresh().codex).toBeUndefined();
+  });
+});

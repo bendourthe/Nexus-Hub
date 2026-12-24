@@ -123,3 +123,20 @@ describe("pruneRuntime", () => {
     for (const item of foreign) { expect(await present(item)).toBe(true); }
   });
 });
+
+describe("pick records", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it("removes picks only after half a year, and leftover temporary files after a day", async () => {
+    const picks = path.join(live, "picks");
+    const old = path.join(picks, "codex-approval-old.json"), recent = path.join(picks, "claude-fast-recent.json");
+    const stale = path.join(picks, "codex-approval-x.json.12.tmp"), fresh = path.join(picks, "codex-approval-y.json.13.tmp"), foreign = path.join(picks, "notes.txt");
+    await write(old, "{}", Date.now() - 181 * DAY);
+    await write(recent, "{}", Date.now() - 100 * DAY);
+    await write(stale, "{}");
+    await write(fresh, "{}", Date.now());
+    await write(foreign, "x", Date.now() - 400 * DAY);
+    await pruneRuntime(hub);
+    expect([await present(old), await present(recent), await present(stale), await present(fresh), await present(foreign)]).toEqual([false, true, false, true, true]);
+  });
+});

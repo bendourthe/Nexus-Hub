@@ -133,3 +133,28 @@ describe("kept confirmations", () => {
     expect(parseConfirmed(JSON.stringify([{ kind: "fast", provider: "all", value: "off", choice: "on", at: 1 }, { kind: "revoke", provider: "all", value: "x", choice: "y" }]))).toEqual([]);
   });
 });
+
+describe("secret storage that cannot be read", () => {
+  let hub: string, open: LiveControl[];
+  beforeEach(() => { vi.useFakeTimers(); hub = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-unread-")); open = []; });
+  afterEach(() => { for (const control of open) { control.dispose(); } vi.useRealTimers(); fs.rmSync(hub, { recursive: true, force: true }); });
+
+  it("still mirrors another window's confirmation without the picked chats, and reads again later", async () => {
+    const data = secrets(); let broken = true;
+    const store: SecretStore = { get: async (key) => { if (broken) { throw new Error("locked"); } return data.get(key); }, store: data.store, delete: data.delete };
+    fs.mkdirSync(path.join(hub, "live-effort", "picks"), { recursive: true });
+    fs.writeFileSync(path.join(hub, "live-effort", "picks", "codex-approval-thread-a.json"), JSON.stringify({ at: Date.now() + 5 }));
+    const control = createLiveControl(hub, PID, store); open.push(control);
+    const other = new GrantAuthority(controlDirectory(path.join(hub, "live-effort")), process.ppid); other.start();
+    other.issue("approval", "codex", "never|danger-full-access");
+    await vi.advanceTimersByTimeAsync(1000);
+    const reader = new GrantReader(controlDirectory(path.join(hub, "live-effort")), PID);
+    expect(reader.refresh()).toMatchObject({ codex: "never|danger-full-access", except: { codex: ["thread-a"] } });
+    other.stop();
+    await data.store(CONFIRMATIONS_KEY, JSON.stringify([{ kind: "fast", provider: "all", value: "on", choice: "on", at: Date.now() }]));
+    control.keep!({ fast: "on" });
+    broken = false;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(new GrantReader(controlDirectory(path.join(hub, "live-effort")), PID).refresh().fast).toBe(true);
+  });
+});

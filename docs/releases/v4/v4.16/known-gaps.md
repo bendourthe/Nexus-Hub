@@ -6899,3 +6899,13 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: a process running as the same Windows user can read and write the editor's secret storage and so add a confirmation of Fast or a looser approval mode, which the next window signs. The guard hooks do not block that access. Decision record: [one confirmation kept](../../../decisions/proposed/policy/2026-12-23-one-confirmation-kept-until-the-value-changes.md).
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).
+
+#### DF-225: A mode chosen in Codex's menu before a chat's first turn is replaced by the panel's value
+
+**Source phase**: v4.16.14 second security review (item E)
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
+
+**Reason**: before the first turn the relay has no earlier request of that chat to compare with, so a choice made in Codex's own menu cannot be told from the pick Codex saved from an earlier session. It is treated like the saved pick: the panel's confirmed value applies to the open chat and Codex's chip follows it. A change made after the first turn is seen as a pick and kept. Treating every first value as a pick would stop new chats from following the panel, which is the behavior this version fixes.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open, accepted for this version. **Suggested next step**: revisit if the client marks a user's choice differently from its saved one.
