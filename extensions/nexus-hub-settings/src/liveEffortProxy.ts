@@ -57,8 +57,9 @@ function clientApproval(method: string, request: Packet): { policy: string | nul
  * True when what a request states is looser than `target` in some field and stricter in none. A mixed value, or one of
  * no known strictness, is not; an omitted field does not count.
  */
-function onlyLooser(value: { policy: string | null; sandbox: string | null }, target: CodexTarget): boolean {
-  let found = false;
+function onlyLooser(value: StatedApproval, target: CodexTarget): boolean {
+  // A stricter reviewer never makes a value mixed: Codex's own Full access names the person.
+  let found = value.reviewer === "auto_review" && target.reviewer === "user";
   for (const [order, said, wanted] of [[CODEX_POLICY_RANK, value.policy, target.approvalPolicy], [CODEX_SANDBOX_RANK, value.sandbox, target.sandbox]] as const) {
     if (said === null || said === wanted) { continue; }
     if (!order.includes(said) || !looser(order, wanted, said)) { return false; }
@@ -66,7 +67,13 @@ function onlyLooser(value: { policy: string | null; sandbox: string | null }, ta
   }
   return found;
 }
-const SANDBOX_POLICY: Record<string, Packet> ={ "read-only": { type: "readOnly" }, "workspace-write": { type: "workspaceWrite" }, "danger-full-access": { type: "dangerFullAccess" } };
+type StatedApproval = { policy: string | null; sandbox: string | null; reviewer?: "user" | "auto_review" | null };
+/** What a `turn/start` or `thread/settings/update` states. */
+const statedApproval = (request: Packet): StatedApproval => ({ ...clientApproval("turn/start", request), reviewer: typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null });
+/** True when a turn states something looser than the panel that its chat did not set by its own update, or no longer runs. */
+const unchosen = (said: StatedApproval, chat: ThreadState, target: CodexTarget): boolean => onlyLooser(said, target) && (["policy", "sandbox", "reviewer"] as const)
+  .some((key) => onlyLooser({ policy: null, sandbox: null, [key]: said[key] }, target) && (said[key] !== chat.chosen?.[key] || said[key] !== chat[key]));
+const SANDBOX_POLICY: Record<string, Packet> = { "read-only": { type: "readOnly" }, "workspace-write": { type: "workspaceWrite" }, "danger-full-access": { type: "dangerFullAccess" } };
 
 /** The values Nexus wants for approvals, from the engine's own mapping (see `liveControl.ts`). */
 /** What Nexus wants for Codex: the policy and sandbox, and who reviews a request (`auto_review` is the vendor's "Approve for me"). */
@@ -285,7 +292,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null; name?: string }; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null; name?: string }; chosen?: StatedApproval; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -313,7 +320,7 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; policy?: string; sandbox?: string }>();
+  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; policy?: string; sandbox?: string; chosen?: StatedApproval }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
@@ -868,12 +875,16 @@ export class EffortProtocol {
         if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !repeated && target && !onlyLooser(now, target)) { this.pickedInChat(state); }
         state.lastClient = now;
       }
-      if (!state?.approval?.manual && this.overlayApproval(method, request)) { overlaid = true; }
+      // A picked chat is left alone, except for a looser value on its turn that it did not choose itself.
+      const panel = this.approvalDesired?.codex;
+      const spread = method === "turn/start" && !!state && !!panel && unchosen(statedApproval(request), state, panel);
+      if ((!state?.approval?.manual || spread) && this.overlayApproval(method, request)) { overlaid = true; }
       if (this.overlayFast(method, request, state)) { overlaid = true; }
     }
     if (this.provider === "codex" && method === "thread/settings/update" && object(request) && typeof request.threadId === "string" && (request.approvalPolicy !== undefined || request.sandboxPolicy !== undefined || request.permissions !== undefined || request.approvalsReviewer !== undefined)) {
       const state = this.threads.get(request.threadId);
       if (state && this.approvalDesired?.codex) { this.pickedInChat(state); }
+      if (typeof id === "string" || typeof id === "number") { this.requests.set(id, { method, thread: request.threadId, chosen: statedApproval(request) }); }
     }
     // A turn's own approval fields count as the thread's value once the vendor answers success; record what is actually sent.
     if ((typeof id === "string" || typeof id === "number") && this.provider === "codex" && method === "turn/start" && object(request) && typeof request.threadId === "string") {
@@ -1042,6 +1053,9 @@ export class EffortProtocol {
       this.requests.delete(id);
       const refused = !!response.error || response.subtype === "error";
       if (!refused && original.method === "set_permission_mode" && original.mode) { this.observeClaudeMode(original.mode, true); this.publishClaude(); }
+      // A chat's own pick counts as chosen once the vendor accepted it.
+      const picker = !refused && original.chosen && original.thread ? this.threads.get(original.thread) : undefined;
+      if (picker) { picker.chosen = { ...picker.chosen, ...Object.fromEntries(Object.entries(original.chosen!).filter(([, value]) => value !== null)) } as StatedApproval; }
       if (!refused && original.method === "turn/start" && original.thread) {
         const thread = this.threads.get(original.thread);
         if (thread && (original.policy || original.sandbox)) { if (original.policy) { thread.policy = original.policy; } if (original.sandbox) { thread.sandbox = original.sandbox; } thread.readback = false; }

@@ -439,13 +439,15 @@ describe("a Codex pick that the webview spreads to other chats", () => {
       ask("thread/start", {}); answer({ thread: { id: thread }, ...vendor(start) });
       turn(thread, start);
     }
-    /** The pick made in chat A's menu. */
-    const pick = (values: typeof ASK): void => {
-      expect(ask("thread/settings/update", { threadId: A, ...values })).toMatchObject(values);
+    const changed = (thread: string, values: typeof ASK): void => s.receive({ method: "thread/settings/updated", params: { threadId: thread, threadSettings: vendor(values) } });
+    /** A pick made in one chat's menu (chat A unless said). */
+    const pick = (values: typeof ASK, thread = A): void => {
+      expect(ask("thread/settings/update", { threadId: thread, ...values })).toMatchObject(values);
       answer();
-      s.receive({ method: "thread/settings/updated", params: { threadId: A, threadSettings: vendor(values) } });
+      changed(thread, values);
     };
-    return { s, turn, pick };
+    const refused = (values: typeof ASK): void => { ask("thread/settings/update", { threadId: B, ...values }); s.receive({ id, error: { code: -32000, message: "refused" } }); };
+    return { s, turn, pick, refused, changed };
   }
 
   it("keeps the panel's Manual on a chat that only got the looser pick on its turn, and records the pick for A alone", () => {
@@ -478,6 +480,68 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     const { s, turn } = chats(manual, ASK);
     turn(B, sent);
     expect(s.picks).toEqual([`approval|${B}`]);
+  });
+
+  // A chat already marked as picked: a looser value on its turn counts only when its own update set it and it still runs it.
+  it("applies the panel to a spread pick on a chat with its own stricter pick, and keeps that pick's record", () => {
+    const { s, turn, pick } = chats(manual, ASK);
+    pick(ASK, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+    expect(s.picks).toContain(`approval|${B}`);
+  });
+  it("keeps a looser value the chat picked itself, repeated or left out", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(FULL, B);
+    expect(turn(B, FULL)).toMatchObject(FULL);
+    expect(turn(B)).toEqual({ threadId: B, input: [] });
+    expect(turn(B, FULL)).toMatchObject(FULL);
+  });
+  it("forgets a looser value once the chat picked a stricter one itself", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(FULL, B); turn(B, FULL); pick(ASK, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("no longer honours its own looser pick once the chat stopped running it", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(FULL, B);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("does not count a pick the server refused", () => {
+    const { turn, pick, refused, changed } = chats(manual, ASK);
+    pick(ASK, B);
+    refused(FULL);
+    changed(B, FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("leaves a value no looser than a Fully automated panel alone on a picked chat", () => {
+    const { turn, pick } = chats(full, FULL);
+    pick(ASK, B);
+    expect(turn(B, FULL)).toMatchObject(FULL);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+  });
+  it("applies an Auto panel to a spread Full access on a picked chat", () => {
+    const { turn, pick } = chats({ ...manual, reviewer: "auto_review" as never }, ASK);
+    pick(ASK, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject({ approvalPolicy: "on-request", permissions: ":workspace" });
+  });
+  it("applies the panel to a spread automatic reviewer on a picked chat", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(ASK, B);
+    expect(turn(B, { ...ASK, approvalsReviewer: "guardian_subagent" })).toMatchObject(ASK);
+  });
+  it.each([
+    ["mixed", { approvalPolicy: "never", permissions: ":read-only" }],
+    ["of unknown strictness", { approvalPolicy: "never", sandboxPolicy: { type: "externalSandbox" } }],
+  ])("leaves a value %s alone on a picked chat", (_name, sent) => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(ASK, B);
+    expect(turn(B, sent)).toMatchObject(sent);
+  });
+  it("judges a cached Nexus name by the values it maps to", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(ASK, B); pick(FULL);
+    expect(turn(B, { permissions: "Nexus Fully automated" })).toMatchObject(ASK);
   });
 });
 
