@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 331
+**Open items**: 332
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 174 | 5 |
+| Deferred (DF) | 175 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -7077,3 +7077,18 @@ Two answer orders can also leave a wrong record. Neither has been seen with the 
 - No automated test proves the 150 ms watch in a running relay: a safety hook refused the test that writes the published target. The real-editor gate measures the effect.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: log five points in the real-editor gate (preview finished, confirmation, engine exit, choice published, chat updated), then decide from the measurements.
+
+#### DF-238: A failed publish of a stricter approval mode leaves open chats on the looser one
+
+**Source phase**: review of the timing change (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: a safety hook refused the test for the fix, and the fix is not shipped untested. The behavior is older than v4.16.14 (v4.16.12 and v4.16.13 publish the same way) and the 150 ms watch makes it slightly more likely. It was found by reading the code and has not been observed.
+
+- What happens: on a change to a stricter mode, the rename over the published target can fail on Windows while another process has the file open. `publishLive` then ends before the revoke and before the settings write. Open chats keep the looser mode, and the saved setting stays on it.
+- How long: with no further choice there is no time limit. A grant lasts 15 minutes, but the window signs its kept confirmation again, because the saved setting still names the looser mode. If the window closes, the renewal stops, but a grant that runs out does not move a chat to a stricter mode.
+- What the panel shows: no message. The job ends with the error, the panel's message handler does not catch it, and the selection returns to the earlier mode, which is still the saved one. The success line, "Open conversations that Nexus controls follow it on their next turn", is not reached today. It would be untrue in a fix that catches the error and goes on to that line.
+- Choosing the stricter mode again publishes again.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: once the owner allows the test, add one shared retry helper in which a newer publish cancels an older retry, run the revoke right after the first attempt, and show the correct text when every try fails. About 10 to 14 product lines, with the test.
