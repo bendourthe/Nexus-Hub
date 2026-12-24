@@ -6968,7 +6968,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Not built**: putting the raw profile name back would overwrite a stated value with one of unknown strictness, so a stricter spread value such as `:read-only` could be loosened. Guarding that needs its own exception to the rule, plus clearing and lowering for the stored name.
 
-**Narrowed**: once B's own settings update states the custom profile, B's earlier, looser pick no longer counts, also before the update is answered or when the answers arrive in reverse order. A turn alone that states a custom profile changes no recorded pick.
+**Narrowed**: a profile selection in the webview states only `permissions`, no approval policy. B's own settings update with a custom profile therefore ends only B's sandbox pick: at once where that pick is looser than the panel's, also when the answers arrive in reverse order, and otherwise once the server accepts the update. A policy pick stays. After Full access and then a custom profile in B, a Full access pick spread from A to a Manual panel runs B with `never` and `:workspace`, or with read-only where the server reports that. A turn alone that states a custom profile changes no recorded pick.
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: confirm the sequence in the real-client rig, then decide how a chat on a custom profile should be held.
 
@@ -6988,6 +6988,6 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. Turns that state their values are still tightened. A turn that omits them runs on the server's looser value, unless a confirmation held for the panel's value lets the relay fill it in.
+**Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. The same result follows when the retry is accepted and the server then reports the looser value again. Turns that state their values are still tightened. A turn that omits them runs on the server's looser value, unless a confirmation held for the panel's value lets the relay fill it in.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: observe in the real-client rig whether the server ever refuses such an update and whether the client ever omits the values.
