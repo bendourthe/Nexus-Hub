@@ -484,7 +484,7 @@ export class EffortProtocol {
       const thread = request.thread ? this.threads.get(request.thread) : undefined;
       if (thread) { thread.stale = true; }
       this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: request.mapped, sessions: this.provider === "claude" ? 1 : this.threads.size, error: "The native client did not acknowledge the live effort update." });
-      if (this.superseded(request)) { this.apply(); }
+      if (this.superseded(request)) { this.apply(); } else if (request.thread) { this.applyFields(); }
     }, slash ? 9000 : 5000);
     timer.unref?.(); this.timers.set(id, timer);
     if (slash) { this.slashFast = id; this.slashSaid = ""; }
@@ -603,10 +603,12 @@ export class EffortProtocol {
       else if (custom) { blocked(field, "a custom setting in this chat is left as it is"); }
       else if (loosening && (state.foreign || state.policy === undefined || state.sandbox === undefined)) { blocked(field, "what this chat is set to is not known"); }
       else if (loosening && codexGranted(this.approvalGranted.codex, target) && this.leftOut("codex", [thread])) { blocked(field, "set in the chat"); }
-      else if (state.policy === target.approvalPolicy && state.sandbox === target.sandbox && reviewerSame) { field.acked = true; if (state.readback) { field.effective = field.requested; } field.note = null; field.attempted = key; }
+      else if (state.policy === target.approvalPolicy && state.sandbox === target.sandbox && reviewerSame) { field.acked = true; if (state.readback) { field.effective = field.requested; } field.note = null; field.attempted = field.attempted.replace(key, "") + key; }
       else if (loosening && !codexGranted(this.approvalGranted.codex, target)) { blocked(field, "waiting for confirmation"); }
       else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
-      else if (field.attempted !== key) { field.attempted = key; field.note = null; field.acked = false; field.effective = null; fields.push("approval"); codex = target; }
+      else if (!field.attempted.includes(key)) { field.attempted += key; field.note = null; field.acked = false; field.effective = null; fields.push("approval"); codex = target; }
+      // Both directions are spent and the chat still differs from the panel: it does not count as set.
+      else if (field.acked) { blocked(field, "this chat reports another setting"); }
     } else if (state.approval) { state.approval.requested = null; }
     return fields.length ? { type: "codex-field", fields, fast, codex, thread, wanted: this.wanted, mapped: null } : null;
   }
@@ -698,13 +700,18 @@ export class EffortProtocol {
     const reviewer = state?.chosen?.reviewer ?? (panel.reviewer && recorded && state?.reviewer === "user" ? "user" : panel.reviewer);
     return { approvalPolicy: held("policy", state?.policy, panel.approvalPolicy), sandbox: held("sandbox", state?.sandbox, panel.sandbox), ...(reviewer ? { reviewer: reviewer as "user" | "auto_review" } : {}) };
   }
-  /** A stricter value sent on a chat lowers what it chose, also in an update the server has not accepted yet. */
-  private lower(chat: string, sent: StatedApproval): void {
+  /**
+   * A stricter value sent on a chat lowers what it chose, also in an update the server has not accepted yet. A value of
+   * no known strictness in the chat's own update (a custom profile) ends what it chose for that field.
+   */
+  private lower(chat: string, sent: StatedApproval, update = false): void {
     const waiting = [...this.requests.values()].filter((request) => request.thread === chat).map((request) => request.chosen);
     for (const chosen of [this.threads.get(chat)?.chosen, ...waiting]) {
       for (const key of Object.keys(APPROVAL_RANKS) as ApprovalField[]) {
         const own = chosen?.[key], value = sent[key];
-        if (own && value && APPROVAL_RANKS[key].includes(value) && looser(APPROVAL_RANKS[key], value, own)) { chosen![key] = value; }
+        if (!own || !value) { continue; }
+        if (!APPROVAL_RANKS[key].includes(value)) { if (update) { delete (chosen as ChosenApproval)[key]; } }
+        else if (looser(APPROVAL_RANKS[key], value, own)) { chosen![key] = value; }
       }
     }
   }
@@ -914,7 +921,7 @@ export class EffortProtocol {
       const state = this.threads.get(request.threadId);
       if (state && this.approvalDesired?.codex) { this.pickedInChat(state); }
       const picked = statedApproval("turn/start", request);
-      this.lower(request.threadId, picked);
+      this.lower(request.threadId, picked, true);
       if (typeof id === "string" || typeof id === "number") { this.requests.set(id, { method, thread: request.threadId, chosen: picked }); }
     }
     // A turn's own approval fields count as the thread's value once the vendor answers success; record what is actually sent.
@@ -993,7 +1000,7 @@ export class EffortProtocol {
         if (failedThread) { failedThread.stale = true; }
         this.report({ provider: this.provider, requested: this.wanted, applied: false, mapped: own.mapped, error: "The native client refused a live effort update." });
         this.releaseInitialize();
-        if (this.superseded(own)) { this.apply(); }
+        if (this.superseded(own)) { this.apply(); } else if (own.thread) { this.applyFields(); }
         return;
       }
       if (own.type === "claude-field") {
@@ -1052,7 +1059,7 @@ export class EffortProtocol {
         const acked = own.thread ? this.threads.get(own.thread) : undefined;
         if (acked) { acked.acked = own.mapped ?? undefined; acked.stale = false; acked.at = this.now(); }
         this.codexState();
-        if (this.superseded(own)) { this.apply(); }
+        if (this.superseded(own)) { this.apply(); } else { this.applyFields(); }
       }
       return;
     }
@@ -1066,10 +1073,11 @@ export class EffortProtocol {
         const updated: ThreadState = { ...previous, model: typeof settings.model === "string" ? settings.model : previous?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined, ...(typeof settings.effort === "string" ? { effective: settings.effort } : {}), stale: false, at: this.now() };
         this.observeCodexSettings(updated, settings);
         // A report looser than the panel (a pick that landed after a tighter choice) is worth one more attempt: one per
-        // panel choice, so a server that keeps reporting it is not asked in a loop. A report that arrives while the
-        // relay's own update is unanswered does not spend it.
+        // chat and panel choice, so a server that keeps reporting it is not asked in a loop. A resume or a reconnect
+        // starts the chat's record, and so this limit, again. A report that arrives while the relay's own approval update
+        // is unanswered does not spend it.
         const panel = this.approvalDesired?.codex, field = updated.approval, revision = this.approvalDesired?.revision, chat = packet.params.threadId;
-        if (panel && field && field.retried !== revision && ![...this.pending.values()].some((p) => p.thread === chat) && (looser(CODEX_POLICY_RANK, panel.approvalPolicy, updated.policy ?? "") || looser(CODEX_SANDBOX_RANK, panel.sandbox, updated.sandbox ?? "") || (panel.reviewer === "user" && updated.reviewer === "auto_review"))) { field.retried = revision; field.attempted = ""; }
+        if (panel && field && field.retried !== revision && ![...this.pending.values()].some((p) => p.thread === chat && p.fields?.includes("approval")) && (looser(CODEX_POLICY_RANK, panel.approvalPolicy, updated.policy ?? "") || looser(CODEX_SANDBOX_RANK, panel.sandbox, updated.sandbox ?? "") || (panel.reviewer === "user" && updated.reviewer === "auto_review"))) { field.retried = revision; field.attempted = ""; }
         this.threads.set(packet.params.threadId, updated);
         this.codexState();
         this.applyFields();

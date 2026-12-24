@@ -565,10 +565,10 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     expect(relayed()[0]!.params).toMatchObject({ threadId: B, approvalPolicy: "on-request" });
     return { ...c, relayed, last };
   };
-  it("tightens again a pick that lands after a newer panel choice, and a poll after a refusal asks nothing", () => {
+  it("tightens again a pick that lands after a newer panel choice, and asks no second time after a refusal", () => {
     const { s, changed, relayed, last } = late();
-    s.receive({ id: last(), error: { code: -32000, message: "refused" } }); s.bridge.poll(); s.bridge.poll();
-    changed(B, FULL); s.bridge.poll();
+    s.receive({ id: last(), error: { code: -32000, message: "refused" } });
+    changed(B, FULL);
     expect(relayed()).toHaveLength(1);
   });
   it.each([["the same looser value", [FULL]], ["the strict and the looser value in turn", [ASK, FULL]]])("asks a server that accepts and then reports %s only once", (_name, reports) => {
@@ -593,9 +593,77 @@ describe("a Codex pick that the webview spreads to other chats", () => {
   });
   it("makes no tightening attempt on a chat that chose Full access itself under a Manual panel", () => {
     const { s, turn, pick, changed } = chats(manual, ASK);
-    pick(FULL, B); changed(B, FULL); changed(B, FULL); s.bridge.poll();
+    pick(FULL, B); changed(B, FULL); changed(B, FULL);
     expect(updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"))).toEqual([]);
     expect(turn(B, FULL)).toMatchObject(FULL);
+  });
+  // A custom profile has no known strictness: once B's own update states it, no older looser pick of B still counts.
+  const CUSTOM = { approvalPolicy: "on-request", permissions: "team" };
+  it.each([["while the custom update is unanswered", [910]], ["when the two answers arrive in reverse order", [911, 910]], ["after both answers, in order", [910, 911]]])("drops a chat's own looser pick for a custom profile %s", (_name, answers) => {
+    const { s, turn } = chats(manual, ASK);
+    s.send({ id: 910, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.send({ id: 911, method: "thread/settings/update", params: { threadId: B, ...CUSTOM } });
+    for (const id of answers) { s.receive({ id, result: {} }); }
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  /** Chat B's approval row, found by what it was last seen running. */
+  const rowOfB = (s: Session, effective: string): Json | undefined => Object.values(s.states.at(-1)!.entries!).map((entry) => entry.approval!).find((row) => row.effective === effective);
+  it("does not count a chat as set when the server reports it looser again after the retry", () => {
+    const { s, changed, last } = late();
+    s.receive({ id: last(), result: {} }); changed(B, FULL);
+    expect(rowOfB(s, "never|danger-full-access")).toMatchObject({ acknowledged: false, note: "this chat reports another setting" });
+    changed(B, ASK);
+    expect(rowOfB(s, "on-request|workspace-write")).toMatchObject({ acknowledged: true, note: null });
+  });
+  it.each([["answered", { result: {} }], ["refused", { error: { code: -32000, message: "refused" } }]])("tightens a late looser pick reported while an effort update is unanswered, once that update is %s", (_name, answer) => {
+    const { s, changed } = chats(manual, ASK);
+    const approvals = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-") && packet.params.approvalPolicy);
+    s.bridge.setEffort("low", "e1");
+    const effort = updates(s).filter((packet) => packet.params.threadId === B).at(-1)!;
+    expect(effort.params.effort).toBe("low");
+    changed(B, FULL);
+    expect(approvals()).toEqual([]);
+    s.receive({ id: effort.id, ...answer });
+    expect(approvals().map((packet) => packet.params.threadId)).toEqual([B]);
+  });
+  it("tightens a late looser pick once an effort update that the server never answered times out", () => {
+    vi.useFakeTimers();
+    const { s, changed } = chats(manual, ASK);
+    const approvals = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-") && packet.params.approvalPolicy);
+    s.bridge.setEffort("low", "e1");
+    changed(B, FULL);
+    expect(approvals()).toEqual([]);
+    vi.advanceTimersByTime(5_000);
+    expect(approvals().map((packet) => packet.params.threadId)).toEqual([B]);
+  });
+  it("asks a server that keeps reporting a stricter value only once under a confirmed Fully automated panel", () => {
+    const { s, changed } = chats(full, FULL);
+    const relayed = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"));
+    for (let round = 0; round < 5; round++) {
+      changed(B, ASK);
+      const last = relayed().at(-1);
+      if (last) { s.receive({ id: last.id, result: {} }); }
+    }
+    changed(B, ASK);
+    expect(relayed()).toHaveLength(1);
+    expect(rowOfB(s, "on-request|workspace-write")).toMatchObject({ acknowledged: false, note: "this chat reports another setting" });
+  });
+  // The limit restarts when a chat is resumed or the relay reconnects: it lives with the relay's record of the chat.
+  it("keeps the one retry for each chat on its own", () => {
+    const { s, changed } = chats(manual, ASK);
+    const relayed = (thread: string): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-") && packet.params.threadId === thread);
+    s.send({ id: 920, method: "thread/settings/update", params: { threadId: A, ...FULL } });
+    s.send({ id: 921, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    s.receive({ id: 920, result: {} }); s.receive({ id: 921, result: {} });
+    for (let round = 0; round < 4; round++) {
+      for (const thread of [A, B]) {
+        changed(thread, FULL);
+        const last = relayed(thread).at(-1);
+        if (last) { s.receive({ id: last.id, result: {} }); }
+      }
+    }
+    expect([relayed(A).length, relayed(B).length]).toEqual([1, 1]);
   });
   it("tightens every chat on a newer, stricter panel choice", () => {
     const { s, turn, pick } = chats(full, FULL);
