@@ -337,7 +337,7 @@ export class EffortProtocol {
   private resumed: string | null = null;
   /** True when the Codex client enabled the experimental API at `initialize`; without it `thread/settings/update` is refused. */
   private experimental = false;
-  private readonly label = new CodexModeLabel();
+  private readonly label = new CodexModeLabel({ approvalPolicy: CODEX_POLICY_RANK, sandbox: CODEX_SANDBOX_RANK, reviewer: ["user", "auto_review"] });
   private claudeFast = newField();
   private claudeApproval = newField();
   /** The permission mode the stream last reported for the one Claude Code session; null until one was seen. */

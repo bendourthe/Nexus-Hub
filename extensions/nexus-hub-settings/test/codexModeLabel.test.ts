@@ -78,6 +78,32 @@ describe("what the webview reads", () => {
     expect(s.list([{ id: "Nexus Manual", allowed: true }])).toEqual(["Nexus Manual"]);
     for (const method of ["thread/start", "turn/start"]) { expect(s.send(method, { permissions: "Nexus Manual" }).params.permissions).toBe("Nexus Manual"); }
   });
+  it.each([
+    ["Nexus Manual", { default_permissions: ":read-only" }],
+    ["Nexus Manual", { sandbox_mode: "read-only" }],
+    ["Nexus Manual", { approval_policy: "untrusted" }],
+    ["Nexus Manual", { approval_policy: { granular: {} } }],
+    ["Nexus Manual", { sandbox_mode: "something-new" }],
+    ["Nexus Manual", { profile: "p", profiles: { p: { sandbox_mode: "read-only" } } }],
+    ["Nexus Manual", { profile: "p", profiles: { p: { default_permissions: "careful" } } }],
+    ["Nexus Auto", { approvals_reviewer: "user" }],
+    ["Nexus Fully automated", { sandbox_mode: "workspace-write" }],
+    ["Nexus Fully automated", { approval_policy: "on-request" }],
+    ["Nexus Fully automated", { default_permissions: ":workspace" }],
+  ])("shows no %s label over a config that is stricter or unknown: %j", (name, set) => {
+    const s = codex();
+    s.panel(name as CodexModeName);
+    expect(s.config(set)).toEqual({ model: "test", ...set });
+    expect(s.list()).toEqual([]);
+  });
+  it.each([
+    ["Nexus Manual", { approval_policy: "on-request", sandbox_mode: "workspace-write", approvals_reviewer: "user", default_permissions: ":workspace" }],
+    ["Nexus Auto", { approval_policy: "never", sandbox_mode: "danger-full-access", approvals_reviewer: "guardian_subagent", default_permissions: null }],
+  ])("shows %s over a config that is no stricter", (name, set) => {
+    const s = codex();
+    s.panel(name as CodexModeName);
+    expect(s.config(set).default_permissions).toBe(name);
+  });
   it("leaves the person's own default profile alone", () => {
     const s = codex();
     s.panel("Nexus Manual");
@@ -123,18 +149,42 @@ describe("what reaches the server", () => {
       const s = codex();
       s.panel(name);
       for (const method of ["thread/start", "thread/resume", "thread/fork", "turn/start", "thread/settings/update"]) {
-        const params = s.send(method, { threadId: "t", permissions: name, approvalPolicy: "on-failure" }).params;
+        const params = s.send(method, { threadId: "t", permissions: name, approvalPolicy: "never" }).params;
         expect(params).toEqual({ threadId: "t", permissions: profile, ...values });
       }
     });
 
-  it.each([["Nexus Auto", "Nexus Manual"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Fully automated", "Nexus Auto"], ["Nexus Turbo", "Nexus Fully automated"]])(
+  it.each([["Nexus Auto", "Nexus Manual"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Fully automated", "Nexus Auto"]])(
     "runs %s as Manual when the panel is on %s", (said, mode) => {
       const s = codex();
       s.panel(mode as CodexModeName);
       expect(s.send("thread/start", { permissions: said }).params).toEqual({ permissions: ":workspace", ...MANUAL });
       expect(s.send("command/exec", { permissionProfile: said }).params).toEqual({ permissionProfile: ":workspace" });
     });
+
+  it("leaves any other Nexus name, which is the person's own, untouched", () => {
+    const s = codex();
+    s.panel("Nexus Fully automated");
+    for (const [method, params] of [["thread/start", { permissions: "Nexus Turbo" }], ["command/exec", { permissionProfile: "Nexus Turbo" }],
+      ["config/value/write", { keyPath: "default_permissions", value: "Nexus Turbo", mergeStrategy: "replace" }],
+      ["config/batchWrite", { edits: [{ keyPath: "permissions.Nexus Turbo", value: { extends: ":read-only" }, mergeStrategy: "replace" }, { keyPath: "default_permissions", value: "careful", mergeStrategy: "replace" }] }]] as const) {
+      const sent = s.send(method, structuredClone(params));
+      expect(sent.method).toBe(method);
+      expect(sent.params).toMatchObject(params);
+    }
+  });
+
+  it.each([
+    ["Nexus Fully automated", { approvalPolicy: "untrusted" }, { permissions: ":danger-full-access", approvalPolicy: "untrusted", approvalsReviewer: "user" }],
+    ["Nexus Auto", { approvalsReviewer: "user" }, { permissions: ":workspace", approvalPolicy: "on-request", approvalsReviewer: "user" }],
+    ["Nexus Manual", { sandbox: "read-only" }, { sandbox: "read-only", ...MANUAL }],
+    ["Nexus Manual", { sandboxPolicy: { type: "readOnly" } }, { sandboxPolicy: { type: "readOnly" }, ...MANUAL }],
+    ["Nexus Manual", { sandbox: "danger-full-access", approvalPolicy: "never" }, { permissions: ":workspace", ...MANUAL }],
+  ])("keeps a stricter value stated beside %s: %j", (name, stated, forwarded) => {
+    const s = codex();
+    s.panel(name as CodexModeName);
+    expect(s.send("sandboxPolicy" in stated ? "turn/start" : "thread/start", { permissions: name, ...stated }).params).toEqual(forwarded);
+  });
 
   it("maps a name the client only copied into its config, and drops the copy", () => {
     const s = codex();
