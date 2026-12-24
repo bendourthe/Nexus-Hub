@@ -36,7 +36,9 @@ describe("kept confirmations", () => {
     first.issue(full, "full-auto"); await settle();
     first.dispose();
     expect(granted().codex).toBeUndefined();
-    window(); await settle();
+    const next = window(); await settle();
+    expect(granted().codex).toBeUndefined(); // nothing is signed before the engine was read
+    next.keep!({ approval: "full-auto" }); await settle();
     expect(granted().codex).toBe("never|danger-full-access");
   });
 

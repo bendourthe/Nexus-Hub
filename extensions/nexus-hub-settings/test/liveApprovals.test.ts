@@ -81,7 +81,7 @@ describe("the approval mode through the relay, from the host", () => {
     expect(detail).toContain("2 open chats Nexus controls");
     expect(detail.split("\n").length).toBeLessThanOrEqual(7);
     expect(live.issue).toHaveBeenCalledTimes(1);
-    expect(live.issue.mock.calls[0]![0]).toEqual([{ kind: "approval", provider: "claude", value: "auto" }, { kind: "approval", provider: "codex", value: "never|danger-full-access" }]);
+    expect(live.issue.mock.calls[0]![0]).toEqual([{ kind: "approval", provider: "claude", value: "auto" }, { kind: "approval", provider: "codex", value: "never|danger-full-access|user" }]);
     // The editor surface falls back to Auto while the bypass toggle is off, and the grant names that fallback, not the label.
     expect(live.publishApprovals).toHaveBeenCalledWith({ claude: "auto", codex: { approvalPolicy: "never", sandbox: "danger-full-access", reviewer: "user" } });
     expect(live.revoke).not.toHaveBeenCalled();

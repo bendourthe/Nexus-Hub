@@ -262,12 +262,12 @@ describe("Codex approval overlay on the client's own requests", () => {
     expect(turn(granted, {}).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
   });
 
-  it("keeps a granular policy and an external sandbox unless a grant covers the Nexus value", () => {
+  it("keeps a granular policy and an external sandbox, whose strictness is unknown, even under a grant", () => {
     const s = codex(); s.bridge.setApproval(NEXUS_STRICT, {});
     const kept = turn(s, { approvalPolicy: { granular: { sandbox_approval: true, rules: true, mcp_elicitations: true } }, sandboxPolicy: { type: "externalSandbox" } });
     expect(kept.params).toMatchObject({ approvalPolicy: { granular: expect.anything() }, sandboxPolicy: { type: "externalSandbox" } });
     const granted = codex(); granted.bridge.setApproval(NEXUS_STRICT, { codex: "on-request|workspace-write" });
-    expect(turn(granted, { approvalPolicy: { granular: { sandbox_approval: true, rules: true, mcp_elicitations: true } }, sandboxPolicy: { type: "externalSandbox" } }).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+    expect(turn(granted, { approvalPolicy: { granular: { sandbox_approval: true, rules: true, mcp_elicitations: true } }, sandboxPolicy: { type: "externalSandbox" } }).params).toMatchObject({ approvalPolicy: { granular: expect.anything() }, sandboxPolicy: { type: "externalSandbox" } });
   });
 
   it("classifies each field on its own: a stricter policy is replaced while a stricter sandbox stays", () => {
@@ -320,7 +320,7 @@ describe("Codex approval overlay on the client's own requests", () => {
     for (const method of ["thread/start", "turn/start"]) {
       const held = codex(); held.bridge.setApproval(AUTO, {});
       expect(reviewerOf(held, method, { approvalsReviewer: "user" })).toBe("user");
-      const granted = codex(); granted.bridge.setApproval(AUTO, { codex: "on-request|workspace-write" });
+      const granted = codex(); granted.bridge.setApproval(AUTO, { codex: "on-request|workspace-write|auto_review" });
       expect(reviewerOf(granted, method, { approvalsReviewer: "user" })).toBe("user");
       expect(reviewerOf(granted, method)).toBe("guardian_subagent");
       expect(reviewerOf(held, method)).toBeUndefined();

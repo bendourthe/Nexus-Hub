@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 317
+**Open items**: 318
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 160 | 5 |
+| Deferred (DF) | 161 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6889,3 +6889,13 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the Anthropic column was read on 2026-12-22, but `verified_as_of` stays 2026-10-29 because the other three vendors were not read again. The Cursor model IDs in the plan's routing table are not confirmed either.
 
 **Owner**: model-routing maintainer. **Severity**: low. **Status**: open. **Suggested next step**: refresh all four vendors together and confirm the Cursor IDs.
+
+#### DF-224: The stored confirmation is no barrier against a process of the same user
+
+**Source phase**: v4.16.14 security review
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
+
+**Reason**: a process running as the same Windows user can read and write the editor's secret storage and so add a confirmation of Fast or a looser approval mode, which the next window signs. The guard hooks do not block that access. Decision record: [one confirmation kept](../../../decisions/proposed/policy/2026-12-23-one-confirmation-kept-until-the-value-changes.md).
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).

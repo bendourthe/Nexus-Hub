@@ -11,7 +11,7 @@ import {
   restoreEditorWrites,
 } from "./editorWrites";
 import type { GrantSpec, LiveControl, LiveEffortSummary } from "./liveEffort";
-import { CLAUDE_MODE_RANK, CODEX_POLICY_RANK, CODEX_SANDBOX_RANK } from "./liveEffortProxy";
+import { CLAUDE_MODE_RANK, CODEX_POLICY_RANK, CODEX_SANDBOX_RANK, codexGrantValue } from "./liveEffortProxy";
 import type { UiEffortSummary } from "./vendorUi";
 import type { FeatureStates } from "./featureState";
 import type { SessionDefaults } from "./sessionDefaults";
@@ -436,7 +436,13 @@ export class SettingsController {
       }
       // What the person confirmed stands only while the value stays.
       const approvals = this.model.approvals;
-      this.deps.liveControl?.()?.keep?.({ readAt, fast: this.model.fast?.nexus || undefined, approval: !approvals ? undefined : approvals.fallback ? "" : approvals.guardMissing ? approvals.requested ?? undefined : approvals.value });
+      this.deps.liveControl?.()?.keep?.({
+        readAt,
+        // A read that holds no Fast value is "not set", which ends a confirmation of "on".
+        fast: this.model.fast ? this.model.fast.nexus ?? "" : undefined,
+        approval: !approvals ? undefined : approvals.fallback ? "" : approvals.guardMissing ? approvals.requested ?? undefined : approvals.value,
+        ...(approvals ? { targets: approvalTargets(report, approvals.value, this.deps.vendorMaps?.() ?? {}) } : {}),
+      });
     } catch (error) {
       this.report = null;
       this.model = errorModel(profile, this.deps.platform, bridgeCard(error, this.deps.bridge.describe()), notice);
@@ -560,19 +566,23 @@ export class SettingsController {
   }
   /** What open chats will be sent, in the vendor's own words, for the confirmation window. */
   private liveValues(value: string): string {
-    const specs = this.grantsFor("approvals", value);
+    const specs = this.approvalGrants(value);
     if (!specs.length) { return ""; }
-    return "Values sent: " + specs.map((spec) => spec.provider === "claude" ? `Claude Code ${spec.value}` : `Codex ${spec.value.split("|").join(", ")}`).join("; ") + ".";
+    return "Values sent: " + specs.map((spec) => spec.provider === "claude" ? `Claude Code ${spec.value}` : `Codex ${spec.value.split("|").slice(0, 2).join(", ")}`).join("; ") + ".";
   }
 
   /** The looser values a person is confirming, as signed grants. Empty when nothing needs one. */
   private grantsFor(control: string, value: string): GrantSpec[] {
     if (control === "fast" && value === "on") { return [{ kind: "fast", provider: "all", value: "on" }]; }
-    if (control !== "approvals") { return []; }
+    // Manual is the strictest mode: nothing is ever granted for it, so no grant of it can be reused for a looser one.
+    return control === "approvals" && value !== "manual" ? this.approvalGrants(value) : [];
+  }
+
+  private approvalGrants(value: string): GrantSpec[] {
     const agree = this.targetsAgree();
     const found = approvalTargets(this.report, value as ApprovalValue, this.deps.vendorMaps?.() ?? {});
     const targets = { ...(agree.claude ? { claude: found.claude } : {}), ...(agree.codex ? { codex: found.codex } : {}) };
-    return [...targets.claude ? [{ kind: "approval" as const, provider: "claude" as const, value: targets.claude }] : [], ...targets.codex ? [{ kind: "approval" as const, provider: "codex" as const, value: `${targets.codex.approvalPolicy}|${targets.codex.sandbox}` }] : []];
+    return [...targets.claude ? [{ kind: "approval" as const, provider: "claude" as const, value: targets.claude }] : [], ...targets.codex ? [{ kind: "approval" as const, provider: "codex" as const, value: codexGrantValue(targets.codex) }] : []];
   }
 
   /** After a successful write: publish the approval targets, and end held grants of a kind when the value got stricter. */

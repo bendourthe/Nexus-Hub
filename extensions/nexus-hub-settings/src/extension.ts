@@ -16,6 +16,7 @@ import { COMPACT_COMMAND, EFFORT_LABELS, RESOLVE_COMMAND, SET_EFFORT_COMMAND, Se
 import { ViewModel, attentionReport, readVendorMaps, type VendorMaps } from "./viewModel";
 import { openCodexHistory } from "./codexHistory";
 import { requestEffortApply } from "./liveEffortProxy";
+import { CONFIRMATIONS_KEY } from "./confirmations";
 import { allowVendorChanges, installNativeUi, remainingVendorChanges, retryUndoVendorChanges, undoVendorChanges, vendorChangesOff, type NativeUiHandle } from "./vendorUi";
 import { recoveryConnected, restartNativeProvider } from "./nativeRecovery";
 import { installAgentSplit, vscodeSplitHost } from "./agentSplit";
@@ -200,13 +201,13 @@ export async function restartProvider(provider: "claude" | "codex"): Promise<voi
   } catch (error) { await vscode.window.showWarningMessage(error instanceof Error ? error.message : "The selected provider could not restart. Other extensions were not restarted."); }
 }
 
-type UndoContext = Pick<vscode.ExtensionContext, "extensionUri" | "globalState">;
+type UndoContext = Pick<vscode.ExtensionContext, "extensionUri" | "globalState"> & Partial<Pick<vscode.ExtensionContext, "secrets">>;
 /**
  * Nexus-Hub: Undo vendor changes. Restores every vendor file this editor's receipts name and resets the two launch
  * settings to their recorded previous values. Vendor changes then stay off for this editor until the same command
  * turns them back on; otherwise the next window reload would apply them again.
  */
-export async function undoVendorChangesCommand(context: UndoContext, report: (lines: string[], show?: boolean) => void, nativeUi?: () => NativeUiHandle | undefined): Promise<void> {
+export async function undoVendorChangesCommand(context: UndoContext, report: (lines: string[], show?: boolean) => void, nativeUi?: () => NativeUiHandle | undefined, revokeGrants?: () => void): Promise<void> {
   if (!vscode.workspace.isTrusted) { await vscode.window.showWarningMessage("Trust this workspace to undo vendor changes. Nothing was changed."); return; }
   const reload = async (message: string): Promise<void> => {
     const choice = await vscode.window.showInformationMessage(message, "Reload Window", "Show Details");
@@ -244,6 +245,9 @@ export async function undoVendorChangesCommand(context: UndoContext, report: (li
     const detail = "Restores every Codex, Claude Code and Cursor file Nexus-Hub changed in this editor to the vendor's original, and resets chatgpt.cliExecutable and claudeCode.claudeProcessWrapper to their previous values. Nexus-Hub then changes nothing in these extensions until you run this command again and turn vendor changes back on. Live effort and Fast mode switching stop until then.";
     const choice = await vscode.window.showWarningMessage("Undo vendor changes?", {modal: true, detail}, label);
     if (choice !== label) { return; }
+    // The undo ends the confirmation too: a later "on again" must not loosen anything without a new click.
+    revokeGrants?.();
+    await context.secrets?.delete(CONFIRMATIONS_KEY);
     const result = await undoVendorChanges(context);
     const settings = await resetWrapperSettings(context);
     const lines = [...result.lines, ...settings];
@@ -331,7 +335,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   let refreshPanel = (): void => undefined;
   const announce = (kind: "pending" | "restored", lines: string[]): void => { report(lines); announceVendorState(kind, lines); refreshPanel(); };
   context.subscriptions.push(
-    vscode.commands.registerCommand(UNDO_VENDOR_CHANGES_COMMAND, async () => { await undoVendorChangesCommand(context, report, () => nativeUi); refreshPanel(); }),
+    vscode.commands.registerCommand(UNDO_VENDOR_CHANGES_COMMAND, async () => { await undoVendorChangesCommand(context, report, () => nativeUi, () => { liveControl?.revoke("fast"); liveControl?.revoke("approval"); }); refreshPanel(); }),
     vscode.commands.registerCommand(OPEN_COMMAND, async () => {
       await vscode.commands.executeCommand("workbench.view.extension.nexusHubSettings");
       await vscode.commands.executeCommand(`${SettingsViewProvider.viewType}.focus`);

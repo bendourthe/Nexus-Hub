@@ -469,6 +469,19 @@ describe("vendor state announcements", () => {
     expect(stub.warnings[0]?.message).toBe("Nexus Hub could not restore 1 vendor file. Not restored Codex 26.1201.5: package.json: left alone.");
   });
 
+  it("deletes the stored confirmation when the person undoes vendor changes, and keeps it when they cancel", async () => {
+    const stored = new Map([["nexusHub.confirmedLive.v1", "[]"]]);
+    const ctx = { ...context(), secrets: { get: async (key: string) => stored.get(key), store: async (key: string, value: string) => { stored.set(key, value); }, delete: async (key: string) => { stored.delete(key); } } };
+    await activate(ctx as never);
+    stub.warningAnswer = () => undefined;
+    await stub.commands.get(UNDO_VENDOR_CHANGES_COMMAND)!();
+    expect(stored.size).toBe(1);
+    stub.warningAnswer = (buttons) => buttons[0];
+    await stub.commands.get(UNDO_VENDOR_CHANGES_COMMAND)!();
+    expect(stored.size).toBe(0);
+    ctx.subscriptions.forEach(item => item.dispose());
+  });
+
   it("contributes Nexus-Hub: Undo vendor changes and registers it before slow setup", async () => {
     const ctx = context();
     await activate(ctx as never);
