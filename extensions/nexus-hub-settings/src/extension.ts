@@ -376,6 +376,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     panelConfirm: () => settingsView?.visible() === true,
     restartExtension: restartProvider,
     editorAppName: () => vscode.env.appName,
+    editorScheme: () => vscode.env.uriScheme,
     usageAlertProviders: () => alertProvidersForEditor(vscode.env.appName),
     usageAlerts: () => readUsageAlerts(path.join(hub, USAGE_ALERTS_FILE)),
     setUsageAlert: async (provider, enabled) => { writeUsageAlert(path.join(hub, USAGE_ALERTS_FILE), provider, enabled, alertProvidersForEditor(vscode.env.appName)); },
@@ -413,7 +414,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     profile: () => profileNameFromStorage(context.globalStorageUri.fsPath),
     platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
     codexAvailable: () => !!vscode.extensions?.getExtension("openai.chatgpt"),
-    agents: (offers) => agentOptions({ hasExtension: (id) => !!vscode.extensions?.getExtension(id), appName: vscode.env.appName, offers }),
+    agents: (offers) => agentOptions({ hasExtension: (id) => !!vscode.extensions?.getExtension(id), appName: `${vscode.env.appName} ${vscode.env.uriScheme}`, offers }),
     syncEditorEffort: (records) => syncEditorEffort(records, async (key, previous) => {
       const storageKey = `effort-backup:${key}`;
       if (context.globalState.get(storageKey) === undefined) { await context.globalState.update(storageKey, previous); }

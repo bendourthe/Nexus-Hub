@@ -93,6 +93,11 @@ describe("the panel inside an editor with its own agent", () => {
     expect(checked(app)).toEqual([]);
     expect(line(app)).toBe("Custom (set in Antigravity).");
   });
+  it("knows a rebranded Cursor by its URI scheme", async () => {
+    const { controller } = controllerFor(report("manual", { cursor: cursor("manual") }), "Grok Build", [], { editorScheme: () => "cursor", agents: (offers) => agentOptions({ hasExtension: () => false, appName: "Grok Build cursor", offers }) });
+    await controller.refresh(true);
+    expect(controller.current().approvals?.own).toEqual({ only: true, line: null, selected: "manual" });
+  });
   it("adds no line in VS Code", async () => {
     const app = await draw(report("auto", { cursor: cursor("manual") }), "Visual Studio Code", ["anthropic.claude-code"]);
     expect(checked(app)).toEqual(["auto"]);

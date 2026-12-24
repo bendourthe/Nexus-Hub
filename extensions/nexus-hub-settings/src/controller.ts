@@ -116,6 +116,8 @@ export interface ControllerDeps {
   features?: (context: { show: ShowRecord[]; liveEffort?: LiveEffortSummary; uiEffort?: UiEffortSummary }) => Promise<FeatureStates>;
   /** The editor product name (`vscode.env.appName`), for the one line about editors without a vendor setting. */
   editorAppName?: () => string;
+  /** The editor's URI scheme (`vscode.env.uriScheme`): it still names the editor when the product name is rebranded. */
+  editorScheme?: () => string;
   setUsageAlert?: (provider: AlertProvider | "all", enabled: boolean) => Promise<void>;
   setFastMode?: (value: boolean) => Promise<void>;
   setCodexTabs?: (value: boolean) => Promise<void>;
@@ -438,7 +440,7 @@ export class SettingsController {
         const relayed = this.deps.liveControl?.() ? appliedHosts(this.model.liveEffort, approvalTargets(report, this.model.approvals.value, this.deps.vendorMaps?.() ?? {})) : [];
         this.model.approvals.rows = approvalRows(report, this.model.features, relayed);
         this.model.approvals.pending = waitingForConfirmation(this.model, "approval");
-        const editor = ownAgent(this.deps.editorAppName?.() ?? "");
+        const editor = ownAgent(`${this.deps.editorAppName?.() ?? ""} ${this.deps.editorScheme?.() ?? ""}`);
         // Effort is offered only by an agent extension, so without it the choices belong to the editor's own agent alone.
         if (editor) { this.model.approvals.own = ownAgentView(this.model.approvals, editor, !this.model.agentOptions?.effort); }
       }
