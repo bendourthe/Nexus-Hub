@@ -49,7 +49,7 @@ Earlier releases also registered lifecycle and effort hooks on unlisted builds b
 
 ### Cursor's and Antigravity's Own Agent
 
-Inside Cursor the panel offers Manual and Fully automated for Cursor's own agent; inside Antigravity IDE it offers Manual, Auto and Fully automated. A mode picked in any editor is written to every installed editor. The selection shown there is read from the editor's own file. Effort and Fast are not offered for these agents. Details: [settings control contract](../../docs/policy/settings-control-contract.md#editor-agent-approvals-v41615).
+Inside Cursor the panel offers Manual and Fully automated for Cursor's own agent; inside Antigravity IDE it offers Auto and Fully automated (no Antigravity Manual is proven yet). A chat where you picked a mode in Antigravity keeps it. A mode picked in any editor is written to every installed editor. The selection shown there is read from the editor's own file. Effort and Fast are not offered for these agents. Details: [settings control contract](../../docs/policy/settings-control-contract.md#editor-agent-approvals-v41615).
 
 ### Fast and Approvals in Open Chats
 

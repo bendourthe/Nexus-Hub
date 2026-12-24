@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentOptions, ownAgent } from "../src/agents";
 import { BridgeError, type ActionSpec } from "../src/cliBridge";
 import { SettingsController, type BridgeLike, type ControllerDeps } from "../src/controller";
-import { restoreEditorApprovals } from "../src/extension";
+import { pendingEditorRestores, restoreEditorApprovals } from "../src/extension";
 import { panelModel } from "../src/settingsView";
 import type { ApprovalsReport, EditorAgentReport, ShowReport } from "../src/types";
 import { approvalsConfirmText, approvalsConfirmView, approvalsView, type ViewModel } from "../src/viewModel";
@@ -57,6 +57,7 @@ async function draw(shown: ShowReport, appName: string, extensions: string[] = [
 const values = (app: HTMLElement): (string | null)[] => [...app.querySelectorAll("#approvals button.approval-choice")].map((node) => node.getAttribute("data-value"));
 const checked = (app: HTMLElement): (string | null)[] => [...app.querySelectorAll("#approvals [aria-checked='true']")].map((node) => node.getAttribute("data-value"));
 const line = (app: HTMLElement): string | undefined => app.querySelector(".own-line")?.textContent ?? undefined;
+const CHAT = "A chat where you picked a mode keeps it.";
 
 describe("which editor has an agent of its own", () => {
   it.each([["Cursor", "cursor"], ["Antigravity IDE", "antigravity"], ["Visual Studio Code", null]])("reads %s", (name, editor) => {
@@ -90,6 +91,16 @@ describe("the panel inside an editor with its own agent", () => {
   });
   it.each([[[]], [["anthropic.claude-code"]]])("shows Custom with no option selected (other agents: %j)", async (extensions) => {
     const app = await draw(report("manual", { antigravity: antigravity(null, true) }), "Antigravity IDE", extensions);
+    expect(checked(app)).toEqual([]);
+    expect(line(app)).toBe("Custom (set in Antigravity).");
+  });
+  it.each([[[]], [["anthropic.claude-code"]]])("says in Antigravity that a chat keeps its own pick (other agents: %j)", async (extensions) => {
+    const app = await draw(report("manual", { antigravity: antigravity("manual") }), "Antigravity IDE", extensions);
+    expect([...app.querySelectorAll(".own-line")].map((node) => node.textContent)).toEqual([CHAT]);
+  });
+  it("offers only what the engine can write when Antigravity has no Manual", async () => {
+    const app = await draw(report("manual", { antigravity: { ...antigravity(null, true), offers: ["auto", "full-auto"] } }), "Antigravity IDE");
+    expect(values(app)).toEqual(["auto", "full-auto"]);
     expect(checked(app)).toEqual([]);
     expect(line(app)).toBe("Custom (set in Antigravity).");
   });
@@ -128,7 +139,7 @@ describe("the card", () => {
     expect(approvalsConfirmView("auto", editors).summary).toBe("Every editor; Cursor has no Auto.");
     expect(approvalsConfirmView("full-auto").summary).toBe("Any command runs unasked, in every editor.");
     expect(approvalsConfirmView("full-auto", editors).summary).toBe("Every editor and Antigravity app; no sandbox.");
-    expect(approvalsConfirmView("manual", editors).summary).toBe("Asks before every action.");
+    expect(approvalsConfirmView("manual", editors).summary).toBe("Strictest mode: asks you most often.");
   });
   it("says the same in the window shown when the panel is closed", () => {
     const view = approvalsView(report("manual", editors))!;
@@ -150,6 +161,17 @@ describe("Undo vendor changes", () => {
   it("says nothing without an engine, and reports any other failure", async () => {
     expect(await restoreEditorApprovals(bridge(async () => { throw new BridgeError("no-install", "x", "", ""); }))).toEqual([]);
     expect(await restoreEditorApprovals(bridge(async () => { throw new Error("boom"); }))).toEqual(["Not restored editor approval modes: boom"]);
+  });
+});
+
+describe("a second Undo", () => {
+  const bridge = (status: string) => ({ action: vi.fn(async () => ({ exitCode: 0, message: "", doc: { results: [{ tool: "cursor", status }] } })) as never });
+  it("knows from a dry run that there is something to put back", async () => {
+    const pending = bridge("would-restore");
+    expect(await pendingEditorRestores(pending)).toBe(true);
+    expect(pending.action).toHaveBeenCalledWith({ action: "reset", control: "editor_approvals", tool: null, dryRun: true });
+    expect(await pendingEditorRestores(bridge("drifted"))).toBe(false);
+    expect(await pendingEditorRestores({ action: async () => { throw new Error("boom"); } })).toBe(false);
   });
 });
 

@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 318
+**Open items**: 319
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 161 | 5 |
+| Deferred (DF) | 162 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6899,3 +6899,13 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: a process running as the same Windows user can read and write the editor's secret storage and so add a confirmation of Fast or a looser approval mode, which the next window signs. The guard hooks do not block that access. Decision record: [one confirmation kept](../../../decisions/proposed/policy/2026-12-23-one-confirmation-kept-until-the-value-changes.md).
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).
+
+#### DF-225: A removed editor whose data folder remains still receives a looser approval mode
+
+**Source phase**: v4.16.15
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the engine treats Cursor or Antigravity IDE as installed when its user-data folder exists, and an uninstall usually keeps that folder. A looser mode written then waits for a reinstall. No cheap sign of the program itself holds everywhere: it can be installed per user, per machine, to a chosen folder, from a portable archive or AppImage, so a path check would miss real installs and skip a stricter or confirmed change. A stricter write there is harmless, and a looser one still needs the card click.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether a per-platform program check is worth it for looser values only.

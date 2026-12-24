@@ -94,17 +94,21 @@ Observed in a scratch home against Claude Code 2.1.283 and Codex 0.136.0, record
 
 ## Editor agent approvals (v4.16.15)
 
-The approval mode also writes the agents built into Cursor and Antigravity IDE, when that editor's own user-data folder exists. The mapping is one table at the top of `scripts/lib/settings_control/editor_agents.py`. Neither vendor documents these keys; they were observed on Cursor 3.33.23 and Antigravity IDE 1.107.0, and whether a real command is held was not proven there.
+The approval mode also writes the agents built into Cursor and Antigravity IDE, when that editor's own user-data folder exists. The mapping is one table at the top of `scripts/lib/settings_control/editor_agents.py`. Neither vendor documents these keys; they were observed on Cursor 3.33.23 and Antigravity IDE 1.107.0, Real messages on 2026-12-23 showed Cursor's two values and Antigravity's Fully automated working, and Antigravity's Auto running a command outside the sandbox without asking.
 
 | Mode | `~/.cursor/permissions.json` `approvalMode` | `~/.gemini/config/config.json` `userSettings` (preset, execution, sandbox, outside files) |
 |---|---|---|
-| Manual | `manual` | DEFAULT, PROCEED_IN_SANDBOX, true, ASK |
+| Manual | `manual` | none yet (see below) |
 | Auto | `manual` (Cursor has no Auto) | AUTO, AUTO, true, ASK |
 | Fully automated | `unrestricted` | TURBO, EAGER, false, ALLOW |
 
+- Antigravity has no proven Manual. DEFAULT, PROCEED_IN_SANDBOX, true, ASK ran a command inside its sandbox without asking, so it is never written or shown as Manual; the panel reads it as Custom. Until a set is proven, choosing Manual leaves Antigravity's file alone and says so.
+- In Antigravity the panel says that a chat where you picked a mode keeps it.
 - The control acts on file shape, not editor version. A file that does not parse, or holds an unknown value, is reported as not changed and left alone. Antigravity's file is never created.
 - A value looser than the file's current one needs a person, even when the stored mode does not change. Without a person, that editor is skipped and the others still change.
-- A reset of `posture` or of `editor_approvals` restores a file only while it holds what Nexus Hub wrote, and writes Manual where the previous value was looser (for Cursor, also where it was absent).
+- A reset of `posture` or of `editor_approvals` restores a file only while it holds what Nexus Hub wrote, and writes Manual where the previous value was looser (for Cursor, also where it was absent). Where Antigravity has no Manual and the previous value was looser than its DEFAULT set, the file is left as set and reported as not restored.
+- **Undo vendor changes** can be run again after a new pick; it puts these two files back again.
+- An editor counts as installed while its user-data folder exists, which can outlast the program.
 - Team or administrator overrides are not visible in local files, so none is reported.
 
 ## Fast mode (v4.16.7)

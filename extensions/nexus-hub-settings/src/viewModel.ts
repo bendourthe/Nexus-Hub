@@ -333,7 +333,10 @@ export function ownAgentView(view: ApprovalsView, editor: OwnAgent, only: boolea
   if (!state?.offers.length) { return undefined; }
   const shared = view.fallback ? null : view.guardMissing ? view.requested : view.value;
   const autoInCursor = editor === "cursor" && shared === "auto" && state.selected === "manual";
-  const line = autoInCursor ? "Auto is on. Cursor uses Manual." : editor === "antigravity" && state.custom ? "Custom (set in Antigravity)." : null;
+  // A chat the person set to Turbo stays there whatever the panel says, so Antigravity says so; Custom wins.
+  const line = autoInCursor ? "Auto is on. Cursor uses Manual."
+    : editor !== "antigravity" ? null
+    : state.custom ? "Custom (set in Antigravity)." : "A chat where you picked a mode keeps it.";
   const selected = autoInCursor || (editor === "antigravity" && state.custom) ? "" : only ? state.selected ?? "" : undefined;
   return { only, line, ...(selected === undefined ? {} : { selected }) };
 }
@@ -729,7 +732,7 @@ const BYPASS_TOGGLE_SHORT = 'Claude Code: bypass needs "Allow dangerously skip p
 
 /** The one line a confirmation card shows under its title; the longer outcome text stays on the choice itself. */
 const CARD_LINES: Record<ApprovalValue, string> = {
-  manual: "Asks before every action.",
+  manual: "Strictest mode: asks you most often.",
   auto: "Asks only when risky, in every editor.",
   "full-auto": "Any command runs unasked, in every editor.",
 };

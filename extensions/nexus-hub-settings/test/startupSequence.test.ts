@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activate } from "../src/extension";
+import { activate, undoVendorChangesCommand } from "../src/extension";
 import { installNativeUi } from "../src/vendorUi";
 import * as liveEffort from "../src/liveEffort";
 import { Uri, stub, extensions as stubExtensions } from "./vscode-stub";
@@ -369,6 +369,22 @@ describe("Nexus-Hub: Undo vendor changes", () => {
     stub.warningAnswer = () => undefined;
     await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
     expect(stub.warnings.at(-1)?.buttons).toEqual(["Turn Vendor Changes Back On"]);
+    first.subscriptions.forEach((item) => item.dispose());
+  });
+
+  it("restores the approval files again when a mode was picked after the undo", async () => {
+    vendorsRunning();
+    const first = context();
+    await ((await activate(first as never)).nativeUiReady); await pause(50);
+    await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
+    const revoke = vi.fn(), restore = vi.fn(async () => ["Restored Cursor approval mode."]);
+    stub.warningAnswer = (buttons) => buttons[0];
+    await undoVendorChangesCommand(first as never, () => undefined, undefined, revoke, restore, async () => true);
+    expect(stub.warnings.at(-1)).toMatchObject({ buttons: ["Retry Undo", "Turn Vendor Changes Back On"] });
+    expect((stub.warnings.at(-1)!.options as { detail: string }).detail).toContain("approval mode was picked since");
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    expect(stub.infos.at(-1)).toBe("Nexus Hub put the approval mode back. Vendor changes stay off in this editor.");
     first.subscriptions.forEach((item) => item.dispose());
   });
 

@@ -47,8 +47,10 @@ CURSOR_MODES: dict[str, tuple[Any, ...]] = {
     "manual": ("manual",),
     "full-auto": ("unrestricted",),
 }
+# No "manual" line yet: DEFAULT / PROCEED_IN_SANDBOX ran a command inside its sandbox without asking (real
+# message test, 2026-12-23), so it is not Manual. Adding a proven set here turns the option on.
+ANTIGRAVITY_DEFAULT = _four("DEFAULT", "PROCEED_IN_SANDBOX", True, "ASK")
 ANTIGRAVITY_MODES: dict[str, tuple[Any, ...]] = {
-    "manual": _four("DEFAULT", "PROCEED_IN_SANDBOX", True, "ASK"),
     "auto": _four("AUTO", "AUTO", True, "ASK"),
     "full-auto": _four("TURBO", "EAGER", False, "ALLOW"),
 }
@@ -68,6 +70,8 @@ class Editor:
     may_create: bool
     #: True where a missing key lets the editor follow a stored pick that can be looser than Manual.
     absent_is_loose: bool = False
+    #: What an absent key counts as where it is not the Manual value.
+    assumed: tuple[Any, ...] = ()
 
 
 EDITORS: dict[str, Editor] = {
@@ -95,6 +99,7 @@ EDITORS: dict[str, Editor] = {
             (_F + "DENY", _F + "ASK", _F + "ALLOW"),
         ),
         False,
+        assumed=ANTIGRAVITY_DEFAULT,
     ),
 }
 RECORD_KEY = "editor_agents"
@@ -266,7 +271,9 @@ def state(ctx: apply.Context) -> dict[str, Any]:
         found[name] = {
             "label": spec.label,
             "installed": here,
-            "offers": list(spec.modes) if usable else [],
+            "offers": [m for m in apply.APPROVAL_VALUES if m in spec.modes]
+            if usable
+            else [],
             "selected": selected,
             "custom": usable and selected is None and bool(current.values),
         }
@@ -290,6 +297,16 @@ def _looser(spec: Editor, key: str, value: Any, than: Any) -> bool:
     return rank[json.dumps(value)] > rank[json.dumps(than)]
 
 
+def _loosens(spec: Editor, new: dict[str, Any], old: dict[str, Any]) -> bool:
+    """True when writing `new` over `old` lets more run. With commands off, no sandbox setting matters."""
+    off = str(new.get("autoExecutionPolicy", "")).endswith("_OFF")
+    return any(
+        _looser(spec, key, new[key], old[key])
+        for key in new
+        if not (off and key == "enableTerminalSandbox")
+    )
+
+
 @dataclass(frozen=True)
 class Planned:
     editor: str
@@ -306,22 +323,22 @@ def plan(ctx: apply.Context, value: str) -> list[Planned]:
         if not installed(ctx, name):
             continue
         current = read(ctx, name)
-        manual = dict(zip(spec.keys, spec.modes["manual"]))
-        wanted = dict(zip(spec.keys, spec.modes.get(value, spec.modes["manual"])))
+        mode = spec.modes.get(value, spec.modes.get("manual"))
+        wanted = dict(zip(spec.keys, mode or ()))
         skip = ""
-        if (
+        if mode is None:
+            skip = f"Nexus-Hub has no Manual for {spec.label} yet; set it in {spec.label}"
+        elif (
             current.loaded is not None
             and not current.loaded.exists
             and not spec.may_create
         ):
             skip = f"{_shown(spec)} does not exist yet"
+        assumed = dict(zip(spec.keys, spec.assumed or spec.modes["manual"]))
         loosens = (
             not current.problem
             and not skip
-            and any(
-                _looser(spec, key, wanted[key], current.values.get(key, manual[key]))
-                for key in spec.keys
-            )
+            and _loosens(spec, wanted, {**assumed, **current.values})
         )
         found.append(Planned(name, current, wanted, loosens, skip))
     return found
@@ -451,21 +468,22 @@ def write(
 
 def _restore_target(
     spec: Editor, previous: dict[str, dict[str, Any]]
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, dict[str, Any]] | None:
     """What a reset writes. Never a value looser than Manual: the person may have run loose before choosing a
     mode here, and removing Nexus must not silently bring that back. For Cursor an absent key is loose too,
-    because Cursor then follows its own stored pick, which can be "Run Everything"."""
-    manual = dict(zip(spec.keys, spec.modes["manual"]))
-    loose = any(
-        previous[key]["present"]
-        and _looser(spec, key, previous[key]["value"], manual[key])
-        for key in spec.keys
-    ) or (spec.absent_is_loose and not all(previous[key]["present"] for key in spec.keys))
-    return (
-        {key: {"present": True, "value": manual[key]} for key in spec.keys}
-        if loose
-        else previous
+    because Cursor then follows its own stored pick, which can be "Run Everything". None means the previous
+    values are loose and there is no Manual to write instead, so the file is left as it is."""
+    manual = spec.modes.get("manual")
+    limit = dict(zip(spec.keys, manual or spec.assumed))
+    held = {key: previous[key]["value"] for key in spec.keys if previous[key]["present"]}
+    loose = _loosens(spec, held, limit) or (
+        spec.absent_is_loose and len(held) != len(spec.keys)
     )
+    if not loose:
+        return previous
+    if manual is None:
+        return None
+    return {key: {"present": True, "value": limit[key]} for key in spec.keys}
 
 
 def reset(ctx: apply.Context, dry_run: bool) -> list[dict[str, Any]]:
@@ -489,6 +507,10 @@ def reset(ctx: apply.Context, dry_run: bool) -> list[dict[str, Any]]:
                 == entry["new"]
             )
             target = _restore_target(spec, entry["previous"]) if ours else None
+            if ours and target is None:
+                detail = f"Nexus-Hub has no Manual for {spec.label} yet, so it was left as set; change it in {spec.label}"
+                results.append(_row(name, "refused", detail))
+                continue
             if not dry_run:
                 if target is None:
                     record = apply.load_record(ctx.home)
