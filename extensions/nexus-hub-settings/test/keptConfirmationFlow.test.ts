@@ -236,6 +236,25 @@ describe("a stricter pick in one chat survives a window reload", () => {
     return live;
   }
 
+  it("keeps Ask picked in a blank chat for a new relay process", async () => {
+    const first = await chosen("full-auto");
+    const relay = codexRelay({});
+    relay.sync();
+    relay.send({ id: 40, method: "config/read", params: {} });
+    relay.receive({ id: 40, result: { config: { model: "test" } } });
+    relay.send({ id: 41, method: "thread/start", params: { approvalPolicy: "on-request", permissions: ":workspace", approvalsReviewer: "user" } });
+    relay.receive({ id: 41, result: { thread: { id: "thread-1" }, model: "test", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" }, approvalsReviewer: "user" } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(relay.updates()).toEqual([]);
+    first.live.dispose();
+    const live = window_();
+    await controllerFor(live).handle({ type: "ready" }); await settle();
+    const next = codexRelay({ "thread-1": {}, "thread-2": {} });
+    next.sync();
+    expect(next.updated()).toEqual(["thread-2"]);
+    live.dispose();
+  });
+
   it("leaves that chat as it is and still loosens the others without a second confirmation", async () => {
     await pickedThenReloaded();
     const relay = codexRelay({ "thread-1": {}, "thread-2": {} });

@@ -462,6 +462,81 @@ describe("the mode name on an open chat", () => {
     c.choose("Nexus Fully automated");
     return c;
   }
+  /** A blank chat's `thread/start` after the client was given the default, and the server's answer to what was forwarded. */
+  function start(c: ReturnType<typeof live>, chat: string, params: Json, name: CodexModeName = "Nexus Manual"): Json {
+    const sent = c.s.send("thread/start", params);
+    const full = sent.params.approvalPolicy === "never";
+    const { sandboxPolicy, ...values } = vendor(full ? "Nexus Fully automated" : name);
+    c.s.receive({ id: sent.id, result: { ...values, sandbox: sandboxPolicy, model: "test", thread: { id: chat } } });
+    return sent.params;
+  }
+  const blank = (mode: CodexModeName) => { const c = live(mode); expect(c.s.config().default_permissions).toBe(mode); return c; };
+
+  it.each(["Nexus Fully automated", "Nexus Auto"] as const)("records Ask picked in a blank chat under %s and never loosens it", (mode) => {
+    const c = blank(mode);
+    expect(start(c, A, ASK)).toMatchObject(ASK);
+    expect(c.turn(A, ASK)).toMatchObject(ASK);
+    c.report(A, vendor("Nexus Manual"));
+    for (const _turn of [2, 3]) { expect(c.turn(A)).not.toHaveProperty("approvalPolicy"); c.report(A, vendor("Nexus Manual")); }
+    expect(c.picks()).toEqual([A]);
+    expect(c.relayed(A)).toEqual([]);
+    expect(c.lastId(A) ?? ":workspace").toBe(":workspace");
+    vi.useRealTimers();
+  });
+  it("keeps it with an effort update that is never answered, and through a resume", () => {
+    const c = blank("Nexus Fully automated");
+    c.s.bridge.setModels("test", new Map([["test", ["low", "medium", "high"]]]));
+    c.s.bridge.setEffort("high", "e1");
+    start(c, A, ASK);
+    vi.advanceTimersByTime(60_000);
+    c.turn(A, ASK);
+    c.report(A, vendor("Nexus Manual"));
+    c.open(A, vendor("Nexus Manual"), "thread/resume");
+    c.turn(A);
+    expect(c.relayed(A)).toEqual([]);
+    vi.useRealTimers();
+  });
+  it.each(["Nexus Fully automated", "Nexus Auto"] as const)("ends that pick at the next panel choice after %s", (mode) => {
+    const c = blank(mode);
+    start(c, A, ASK);
+    c.turn(A, ASK);
+    c.report(A, vendor("Nexus Manual"));
+    c.choose("Nexus Manual");
+    c.choose(mode);
+    expect(c.relayed(A).at(-1)!.params.approvalPolicy).toBe(CODEX_MODE_NAMES[mode].approvalPolicy);
+    expect(c.picks()).toEqual([]);
+    expect(c.lastId(A)).toBe(mode);
+    vi.useRealTimers();
+  });
+  it.each(["Nexus Fully automated", "Nexus Auto"] as const)("gives a new chat with no menu use the %s it was shown", (mode) => {
+    const c = blank(mode);
+    const values = CODEX_MODE_NAMES[mode];
+    expect(start(c, A, { permissions: mode }, mode)).toMatchObject({ permissions: values.profile, approvalPolicy: values.approvalPolicy });
+    expect(c.picks()).toEqual([]);
+    vi.useRealTimers();
+  });
+  it.each([
+    ["an ephemeral helper", { permissions: ":read-only", ephemeral: true }],
+    ["a helper with its own thread source", { permissions: ":read-only", threadSource: "mcp_extension_host" }],
+    ["a start that states nothing ranked", { approvalPolicy: { granular: {} } }],
+    ["a looser value", { approvalPolicy: "never", permissions: ":danger-full-access" }],
+  ])("records no pick for %s", (_name, params) => {
+    const c = blank("Nexus Manual");
+    start(c, A, params);
+    expect(c.picks()).toEqual([]);
+    vi.useRealTimers();
+  });
+  it("records the composer's own thread source, and nothing when no name was given as the default", () => {
+    const named = blank("Nexus Fully automated");
+    start(named, A, { ...ASK, threadSource: "user" });
+    expect(named.picks()).toEqual([A]);
+    const unnamed = live("Nexus Fully automated");
+    expect(unnamed.s.config({ approval_policy: "on-request" }).default_permissions).toBeUndefined();
+    start(unnamed, A, ASK);
+    expect(unnamed.picks()).toEqual([]);
+    vi.useRealTimers();
+  });
+
   it("names open chats after the panel returns, with the config last read still the earlier mode's", () => {
     const { lastId } = measured();
     expect(EVERY.map(lastId)).toEqual(EVERY.map(() => "Nexus Fully automated"));

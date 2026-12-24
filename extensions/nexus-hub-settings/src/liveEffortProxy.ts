@@ -88,6 +88,9 @@ function follow(view: Packet, sent: Packet): Packet {
 const SAME_REQUEST: Record<string, string> = { "turn/addUserMessage": "turn/start", "thread/startAeon": "thread/start" };
 /** What a client request states. */
 const statedApproval = (method: string, request: Packet): StatedApproval => ({ ...clientApproval(method, request), reviewer: typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null });
+/** True when a request states a value of known strictness that is stricter than `target`, in any field. */
+const anyStricter = (said: StatedApproval, target: CodexTarget): boolean => ([[said.policy, "policy", target.approvalPolicy], [said.sandbox, "sandbox", target.sandbox], [said.reviewer, "reviewer", target.reviewer]] as const)
+  .some(([value, key, wanted]) => !!value && !!wanted && APPROVAL_RANKS[key].includes(value) && looser(APPROVAL_RANKS[key], value, wanted));
 /** A chat's chosen values after the server accepted its own update. */
 const choose = (chosen: ChosenApproval | undefined, said: StatedApproval): ChosenApproval => {
   const next: ChosenApproval = { ...chosen };
@@ -345,7 +348,7 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
+  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
@@ -362,6 +365,8 @@ export class EffortProtocol {
   private resumed: string | null = null;
   /** True when the Codex client enabled the experimental API at `initialize`; without it `thread/settings/update` is refused. */
   private experimental = false;
+  /** True while the last `config/read` answer named the panel's mode as the default. */
+  private defaulted = false;
   private readonly label = new CodexModeLabel({ approvalPolicy: APPROVAL_RANKS.policy, sandbox: APPROVAL_RANKS.sandbox, reviewer: APPROVAL_RANKS.reviewer });
   private claudeFast = newField();
   private claudeApproval = newField();
@@ -953,6 +958,10 @@ export class EffortProtocol {
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
       if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request) }); }
+      // With a mode name as the default, stricter built-in values on a new chat are a pick from Codex's menu. Helper chats
+      // say so (`ephemeral`, or a thread source other than the composer's) and are left out.
+      const target = this.approvalDesired?.codex;
+      if (method === "thread/start" && this.defaulted && !label.said && target && object(request) && (request.threadSource ?? "user") === "user" && anyStricter(statedApproval(method, request), target)) { this.requests.get(id)!.menuPick = true; }
       // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
       if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
     }
@@ -1211,7 +1220,8 @@ export class EffortProtocol {
           this.fallbackModel = model;
           const mapped = this.wanted ? this.mapped(this.wanted, model) : null;
           if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } }
-          if (this.label.config(config, this.shownName()) || mapped) { line = JSON.stringify(packet) + ending(line); }
+          this.defaulted = this.label.config(config, this.shownName());
+          if (this.defaulted || mapped) { line = JSON.stringify(packet) + ending(line); }
         }
         if (original.method === "permissionProfile/list" && this.label.list(result, this.shownName())) { line = JSON.stringify(packet) + ending(line); }
         // Either may show a profile of the person's own with a mode's name: it then comes off the open chats.
@@ -1228,6 +1238,8 @@ export class EffortProtocol {
             // A fork, or a resume answered with another id, stays as left out as the chat it continues.
             if (source && source !== result.thread.id) { this.inherit([source], result.thread.id); }
             this.threads.set(result.thread.id, started); this.codexState();
+            // Recorded before `apply()` runs, so no update loosens it.
+            if (original.menuPick) { this.pickedInChat(started); }
             this.named(result.thread.id, started, { cwd: result.cwd, model: result.model, modelProvider: result.modelProvider, effort: result.reasoningEffort, serviceTier: result.serviceTier, approvalPolicy: result.approvalPolicy, approvalsReviewer: result.approvalsReviewer, sandboxPolicy: result.sandbox, activePermissionProfile: result.activePermissionProfile ?? null });
             if (started.shown) { result.activePermissionProfile = { id: started.shown, extends: null }; line = JSON.stringify(packet) + ending(line); }
           }
