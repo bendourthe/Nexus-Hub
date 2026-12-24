@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 328
+**Open items**: 329
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 171 | 5 |
+| Deferred (DF) | 172 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6904,15 +6904,19 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).
 
-#### DF-225: A mode chosen in Codex's menu before a chat's first turn is not recorded as that chat's choice
+#### DF-225: A mode chosen in Codex's menu before a chat's first turn is recorded only in part
 
-**Source phase**: v4.16.14 second security review (item E)
+**Source phase**: v4.16.14 second security review (item E); changed by the blank-chat pick rule (2026-12-24)
 
 **Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
 
-**Reason**: a choice made in Codex's own menu before a chat's first turn sends no settings update, and `thread/start` states it the same way it states the pick Codex saved from an earlier session (read from the composer of build 26.1215.41732, not run), so the relay records no pick. The relay applies the panel's confirmed value to the new chat by its own update; the first turn, which states the chosen value, comes after it and sets the chat back. Later turns that state nothing are not loosened, so the chat keeps the chosen value and the chip shows it until the next panel choice, which the chat follows (stand-in test only). A change made after the first turn is seen as a pick and kept.
+**Reason**: while the panel's mode name is the default, a `thread/start` that states built-in values stricter than the panel is recorded as that chat's pick (rig run on bec3edd2f, build 26.1215.41732, and a stand-in; the recording itself was not run in the editor). The webview's own request was not seen directly: that it states the name when the menu is not used is inferred. What is left:
 
-**Owner**: settings maintainer. **Severity**: low. **Status**: open, accepted for this version. **Suggested next step**: revisit if the client marks a user's choice differently from its saved one.
+- A pick looser than the panel on `thread/start` is held to the panel, because internal threads and a composer without a loaded default can state values too. A looser pick takes effect only when made after the first message.
+- With no name given as the default (no grant for the mode, a stricter value in `config.toml`, a base profile the server does not allow, no answer to `config/read` yet), the new chat states the pick Codex saved and no pick is recorded. Without a grant it stays there. With a grant, the relay's update can land before the first turn: the first turn runs the saved pick, later turns run the panel's mode, and the chip can read the saved pick until the second message (seen in the rig for a menu pick before this change; inferred for this case).
+- A helper thread is left out when it is `ephemeral` or states a thread source other than `user` (read from build 26.1215.41732, not run). A helper with neither mark that states stricter values would store a pick for a chat nobody opens. A menu pick made in a composer that sends another thread source is not recorded.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the blank-chat pick in the rig; decide the no-name case.
 
 #### DF-226: A removed editor whose data folder remains still receives a looser approval mode
 
@@ -7021,3 +7025,17 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - Network access from the person's configuration is not compared: the name says nothing about it.
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the saved-pick cases, a window reload and an added workspace folder in the real-client rig.
+
+#### DF-235: Short redraws of the permission chip in a new chat
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: seen in the real-client rig on bec3edd2f; the cause was not established.
+
+- "Ask for approval" for 31 to 75 ms in new chats during the first send.
+- "Full access" for 27 to 63 ms in new chats during the first send (60 to 188 ms in an earlier batch).
+- "Custom" for at least 212 ms in the first chat after an editor start.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: record the messages the webview gets during a first send and match them to the redraws.
