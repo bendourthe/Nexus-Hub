@@ -164,7 +164,7 @@ fi
 # --- Approve-once (v4.15.28) ---
 # A blocked command from the pattern list (not the execution-indirection or bypass-flag
 # blocks) can be approved by the user once: the block message shows the exact command,
-# the user types an approving word as the next message, and the user-prompt hook writes a
+# the user approves it in the next message, and the user-prompt hook writes a
 # one-time grant for this session and command. The helper consumes that grant here.
 # Specification: scripts/git_guard_grant.py. Without a session id, the helper or Python,
 # the command simply stays blocked.
@@ -175,18 +175,33 @@ else
 fi
 SESSION=${SESSION//$'\r'/}
 GRANT_HINT=0
+GRANT_NOTE=""
+# The host's working directory identifies the repository of a branch deletion without `cd`.
+# It travels as base64: of the path with jq, else of the raw JSON string, which the helper decodes.
+_nexus_host_cwd() {
+  local host_cwd=""
+  if command -v jq >/dev/null 2>&1; then
+    host_cwd=$(printf '%s' "$INPUT" | jq -r '(.cwd // "") | if type == "string" then . else "" end' 2>/dev/null || true)
+  else
+    host_cwd=$(printf '%s' "$INPUT" | LC_ALL=C grep -oE '"cwd"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -1 | sed 's/^"cwd"[[:space:]]*:[[:space:]]*//' || true)
+  fi
+  host_cwd=${host_cwd//$'\r'/}
+  printf '%s' "$host_cwd" | base64 | tr -d '\r\n'
+}
+
 _nexus_allowed_once() {
-  local helper encoded py rc
+  local helper encoded cwd py rc note
   helper="${HOME:-${USERPROFILE:-}}/.nexus-hub/scripts/git_guard_grant.py"
   [ -n "${SESSION:-}" ] && [ -f "$helper" ] || return 1
   encoded=$(printf '%s' "$COMMAND" | base64 | tr -d '\r\n') || return 1
+  cwd=$(_nexus_host_cwd) || cwd=""
   for py in python3 python; do
     command -v "$py" >/dev/null 2>&1 || continue
     rc=0
-    printf '%s' "$encoded" | "$py" "$helper" guard --session "$SESSION" >/dev/null 2>&1 || rc=$?
+    note=$(printf '%s' "$encoded" | "$py" "$helper" guard --session "$SESSION" --cwd "$cwd" 2>/dev/null) || rc=$?
     case $rc in
       0) return 0 ;;
-      1) GRANT_HINT=1; return 1 ;;
+      1) GRANT_HINT=1; GRANT_NOTE=${note//$'\r'/}; return 1 ;;
       2|3) return 1 ;;
     esac  # any other code is not a working Python (the Windows Store stub): try the next one
   done
@@ -494,7 +509,10 @@ if [ "$ALL_OK" = 1 ] && _nexus_allowed_once; then
   exit 0
 fi
 _nexus_msg "$FIRST"
+if [ "$ALL_OK" = 1 ] && [ -n "$GRANT_NOTE" ]; then
+  _nexus_msg "$GRANT_NOTE"
+fi
 if [ "$ALL_OK" = 1 ] && [ "$GRANT_HINT" = 1 ]; then
-  _nexus_msg "To allow this exact command once, the user approves it in their next message, in any words; then run the same command again. Do not ask for it in other words."
+  _nexus_msg "To allow this exact command once: end your closing message with this exact command in a code block and ask nothing after it. The user's next message can approve it (for example: Approve). A plain deletion of named branches (git branch -D <names>) then stays open for 24 hours, any other command for 15 minutes. Once approved, run this same command first. Do not ask for it in other words or for a different command."
 fi
 exit 2

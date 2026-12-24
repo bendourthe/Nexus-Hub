@@ -2,6 +2,8 @@
 
 Status: implemented - in v4.15.28, adds an approve-once path to `catalog/hooks/git-guardrails.{sh,ps1}`; the default blocks and the global "Git safety" switch are unchanged
 
+Changed later: the time limit, the block message, and replies that add a request follow [the 2026-12-24 decision](2026-12-24-git-guard-approval-window.md).
+
 ## Problem
 
 On 2026-12-10 the git guard blocked an owner-approved `git push --force-with-lease` of a tag. The only way through was the global "Git safety" switch, which turns every git block off until it is turned on again. The owner's rule the same day: a guard needs an in-chat approve-once path, with no loops and no repeat asks.
