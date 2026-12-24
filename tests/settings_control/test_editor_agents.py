@@ -363,12 +363,30 @@ def test_reset_with_no_previous_cursor_file_keeps_manual(
     assert ag_user(machine) == {"keep": 1, **MANUAL}
 
 
-def test_reset_restores_a_stricter_previous_value_exactly(
+@pytest.mark.parametrize(
+    "previous",
+    [
+        four("REQUEST_REVIEW", "PROCEED_IN_SANDBOX", True, "ASK"),
+        four("REQUEST_REVIEW", "OFF", True, "DENY"),
+        {**AUTO, **RULE},
+    ],
+)
+def test_undo_writes_manual_unless_the_persons_rule_held_the_earlier_state(
+    machine: Machine, catalog: dict[str, Any], previous: dict[str, Any]
+) -> None:
+    install(machine, "antigravity")
+    put_ag(machine, dict(previous))
+    choose(machine, catalog, "full-auto")
+    apply.reset_control(machine.context(catalog), "editor_approvals")
+    assert ag_user(machine) == MANUAL
+
+
+def test_undo_restores_stricter_fields_the_persons_rule_held(
     machine: Machine, catalog: dict[str, Any]
 ) -> None:
     install(machine, "antigravity")
-    stricter = four("REQUEST_REVIEW", "OFF", True, "DENY")
-    put_ag(machine, stricter)
+    stricter = {**four("REQUEST_REVIEW", "OFF", True, "DENY"), **RULE}
+    put_ag(machine, dict(stricter))
     choose(machine, catalog, "full-auto")
     apply.reset_control(machine.context(catalog), "editor_approvals")
     assert ag_user(machine) == stricter
@@ -549,3 +567,60 @@ def test_an_unexpected_rule_shape_is_not_changed(
     doc = choose(machine, catalog, "manual")
     assert ag_user(machine) == user
     assert rows(doc, "antigravity")[0]["status"] == "refused"
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "{not json",
+        {"editor_agents": []},
+        {"editor_agents": {"antigravity": "x", "cursor": {"rule": 5}}},
+    ],
+)
+def test_a_damaged_record_never_stops_tightening(
+    machine: Machine, catalog: dict[str, Any], record: Any
+) -> None:
+    install(machine, "cursor", "antigravity")
+    put(cursor_file(machine), '{"approvalMode":"unrestricted"}')
+    put_ag(machine, {**TURBO, **RULE})
+    path = apply.record_path(machine.home)
+    if isinstance(record, str):
+        put(path, record)
+    else:
+        put(path, json.dumps({"schema_version": apply.SCHEMA_VERSION, "entries": [], **record}))
+    try:
+        doc = choose(machine, catalog, "manual")
+    except apply.RecordError:
+        doc = None  # the host posture may still report the record; the editors must already be tight
+    assert cursor_mode(machine) == "manual" and ag_user(machine) == MANUAL
+    if doc:
+        assert rows(doc, "antigravity")[0]["status"] == "written"
+    with pytest.raises(apply.Refusal):
+        apply.set_approvals(machine.context(catalog), "full-auto")
+    assert ag_user(machine) == MANUAL
+
+
+def test_an_unreadable_record_does_not_let_a_confirmed_looser_value_through_unrecorded(
+    machine: Machine, catalog: dict[str, Any]
+) -> None:
+    install(machine, "cursor")
+    put(cursor_file(machine), '{"approvalMode":"manual"}')
+    put(apply.record_path(machine.home), "{not json")
+    try:
+        choose(machine, catalog, "full-auto")
+    except apply.RecordError:
+        pass
+    assert cursor_mode(machine) == "manual"
+
+
+def test_a_stricter_pick_made_while_a_looser_one_is_confirmed_wins(
+    machine: Machine, catalog: dict[str, Any]
+) -> None:
+    install(machine, "cursor")
+    put(cursor_file(machine), '{"approvalMode":"manual"}')
+    ctx = machine.context(catalog)
+    planned = editor_agents.plan(ctx, "full-auto")
+    choose(machine, catalog, "manual")  # the other window seals Manual; the file already says so
+    doc = editor_agents.write(person(ctx), planned, False, "full-auto")
+    assert cursor_mode(machine) == "manual"
+    assert doc[0]["status"] == "skipped"

@@ -104,6 +104,22 @@ describe("the panel inside an editor with its own agent", () => {
     expect(checked(app)).toEqual([]);
     expect(line(app)).toBe("Custom (set in Antigravity).");
   });
+  it.each([
+    ["Cursor", { cursor: cursor("full-auto") }, "Cursor is on Fully automated."],
+    ["Antigravity IDE", { antigravity: antigravity("auto") }, "Antigravity is on Auto."],
+    ["Cursor", { cursor: { ...cursor(), custom: true } }, "Custom (set in Cursor)."],
+  ])("names the editor's real mode beside other agents in %s", async (app, editors, said) => {
+    const drawn = await draw(report("manual", editors), app, ["anthropic.claude-code"]);
+    expect(checked(drawn)).toEqual([]);
+    expect([...drawn.querySelectorAll(".own-line")].map((node) => node.textContent)).toEqual([said]);
+  });
+  it("keeps the shared selection when the editor's file agrees or says nothing", async () => {
+    for (const editors of [{ cursor: cursor("manual") }, { cursor: cursor() }]) {
+      const drawn = await draw(report("manual", editors), "Cursor", ["anthropic.claude-code"]);
+      expect(checked(drawn)).toEqual(["manual"]);
+      expect(line(drawn)).toBeUndefined();
+    }
+  });
   it("knows a rebranded Cursor by its URI scheme", async () => {
     const { controller } = controllerFor(report("manual", { cursor: cursor("manual") }), "Grok Build", [], { editorScheme: () => "cursor", agents: (offers) => agentOptions({ hasExtension: () => false, appName: "Grok Build cursor", offers }) });
     await controller.refresh(true);
@@ -157,6 +173,10 @@ describe("Undo vendor changes", () => {
       "Not restored Cursor approval mode: does not parse",
     ]);
     expect(action).toHaveBeenCalledWith({ action: "reset", control: "editor_approvals", tool: null });
+  });
+  it("never reports success for the editors when Python is missing", async () => {
+    const lines = await restoreEditorApprovals(bridge(async () => { throw new BridgeError("no-python", "x", "", ""); }));
+    expect(lines).toEqual(["Not restored editor approval modes: Python was not found."]);
   });
   it("says nothing without an engine, and reports any other failure", async () => {
     expect(await restoreEditorApprovals(bridge(async () => { throw new BridgeError("no-install", "x", "", ""); }))).toEqual([]);

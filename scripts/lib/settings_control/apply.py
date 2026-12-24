@@ -1410,8 +1410,9 @@ def set_approvals(ctx: Context, value: str, *, dry_run: bool = False) -> dict[st
                 module.write(value, module.Proof("presence"), env)
         except module.WriteRefused as exc:
             raise Refusal(f"refused: {exc}; nothing was written") from exc
+    # Editors first: a host posture that cannot be applied must not stop a stricter pick from reaching them.
+    editor_rows = editor_agents.write(ctx, editors, dry_run, value)
     posture = set_control(ctx, "posture", derived, None, dry_run=dry_run, _presence_checked=True)
-    editor_rows = editor_agents.write(ctx, editors, dry_run)
     results = [row, *posture["results"], *editor_rows]
     partial = posture["exit_code"] == EXIT_PARTIAL or any(r["status"] == "refused" for r in editor_rows)
     code = EXIT_PARTIAL if partial else EXIT_OK

@@ -109,7 +109,8 @@ The approval mode also writes the agents built into Cursor and Antigravity IDE, 
 - In Antigravity the panel says that a chat where you picked a mode keeps it.
 - The control acts on file shape, not editor version. A file that does not parse, or holds an unknown value, is reported as not changed and left alone. Antigravity's file is never created.
 - A value looser than the file's current one needs a person, even when the stored mode does not change. Without a person, that editor is skipped and the others still change.
-- A reset of `posture` or of `editor_approvals` restores a file only while it holds what Nexus Hub wrote, and writes Manual where the previous value was looser (for Cursor, also where it was absent). For Antigravity that includes the rule whenever the earlier values ran commands without asking.
+- A reset of `posture` or of `editor_approvals` changes a file only while it holds what Nexus Hub wrote, and never removes a rule. For Cursor it writes Manual where the previous value was looser or absent. For Antigravity it writes Manual with the rule, unless your own rule was there with values no looser than Manual, which then come back.
+- A damaged ownership record never stops a stricter pick: the editors are still tightened, nothing is treated as ours, and a looser value is not written.
 - **Undo vendor changes** can be run again after a new pick; it puts these two files back again.
 - An editor counts as installed while its user-data folder exists, which can outlast the program.
 - Team or administrator overrides are not visible in local files, so none is reported.

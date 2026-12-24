@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 320
+**Open items**: 321
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 163 | 5 |
+| Deferred (DF) | 164 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6919,3 +6919,13 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the engine treats Cursor or Antigravity IDE as installed when its user-data folder exists, and an uninstall usually keeps that folder. A looser mode written then waits for a reinstall. No cheap sign of the program itself holds everywhere: it can be installed per user, per machine, to a chosen folder, from a portable archive or AppImage, so a path check would miss real installs and skip a stricter or confirmed change. A stricter write there is harmless, and a looser one still needs the card click.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether a per-platform program check is worth it for looser values only.
+
+#### DF-227: A rule the person deletes and adds again is still treated as Nexus Hub's
+
+**Source phase**: v4.16.15 security review
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the record says Nexus Hub added `command(*)` to Antigravity's ask list. If the person removes it and later adds the same text, nothing in the file tells the two apart, so leaving Manual removes it. A file time or hash would also change for unrelated edits. A pick that writes after the removal ends the claim.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: none unless Antigravity adds an owner field to rules.

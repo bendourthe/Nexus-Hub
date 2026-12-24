@@ -333,11 +333,15 @@ export function ownAgentView(view: ApprovalsView, editor: OwnAgent, only: boolea
   if (!state?.offers.length) { return undefined; }
   const shared = view.fallback ? null : view.guardMissing ? view.requested : view.value;
   const autoInCursor = editor === "cursor" && shared === "auto" && state.selected === "manual";
-  // A chat the person set to Turbo stays there whatever the panel says, so Antigravity says so; Custom wins.
+  // Beside another agent the panel shows the shared value, so a file that says something else is named instead.
+  const differs = only || autoInCursor || !shared ? null
+    : state.selected ? (state.selected === shared ? null : `${state.label} is on ${APPROVAL_LABELS[state.selected]}.`)
+    : state.custom ? `Custom (set in ${state.label}).` : null;
+  // A chat the person set to Turbo stays there whatever the panel says, so Antigravity says so; the file wins.
   const line = autoInCursor ? "Auto is on. Cursor uses Manual."
-    : editor !== "antigravity" ? null
-    : state.custom ? "Custom (set in Antigravity)." : "A chat where you picked a mode keeps it.";
-  const selected = autoInCursor || (editor === "antigravity" && state.custom) ? "" : only ? state.selected ?? "" : undefined;
+    : differs ?? (editor !== "antigravity" ? null
+      : state.custom ? "Custom (set in Antigravity)." : "A chat where you picked a mode keeps it.");
+  const selected = autoInCursor || differs || (editor === "antigravity" && state.custom) ? "" : only ? state.selected ?? "" : undefined;
   return { only, line, ...(selected === undefined ? {} : { selected }) };
 }
 
@@ -562,7 +566,8 @@ export function appliedHosts(live: LiveEffortSummary | undefined, targets: Appro
 }
 /** True when a connected chat holds a looser value that only a person's confirmation can apply. */
 export function waitingForConfirmation(model: Pick<ViewModel, "liveEffort">, field: "fast" | "approval"): boolean {
-  return (model.liveEffort?.sessions ?? []).some((row) => row[field]?.note === "waiting for confirmation");
+  const held = ["waiting for confirmation", "what this chat is set to is not known"];
+  return (model.liveEffort?.sessions ?? []).some((row) => held.includes(row[field]?.note ?? ""));
 }
 
 /** The two sentences that go with the Nexus tab buttons; empty when no Nexus button shows. */

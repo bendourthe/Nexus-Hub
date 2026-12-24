@@ -256,7 +256,7 @@ export async function undoVendorChangesCommand(context: UndoContext, report: (li
       return;
     }
     const label = "Undo Vendor Changes";
-    const detail = "Restores every Codex, Claude Code and Cursor file Nexus-Hub changed in this editor to the vendor's original, and resets chatgpt.cliExecutable and claudeCode.claudeProcessWrapper to their previous values. Nexus-Hub then changes nothing in these extensions until you run this command again and turn vendor changes back on. Live effort and Fast mode switching stop until then. Cursor's and Antigravity's approval mode go back too, never looser than Manual.";
+    const detail = "Restores every Codex, Claude Code and Cursor file Nexus-Hub changed in this editor to the vendor's original, and resets chatgpt.cliExecutable and claudeCode.claudeProcessWrapper to their previous values. Nexus-Hub then changes nothing in these extensions until you run this command again and turn vendor changes back on. Live effort and Fast mode switching stop until then. Cursor's and Antigravity's approval mode go back too where Nexus-Hub set them, never looser than Manual; Antigravity keeps its ask rule for commands.";
     const choice = await vscode.window.showWarningMessage("Undo vendor changes?", {modal: true, detail}, label);
     if (choice !== label) { return; }
     // The undo ends the confirmation too: a later "on again" must not loosen anything without a new click.
@@ -289,7 +289,8 @@ export async function restoreEditorApprovals(bridge: Pick<CliBridge, "action">):
     });
   } catch (error) {
     // Without an installed engine there is no record, so there is nothing of ours to put back.
-    if (error instanceof BridgeError && (error.kind === "no-install" || error.kind === "no-python")) { return []; }
+    if (error instanceof BridgeError && error.kind === "no-install") { return []; }
+    if (error instanceof BridgeError && error.kind === "no-python") { return ["Not restored editor approval modes: Python was not found."]; }
     return [`Not restored editor approval modes: ${error instanceof Error ? error.message : String(error)}`];
   }
 }

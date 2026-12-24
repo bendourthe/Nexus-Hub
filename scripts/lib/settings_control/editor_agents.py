@@ -54,8 +54,6 @@ _RULE = "askEveryCommand"
 _GRANTS = ("globalPermissionGrants", "ask")
 _EVERY_COMMAND = "command(*)"
 _DEFAULT = _four("DEFAULT", "PROCEED_IN_SANDBOX", True, "ASK")
-#: Four-value sets seen to run a command without asking. Without the rule they are looser than Manual.
-_RUNS_UNASKED = (_DEFAULT, _four("REQUEST_REVIEW", "OFF", False, "ASK"))
 ANTIGRAVITY_MODES: dict[str, tuple[Any, ...]] = {
     "manual": (*_DEFAULT, True),
     "auto": (*_four("AUTO", "AUTO", True, "ASK"), False),
@@ -397,10 +395,46 @@ def _ours(entry: dict[str, Any] | None, values: dict[str, Any]) -> bool:
     return bool(entry) and "rule" in entry and values.get(_RULE) is True
 
 
+def _valid(entry: Any) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    rule = entry.get("rule", [])
+    if not isinstance(rule, list) or not all(isinstance(part, str) for part in rule):
+        return False
+    if ("new" in entry) != ("previous" in entry):
+        return False
+    return all(
+        isinstance(entry[name], dict)
+        and all(
+            isinstance(state, dict)
+            and isinstance(state.get("present"), bool)
+            and (not state["present"] or "value" in state)
+            for state in entry[name].values()
+        )
+        for name in ("previous", "new")
+        if name in entry
+    )
+
+
+def _clean(held: Any) -> dict[str, Any]:
+    """Only well formed editor entries. Anything else counts as nothing of ours."""
+    if not isinstance(held, dict):
+        return {}
+    return {name: entry for name, entry in held.items() if _valid(entry)}
+
+
+def _entries(ctx: apply.Context) -> tuple[bool, dict[str, Any]]:
+    """(record readable, editor entries). A record that cannot be read never stops a stricter write."""
+    try:
+        return True, _clean(apply.load_record(ctx.home).get(RECORD_KEY))
+    except apply.RecordError:
+        return False, {}
+
+
 def plan(ctx: apply.Context, value: str) -> list[Planned]:
     """What `value` would write for every installed editor. An absent key counts as that editor's Manual."""
     found = []
-    held = apply.load_record(ctx.home).get(RECORD_KEY, {})
+    held = _entries(ctx)[1]
     for name, spec in EDITORS.items():
         if not installed(ctx, name):
             continue
@@ -479,7 +513,7 @@ def _write_recorded(
     """Record first, then write; a failed write puts the record back. The caller holds the record lock."""
     original = apply.load_record(ctx.home)
     updated = copy.deepcopy(original)
-    held = updated.setdefault(RECORD_KEY, {})
+    held = updated[RECORD_KEY] = _clean(updated.get(RECORD_KEY))
     made = list(held.get(editor, {}).get("rule", []))  # containers an earlier write of ours created
     assert current.loaded is not None
     if entry is None:
@@ -504,8 +538,19 @@ def _write_recorded(
         raise
 
 
+def _stricter_picked(ctx: apply.Context, value: str) -> bool:
+    """True when the sealed mode is now stricter than `value`: another window chose while this one was asking."""
+    sealed = apply._approval_module().effective("claude", apply._approval_env(ctx))
+    order = apply.APPROVAL_VALUES
+    return (
+        sealed.source == "sealed"
+        and sealed.requested in order
+        and order.index(sealed.requested) < order.index(value)
+    )
+
+
 def write(
-    ctx: apply.Context, planned: list[Planned], dry_run: bool
+    ctx: apply.Context, planned: list[Planned], dry_run: bool, value: str
 ) -> list[dict[str, Any]]:
     """Write each editor on its own: one that fails never stops another from changing."""
     results = []
@@ -542,15 +587,31 @@ def write(
                     key: {"present": True, "value": v} for key, v in item.wanted.items()
                 }
                 before = {key: _state(current.values, key) for key in spec.keys}
-                old = apply.load_record(ctx.home).get(RECORD_KEY, {}).get(name)
+                if item.loosens and _stricter_picked(ctx, value):
+                    detail = "a stricter mode was picked while this was being confirmed"
+                    results.append(_row(name, "skipped", detail))
+                    continue
+                readable, held = _entries(ctx)
+                old = held.get(name)
                 if before == new:
                     results.append(
                         _row(name, "unchanged", **extra)
                     )  # nothing written, so nothing is claimed as ours
                     continue
-                previous = (
-                    old["previous"] if old and old.get("new") == before else before
-                )
+                if not readable:
+                    if item.loosens:
+                        raise writers.WriterRefusal(
+                            "the ownership record cannot be read, so a looser value is not written"
+                        )
+                    _commit(spec, current.loaded, new, [])  # stricter only; nothing is claimed as ours
+                    results.append(_row(name, "written", **extra))
+                    continue
+                if old and old.get("new") == before:
+                    previous = old["previous"]
+                else:
+                    previous = dict(before)
+                    if _ours(old, current.values):  # our rule is not part of what the person had
+                        previous[_RULE] = {"present": True, "value": False}
                 entry: dict[str, Any] = {"previous": previous, "new": new}
                 if item.wanted.get(_RULE):
                     if not current.values.get(_RULE):
@@ -570,32 +631,29 @@ def write(
 
 
 def _restore_target(
-    spec: Editor, previous: dict[str, dict[str, Any]], ours: bool, has_rule: bool
+    spec: Editor, previous: dict[str, dict[str, Any]]
 ) -> dict[str, dict[str, Any]]:
     """What a reset writes. Never a set looser than Manual: the person may have run loose before choosing a
     mode here, and removing Nexus must not silently bring that back. For Cursor an absent key is loose too,
-    because Cursor then follows its own stored pick, which can be "Run Everything". For Antigravity, a set
-    seen to run commands without asking is loose. A rule the person had stays; ours goes with our values."""
+    because Cursor then follows its own stored pick, which can be "Run Everything". For Antigravity nothing
+    was ever shown to ask without the rule, so the earlier values come back only when the person's own rule
+    was with them and they are no looser than Manual. A reset never removes the rule."""
     manual = dict(zip(spec.keys, spec.modes["manual"]))
-    held = {key: previous[key]["value"] for key in spec.keys if key != _RULE and previous[key]["present"]}
-    loose = _loosens(spec, held, manual)
-    if spec.absent_is_loose:
-        loose = loose or len(held) != len(spec.keys)
+    held = {key: previous[key]["value"] for key in spec.keys if previous[key]["present"]}
+    loose = _loosens(spec, {k: v for k, v in held.items() if k != _RULE}, manual)
     if _RULE in spec.keys:
-        fields = dict(zip(spec.keys, spec.assumed))
-        fields.update(held)
-        four_values = tuple(fields[key] for key in spec.keys if key != _RULE)
-        loose = loose or four_values in _RUNS_UNASKED
+        loose = loose or held.get(_RULE) is not True
+    elif spec.absent_is_loose:
+        loose = loose or len(held) != len(spec.keys)
     if loose:
         return {key: {"present": True, "value": manual[key]} for key in spec.keys}
-    if _RULE not in spec.keys:
-        return previous
-    return {**previous, _RULE: {"present": True, "value": has_rule and not ours}}
+    return previous
 
 
 def _forget(ctx: apply.Context, editor: str, rule: list[str] | None) -> None:
     """Drop what is recorded for an editor, keeping only that the ask rule in its file is ours."""
     record = apply.load_record(ctx.home)
+    record[RECORD_KEY] = _clean(record.get(RECORD_KEY))
     if rule is None:
         record[RECORD_KEY].pop(editor, None)
     else:
@@ -606,7 +664,7 @@ def _forget(ctx: apply.Context, editor: str, rule: list[str] | None) -> None:
 def reset(ctx: apply.Context, dry_run: bool) -> list[dict[str, Any]]:
     """Restore each editor whose values are still the ones Nexus-Hub wrote. The caller holds the record lock."""
     results = []
-    for name, entry in list(apply.load_record(ctx.home).get(RECORD_KEY, {}).items()):
+    for name, entry in _clean(apply.load_record(ctx.home).get(RECORD_KEY)).items():
         spec = EDITORS.get(name)
         if spec is None:
             continue
@@ -628,7 +686,7 @@ def reset(ctx: apply.Context, dry_run: bool) -> list[dict[str, Any]]:
                 and {key: _state(current.values, key) for key in spec.keys}
                 == entry["new"]
             )
-            target = _restore_target(spec, entry["previous"], mine, bool(current.values.get(_RULE))) if ours else None
+            target = _restore_target(spec, entry["previous"]) if ours else None
             kept = None
             if _RULE in spec.keys:
                 if target is None:
