@@ -1,6 +1,7 @@
 import { readRegularFileSync } from "./safeRead";
 import { startNativeStream } from "./nativeStreamProcess";
 import { CHAT_ID, GrantReader, MAX_EXCEPT, controlDirectory, type Granted } from "./grants";
+import { CODEX_MODE_NAMES, CodexModeLabel, type CodexModeName } from "./codexModeLabel";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -187,7 +188,12 @@ export const WRAPPER_CONTRACT = {
     /** Client requests whose one named field is set to the shared effort. */
     rewrittenRequests: { "thread/start": "params.config.model_reasoning_effort", "thread/resume": "params.config.model_reasoning_effort", "thread/fork": "params.config.model_reasoning_effort" },
     /** Server responses whose named fields are set, so new conversations start from the shared effort. */
-    rewrittenResponses: { "config/read": ["result.config.model_reasoning_effort", "result.config.profiles.<active>.model_reasoning_effort"] },
+    rewrittenResponses: { "config/read": ["result.config.model_reasoning_effort", "result.config.profiles.<active>.model_reasoning_effort", "result.config.default_permissions", "result.config.permissions.<name>"], "permissionProfile/list": ["result.data[]"] },
+    /**
+     * Client requests whose named fields lose a Nexus mode name (`codexModeLabel.ts`). A request that selected one also
+     * gets the built-in approval policy and reviewer; a `config/value/write` that only set one goes on as an empty batch.
+     */
+    labelledRequests: { "thread/start": ["permissions", "config"], "thread/resume": ["permissions", "config"], "thread/fork": ["permissions", "config"], "turn/start": ["permissions"], "thread/settings/update": ["permissions"], "command/exec": ["permissionProfile"], "config/value/write": ["keyPath"], "config/batchWrite": ["edits"] },
     /** Requests the wrapper sends itself; their responses are consumed and never reach the client. */
     injectedRequests: ["thread/settings/update"],
     /** The only fields of `thread/settings/update` the wrapper sends, besides `threadId`. */
@@ -266,7 +272,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null }; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null; name?: string };clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -311,6 +317,7 @@ export class EffortProtocol {
   private resumed: string | null = null;
   /** True when the Codex client enabled the experimental API at `initialize`; without it `thread/settings/update` is refused. */
   private experimental = false;
+  private readonly label = new CodexModeLabel();
   private claudeFast = newField();
   private claudeApproval = newField();
   /** The permission mode the stream last reported for the one Claude Code session; null until one was seen. */
@@ -640,6 +647,17 @@ export class EffortProtocol {
     for (const [id, thread] of this.threads) { if (thread === state) { this.picked("approval", [id]); } }
     this.codexState();
   }
+  /** A looser Codex mode name counts only under a grant that covers this chat (a new one when it names none). */
+  private nameAllowed(name: CodexModeName, chat: string | undefined): boolean {
+    return name === "Nexus Manual" || (codexGranted(this.approvalGranted.codex, CODEX_MODE_NAMES[name]) && !this.leftOut("codex", [chat]));
+  }
+  /** The mode name Codex's webview is shown: the panel's mode, or none. */
+  private shownName(): CodexModeName | undefined {
+    const target = this.approvalDesired?.codex;
+    if (!target || !this.experimental) { return undefined; }
+    const name = (Object.keys(CODEX_MODE_NAMES) as CodexModeName[]).find((known) => codexGrantValue(CODEX_MODE_NAMES[known]) === codexGrantValue(target));
+    return name && this.nameAllowed(name, undefined) ? name : undefined;
+  }
   /**
    * Overlay Nexus's approval values on one Codex client request (`thread/start`, `thread/resume`, `turn/start`).
    * The client sends what its permission chip shows, so a value it states is never replaced by a looser one, with or
@@ -803,18 +821,20 @@ export class EffortProtocol {
     try { packet = JSON.parse(line); } catch { this.native(line); return; }
     if (!object(packet)) { this.native(line); return; }
     if (this.provider === "claude" && packet.type === "user") { this.claudeTurnOpen = true; }
+    // Before anything else reads the request: a Nexus mode name becomes Codex's own values, so none reaches the server.
+    const label: { changed: boolean; said?: string } = this.provider === "codex" ? this.label.request(packet, (name) => this.nameAllowed(name, object(packet.params) && typeof packet.params.threadId === "string" ? packet.params.threadId : undefined), REVIEWER_WIRE) : { changed: false };
     const request = this.provider === "claude" ? packet.request : packet.params;
     const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
-      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request) }); }
+      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request) }); }
       // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
       if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
     }
     this.observeClient(method, request);
     // Approvals (v4.16.8): the Codex client sends its own approval fields on every turn, which override a thread setting,
     // so Nexus's value is overlaid on the request itself, under the precedence rule in `overlayApproval`.
-    let overlaid = false;
+    let overlaid = label.changed;
     if (this.provider === "codex" && object(request) && typeof method === "string" && ["thread/start", "thread/resume", "turn/start"].includes(method) && request.ephemeral !== true && !(typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) {
       const state = typeof request.threadId === "string" ? this.threads.get(request.threadId) : undefined;
       if (state && statesUnknownMode(request)) { state.foreign = true; }
@@ -824,13 +844,15 @@ export class EffortProtocol {
       // pick, which is left alone and ends the held grant for Codex. A client that moved to the value the thread already has
       // is following the relay, so it is neither left alone nor does it end the grant.
       if (state && method === "turn/start") {
-        const now = clientApproval(method, request);
+        const now = { ...clientApproval(method, request), name: label.said };
         const before = state.lastClient;
         const following = now.policy === state.policy && now.sandbox === state.sandbox;
-        if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && this.approvalDesired?.codex) { this.pickedInChat(state); }
+        // The same Nexus name sent again is no pick, even when a changed grant makes it map to other values.
+        const repeated = !!label.said && before?.name === label.said;
+        if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !repeated && this.approvalDesired?.codex) { this.pickedInChat(state); }
         state.lastClient = now;
       }
-      if (!state?.approval?.manual) { overlaid = this.overlayApproval(method, request); }
+      if (!state?.approval?.manual && this.overlayApproval(method, request)) { overlaid = true; }
       if (this.overlayFast(method, request, state)) { overlaid = true; }
     }
     if (this.provider === "codex" && method === "thread/settings/update" && object(request) && typeof request.threadId === "string" && (request.approvalPolicy !== undefined || request.sandboxPolicy !== undefined || request.permissions !== undefined || request.approvalsReviewer !== undefined)) {
@@ -1023,8 +1045,10 @@ export class EffortProtocol {
           const model = object(profile) && typeof profile.model === "string" ? profile.model : typeof config.model === "string" ? config.model : undefined;
           this.fallbackModel = model;
           const mapped = this.wanted ? this.mapped(this.wanted, model) : null;
-          if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } line = JSON.stringify(packet) + ending(line); }
+          if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } }
+          if (this.label.config(config, this.shownName()) || mapped) { line = JSON.stringify(packet) + ending(line); }
         }
+        if (original.method === "permissionProfile/list" && this.label.list(result, this.shownName())) { line = JSON.stringify(packet) + ending(line); }
         if (["thread/start", "thread/resume", "thread/fork"].includes(original.method) && object(result.thread) && typeof result.thread.id === "string") {
           if (original.ephemeral) { this.threads.delete(result.thread.id); this.excludedThreads.add(result.thread.id); }
           else {
