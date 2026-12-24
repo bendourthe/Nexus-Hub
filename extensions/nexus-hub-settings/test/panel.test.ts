@@ -742,7 +742,7 @@ describe("the Fast confirmation card", () => {
 });
 it("says in one plain line which running providers Nexus Hub cannot reach, and nothing when all are reached", () => {
   panel.render(fresh({ notControlled: ["Claude Code", "Codex"] } as Partial<ViewModel>));
-  expect(app.querySelector(".failure-line")?.textContent).toBe("Claude Code and Codex are not connected to Nexus Hub. Reload the window.");
+  expect(app.querySelector(".failure-line")?.textContent).toBe("Claude Code and Codex are not connected to Nexus Hub.");
   panel.render(fresh({ notControlled: [] } as Partial<ViewModel>));
   expect(app.querySelector(".failure-line")).toBeNull();
 });
@@ -767,4 +767,26 @@ it("shows why Fast mode has no working path next to the disabled switch", () => 
   panel.render(fresh({ editorCapabilities: { extensionSettings: false, fastMode: false }, fastModeReason: "Fast mode in open Codex chats needs a listed build; 26.1212 is not listed yet.", sessionDefaults: { fastMode: true, fastRevision: "saved", codexTabs: true } }));
   expect(app.querySelector<HTMLButtonElement>("[data-setting='fast']")!.disabled).toBe(true);
   expect(app.querySelector("#description-fast")?.textContent).toContain("needs a listed build");
+});
+
+describe("agents in this editor", () => {
+  const line = "No agent here can be controlled.";
+  it("draws effort, Fast and approval with an agent and no connected chat", () => {
+    panel.render(fresh({ approvals: approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false), agentOptions: { effort: true, fast: true, approvals: ["manual", "auto", "full-auto"] }, liveEffort: { connected: 0, applied: 0, reloadRequired: false } as ViewModel["liveEffort"] }));
+    expect(app.querySelector(".effort-section")).not.toBeNull();
+    expect(app.querySelector("[data-setting='fast']")).not.toBeNull();
+    expect(app.querySelectorAll(".approval-choice")).toHaveLength(3);
+    expect(app.textContent).not.toContain(line);
+  });
+  it("shows one line instead of the three controls without an agent", () => {
+    panel.render(fresh({ approvals: approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false), agentOptions: { effort: false, fast: false, approvals: [] } }));
+    expect(app.querySelector(".effort-section, [data-setting='fast'], #approvals")).toBeNull();
+    expect([...app.querySelectorAll("p")].filter((node) => node.textContent === line)).toHaveLength(1);
+  });
+  it("draws only the options the present agents take", () => {
+    panel.render(fresh({ approvals: approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false), agentOptions: { effort: false, fast: false, approvals: ["manual", "full-auto"] } }));
+    expect(app.querySelector(".effort-section, [data-setting='fast']")).toBeNull();
+    expect([...app.querySelectorAll(".approval-choice")].map((node) => node.getAttribute("data-value"))).toEqual(["manual", "full-auto"]);
+    expect(app.textContent).not.toContain(line);
+  });
 });

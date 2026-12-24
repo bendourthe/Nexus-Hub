@@ -15,6 +15,7 @@ import { SettingsViewProvider } from "./settingsView";
 import { COMPACT_COMMAND, EFFORT_LABELS, RESOLVE_COMMAND, SET_EFFORT_COMMAND, SettingsStatusBar } from "./statusBar";
 import { ViewModel, attentionReport, readVendorMaps, type VendorMaps } from "./viewModel";
 import { openCodexHistory } from "./codexHistory";
+import { agentOptions } from "./agents";
 import { requestEffortApply } from "./liveEffortProxy";
 import { CONFIRMATIONS_KEY } from "./confirmations";
 import { allowVendorChanges, installNativeUi, remainingVendorChanges, retryUndoVendorChanges, undoVendorChanges, vendorChangesOff, type NativeUiHandle } from "./vendorUi";
@@ -393,6 +394,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     profile: () => profileNameFromStorage(context.globalStorageUri.fsPath),
     platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
     codexAvailable: () => !!vscode.extensions?.getExtension("openai.chatgpt"),
+    agents: () => agentOptions({ hasExtension: (id) => !!vscode.extensions?.getExtension(id) }),
     syncEditorEffort: (records) => syncEditorEffort(records, async (key, previous) => {
       const storageKey = `effort-backup:${key}`;
       if (context.globalState.get(storageKey) === undefined) { await context.globalState.update(storageKey, previous); }

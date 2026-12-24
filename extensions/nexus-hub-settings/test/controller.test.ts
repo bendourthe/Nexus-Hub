@@ -1,5 +1,6 @@
 import { resolveFeatureStates } from "../src/featureState";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { panelModel } from "../src/settingsView";
 import { ActionOutcome, ActionSpec, BridgeError } from "../src/cliBridge";
 import { BridgeLike, ControllerDeps, SettingsController } from "../src/controller";
 import type { ActionDoc, ActionResult, ExplainData, ShowReport } from "../src/types";
@@ -843,4 +844,13 @@ describe("success lines name the hosts that were written and those that were not
     const model = await setEffort([["claude", "written"], ["codex", "weird-status"]]);
     expect(model.notice?.text).toMatch(/codex \(weird-status\)/i);
   });
+});
+
+it("tells the panel which controls the agents in this editor take", async () => {
+  const options = { effort: false, fast: false, approvals: [] };
+  bridge = new FakeBridge(); trusted = true; confirm = vi.fn(); open = vi.fn();
+  const controller = make({ agents: () => options });
+  await controller.handle({ type: "ready" });
+  expect(controller.current().agentOptions).toEqual(options);
+  expect(panelModel(controller.current()).agentOptions).toEqual(options);
 });

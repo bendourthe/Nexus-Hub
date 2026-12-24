@@ -4,7 +4,7 @@ import { type BridgeLike, SettingsController } from "../src/controller";
 import { resolveFeatureStates } from "../src/featureState";
 import { validateMessage } from "../src/messages";
 import type { ActionDoc, ExplainData, ShowRecord, ShowReport } from "../src/types";
-import { fastView } from "../src/viewModel";
+import { fastModeReason, fastView } from "../src/viewModel";
 import { explains, layers, showReport } from "./fixtures";
 import { stub } from "./vscode-stub";
 
@@ -73,11 +73,20 @@ describe("Fast feature paths", () => {
     expect(states.fast.codex!.paths[0]!.reason).toContain("service_tier");
   });
 
-  it("reads Manual for a model the vendor says needs /fast typed in the session", () => {
+  it("uses the relay for a model whose settings file alone does not turn Fast on", () => {
     const states = resolveFeatureStates(inputs("claude-fable-5-2", true));
-    expect(states.fast.claude!.headline).toBe("manual");
-    expect(states.fast.claude!.paths.some((path) => path.timing === "next-session")).toBe(false);
-    expect(states.fast.claude!.paths[0]!.reason).toContain("type /fast in the session");
+    expect(states.fast.claude!.paths.find((path) => path.source === "documented")).toMatchObject({ timing: "manual", reason: "On the configured model the fastMode setting alone has no effect." });
+    expect(states.fast.claude!.paths.find((path) => path.source === "relay")).toMatchObject({ timing: "next-session", reason: "The Nexus relay sends /fast to Claude Code sessions on this model." });
+  });
+
+  it("never asks the person for a manual step, and gives one short reason when Fast has no path", () => {
+    for (const model of ["claude-fable-5-2", "claude-opus-5-5"]) {
+      const states = resolveFeatureStates(inputs(model, true));
+      const reasons = [states.effort, states.fast, states.tab].flatMap((group) => Object.values(group ?? {})).flatMap((value) => value!.paths.map((path) => path.reason));
+      expect(reasons.filter((reason) => /type \/fast|needs a listed build|^Move |[Cc]hoose (the|it) /.test(reason))).toEqual([]);
+    }
+    const none = resolveFeatureStates({ ...inputs("claude-opus-5-5"), show: [] });
+    expect(fastModeReason({ ...none, fast: { claude: { headline: "unavailable", paths: [{ source: "none", timing: "unavailable", reason: "A long technical reason." }] } } } as never)).toBe("Not available here.");
   });
 
   it("offers no documented path when the engine has no row for the tool", () => {

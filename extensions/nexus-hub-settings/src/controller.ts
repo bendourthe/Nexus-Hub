@@ -52,6 +52,7 @@ import {
   restartReasons,
   type ApprovalValue,
 } from "./viewModel";
+import type { AgentOptions } from "./agents";
 
 /**
  * The panel's brain, independent of any webview. It asks the engine for the truth
@@ -93,6 +94,8 @@ export interface ControllerDeps {
   profile: () => string;
   platform: string;
   codexAvailable?: () => boolean;
+  /** The controls the agents in this editor take. */
+  agents?: () => AgentOptions;
   liveEffort?: () => Promise<LiveEffortSummary | undefined>;
   /** The extension host's grant signer and approval-target publisher; absent where no relay is installed. */
   liveControl?: () => LiveControl | undefined;
@@ -345,7 +348,7 @@ export class SettingsController {
             await this.synchronize(true);
             if (this.model.error || this.report?.records.some((row) => row.control === "effort" && row.tool === "codex" && row.matches_default === false)) { return this.model; }
             try { await this.deps.ui.openCodex?.(); }
-            catch { this.model = { ...this.model, notice: { level: "error", text: "Could not open a new Codex agent. Try Codex: New Codex Agent from the command palette." } }; }
+            catch { this.model = { ...this.model, notice: { level: "error", text: "Could not open a new Codex agent." } }; }
           }
           return this.model;
         case "applyAll":
@@ -411,6 +414,7 @@ export class SettingsController {
       this.report = report;
       this.model = buildModel({ report, explains: this.explains, inspect: this.inspect, trusted: this.deps.isTrusted(), profile, notice });
       this.model.codexAvailable = this.deps.codexAvailable?.() ?? false;
+      this.model.agentOptions = this.deps.agents?.();
       this.model.liveEffort = await this.deps.liveEffort?.();
       this.model.uiEffort = this.deps.uiEffort?.();
       this.model.features = await this.deps.features?.({ show: report.records, liveEffort: this.model.liveEffort, uiEffort: this.model.uiEffort });

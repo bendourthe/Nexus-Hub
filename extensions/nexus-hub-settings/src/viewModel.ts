@@ -1,12 +1,13 @@
 import type { AlertProvider, UsageAlerts } from "./usageAlerts";
 import type { LiveEffortSummary } from "./liveEffort";
 import type { UiEffortSummary } from "./vendorUi";
-import { CONTROLS, TIMING_WORDS, hostLabel, isWorking, type FeatureStates, type Host, type Timing } from "./featureState";
+import { CONTROLS, COULD_NOT_CHECK, TIMING_WORDS, hostLabel, isWorking, type FeatureStates, type Host, type Timing } from "./featureState";
 import type { SessionDefaults } from "./sessionDefaults";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorLayers } from "./editorWrites";
 import { ExplainData, ExplainWrite, ModeChoice, ShowRecord, ShowReport, State, Surface } from "./types";
 import { INSTALL_COMMAND } from "./cliBridge";
+import type { AgentOptions } from "./agents";
 
 /**
  * Pure mapping from the engine's JSON to what the webview draws. Nothing here talks
@@ -172,6 +173,8 @@ export interface ViewModel {
   busy: boolean;
   preferences?: PreferencesSummary;
   codexAvailable?: boolean;
+  /** The controls an agent in this editor takes; absent draws all of them. */
+  agentOptions?: AgentOptions;
   liveEffort?: LiveEffortSummary;
   uiEffort?: UiEffortSummary;
   hubVersion?: string;
@@ -345,7 +348,7 @@ const GUARD_NOTE = "Runs as Auto in a tool without the guard hook (only Claude C
 const BYPASS_TOGGLE_KEY = "claudeCode.allowDangerouslySkipPermissions";
 const INITIAL_MODE_KEY = "claudeCode.initialPermissionMode";
 const BYPASS_TOGGLE_NOTE =
-  'Note: in VS Code and Cursor, Fully automated starts new Claude Code conversations in bypass mode only after you turn on "Allow dangerously skip permissions" yourself. Nexus-Hub never sets that toggle.';
+  'Note: in Claude Code, bypass in new chats needs "Allow dangerously skip permissions". Nexus-Hub never sets that toggle.';
 
 /** True when the user turned the bypass toggle on, false when it is off or unset, null when it cannot be read. */
 export function bypassToggleState(inspect: (key: string) => EditorLayers): boolean | null {
@@ -383,11 +386,11 @@ export function capabilitiesFor(appName: string, features: FeatureStates | undef
   const fastHosts = Object.values(features.fast);
   return { extensionSettings: !standalone && (!!features.restart.claude || !!features.restart.codex), fastMode: fastHosts.some((value) => isWorking(value)) };
 }
-/** The reason a switch has no working path, in the first path's own words. */
+/** One short line when Fast has no working path; the longer reasons stay in the feature states. */
 export function fastModeReason(features: FeatureStates | undefined): string | null {
   if (!features || Object.values(features.fast).some((value) => isWorking(value))) { return null; }
   const paths = Object.values(features.fast).flatMap((value) => value.paths);
-  return paths.length ? paths.map((path) => path.reason).filter((reason, at, all) => all.indexOf(reason) === at).slice(0, 2).join(" ") : "No installed host offers Fast mode here.";
+  return paths.length && paths.every((path) => path.reason === COULD_NOT_CHECK) ? COULD_NOT_CHECK : "Not available here.";
 }
 
 /** A provider whose Restart has no path at all, with the reason; the panel disables the button and states it. */
@@ -636,7 +639,7 @@ function bypassNoteApplies(report: ShowReport, value: ApprovalValue, toggle: boo
 
 function toolLine(row: PostureToolRow, choice: ModeChoice | undefined, value: ApprovalValue): string {
   if (!row.settable) {
-    return `${row.label}: cannot be set (${row.detail || "not settable"})`;
+    return `${row.label}: not set by Nexus Hub`;
   }
   return choice ? `${row.label}: ${modeText(choice)}` : `${row.label}: posture becomes ${POSTURE_FOR[value]}`;
 }
@@ -693,12 +696,12 @@ export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue):
   const option = view.options.find((item) => item.value === value);
   const manual = (option?.toolRows ?? []).filter((row) => !row.settable).map((row) => row.label);
   const parts = [`${APPROVAL_LABELS[value]}: ${APPROVAL_OUTCOMES[value]}`, "", `Still stops: ${STOPS_SHORT}`];
-  if (manual.length > 0) { parts.push(`Set it yourself: ${manual.join(", ")}.`); }
+  if (manual.length > 0) { parts.push(`Not set by Nexus Hub: ${manual.join(", ")}.`); }
   if ((option?.toolLines ?? []).includes(BYPASS_TOGGLE_NOTE)) { parts.push(BYPASS_TOGGLE_SHORT); }
   return parts.join("\n");
 }
 const STOPS_SHORT = "the re-push limit (3), the deletion rule, and any change to the repository, branch, tag or version.";
-const BYPASS_TOGGLE_SHORT = 'Claude Code in VS Code: bypass needs "Allow dangerously skip permissions", which you turn on yourself; Nexus-Hub never sets that toggle.';
+const BYPASS_TOGGLE_SHORT = 'Claude Code: bypass needs "Allow dangerously skip permissions". Nexus-Hub never sets that toggle.';
 
 /** The one line a confirmation card shows under its title; the longer outcome text stays on the choice itself. */
 const CARD_LINES: Record<ApprovalValue, string> = {

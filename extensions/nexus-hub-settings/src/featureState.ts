@@ -95,22 +95,22 @@ function effort(c: Context, host: Host): FeatureState {
     const build = c.builds[host];
     if (c.extensions[host]) {
       if (build?.exact) { paths.push(path("adapter", "live", `The effort label in open ${label} chats follows the saved effort on this listed build (${build.version}).`)); }
-      else { paths.push(path("adapter", "pending-build", `The effort label in open ${label} chats needs a listed build; ${build?.version ?? "this build"} is not listed yet.`)); }
+      else { paths.push(path("adapter", "pending-build", `The effort label in open ${label} chats is not updated on ${build?.version ?? "this build"}.`)); }
     }
   } else if (host === "cursor") {
     const build = c.builds.cursor;
     if (build?.exact) { paths.push(path("adapter", "live", `Cursor ${build.version} is a listed build with an adapter.`)); }
     else { paths.push(path("adapter", "pending-build", `Cursor documents no setting for effort; the adapter exists for listed builds only${build ? `, and ${build.version} is not listed` : ""}.`)); }
-    paths.push(path("none", "manual", "Choose the effort in Cursor's agent picker."));
+    paths.push(path("none", "manual", "Nexus Hub does not set the effort of Cursor's agent."));
   } else {
-    paths.push(path("none", "manual", "Antigravity documents no setting for effort; choose it in the Antigravity chat."));
+    paths.push(path("none", "manual", "Antigravity documents no setting for effort."));
   }
   return paths.length ? state(paths) : unavailable(`No path was found for effort in ${LABEL[host]}.`);
 }
 
 /** The vendor's fast-mode page: on Fable the fastMode setting alone has no effect until /fast is typed in the session. */
 const FAST_NEEDS_SLASH = /fable/i;
-const MANUAL_FAST = "Manual: type /fast in the session. On the configured model the fastMode setting alone has no effect.";
+const SETTING_ALONE = "On the configured model the fastMode setting alone has no effect.";
 const fastRowUsable = (c: Context, host: Host): boolean => c.show.some((row) => row.control === "fast" && row.tool === host && !["tool-not-installed", "not-settable"].includes(row.state));
 
 function fast(c: Context, host: Host): FeatureState {
@@ -119,12 +119,12 @@ function fast(c: Context, host: Host): FeatureState {
   const build = host === "antigravity" ? undefined : c.builds[host];
   const manualModel = host === "claude" && FAST_NEEDS_SLASH.test(c.show.find((row) => row.control === "model" && row.tool === "claude")?.value ?? "");
   if (host === "claude" && fastRowUsable(c, host)) {
-    paths.push(manualModel ? path("documented", "manual", MANUAL_FAST) : path("documented", "next-session", "Claude Code reads fastMode from its settings file when a session starts. Documented, not yet observed."));
+    paths.push(manualModel ? path("documented", "manual", SETTING_ALONE) : path("documented", "next-session", "Claude Code reads fastMode from its settings file when a session starts. Documented, not yet observed."));
   }
   if (host === "codex" && fastRowUsable(c, host)) { paths.push(path("documented", "next-session", "Codex reads service_tier from config.toml when a session starts. Documented, not yet observed.")); }
-  if (host === "claude" && c.relay.claude?.installed) { paths.push(manualModel ? path("relay", "manual", MANUAL_FAST) : path("relay", "next-session", "The Nexus launch setting passes Fast mode to each new Claude Code session.")); }
+  if (host === "claude" && c.relay.claude?.installed) { paths.push(path("relay", "next-session", manualModel ? "The Nexus relay sends /fast to Claude Code sessions on this model." : "The Nexus launch setting passes Fast mode to each new Claude Code session.")); }
   if (build?.exact) { paths.push(path("adapter", "live", `The ${label} adapter applies Fast mode on this listed build (${build.version}).`)); }
-  else if (host !== "antigravity" && (c.extensions[host] || host === "cursor")) { paths.push(path("adapter", "pending-build", `Fast mode in open ${label} chats needs a listed build${build ? `; ${build.version} is not listed yet` : ""}.`)); }
+  else if (host !== "antigravity" && (c.extensions[host] || host === "cursor")) { paths.push(path("adapter", "pending-build", `Fast mode in open ${label} chats is not available${build ? ` on ${build.version}` : ""}.`)); }
   return paths.length ? state(paths) : unavailable(`${label} offers no Fast mode path here.`);
 }
 
@@ -155,7 +155,7 @@ function tab(c: Context, host: Host): FeatureState {
   } else if (host === "antigravity") {
     const facts = c.extensions.antigravity;
     if (facts && c.commands.includes("antigravity.moveBetweenEditorAndSidebar")) { paths.push(path("undocumented", "live", "The Nexus icon runs the Antigravity command that moves the chat between the side bar and a tab. The vendor does not document that command.")); }
-    else { paths.push(path("none", "manual", "Move the Antigravity view to the secondary side bar from its own menu; the vendor's tab command is not registered here.")); }
+    else { paths.push(path("none", "manual", "The vendor's command that moves the Antigravity view is not registered here.")); }
   } else if (host === "claude") {
     paths.push(c.extensions.claude?.keys.includes("claudeCode.preferredLocation")
       ? path("documented", "next-session", "claudeCode.preferredLocation chooses the side bar or an editor tab for new Claude Code conversations.")
