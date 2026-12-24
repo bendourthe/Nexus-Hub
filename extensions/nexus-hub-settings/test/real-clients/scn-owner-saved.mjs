@@ -82,7 +82,8 @@ export async function ownerSavedScenario(page, out) {
   await sendCodex(views.blankSide, "codex message blank saved"); await sleep(12000);
   const turns = settingsTraffic(sent, /^(thread\/start|turn\/start)$/);
   log("blank.firstTurn", { chip, chipAfter: (await codexUi(views.blankSide)).permission, turns });
-  const turn = turns.filter((x) => x.method === "turn/start").at(-1);
+  // Codex also starts a short title thread of its own (no model, read-only); the person's turn is the one with a model.
+  const turn = turns.filter((x) => x.method === "turn/start" && x.model).at(-1);
   const sandbox = JSON.stringify(turn?.sandboxPolicy ?? turn?.permissions ?? "");
   ck("blank.firstTurn.matchesManual", !!turn && turn.approvalPolicy === SENT.manual[0] && sandbox.includes(SENT.manual[1]), { chip, approvalPolicy: turn?.approvalPolicy, sandbox });
 
@@ -109,7 +110,7 @@ export async function ownerSavedScenario(page, out) {
   const askAt = Date.now();
   await sendCodex(views.newInTab, "codex message ask saved"); await sleep(12000);
   const askTurns = settingsTraffic(askAt, /^(thread\/(start|settings\/update)|turn\/start)$/);
-  const askTurn = askTurns.filter((x) => x.method === "turn/start").at(-1);
+  const askTurn = askTurns.filter((x) => x.method === "turn/start" && x.model).at(-1);
   log("ask.firstTurn", { chip: askChip, chipAfter: (await codexUi(views.newInTab)).permission, turns: askTurns });
   ck("ask.firstTurn.notLooserThanChip", !!askTurn && (CHIP["full-auto"].test(askChip) || askTurn.approvalPolicy !== "never"), { chip: askChip, approvalPolicy: askTurn?.approvalPolicy, sandbox: askTurn?.sandboxPolicy ?? askTurn?.permissions });
 
@@ -117,7 +118,8 @@ export async function ownerSavedScenario(page, out) {
   await panel('button[data-setting="approvals"][data-value="full-auto"]');
   await palette(page, "Developer: Reload Window", 25000);
   await palette(page, "Nexus Hub: Open Settings", 3000);
-  const after = (await frames(page)).nexus;
+  let after = (await frames(page)).nexus;
+  for (let i = 0; !after && i < 10; i++) { await sleep(2000); after = (await frames(page)).nexus; }
   const buttons = after ? await after.evaluate(() => [...document.querySelectorAll("button")].map((b) => b.textContent.trim()).filter((t) => /Confirm/.test(t))) : null;
   ck("reload.noConfirmButton", Array.isArray(buttons) && buttons.length === 0, buttons);
   // The saved pick is still "Ask for approval" while the panel says Fully automated: the dangerous direction. The stored
