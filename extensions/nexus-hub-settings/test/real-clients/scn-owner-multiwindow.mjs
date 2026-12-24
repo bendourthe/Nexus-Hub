@@ -28,7 +28,9 @@ export function seedSecondFolder() {
   fs.mkdirSync(WORKSPACE_B, { recursive: true });
   const claudeJson = path.join(CLAUDE_DIR, ".claude.json");
   const state = JSON.parse(fs.readFileSync(claudeJson, "utf8"));
-  state.projects = { ...state.projects, [WORKSPACE_B]: { hasTrustDialogAccepted: true } };
+  // Claude Code may key a folder with either slash and either drive letter case: trust every spelling before it starts.
+  const spellings = [WORKSPACE_B, WORKSPACE_B.replace(/\\/g, "/")].flatMap((p) => [p[0].toUpperCase() + p.slice(1), p[0].toLowerCase() + p.slice(1)]);
+  state.projects = { ...state.projects, ...Object.fromEntries(spellings.map((p) => [p, { hasTrustDialogAccepted: true }])) };
   fs.writeFileSync(claudeJson, JSON.stringify(state));
   const toml = path.join(CODEX_DIR, "config.toml");
   fs.appendFileSync(toml, `\n[projects.'${WORKSPACE_B.replace(/\\/g, "/")}']\ntrust_level = "trusted"\n[projects.'${WORKSPACE_B}']\ntrust_level = "trusted"\n`);

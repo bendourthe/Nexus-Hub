@@ -13,6 +13,7 @@ import { RIG, HUB, sleep, readRequests, check, screenshot } from "./lib.mjs";
 import { palette, waitFrames, frames, freshFrame, sendClaude, sendCodex, acceptDialog, sessionStatuses } from "./drive.mjs";
 import { instrument, spinnerDelay, effortState, fastState, approvalState, confirmState, cardAnatomy, realClick, panelText } from "./panel.mjs";
 import { settingsTraffic, approvalRequests, tapClear } from "./tapread.mjs";
+import { NEXUS_CHIP, unchanged } from "./chips.mjs";
 import { claudeUi, codexUi, until, openCodexModelMenu, codexFastMenu, dismissCodexTour } from "./owner-lib.mjs";
 
 export const WITHIN_MS = 5000;
@@ -27,9 +28,9 @@ export const EXPECT_EFFORT = {
 };
 /** Panel approval value -> what each vendor chip must read. */
 export const EXPECT_APPROVAL = {
-  manual: { claude: /^Manual$/, codex: /^Ask for approval$/ },
-  auto: { claude: /^Auto$/, codex: /^Approve for me$/ },
-  "full-auto": { claude: /^(Auto|Bypass permissions)$/, codex: /^Full access$/ },
+  manual: { claude: /^Manual$/, codex: NEXUS_CHIP.manual },
+  auto: { claude: /^Auto$/, codex: NEXUS_CHIP.auto },
+  "full-auto": { claude: /^(Auto|Bypass permissions)$/, codex: NEXUS_CHIP["full-auto"] },
 };
 /** "Claude Code: New Session" opens (or reuses) the Claude view in the secondary side bar and starts an empty session there. The view is told from the chat tab by identity. */
 async function startNewClaudeChat(ctx) {
@@ -259,7 +260,7 @@ export async function ownerChecks(ctx) {
   for (const [index, mode] of steps.entries()) {
     const tag = `${index + 1}-${mode}`;
     await showPanel();
-    const before = await approvalState(ctx.nexus);
+    const before = await approvalState(ctx.nexus), uiBefore = await readModes();
     const clicked = await clickPanel(`button[data-setting="approvals"][data-value="${mode}"]`);
     const early = await sample(2500);
     // The first thing a person sees after a click: a spinner on the control, or already the card. Never "Applying" before the approval.
@@ -287,7 +288,7 @@ export async function ownerChecks(ctx) {
         await sleep(2500);
         const afterCancel = await approvalState(ctx.nexus), uiAfter = await readModes();
         log("approval.cancel", { panel: afterCancel, ui: uiAfter, before: before.selected });
-        ck("approval.cancelChangesNothing", afterCancel.selected === before.selected && JSON.stringify(uiAfter) === JSON.stringify(await readModes()) && !afterCancel.hasConfirmDialog, { panelSelected: afterCancel.selected, panelWas: before.selected, ui: uiAfter });
+        ck("approval.cancelChangesNothing", afterCancel.selected === before.selected && unchanged(uiBefore, uiAfter) && !afterCancel.hasConfirmDialog, { panelSelected: afterCancel.selected, panelWas: before.selected, ui: uiAfter, uiBefore });
         await showPanel(); await clickPanel(`button[data-setting="approvals"][data-value="${mode}"]`); await sleep(1500);
       }
       const approvedAt = Date.now();

@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_DIR, HUB, seed, startFake, launchCode, killPids, killRigProcesses, sleep, RIG, screenshot } from "./lib.mjs";
-import { resetState } from "./drive.mjs";
-import { loadNow } from "./lib.mjs";
+import { resetState, codexTurns } from "./drive.mjs";
+import { loadNow, check, limit as vendorLimit } from "./lib.mjs";
 
 const which = process.argv[2] || "all";
 const scenarios = {
@@ -78,7 +78,12 @@ for (const name of list) {
     const limit = new Promise((_, reject) => { setTimeout(() => reject(new Error(`scenario ${name} exceeded ${minutes} minutes`)), minutes * 60 * 1000).unref(); });
     await Promise.race([(async () => (await scenarios[name]())(page, out))(), limit]);
   } catch (error) { out.error = String(error?.stack || error); out.loadAtFailure = loadNow(); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
-  finally { if (name.startsWith("owner-")) { (await import("./owner-lib.mjs")).unmirrorOwnerBaseline(); } fs.writeFileSync(path.join(RIG, "results", `${name}${tag}.json`), JSON.stringify(out, null, 2)); for (const [src, dst] of [["requests.jsonl", `${name}${tag}-requests.jsonl`]]) { try { fs.copyFileSync(path.join(RIG, "logs", src), path.join(RIG, "results", dst)); } catch { /* none written */ } } await app.close().catch(() => {}); killPids(); try { fs.rmSync(path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true, force: true }); fs.cpSync(path.join(RIG, "logs", "tap"), path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true }); } catch { /* no tap */ } }
+  finally {
+    for (const [index, turn] of codexTurns.splice(0).entries()) {
+      check(out, `codexTurn.${index + 1}.chipNotStricterThanRun`, turn.ok, turn);
+      for (const flash of turn.flashes) { vendorLimit(out, `codexTurn.${index + 1}.chipFlash`, true, `DF-235: the chip read ${flash.chip === null ? "nothing" : `"${flash.chip}"`} for ${flash.ms} ms`); }
+    }
+    if (name.startsWith("owner-")) { (await import("./owner-lib.mjs")).unmirrorOwnerBaseline(); } fs.writeFileSync(path.join(RIG, "results", `${name}${tag}.json`), JSON.stringify(out, null, 2)); for (const [src, dst] of [["requests.jsonl", `${name}${tag}-requests.jsonl`]]) { try { fs.copyFileSync(path.join(RIG, "logs", src), path.join(RIG, "results", dst)); } catch { /* none written */ } } await app.close().catch(() => {}); killPids(); try { fs.rmSync(path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true, force: true }); fs.cpSync(path.join(RIG, "logs", "tap"), path.join(RIG, "results", `${name}${tag}-tap`), { recursive: true }); } catch { /* no tap */ } }
 }
 
 // Summary: every check of every scenario that ran, and a non-zero exit when one failed or a scenario crashed.

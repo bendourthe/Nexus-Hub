@@ -6,6 +6,7 @@ import { palette } from "./drive.mjs";
 import { confirmState, realClick, approvalState } from "./panel.mjs";
 import { codexUi, until, dismissCodexTour } from "./owner-lib.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
+import { NEXUS_CHIP, OWN_CHIP } from "./chips.mjs";
 
 export async function ownerPinScenario(page, out) {
   const ctx = await ownerSetup(page, out, "pin", { quick: true });
@@ -39,25 +40,26 @@ export async function ownerPinScenario(page, out) {
 
   log("baseline", { claude: undefined, codexChip: await chip(ctx.codex) });
   // 1. Nexus alone: Fully automated, then Manual (no pick by a person).
-  await setPanel("full-auto"); await settle("noPick.fullAuto.showsFullAccess", /^Full access$/);
-  await setPanel("manual"); await settle("noPick.manual.showsAskForApproval", /^Ask for approval$/);
+  await setPanel("full-auto"); await settle("noPick.fullAuto.showsNexusFullyAutomated", NEXUS_CHIP["full-auto"]);
+  await setPanel("manual"); await settle("noPick.manual.showsNexusManual", NEXUS_CHIP.manual);
   await screenshot(page, "pin-1-no-pick-manual");
   // 2. The person picks "Full access" in the Codex dropdown, then Nexus switches to Manual.
   await pick(ctx.codex, "Full access");
-  log("afterPersonPicksFullAccess", await chip(ctx.codex));
+  await settle("personPickedFullAccess.showsFullAccess", OWN_CHIP["full-auto"]);
   await setPanel("manual");
-  await settle("personPickedFullAccess.thenPanelManual.showsAskForApproval", /^Ask for approval$/);
+  await settle("personPickedFullAccess.thenPanelManual.showsNexusManual", NEXUS_CHIP.manual);
   await screenshot(page, "pin-2-picked-full-then-manual");
   // A new chat in a second view of the same host.
   await palette(page, "Codex: New Chat in ChatGPT Sidebar", 4500); await sleep(2000);
   const side = (await (await import("./drive.mjs")).frames(page)).codex.find((f) => f !== ctx.codex);
   if (side) { await dismissCodexTour(side); await sleep(1500); }
   log("newChatChipAfterPickThenManual", side ? await chip(side) : null);
-  ck("personPickedFullAccess.thenPanelManual.newChatShowsAskForApproval", !!side && /^Ask for approval$/.test(await chip(side)), { shows: side ? await chip(side) : null });
+  ck("personPickedFullAccess.thenPanelManual.newChatShowsNexusManual", !!side && NEXUS_CHIP.manual.test((await chip(side)) ?? ""), { shows: side ? await chip(side) : null });
   // 3. The person picks "Ask for approval", then Nexus switches to Fully automated.
   await pick(ctx.codex, "Ask for approval");
+  await settle("personPickedAsk.showsAskForApproval", OWN_CHIP.manual);
   await setPanel("full-auto");
-  await settle("personPickedAsk.thenPanelFullAuto.showsFullAccess", /^Full access$/);
+  await settle("personPickedAsk.thenPanelFullAuto.showsNexusFullyAutomated", NEXUS_CHIP["full-auto"]);
   await screenshot(page, "pin-3-picked-ask-then-full-auto");
   await setPanel("manual");
 }

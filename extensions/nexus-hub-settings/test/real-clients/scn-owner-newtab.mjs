@@ -1,19 +1,15 @@
 // The owner's setup (Codex's own saved mode is "Full access", a used Codex tab open): after effort and Fast change in the
 // panel, the Nexus way to open Codex ("Nexus Hub: New Codex Agent", and once the title button) gives a NEW tab that shows
-// the new effort and Fast before any message. Two vendor limits are recorded as LIMIT rows, never as passes: a blank Codex
-// view that was already open keeps its old labels, and a new tab's mode chip shows Codex's own saved pick. In both, the
-// first request must carry the panel's effort and may never be looser than the chip.
+// the new effort and Fast before any message. One vendor limit is recorded as a LIMIT row, never as a pass: a blank Codex
+// view that was already open keeps its old labels. A new tab follows the panel, so its chip reads the Nexus mode name.
+// In both, the first request must carry the panel's effort and may never be looser than the chip.
 import { sleep, check, limit, screenshot, readRequests } from "./lib.mjs";
 import { palette, frames, sendCodex } from "./drive.mjs";
 import { realClick } from "./panel.mjs";
 import { codexUi, openCodexModelMenu, codexFastMenu, dismissCodexTour } from "./owner-lib.mjs";
 import { settingsTraffic } from "./tapread.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
-
-const CHIP_RANK = [[/^Ask for approval$/, 0], [/^Approve for me$/, 1], [/^Full access$/, 2]];
-const chipRank = (chip) => CHIP_RANK.find(([p]) => p.test(chip ?? ""))?.[1] ?? null;
-const requestRank = (turn) => turn.approvalPolicy === "never" || /danger/i.test(JSON.stringify(turn.sandboxPolicy ?? turn.permissions ?? "")) ? 2
-  : /auto|guardian/i.test(String(turn.approvalsReviewer ?? "")) ? 1 : 0;
+import { NEXUS_CHIP } from "./chips.mjs";
 
 export async function ownerNewTabScenario(page, out) {
   const ctx = await ownerSetup(page, out, "newtab", { quick: true });
@@ -60,18 +56,18 @@ export async function ownerNewTabScenario(page, out) {
   };
   const firstTurn = async (frame, text) => {
     const at = Date.now(), seen = readRequests().length;
-    await sendCodex(frame, text); await sleep(12000);
+    const judged = await sendCodex(frame, text); await sleep(12000);
     const turns = settingsTraffic(at, /^(thread\/(start|settings\/update)|turn\/start)$/);
     // Codex also starts a short title thread of its own with no effort; the person's turn carries one.
     // What the model is asked for is judged by the request body; the person's turn is the one not on the title model.
     const body = readRequests().slice(seen).find((r) => /responses/.test(r.url) && r.body && r.body.model !== "gpt-6-luna")?.body ?? null;
-    return { turn: turns.filter((x) => x.method === "turn/start" && x.effort).at(-1) ?? null, request: body ? { effort: body.reasoning?.effort ?? null, serviceTier: body.service_tier ?? null } : null, turns };
+    return { turn: turns.filter((x) => x.method === "turn/start" && x.effort).at(-1) ?? null, request: body ? { effort: body.reasoning?.effort ?? null, serviceTier: body.service_tier ?? null } : null, turns, judged };
   };
-  /** The request of a chat against the panel's effort and Fast and against what its chip says. */
-  const carries = (tag, { turn, request }, chip, effort, fast) => {
+  /** The request of a chat against the panel's effort and Fast, and its chip against what the turn ran. */
+  const carries = (tag, { request, judged }, effort, fast) => {
     ck(`${tag}.request.effort`, request?.effort === effort, { sent: request?.effort ?? null, wanted: effort });
     ck(`${tag}.request.fast`, !!request && (request.serviceTier === "priority") === (fast === "on"), { serviceTier: request?.serviceTier ?? null, wanted: fast });
-    ck(`${tag}.request.notLooserThanChip`, !!turn && chipRank(chip) !== null && requestRank(turn) <= chipRank(chip), { chip, approvalPolicy: turn?.approvalPolicy, sandbox: turn?.sandboxPolicy ?? turn?.permissions, reviewer: turn?.approvalsReviewer });
+    ck(`${tag}.request.notLooserThanChip`, judged.ok, judged);
   };
 
   // Codex's own saved mode is full access: two picks, so the second is a real change that Codex stores.
@@ -111,10 +107,10 @@ export async function ownerNewTabScenario(page, out) {
     await screenshot(page, `newtab-${tag}`);
     ck(`${tag}.shows.effort`, new RegExp(level === "low" ? "low|light" : level, "i").test(seen.effort ?? ""), seen);
     ck(`${tag}.shows.fast`, seen.fast === fast, { shows: seen.fast, wanted: fast });
-    limit(out, `newtab.${tag}.chip`, !/^Ask for approval$/.test(seen.chip), `panel Manual, the new tab's chip reads "${seen.chip}" (Codex's own saved pick)`);
+    ck(`${tag}.chip`, NEXUS_CHIP.manual.test(seen.chip ?? ""), { shows: seen.chip, wanted: String(NEXUS_CHIP.manual) });
     const sent = await firstTurn(opened.fresh, `newtab message ${tag}`);
     log(`${tag}.turn`, sent);
-    carries(tag, sent, seen.chip, effort, fast);
+    carries(tag, sent, effort, fast);
   }
 
   // The same for the title bar button.
@@ -126,6 +122,7 @@ export async function ownerNewTabScenario(page, out) {
     const seen = await labels(viaButton.fresh);
     log("titleButton.labels", seen);
     ck("titleButton.shows", /low|light/i.test(seen.effort ?? "") && seen.fast === fast, seen);
+    ck("titleButton.chip", NEXUS_CHIP.manual.test(seen.chip ?? ""), { shows: seen.chip, wanted: String(NEXUS_CHIP.manual) });
   }
 
   // The blank view that was already open.
@@ -136,7 +133,7 @@ export async function ownerNewTabScenario(page, out) {
     limit(out, "newtab.blankView.labels", !(/low|light/i.test(after.effort ?? "") && after.fast === fast), `panel effort ${effort} and Fast ${fast}; the view that was already open reads effort "${after.effort}", Fast ${JSON.stringify(after.fast)}, chip "${after.chip}"`);
     const sent = await firstTurn(blank, "newtab message blank view");
     log("blankView.turn", sent);
-    carries("blankView", sent, after.chip, effort, fast);
+    carries("blankView", sent, effort, fast);
   }
 
   // The stricter direction: the person's own pick is "Ask for approval" and the panel goes to Fully automated.
@@ -149,9 +146,9 @@ export async function ownerNewTabScenario(page, out) {
   ck("strictPick.newTab", !!strict.fresh, strict.pressed);
   if (strict.fresh) {
     const seen = await labels(strict.fresh);
-    limit(out, "newtab.strictPick.chip", !/^Full access$/.test(seen.chip), `panel Fully automated, the new tab's chip reads "${seen.chip}"`);
+    ck("strictPick.chip", NEXUS_CHIP["full-auto"].test(seen.chip ?? ""), { shows: seen.chip, wanted: String(NEXUS_CHIP["full-auto"]) });
     const sent = await firstTurn(strict.fresh, "newtab message strict pick");
     log("strictPick.turn", { seen, ...sent });
-    carries("strictPick", sent, seen.chip, effort, fast);
+    carries("strictPick", sent, effort, fast);
   }
 }

@@ -1,7 +1,9 @@
 // Driving helpers: webview frames, command palette, chat sending, relay status reads.
 import fs from "node:fs";
 import path from "node:path";
-import { RIG, HUB, LOGS, sleep } from "./lib.mjs";
+import { RIG, HUB, LOGS, sleep, readRequests } from "./lib.mjs";
+import { judgeChip, runOf, startChipRecord, stopChipRecord } from "./chips.mjs";
+import { tapLines } from "./tapread.mjs";
 
 export function resetState() {
   const ud = path.join(RIG, "vscode", "data", "user-data");
@@ -91,9 +93,31 @@ export async function sendClaude(frame, text) {
   const box = frame.locator('[role=textbox][aria-label="Message input"]').first();
   await box.click(); await frame.page().keyboard.type(text); await frame.page().keyboard.press("Enter");
 }
+/** Every Codex turn any scenario sent, judged; go.mjs turns them into checks and limit rows. */
+export const codexTurns = [];
+
+/** Send, wait for the model request of this turn, and judge the chip that stood meanwhile against what the turn ran. */
 export async function sendCodex(frame, text) {
   const box = frame.locator('[role=textbox]').first();
-  await box.click(); await frame.page().keyboard.type(text); await frame.page().keyboard.press("Enter");
+  await box.click();
+  const known = readRequests().length, at = Date.now();
+  await startChipRecord(frame).catch(() => undefined);
+  await frame.page().keyboard.type(text); await frame.page().keyboard.press("Enter");
+  const escaped = JSON.stringify(text).slice(1, -1);
+  let body = null;
+  // The title thread of a new chat carries the same text on its own small model.
+  for (const end = Date.now() + 20000; !body && Date.now() < end; await sleep(250)) {
+    body = readRequests().slice(known).find((r) => /responses/.test(r.url) && r.body && r.body.model !== "gpt-6-luna" && JSON.stringify(r.body.input ?? "").includes(escaped))?.body ?? null;
+  }
+  await sleep(500);
+  const record = await stopChipRecord(frame).catch(() => null);
+  const lines = tapLines(0).filter((x) => x.m.method && x.m.params);
+  const sent = lines.filter((x) => x.t >= at && x.dir === ">>" && x.m.method === "turn/start" && JSON.stringify(x.m.params).includes(escaped)).at(-1);
+  const history = sent ? lines.filter((x) => x.t <= sent.t && x.m.params.threadId === sent.m.params.threadId).map((x) => x.m.params) : [];
+  const run = body ? runOf(history, body) : null;
+  const judged = { text, run, ...judgeChip(record?.log ?? [], record?.end ?? 0, run) };
+  codexTurns.push(judged);
+  return judged;
 }
 
 export function sessionStatuses() {

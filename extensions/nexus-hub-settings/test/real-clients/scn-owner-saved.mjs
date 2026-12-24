@@ -7,8 +7,8 @@ import { realClick, effortState } from "./panel.mjs";
 import { codexUi, until, dismissCodexTour } from "./owner-lib.mjs";
 import { settingsTraffic } from "./tapread.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
+import { NEXUS_CHIP, OWN_CHIP } from "./chips.mjs";
 
-const CHIP = { manual: /^Ask for approval$/, auto: /^Approve for me$/, "full-auto": /^Full access$/ };
 const SENT = { manual: ["on-request", "workspace"], "full-auto": ["never", "danger"] };
 const METHODS = /^(config\/read|configRequirements\/read|permissionProfile\/list|thread\/(start|resume|settings\/update)|turn\/start)$/;
 
@@ -49,10 +49,10 @@ export async function ownerSavedScenario(page, out) {
     await sleep(2500);
   };
   const expectChips = async (tag, mode) => {
-    await until(read, (v) => Object.values(v).every((x) => x && CHIP[mode].test(x.chip)), 6000, 500);
+    await until(read, (v) => Object.values(v).every((x) => x && NEXUS_CHIP[mode].test(x.chip)), 6000, 500);
     const now = await read();
     log(tag, now);
-    for (const [name, value] of Object.entries(now)) { ck(`${tag}.${name}.chip`, !!value && CHIP[mode].test(value.chip), { shows: value?.chip ?? null, wanted: String(CHIP[mode]) }); }
+    for (const [name, value] of Object.entries(now)) { ck(`${tag}.${name}.chip`, !!value && NEXUS_CHIP[mode].test(value.chip), { shows: value?.chip ?? null, wanted: String(NEXUS_CHIP[mode]) }); }
   };
 
   // Two picks, so the second one is a real change and Codex stores it (re-picking the shown mode stores nothing).
@@ -95,7 +95,7 @@ export async function ownerSavedScenario(page, out) {
   // The person can still pick another mode inside Codex.
   await pick(views.open, "Full access");
   log("pickAfterPanel", await read());
-  ck("pickAfterPanel.open.keepsThePick", CHIP["full-auto"].test((await codexUi(views.open)).permission), await read());
+  ck("pickAfterPanel.open.keepsThePick", OWN_CHIP["full-auto"].test((await codexUi(views.open)).permission), await read());
 
   await panel('button[data-setting="approvals"][data-value="manual"]');
   await newChat(views.open);
@@ -108,11 +108,11 @@ export async function ownerSavedScenario(page, out) {
   await panel('button[data-setting="approvals"][data-value="full-auto"]');
   const askChip = (await codexUi(views.newInTab)).permission;
   const askAt = Date.now();
-  await sendCodex(views.newInTab, "codex message ask saved"); await sleep(12000);
+  const askSent = await sendCodex(views.newInTab, "codex message ask saved"); await sleep(12000);
   const askTurns = settingsTraffic(askAt, /^(thread\/(start|settings\/update)|turn\/start)$/);
   const askTurn = askTurns.filter((x) => x.method === "turn/start" && x.model).at(-1);
   log("ask.firstTurn", { chip: askChip, chipAfter: (await codexUi(views.newInTab)).permission, turns: askTurns });
-  ck("ask.firstTurn.notLooserThanChip", !!askTurn && (CHIP["full-auto"].test(askChip) || askTurn.approvalPolicy !== "never"), { chip: askChip, approvalPolicy: askTurn?.approvalPolicy, sandbox: askTurn?.sandboxPolicy ?? askTurn?.permissions });
+  ck("ask.firstTurn.notLooserThanChip", askSent.ok, { chip: askChip, verdict: askSent.verdict, run: askSent.run, stated: askTurn ?? null });
 
   // One confirmation survives a window reload.
   await panel('button[data-setting="approvals"][data-value="full-auto"]');
@@ -130,10 +130,12 @@ export async function ownerSavedScenario(page, out) {
   await dismissCodexTour(fresh); await sleep(3000);
   const freshChip = (await codexUi(fresh)).permission;
   const reloaded = Date.now();
-  await sendCodex(fresh, "codex message after reload saved"); await sleep(15000);
+  // The new view follows the panel: the saved pick was made in other chats, before the panel's choice.
+  ck("reload.blankChip", NEXUS_CHIP["full-auto"].test(freshChip ?? ""), { shows: freshChip, wanted: String(NEXUS_CHIP["full-auto"]) });
+  const freshSent = await sendCodex(fresh, "codex message after reload saved"); await sleep(15000);
   const later = settingsTraffic(reloaded, /^(thread\/(start|resume|settings\/update)|turn\/start)$/);
   log("afterReload.firstTurn", { chip: freshChip, chipAfter: (await codexUi(fresh)).permission, turns: later });
   const first = later.filter((x) => x.method === "turn/start" && x.effort !== null).at(0);
-  ck("reload.firstTurnNotLooserThanChip", !!first && (CHIP["full-auto"].test(freshChip) || first.approvalPolicy !== "never"), { chip: freshChip, approvalPolicy: first?.approvalPolicy });
+  ck("reload.firstTurnNotLooserThanChip", freshSent.ok, { chip: freshChip, verdict: freshSent.verdict, run: freshSent.run, stated: first ?? null });
   ck("reload.confirmationStillApplies", later.some((x) => x.method === "thread/settings/update" && x.approvalPolicy === "never"), later.filter((x) => x.method === "thread/settings/update"));
 }

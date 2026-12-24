@@ -81,6 +81,7 @@ The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDAT
 - `lib.mjs`, `drive.mjs`, `panel.mjs`, `tapread.mjs`, `owner-lib.mjs`: environment, webview and chat helpers, panel reads and real clicks, the reader of the Codex protocol tap, and the owner-test helpers (VSIX build for any tag, install like the upgrade, process timeline, vendor UI readers).
 - `host-lib.mjs`, `run-host.mjs`: the Cursor and Antigravity launcher and runner.
 - `scn-owner.mjs`: the four owner tests as checks. `scn-owner-clean.mjs`, `scn-owner-pin.mjs`, `scn-owner-upgrade.mjs`: how each scenario gets to the setup state.
+- `chips.mjs`: what each Codex permission chip text means, and the judgment every Codex turn gets (a chip stricter than what runs fails; redraws under 250 ms are listed as DF-235 limit rows). `node chips.proof.mjs` proves it without the rig.
 - `scn-*.mjs` (others): the earlier scenarios and their checks.
 - `fake-model-server.mjs`: Anthropic Messages and OpenAI Responses stand-in that logs every request body.
 - `tap/tap.cs`: a transparent stdio tap compiled with the .NET Framework compiler, installed as the user's own Codex executable so the relay's target logs every JSON-RPC line.

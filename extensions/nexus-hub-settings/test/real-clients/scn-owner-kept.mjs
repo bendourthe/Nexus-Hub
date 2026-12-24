@@ -13,10 +13,12 @@ import { codexUi, claudeUi, until, dismissCodexTour } from "./owner-lib.mjs";
 import { settingsTraffic } from "./tapread.mjs";
 import { ownerCleanPrepare } from "./scn-owner-clean.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
+import { NEXUS_CHIP, OWN_CHIP } from "./chips.mjs";
 import { seedSecondFolder, openSecondWindow } from "./scn-owner-multiwindow.mjs";
 
 const GRANT_LIFETIME_MS = 15 * 60 * 1000;
-const FULL = /^Full access$/, ASK = /^Ask for approval$/;
+// A chat that follows the panel, and the one where the person picked in Codex's own menu.
+const FOLLOWS = NEXUS_CHIP["full-auto"], PICKED = OWN_CHIP.manual;
 
 export async function ownerKeptScenario(out) {
   await ownerCleanPrepare(out);
@@ -84,7 +86,7 @@ export async function ownerKeptScenario(out) {
     const codex = await newCodex();
     if (!codex) { ck(`${tag}.newCodex.opened`, false, "no new Codex chat"); } else {
       const chip = (await codexUi(codex)).permission;
-      ck(`${tag}.newCodex.chip`, FULL.test(chip), chip);
+      ck(`${tag}.newCodex.chip`, FOLLOWS.test(chip ?? ""), chip);
       const turn = await turnOf(codex, `codex message new ${tag}`);
       ck(`${tag}.newCodex.turnRunsWithoutAsking`, turn?.approvalPolicy === "never" && /danger/i.test(turn.sandbox), { chip, turn });
     }
@@ -113,7 +115,7 @@ export async function ownerKeptScenario(out) {
         else { limit(out, `kept.${tag}.${name}.tabNotRestored`, true, `after the reload no Codex tab shows "${marker}"`); }
         continue;
       }
-      const [wantedChip, policy] = name === picked ? [ASK, "on-request"] : [FULL, "never"];
+      const [wantedChip, policy] = name === picked ? [PICKED, "on-request"] : [FOLLOWS, "never"];
       const seen = await until(() => codexUi(chat), (v) => wantedChip.test(v.permission), 8000, 500);
       ck(`${tag}.${name}.chip`, seen.ok, { shows: seen.value?.permission ?? null, wanted: String(wantedChip) });
       const turn = await turnOf(chat, `codex message ${name} ${tag}`);
@@ -184,13 +186,13 @@ export async function ownerKeptScenario(out) {
     log("chips.afterPick", await chips());
     const otherChats = async (tag) => {
       const others = (await chips()).filter((c) => c.shows !== "B1 kept");
-      ck(`${tag}.otherOpenChatsKeepFollowing`, others.length > 0 && others.every((c) => FULL.test(c.chip ?? "")), others);
+      ck(`${tag}.otherOpenChatsKeepFollowing`, others.length > 0 && others.every((c) => FOLLOWS.test(c.chip ?? "")), others);
     };
     const pickedChat = async (tag) => {
       const chat = await chatTab("B1 kept");
       if (!chat) { ck(`${tag}.picked.found`, false, "no chat tab shows B1 kept"); return; }
       const chip = (await codexUi(chat)).permission;
-      ck(`${tag}.picked.chip`, ASK.test(chip), chip);
+      ck(`${tag}.picked.chip`, PICKED.test(chip ?? ""), chip);
       const turn = await turnOf(chat, `codex message picked ${tag}`);
       ck(`${tag}.picked.turn`, turn?.approvalPolicy === "on-request", { turn });
     };

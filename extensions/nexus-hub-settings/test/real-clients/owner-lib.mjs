@@ -1,6 +1,7 @@
 // Helpers for the owner-acceptance scenarios: build a VSIX for any release tag, install it the way `nexus-hub upgrade`
 // does, list the processes the rig's editor started, and read what the vendor chat UIs SHOW (their own DOM text).
 import fs from "node:fs";
+import { chipWord } from "./chips.mjs";
 import path from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { RIG, HUB, CLAUDE_DIR, REPO, TAP_EXE, rigEnv, sleep, seed, startFake, launchCode, killPids, killRigProcesses, installHub, forgetEditorState } from "./lib.mjs";
@@ -88,7 +89,8 @@ export const claudeUi = (frame) => frame.evaluate(() => {
   return { effort: text('[class*=modelPillEffort]'), model: text('[class*=modelPillLabel]'), mode: mode?.textContent?.replace(/\s+/g, " ").trim() ?? null, modeTitle: mode?.getAttribute("title") ?? null, fastSign: fast, composer: document.body.innerText.slice(-120).replace(/\s+/g, " ") };
 });
 /** Codex composer: the model+effort button, the permissions chip, and any speed/Fast indicator. */
-export const codexUi = (frame) => frame.evaluate(() => {
+export const codexUi = async (frame) => { const ui = await readCodexUi(frame); return { ...ui, permission: chipWord(ui.permission) }; };
+const readCodexUi = (frame) => frame.evaluate(() => {
   const clean = (e) => (e?.innerText ?? "").replace(/\s+/g, " ").trim();
   const buttons = [...document.querySelectorAll("button")];
   const perm = buttons.find((b) => b.getAttribute("aria-label") === "Change permissions");
@@ -96,9 +98,7 @@ export const codexUi = (frame) => frame.evaluate(() => {
   const speed = buttons.filter((b) => /(^|\s)(Fast|Standard|Speed)(\s|$)/i.test(clean(b) + " " + (b.getAttribute("aria-label") ?? ""))).map((b) => clean(b) || b.getAttribute("aria-label"));
   const bolt = [...document.querySelectorAll('[aria-label*="Fast" i],[title*="Fast" i],[data-testid*="fast" i]')].map((e) => e.getAttribute("aria-label") || e.getAttribute("title") || e.getAttribute("data-testid"));
   // The chip drops its text label when its group is narrow (icon only), but the label stays in the DOM: read textContent.
-  const chipText = (perm?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const chipWord = /(Ask for approval|Approve for me|Full access|Read only|Auto|Custom)/.exec(chipText)?.[1] ?? chipText;
-  return { model: clean(model), effortAttr: model?.getAttribute("data-selected-reasoning-effort") ?? null, permission: chipWord, permissionVisible: clean(perm), speed, bolt, composer: document.body.innerText.slice(-140).replace(/\s+/g, " ") };
+  return { model: clean(model), effortAttr: model?.getAttribute("data-selected-reasoning-effort") ?? null, permission: perm?.textContent ?? "", permissionVisible: clean(perm), speed, bolt, composer: document.body.innerText.slice(-140).replace(/\s+/g, " ") };
 });
 
 /** A signed-in Codex (the tap answers `account/read` as one) opens with a short tour. Click through it until the composer is there. */
