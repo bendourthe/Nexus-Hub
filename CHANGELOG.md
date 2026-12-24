@@ -16,6 +16,9 @@ No new opt-in surface and no changed opt-in capability: this fixes Nexus Hub Set
 - Nexus Hub Settings: one confirmation of Fast or a looser approval mode now stays until you change the value. It reaches open chats, new chats and other windows, including after a window reload. The "Confirm for open chats" and "Confirm Fast for open chats" buttons are removed.
 - Codex: the relay no longer replaces a mode that a chat states with a looser one. Before this fix a chat whose chip read "Ask for approval" could run its turn with full access after a Fully automated confirmation.
 - Nexus Hub Settings: the rating dots of the confirmation card line up in one column, and the loading ring stays on the title row of the approval option and of Fast mode.
+- Nexus Hub Settings: Manual is never stored or granted, a confirmation that names the person as reviewer cannot authorize Approve for me, and nothing stored is signed before the window has read the settings. A mode picked inside a chat survives a window reload. Codex values of unknown strictness are never replaced. Resetting Fast or running Undo vendor changes ends the confirmation.
+- Nexus Hub Settings: effort, Fast and approval are shown only when Claude Code or Codex is installed in the editor; otherwise the panel says that no agent here can be controlled. Panel texts no longer ask for manual steps, and Fast can be switched on for a model where the settings file alone has no effect.
+- Codex relay: it checks the shape of the app-server's first response instead of its major version number.
 
 ### Known limits
 
