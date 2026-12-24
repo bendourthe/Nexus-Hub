@@ -24,7 +24,7 @@ const EXTRA_MS = 15000;
 const WORKSPACE_B = path.join(RIG, "workspace-b");
 
 /** Window B opens another folder: trust it for both vendors before the editor starts. */
-function seedSecondFolder() {
+export function seedSecondFolder() {
   fs.mkdirSync(WORKSPACE_B, { recursive: true });
   const claudeJson = path.join(CLAUDE_DIR, ".claude.json");
   const state = JSON.parse(fs.readFileSync(claudeJson, "utf8"));
@@ -35,7 +35,7 @@ function seedSecondFolder() {
 }
 
 /** The editor's own second window: a second launch with the same user-data folder hands over to the running editor. */
-async function openSecondWindow(app) {
+export async function openSecondWindow(app) {
   const known = app.windows().length;
   // nexus: console-window-ok Code.exe is a GUI application the rig drives; it opens no console.
   const child = spawn(CODE_EXE, ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates", "--disable-gpu", "--new-window", WORKSPACE_B], { env: rigEnv(), cwd: WORKSPACE_B, windowsHide: true, stdio: "ignore", detached: false });
