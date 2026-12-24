@@ -245,11 +245,14 @@ describe("Codex approval overlay on the client's own requests", () => {
     expect(s.native.at(-1)).toBe(line);
   });
 
-  it("replaces the client's fields with the Nexus value once a grant covers that exact pair", () => {
+  it("never replaces a value the client states with a looser one, even while a grant covers that pair", () => {
+    // The client sends what its chip shows: a turn must not run with more access than the chip says.
     const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
-    expect(turn(s, { approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } }).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
-    const other = codex(); other.bridge.setApproval(NEXUS_LOOSE, { codex: "never|workspace-write" });
-    expect(turn(other, { approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } }).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } });
+    for (const [method, params] of [["turn/start", { approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" } }], ["thread/start", { approvalPolicy: "on-request", sandbox: "workspace-write" }]] as const) {
+      const line = JSON.stringify({ id: 42, method, params: { threadId: "thread-1", input: [], ...params } }) + "\n";
+      s.bridge.fromClient(line);
+      expect(s.native.at(-1)).toBe(line);
+    }
   });
 
   it("adds the Nexus value where the client omits the fields (Custom config.toml) only under a grant", () => {
@@ -294,7 +297,7 @@ describe("Codex approval overlay on the client's own requests", () => {
     const kept = codex(); kept.bridge.setApproval(NEXUS_LOOSE, {});
     expect(turn(kept, { approvalPolicy: "on-request", permissions: ":read-only" }).params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });
     const granted = codex(); granted.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
-    expect(turn(granted, { approvalPolicy: "on-request", permissions: ":read-only" }).params).toMatchObject({ approvalPolicy: "never", permissions: ":danger-full-access" });
+    expect(turn(granted, { approvalPolicy: "on-request", permissions: ":read-only" }).params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });
   });
 
   it("changes only the fields the contract lists for each overlaid request", () => {
@@ -311,14 +314,16 @@ describe("Codex approval overlay on the client's own requests", () => {
     }
   });
 
-  it("names who reviews: Approve for me only under a grant, and the person again without one", () => {
+  it("names who reviews: Approve for me only fills an omission under a grant, and the person again without one", () => {
     const AUTO = { revision: "a1", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "auto_review" as const } };
     const reviewerOf = (s: Session, method: string, params: Json = {}): unknown => { s.send({ id: 80, method, params: { threadId: "thread-1", model: "test", input: [], cwd: "/work", ...params } }); return ((JSON.parse(s.native.at(-1)!) as Json).params as Json).approvalsReviewer; };
     for (const method of ["thread/start", "turn/start"]) {
       const held = codex(); held.bridge.setApproval(AUTO, {});
       expect(reviewerOf(held, method, { approvalsReviewer: "user" })).toBe("user");
       const granted = codex(); granted.bridge.setApproval(AUTO, { codex: "on-request|workspace-write" });
-      expect(reviewerOf(granted, method, { approvalsReviewer: "user" })).toBe("guardian_subagent");
+      expect(reviewerOf(granted, method, { approvalsReviewer: "user" })).toBe("user");
+      expect(reviewerOf(granted, method)).toBe("guardian_subagent");
+      expect(reviewerOf(held, method)).toBeUndefined();
     }
     // Handing the review back to the person is stricter: it needs no grant and replaces the vendor's automatic reviewer.
     const back = codex(); back.bridge.setApproval({ revision: "a2", codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" } }, {});
@@ -349,9 +354,9 @@ describe("Codex approval overlay on the client's own requests", () => {
 
   it("leaves a permission the person picks inside the chat alone from then on, and drops the held grant for it (review finding)", () => {
     const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
-    // The client's own picker (a preset) is overlaid on every turn while it does not change.
-    expect(turn(s, { approvalPolicy: "on-request", permissions: ":workspace" }).params).toMatchObject({ approvalPolicy: "never", permissions: ":danger-full-access" });
-    expect(turn(s, { approvalPolicy: "on-request", permissions: ":workspace" }).params).toMatchObject({ approvalPolicy: "never" });
+    // The client's own picker (a preset) stays as the client states it while it does not change.
+    expect(turn(s, { approvalPolicy: "on-request", permissions: ":workspace" }).params).toMatchObject({ approvalPolicy: "on-request", permissions: ":workspace" });
+    expect(turn(s, { approvalPolicy: "on-request", permissions: ":workspace" }).params).toMatchObject({ approvalPolicy: "on-request" });
     // The person picks read-only in the chat: the client's fields change between two turns of the same thread.
     const picked = turn(s, { approvalPolicy: "on-request", permissions: ":read-only" });
     expect(picked.params).toMatchObject({ approvalPolicy: "on-request", permissions: ":read-only" });

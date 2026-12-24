@@ -211,12 +211,12 @@ describe("Codex through the compiled relay", () => {
     session.send({ id: 10, method: "turn/start", params: { threadId: "thread-1", input: [], approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } } });
     await until(() => logged().find((m) => m.id === 10) ? true : undefined, "the first turn");
     expect(logged().find((m) => m.id === 10)!.params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
-    // The host signs after the person confirmed: the next turn and the next new thread carry the Nexus value.
+    // The host signs after the person confirmed: a turn that omits the fields and the next new thread carry the Nexus value.
     authority!.issue("approval", "codex", "never|danger-full-access");
     await quiet(1500); // the relay reads a new record at most 500 ms later
-    session.send({ id: 11, method: "turn/start", params: { threadId: "thread-1", input: [], approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } } });
+    session.send({ id: 11, method: "turn/start", params: { threadId: "thread-2", input: [] } });
     await until(() => logged().find((m) => m.id === 11) ? true : undefined, "the overlaid turn");
-    expect(logged().find((m) => m.id === 11)!.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" }, threadId: "thread-1" });
+    expect(logged().find((m) => m.id === 11)!.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" }, threadId: "thread-2" });
     session.send({ id: 12, method: "thread/start", params: { model: "gpt-test" } });
     await until(() => logged().find((m) => m.id === 12) ? true : undefined, "the new thread");
     expect(logged().find((m) => m.id === 12)!.params).toMatchObject({ model: "gpt-test", approvalPolicy: "never", sandbox: "danger-full-access" });

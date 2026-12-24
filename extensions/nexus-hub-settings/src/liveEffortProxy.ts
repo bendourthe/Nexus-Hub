@@ -28,6 +28,8 @@ export function looser(order: readonly string[], observed: string | null | undef
   const to = order.indexOf(desired), from = observed ? order.indexOf(observed) : -1;
   return to < 0 || from < 0 || to > from;
 }
+/** True when a client's value has a known strictness, so it can be compared. */
+const stated = (order: readonly string[], value: string | null): value is string => value !== null && order.includes(value);
 /** The Codex sandbox name for the policy object the app-server reports. */
 export function sandboxName(policy: unknown): string | null {
   const type = object(policy) ? policy.type : undefined;
@@ -544,22 +546,25 @@ export class EffortProtocol {
       }
     }
   }
-  /**
-   * Overlay Nexus's approval values on one Codex client request (`thread/start`, `thread/resume`, `turn/start`).
-   * Precedence, per field: where the Nexus value is provably as strict as the client's, or stricter, it replaces the
-   * client's field (never looser without a grant); where it is looser, or the client's value has no known strictness
-   * (a granular policy, an external sandbox), the client's field stays unless a grant covers the Nexus pair, and then
-   * the Nexus value replaces it; where the client omits a field (Custom (config.toml)), the Nexus value is added only
-   * under a grant, otherwise Codex keeps reading its own file. A request that names one of the client's built-in
-   * permissions profiles gets the profile for the Nexus sandbox in the same field, never a sandbox policy beside it; a
-   * profile the relay does not know is left alone. Returns true when the request changed.
-   */
   private pickedInChat(state: ThreadState): void {
     const field = state.approval ??= newField();
     field.manual = true; field.acked = false; field.note = "set in the chat";
     this.hooks.tightened?.("codex");
     this.codexState();
   }
+  /**
+   * Overlay Nexus's approval values on one Codex client request (`thread/start`, `thread/resume`, `turn/start`).
+   * The client sends what its permission chip shows, so a value it states is never replaced by a looser one, with or
+   * without a grant: the chip can show a saved pick from Codex's own menu, or a value read before the panel changed, and
+   * a turn must not run with more access than the chip says (observed with the real client 26.1218.51550). Precedence,
+   * per field: where the Nexus value is provably as strict as the client's, or stricter, it replaces the client's field;
+   * where it is looser, the client's field stays; where the client's value has no known strictness (a granular policy, an
+   * external sandbox) or the client omits the field (Custom (config.toml)), the Nexus value applies only under a grant. A
+   * loosening reaches an open chat through `thread/settings/update` (`codexFieldsNext`), which the chip then follows. A
+   * request that names one of the client's built-in permissions profiles gets the profile for the Nexus sandbox in the
+   * same field, never a sandbox policy beside it; a profile the relay does not know is left alone. Returns true when the
+   * request changed.
+   */
   private overlayApproval(method: string, request: Packet): boolean {
     const target = this.approvalDesired?.codex;
     if (!target) { return false; }
@@ -568,11 +573,12 @@ export class EffortProtocol {
     // Who reviews: "Approve for me" only under a held grant; handing review back to the person is stricter and needs none.
     if (target.reviewer) {
       const client = typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null;
-      if (client !== target.reviewer && (client !== null || target.reviewer === "auto_review") && (target.reviewer === "user" || granted)) { request.approvalsReviewer = REVIEWER_WIRE[target.reviewer]; changed = true; }
+      // The person reviewing is the stricter choice: it replaces a stated reviewer. "Approve for me" only fills an omission.
+      if (client !== target.reviewer && (target.reviewer === "user" ? client !== null : client === null && granted)) { request.approvalsReviewer = REVIEWER_WIRE[target.reviewer]; changed = true; }
     }
     const clientPolicy = clientApproval(method, request).policy;
     if (clientPolicy !== target.approvalPolicy) {
-      const replace = clientPolicy === null ? granted : !looser(CODEX_POLICY_RANK, clientPolicy, target.approvalPolicy) || granted;
+      const replace = stated(CODEX_POLICY_RANK, clientPolicy) ? !looser(CODEX_POLICY_RANK, clientPolicy, target.approvalPolicy) : granted;
       if (replace) { request.approvalPolicy = target.approvalPolicy; changed = true; }
     }
     // `thread/start` and `thread/resume` name a sandbox mode; `turn/start` carries a sandbox policy object.
@@ -581,7 +587,7 @@ export class EffortProtocol {
     if (named && (typeof request.permissions !== "string" || !(request.permissions in PROFILE_SANDBOX))) { return changed; }
     const clientSandbox = clientApproval(method, request).sandbox;
     if (clientSandbox !== target.sandbox) {
-      const replace = clientSandbox === null ? granted : !looser(CODEX_SANDBOX_RANK, clientSandbox, target.sandbox) || granted;
+      const replace = stated(CODEX_SANDBOX_RANK, clientSandbox) ? !looser(CODEX_SANDBOX_RANK, clientSandbox, target.sandbox) : granted;
       if (replace) {
         if (named) { request.permissions = PROFILE_FOR[target.sandbox] ?? request.permissions; }
         else if (turn) { request.sandboxPolicy = SANDBOX_POLICY[target.sandbox] ?? request.sandboxPolicy; }
