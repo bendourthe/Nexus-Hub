@@ -7074,5 +7074,6 @@ Two answer orders can also leave a wrong record. Neither has been seen with the 
 - Publishing Manual at the confirmation of a looser choice: about 15 to 25 product lines, security-sensitive. It has a queue risk: a publish made outside the job queue can be overwritten by an earlier, slower, looser job until the Manual job runs, so it needs a guard. A failed write would also need the error text to add "Open chats were set to Manual; the saved setting was not changed", which does not exist today.
 - A signal from the engine once the choice is sealed, so the panel need not wait for the process to end: about 30 to 40 product lines. It changes the reviewed rule that a grant is signed only after the write succeeded.
 - An engine process that stays running, to avoid starting Python for each call: a large change.
+- No automated test proves the 150 ms watch in a running relay: a safety hook refused the test that writes the published target. The real-editor gate measures the effect.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: log five points in the real-editor gate (preview finished, confirmation, engine exit, choice published, chat updated), then decide from the measurements.
