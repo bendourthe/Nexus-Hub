@@ -27,7 +27,7 @@ export const COULD_NOT_CHECK = "could not check";
 
 /** What a path needs from one engine row: the control, the tool, its state, and (for the model row) its value. */
 export type ShowFact = Pick<ShowRecord, "control" | "tool" | "state"> & { value?: string | null };
-export interface ExtensionFacts { id: string; version: string; keys: string[]; commands: string[] }
+export interface ExtensionFacts { id: string; version: string; keys: string[]; commands: string[]; editors?: string[] }
 export interface RelayFacts { installed: boolean; connected: number }
 export interface BuildFacts { version: string; exact: boolean; menu: boolean }
 export interface FeatureInputs {
@@ -143,7 +143,9 @@ function tab(c: Context, host: Host): FeatureState {
   const paths: FeaturePath[] = [];
   if (host === "codex") {
     const codex = c.extensions.codex;
-    const declared = !!codex && codex.commands.includes("chatgpt.newCodexPanel") && c.commands.includes("chatgpt.newCodexPanel");
+    // Either route the button can take: the vendor editor type first, then the documented command.
+    const declared = !!codex && (!!codex.editors?.includes("chatgpt.conversationEditor")
+      || codex.commands.includes("chatgpt.newCodexPanel") && c.commands.includes("chatgpt.newCodexPanel"));
     const menu = !!c.builds.codex?.menu;
     if (declared) {
       if (!c.codexTabs) { paths.push(path("documented", "manual", "The Codex tabs preference is off, so the Nexus title-bar button is hidden and Codex opens in the side bar.")); }
@@ -207,7 +209,7 @@ export function resolveFeatureStates(inputs: unknown): FeatureStates {
   const extensions: Partial<Record<Host, ExtensionFacts | null>> = {};
   for (const host of HOSTS) {
     const raw = (inputs.extensions as Record<string, unknown>)[host];
-    extensions[host] = isObject(raw) && typeof raw.id === "string" ? { id: raw.id, version: typeof raw.version === "string" ? raw.version : "unknown", keys: list(raw.keys), commands: list(raw.commands) } : null;
+    extensions[host] = isObject(raw) && typeof raw.id === "string" ? { id: raw.id, version: typeof raw.version === "string" ? raw.version : "unknown", keys: list(raw.keys), commands: list(raw.commands), editors: list(raw.editors) } : null;
   }
   const context: Context = {
     editor: inputs.editor, commands: list(inputs.commands), extensions,

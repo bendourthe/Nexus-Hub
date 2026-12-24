@@ -96,9 +96,10 @@ export function watchedFiles(env: NodeJS.ProcessEnv, home: string): string[] {
   ];
 }
 
-export function vscodeUi(): UiLike {
+export function vscodeUi(sessionFile: string): UiLike {
   return {
-    async openCodex(): Promise<void> { await vscode.commands.executeCommand("chatgpt.newCodexPanel"); },
+    // The title button's path: a new tab reads the current effort and Fast, where the vendor command only reveals an open one.
+    async openCodex(): Promise<void> { await openCodexTabPanel(sessionFile); },
     async confirm(request: ConfirmRequest): Promise<boolean> {
       const choice = await vscode.window.showWarningMessage(request.message, { modal: true, detail: request.detail }, request.confirmLabel);
       return choice === request.confirmLabel;
@@ -430,7 +431,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
       return states;
     },
     uiEffort: () => nativeUi?.summary(),
-    ui: vscodeUi(),
+    ui: vscodeUi(sessionFile),
     isTrusted: () => vscode.workspace.isTrusted,
     project: firstFolder,
     profile: () => profileNameFromStorage(context.globalStorageUri.fsPath),

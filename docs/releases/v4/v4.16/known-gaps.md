@@ -6768,6 +6768,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Updated in v4.16.14 (2026-12-23)**: reproduced with Codex 26.1218.51550 (`owner-saved`). The side-bar view with no message keeps its effort and mode labels after a panel change, also after its own New chat button and after more than five minutes; a window reload draws the current values. Its first message sends the panel's effort and Fast, and the panel's mode when that is equal to or stricter than the label. No notification the client handles was found that refetches `config/read`, so the item stays open.
 
+**Updated in v4.16.15 (2026-12-23)**: the limit holds only for a view that was already open. A new Codex tab opened with a unique address shows the current effort and Fast before the first message (rig, Codex 26.1218.51550: 11 of 11 and 9 of 9), and the panel's Codex button now opens one. The already-open blank view stays old because it draws a cached config read, which only its own write, another webview's cache broadcast or `codex-app-server-initialized` (sent once) clears.
+
 #### DF-212: A person's saved Codex mode is not changed by the panel
 
 **Source phase**: v4.16.11 Phase 1
@@ -6779,6 +6781,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Owner**: settings extension maintainer. **Severity**: low - the person's own pick wins, which is the vendor's design. **Status**: open. **Suggested next step**: none unless the owner wants a vendor-patch recipe; it is not recommended.
 
 **Updated in v4.16.14 (2026-12-23)**: the gate's earlier view of this item was too narrow. Open chats do follow the panel with a saved "Full access" pick (`owner-saved`); a view with no message shows the saved pick. A restricted `configRequirements/read` answer overrides the pick after a reload (sometimes after a new chat), but Codex's menu then shows the mode as "Disabled by requirements.toml", lifting the restriction brings the saved pick back, and it cannot force a looser mode, so it is not used without the owner's decision. The relay now never replaces a mode the client states with a looser one, so a turn is never looser than its chip. The two `owner-pin` checks still fail.
+
+**Updated in v4.16.15 (2026-12-23)**: in a new tab the mode chip still shows Codex's own saved pick when there is one. A named default permissions profile in `config.toml` replaced it in the rig and deleted nothing saved; it is the candidate for the next patch. The real Manual, Auto and Fully automated profiles are not yet tested.
 
 #### DF-213: Cursor's own agent on 3.33.23 and the Antigravity agent are not controlled by the panel
 

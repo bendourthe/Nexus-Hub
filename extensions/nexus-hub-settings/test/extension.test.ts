@@ -262,8 +262,22 @@ describe("host helpers", () => {
     expect(userPythonPath()).toBe("C:\\Python313\\python.exe");
   });
 
+  it("opens a new Codex tab from the panel button by the title button's path", async () => {
+    const ui = vscodeUi(path.join(scratch, SESSION_DEFAULTS_FILE));
+    declareCodexEditor();
+    await ui.openCodex!();
+    expect(stub.executed).toContain("vscode.openWith");
+    expect(stub.executed).not.toContain("chatgpt.newCodexPanel");
+    // Without the vendor editor or command it falls back to the side bar, and a failure still reaches the panel.
+    stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "", isActive: true, packageJSON: {} });
+    await ui.openCodex!();
+    expect(stub.executed.at(-1)).toBe("chatgpt.openSidebar");
+    stub.commands.set("chatgpt.openSidebar", () => { throw new Error("gone"); });
+    await expect(ui.openCodex!()).rejects.toThrow("gone");
+  });
+
   it("opens a modal warning and treats only its confirm button as consent", async () => {
-    const ui = vscodeUi();
+    const ui = vscodeUi("unused");
     stub.warningAnswer = (buttons) => buttons[0];
     expect(await ui.confirm({ message: "m", detail: "d", confirmLabel: "Go" })).toBe(true);
     expect(stub.warnings[0]).toMatchObject({ message: "m", options: { modal: true, detail: "d" }, buttons: ["Go"] });
