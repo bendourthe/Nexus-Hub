@@ -545,6 +545,30 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     s.receive({ id: 901, result: {} });
     expect(turn(B, FULL)).toMatchObject(ASK);
   });
+  it("does not let two updates answered out of order leave the older, looser one as chosen", () => {
+    const { s, turn } = chats(manual, ASK);
+    s.send({ id: 903, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.send({ id: 904, method: "thread/settings/update", params: { threadId: B, ...ASK } });
+    s.receive({ id: 904, result: {} }); s.receive({ id: 903, result: {} });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("tightens again a pick that lands after a newer panel choice, once for each looser report", () => {
+    const { s, changed } = chats(manual, ASK);
+    const relayed = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"));
+    const refuse = (): void => s.receive({ id: relayed().at(-1)!.id, error: { code: -32000, message: "refused" } });
+    s.send({ id: 905, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    expect(relayed()).toEqual([]);
+    s.receive({ id: 905, result: {} }); changed(B, FULL);
+    expect(relayed()).toHaveLength(1);
+    expect(relayed()[0]!.params).toMatchObject({ threadId: B, approvalPolicy: "on-request" });
+    refuse(); s.bridge.poll(); s.bridge.poll();
+    expect(relayed()).toHaveLength(1);
+    changed(B, FULL);
+    expect(relayed()).toHaveLength(2);
+    refuse(); s.bridge.poll();
+    expect(relayed()).toHaveLength(2);
+  });
   it("tightens every chat on a newer, stricter panel choice", () => {
     const { s, turn, pick } = chats(full, FULL);
     pick(FULL, B);

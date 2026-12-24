@@ -22,6 +22,8 @@ const PERMISSIONS_KEY = /(?:^|\.)permissions\.(?:"([^"]*)"|'([^']*)'|([^.]*))/;
 export class CodexModeLabel {
   /** Profiles with one of the three names that the server itself reported: the person's own. Only ever added to. */
   private readonly own = new Set<string>();
+  /** Base profiles the server's list reports as not allowed. */
+  private readonly denied = new Set<string>();
   /** The last config read, and its active profile. */
   private layers: Packet[] = [];
 
@@ -36,7 +38,7 @@ export class CodexModeLabel {
     return this.order[kind].indexOf(word) < this.order[kind].indexOf(CODEX_MODE_NAMES[mode][kind]);
   }
   private stricterConfig(name: CodexModeName): boolean {
-    return this.layers.some((layer) => this.keeps("approvalPolicy", layer.approval_policy, name) || this.keeps("sandbox", layer.sandbox_mode, name) || this.keeps("reviewer", layer.approvals_reviewer, name)
+    return this.denied.has(CODEX_MODE_NAMES[name].profile) || this.layers.some((layer) => this.keeps("approvalPolicy", layer.approval_policy, name) || this.keeps("sandbox", layer.sandbox_mode, name) || this.keeps("reviewer", layer.approvals_reviewer, name)
       || (!this.ours(layer.default_permissions) && this.keeps("sandbox", layer.default_permissions === null || layer.default_permissions === undefined ? undefined : PROFILES[layer.default_permissions as string] ?? "unknown", name)));
   }
 
@@ -54,7 +56,11 @@ export class CodexModeLabel {
   /** `permissionProfile/list`: the webview accepts a default only when the list has it. Added to the last page. */
   list(result: Packet, name: CodexModeName | undefined): boolean {
     if (!Array.isArray(result.data)) { return false; }
-    for (const entry of result.data) { if (object(entry) && typeof entry.id === "string" && Object.hasOwn(CODEX_MODE_NAMES, entry.id)) { this.own.add(entry.id); } }
+    for (const entry of result.data) {
+      if (!object(entry) || typeof entry.id !== "string") { continue; }
+      if (Object.hasOwn(CODEX_MODE_NAMES, entry.id)) { this.own.add(entry.id); }
+      if (entry.allowed === false) { this.denied.add(entry.id); } else { this.denied.delete(entry.id); }
+    }
     if (!name || this.own.has(name) || this.stricterConfig(name) || result.nextCursor) { return false; }
     result.data.push({ id: name, description: null, allowed: true });
     return true;

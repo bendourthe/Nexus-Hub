@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 323
+**Open items**: 325
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 166 | 5 |
+| Deferred (DF) | 168 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6940,9 +6940,11 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: the Codex menu (webview builds 26.1215.41732 and 26.1218.51550, read from the code) drops read-only whenever an automatic mode is allowed. Where managed requirements rule those modes out, read-only stays in the menu and can be picked. In a new tab, a pick held in the older per-host map is ignored when the default permissions profile is a custom one such as "Nexus Manual", so the label can win over it. The managed limits themselves still apply. The label code does not read managed requirements.
+**Reason**: the Codex menu (webview builds 26.1215.41732 and 26.1218.51550, read from the code) drops read-only whenever an automatic mode is allowed. Where managed requirements rule those modes out, read-only stays in the menu and can be picked. In a new tab, a pick held in the older per-host map is ignored when the default permissions profile is a custom one such as "Nexus Manual", so the label can win over it. The managed limits themselves still apply.
 
-**Unverified**: no managed machine was run; which of the two stored keys the current menu writes was not traced; whether such a machine offers the "Nexus Manual" profile at all was not traced.
+**Narrowed**: the label is no longer added once the server's profile list reports its base profile as not allowed. What remains: a config read answered before the first profile list still names the label until the next read, and a requirement that limits only the approval policy or the reviewer, not the profile, is not seen, because the label code does not read managed requirements.
+
+**Unverified**: no managed machine was run; that such a machine reports the profile with `allowed: false` in the list was not observed; which of the two stored keys the current menu writes was not traced.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: check on a managed machine that offers read-only, then decide whether the label should read the managed requirements.
 
@@ -6955,4 +6957,26 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the Codex webview applies a pick made in one chat to the next turn of every open chat. The relay holds each other chat to the value it chose itself, or else to the panel's, so that chat runs the stricter value while its chip can still show the looser one. The relay changes requests only and does not rewrite the chip.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: revisit if the client keeps a pick per chat; confirm the chip's behavior in the real-client rig.
+
+#### DF-230: A spread pick takes the place of a chat's own custom permissions profile
+
+**Source phase**: Codex mode name and pick security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: chat B picks the person's own custom profile from Codex's menu, then a Full access pick made in chat A reaches B's next turn. B loses its profile: under a Manual panel the turn is sent with `:workspace`, and under a Fully automated panel it can run with full access. The relay holds a chat only to values of known strictness, and a custom profile has none. Released versions let the spread value through as well (read from the v4.16.13 relay code, which leaves a chat alone once its turn value changes).
+
+**Not built**: putting the raw profile name back would overwrite a stated value with one of unknown strictness, so a stricter spread value such as `:read-only` could be loosened. Guarding that needs its own exception to the rule, plus clearing and lowering for the stored name.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: confirm the sequence in the real-client rig, then decide how a chat on a custom profile should be held.
+
+#### DF-231: A fork of a read-only chat becomes Manual
+
+**Source phase**: Codex mode name and pick security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the panel's value applies and a fork of a read-only chat can run as Manual. Recorded as reported by the review; not reproduced or traced further.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: carry the chosen values to the fork together with the pick record it already inherits.
 

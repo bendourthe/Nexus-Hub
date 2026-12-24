@@ -65,6 +65,15 @@ describe("what the webview reads", () => {
     old.panel("Nexus Manual");
     expect(old.config()).toEqual({ model: "test" });
   });
+  it.each(NAMES)("does not add %s when the server does not allow its base profile, on any page", (name) => {
+    const s = codex();
+    s.panel(name);
+    const denied = [{ id: CODEX_MODE_NAMES[name].profile, allowed: false }];
+    expect(s.list(denied, "more")).toEqual([CODEX_MODE_NAMES[name].profile]);
+    expect(s.list()).toEqual([]);
+    expect(s.config()).toEqual({ model: "test" });
+    expect(s.list([{ id: CODEX_MODE_NAMES[name].profile, allowed: true }])).toEqual([CODEX_MODE_NAMES[name].profile, name]);
+  });
   it("adds the list entry to the last page only", () => {
     const s = codex();
     s.panel("Nexus Manual");

@@ -58,8 +58,7 @@ function clientApproval(method: string, request: Packet): { policy: string | nul
  * no known strictness, is not; an omitted field does not count.
  */
 function onlyLooser(value: StatedApproval, target: CodexTarget): boolean {
-  // A stricter reviewer never makes a value mixed: Codex's own Full access names the person.
-  let found = value.reviewer === "auto_review" && target.reviewer === "user";
+  let found = false;
   for (const [order, said, wanted] of [[CODEX_POLICY_RANK, value.policy, target.approvalPolicy], [CODEX_SANDBOX_RANK, value.sandbox, target.sandbox]] as const) {
     if (said === null || said === wanted) { continue; }
     if (!order.includes(said) || !looser(order, wanted, said)) { return false; }
@@ -346,7 +345,7 @@ export class EffortProtocol {
   private resumed: string | null = null;
   /** True when the Codex client enabled the experimental API at `initialize`; without it `thread/settings/update` is refused. */
   private experimental = false;
-  private readonly label = new CodexModeLabel({ approvalPolicy: CODEX_POLICY_RANK, sandbox: CODEX_SANDBOX_RANK, reviewer: ["user", "auto_review"] });
+  private readonly label = new CodexModeLabel({ approvalPolicy: APPROVAL_RANKS.policy, sandbox: APPROVAL_RANKS.sandbox, reviewer: APPROVAL_RANKS.reviewer });
   private claudeFast = newField();
   private claudeApproval = newField();
   /** The permission mode the stream last reported for the one Claude Code session; null until one was seen. */
@@ -914,7 +913,9 @@ export class EffortProtocol {
     if (this.provider === "codex" && method === "thread/settings/update" && object(request) && typeof request.threadId === "string" && (request.approvalPolicy !== undefined || request.sandboxPolicy !== undefined || request.permissions !== undefined || request.approvalsReviewer !== undefined)) {
       const state = this.threads.get(request.threadId);
       if (state && this.approvalDesired?.codex) { this.pickedInChat(state); }
-      if (typeof id === "string" || typeof id === "number") { this.requests.set(id, { method, thread: request.threadId, chosen: statedApproval("turn/start", request) }); }
+      const picked = statedApproval("turn/start", request);
+      this.lower(request.threadId, picked);
+      if (typeof id === "string" || typeof id === "number") { this.requests.set(id, { method, thread: request.threadId, chosen: picked }); }
     }
     // A turn's own approval fields count as the thread's value once the vendor answers success; record what is actually sent.
     if ((typeof id === "string" || typeof id === "number") && this.provider === "codex" && method === "turn/start" && object(request) && typeof request.threadId === "string") {
@@ -1064,6 +1065,10 @@ export class EffortProtocol {
         const previous = this.threads.get(packet.params.threadId);
         const updated: ThreadState = { ...previous, model: typeof settings.model === "string" ? settings.model : previous?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined, ...(typeof settings.effort === "string" ? { effective: settings.effort } : {}), stale: false, at: this.now() };
         this.observeCodexSettings(updated, settings);
+        // A report looser than the panel (a pick that landed after a tighter choice) is worth one more attempt. Only a
+        // report clears this, never a poll, so a server that keeps refusing is not asked in a loop.
+        const panel = this.approvalDesired?.codex;
+        if (panel && updated.approval && (looser(CODEX_POLICY_RANK, panel.approvalPolicy, updated.policy ?? "") || looser(CODEX_SANDBOX_RANK, panel.sandbox, updated.sandbox ?? "") || (panel.reviewer === "user" && updated.reviewer === "auto_review"))) { updated.approval.attempted = ""; }
         this.threads.set(packet.params.threadId, updated);
         this.codexState();
         this.applyFields();
