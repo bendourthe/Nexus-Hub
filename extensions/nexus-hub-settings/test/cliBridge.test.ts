@@ -7,14 +7,20 @@ import * as settingsRuntime from "../src/settingsRuntime";
 
 const launched: { command: string; args: string[]; options: Record<string, unknown> }[] = [];
 
-vi.mock("node:child_process", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:child_process")>();
+// The bridge launches from a worker thread, so launches are recorded at that door. A launch from the
+// test's own thread would hold the extension host, so it fails here.
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:child_process")>()),
+  execFile: (() => { throw new Error("launched on the extension host thread"); }) as unknown as typeof import("node:child_process").execFile,
+}));
+
+vi.mock("../src/offThreadExec", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/offThreadExec")>();
   return {
-    ...actual,
-    execFile: ((command: string, args: string[], options: Record<string, unknown>, callback: never) => {
-      launched.push({ command, args, options });
-      return (actual.execFile as unknown as (...a: unknown[]) => unknown)(command, args, options, callback);
-    }) as unknown as typeof actual.execFile,
+    offThreadExec: (command: string, args: string[], options: import("../src/offThreadExec").LaunchOptions, done: Parameters<typeof actual.offThreadExec>[3]) => {
+      launched.push({ command, args, options: options as unknown as Record<string, unknown> });
+      actual.offThreadExec(command, args, options, done);
+    },
   };
 });
 
@@ -265,6 +271,13 @@ describe("running the command line", () => {
     expect(childEnv[pathKey]).not.toContain("relative-plant");
     expect(env.PATH).toBe("standalone-tools");
   });
+  it("starts the engine from a worker thread, so a slow process creation cannot hold back a click", async () => {
+    // `execFile` throws on this thread (see the mock at the top): a result proves the launch ran elsewhere.
+    const { bridge } = install("show");
+    await expect(bridge.show()).resolves.toBeTruthy();
+    expect(launched).toHaveLength(1);
+  });
+
   it("runs with an absolute interpreter, shell false, hidden window, and the install root as cwd", async () => {
     const { root, bridge } = install("show");
 

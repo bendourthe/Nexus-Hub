@@ -1,9 +1,9 @@
-import { execFile } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ActionDoc, EXIT, ExplainData, ShowReport } from "./types";
+import { offThreadExec } from "./offThreadExec";
 import { ensureSettingsRuntime, runtimeEnvironment, settingsRuntimePath } from "./settingsRuntime";
 
 /**
@@ -376,18 +376,16 @@ export class CliBridge {
     const argv = [...interpreter.args, cli, ...args];
     const command = [interpreter.command, ...argv].map((part) => quoteArg(part, this.platform)).join(" ");
     return new Promise<CliResult>((resolve, reject) => {
-      execFile(
+      // Off the extension host thread: a slow process creation must not hold back a click.
+      offThreadExec(
         interpreter.command,
         argv,
-        { cwd: this.root(), env: this.childEnv(extraEnv), shell: false, windowsHide: true, timeout: this.timeoutMs, maxBuffer: MAX_BUFFER, encoding: "utf8" },
-        (error, stdout, stderr) => {
-          const out = String(stdout ?? "");
-          const err = String(stderr ?? "");
-          if (!error) {
+        { cwd: this.root(), env: this.childEnv(extraEnv), timeout: this.timeoutMs, maxBuffer: MAX_BUFFER, shell: false, windowsHide: true },
+        (failure, out, err) => {
+          if (!failure) {
             resolve({ exitCode: 0, stdout: out, stderr: err, command });
             return;
           }
-          const failure = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string };
           if (typeof failure.code === "number") {
             resolve({ exitCode: failure.code, stdout: out, stderr: err, command });
             return;
