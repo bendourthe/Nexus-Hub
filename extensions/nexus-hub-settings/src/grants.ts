@@ -90,8 +90,15 @@ export class GrantAuthority {
   private readonly publicPem: string;
   private readonly keyId: string;
   private epoch = 0;
-  /** The epoch of a new record: the time of the choice it carries, and always later than this window's last one. */
-  private nextEpoch(): number { this.epoch = Math.max(this.epoch + 1, this.now()); return this.epoch; }
+  /**
+   * The epoch of a new record: the time of the choice it carries, and later than this window's last one. A last one that
+   * now lies in the future (the clock was set back) is forgotten, or every later record would be refused.
+   */
+  private nextEpoch(): number {
+    if (this.epoch > this.now() + MAX_CLOCK_AHEAD_MS) { this.epoch = 0; }
+    this.epoch = Math.max(this.epoch + 1, this.now());
+    return this.epoch;
+  }
 
   constructor(private readonly directory: string, private readonly pid: number = process.pid, private readonly now: () => number = Date.now) {
     const pair = generateKeyPairSync("ed25519");
@@ -163,8 +170,10 @@ export class GrantAuthority {
       const data = readSmall(path.join(folder, name));
       const payload = object(data) && object(data.payload) ? data.payload : undefined;
       const expired = typeof payload?.expiry !== "number" || payload.expiry <= this.now();
-      if (payload?.kind === "revoke" && !expired) { if (payload.value === afterRevoke) { revokes.push({ name, epoch: typeof payload.epoch === "number" ? payload.epoch : 0 }); } continue; }
-      if (expired || (afterRevoke !== undefined && payload?.kind === afterRevoke && !(typeof payload.epoch === "number" && payload.epoch > before))) { try { fs.unlinkSync(path.join(folder, name)); } catch { /* Already removed. */ } }
+      // A record dated in the future comes from before the clock was set back: a revoke ends it, and it ranks last.
+      const future = typeof payload?.epoch === "number" && payload.epoch > this.now() + MAX_CLOCK_AHEAD_MS;
+      if (payload?.kind === "revoke" && !expired) { if (payload.value === afterRevoke) { revokes.push({ name, epoch: typeof payload.epoch === "number" && !future ? payload.epoch : 0 }); } continue; }
+      if (expired || (afterRevoke !== undefined && payload?.kind === afterRevoke && (future || !(typeof payload.epoch === "number" && payload.epoch > before)))) { try { fs.unlinkSync(path.join(folder, name)); } catch { /* Already removed. */ } }
     }
     revokes.sort((a, b) => b.epoch - a.epoch);
     for (const old of revokes.slice(1)) { try { fs.unlinkSync(path.join(folder, old.name)); } catch { /* Already removed. */ } }
@@ -222,7 +231,8 @@ export class GrantReader {
       if (!isChatList(p.except)) { this.lastRefusal = "a record has the wrong shape"; return undefined; }
       full.except = p.except;
     }
-    if (full.epoch > this.now() + MAX_CLOCK_AHEAD_MS) { this.lastRefusal = "a record is dated in the future"; return undefined; }
+    // A revoke only restricts, so a validly signed one is taken whatever its date.
+    if (full.kind !== "revoke" && full.epoch > this.now() + MAX_CLOCK_AHEAD_MS) { this.lastRefusal = "a record is dated in the future"; return undefined; }
     if (full.keyId !== key.id) { this.lastRefusal = "a record was signed with another key"; return undefined; }
     let valid = false;
     try { valid = verifyBytes(null, Buffer.from(canonical(full)), key.key, Buffer.from(data.signature, "base64")); } catch { valid = false; }
@@ -262,8 +272,22 @@ export class GrantReader {
     if (!key) { this.clear(); return this.granted(); }
     const records = this.readRecords(key);
     records.sort((a, b) => a.epoch - b.epoch);
+    // After the clock is set back, what is dated in the future no longer stands: a held value is dropped, and an earlier
+    // revoke stops refusing new clicks (the records it ended are remembered by their nonce).
+    const limit = this.now() + MAX_CLOCK_AHEAD_MS;
+    if ((this.fast?.epoch ?? 0) > limit) { this.fast = undefined; }
+    for (const [provider, held] of this.approvals) { if (held.epoch > limit) { this.approvals.delete(provider); } }
+    for (const kind of ["fast", "approval"] as const) { if (this.revokedUpTo[kind] > limit) { this.revokedUpTo[kind] = 0; } }
     for (const payload of records) {
-      if (payload.kind === "revoke" && (payload.value === "fast" || payload.value === "approval")) { this.revokedUpTo[payload.value] = Math.max(this.revokedUpTo[payload.value], payload.epoch); }
+      if (payload.kind !== "revoke" || (payload.value !== "fast" && payload.value !== "approval")) { continue; }
+      let upTo = payload.epoch;
+      if (upTo > limit) {
+        if (this.used.has(payload.nonce)) { continue; }
+        this.used.add(payload.nonce);
+        if (payload.value === "fast") { this.fast = undefined; } else { this.approvals.clear(); }
+        upTo = this.now() - MAX_CLOCK_AHEAD_MS;
+      }
+      this.revokedUpTo[payload.value] = Math.max(this.revokedUpTo[payload.value], upTo);
     }
     for (const payload of records) {
       if (payload.kind === "revoke" || this.used.has(payload.nonce)) { continue; }
@@ -344,7 +368,8 @@ export class GrantMirror {
       if (!pid || pid === this.ownPid || !this.alive(pid)) { continue; }
       const all = new GrantReader(this.directory, pid, this.now).verified();
       const revoked: Record<GrantKind, number> = { fast: 0, approval: 0 };
-      for (const record of all) { if (record.kind === "revoke" && (record.value === "fast" || record.value === "approval")) { revoked[record.value] = Math.max(revoked[record.value], record.epoch); } }
+      const limit = this.now() + MAX_CLOCK_AHEAD_MS;
+      for (const record of all) { if (record.kind === "revoke" && (record.value === "fast" || record.value === "approval")) { revoked[record.value] = Math.max(revoked[record.value], record.epoch > limit ? this.now() - MAX_CLOCK_AHEAD_MS : record.epoch); } }
       for (const record of all) { if (record.kind === "revoke" || record.epoch > revoked[record.kind]) { records.push(record); } }
     }
     records.sort((a, b) => a.issuedAt - b.issuedAt || a.epoch - b.epoch);
@@ -356,8 +381,13 @@ export class GrantMirror {
       const kind = (record.kind === "revoke" ? record.value : record.kind) as GrantKind;
       if (kind !== "fast" && kind !== "approval") { continue; }
       // A choice made later in this window wins over an older record from another one.
+      const limit = this.now() + MAX_CLOCK_AHEAD_MS;
+      if (this.lastLocal[kind] > limit) { this.lastLocal[kind] = 0; }
       if (record.epoch < this.lastLocal[kind]) { continue; }
-      const copy = record.kind === "revoke" ? this.authority.revoke(kind, record.expiry, record.epoch) : this.authority.issue(record.kind, record.provider, record.value, record.scope, record.expiry, record.epoch, [...new Set([...record.except ?? [], ...this.exceptFor(record)])].slice(0, MAX_EXCEPT));
+      const except = record.kind === "revoke" ? [] : [...new Set([...record.except ?? [], ...this.exceptFor(record)])];
+      // F: a list cut to fit would loosen the chats cut off, so such a record is not copied.
+      if (except.length > MAX_EXCEPT) { continue; }
+      const copy = record.kind === "revoke" ? this.authority.revoke(kind, record.expiry, record.epoch > limit ? undefined : record.epoch) : this.authority.issue(record.kind, record.provider, record.value, record.scope, record.expiry, record.epoch, except);
       this.held.add(recordKey(copy));
       if (record.kind === "revoke") { this.onRevoke(kind, record.epoch); }
       signed++;

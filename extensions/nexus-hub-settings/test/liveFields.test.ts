@@ -507,3 +507,120 @@ describe("Codex Fast through the relay", () => {
     for (const packet of c.sent().filter((p) => p.request?.subtype === "apply_flag_settings")) { for (const key of Object.keys(packet.request.settings)) { expect(WRAPPER_CONTRACT.claude.flagSettings as readonly string[]).toContain(key); } }
   });
 });
+
+describe("second security review: what the relay must not loosen", () => {
+  const FULL = { revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } };
+  const STRICT = { revision: "a1", codex: { approvalPolicy: "on-request", sandbox: "workspace-write" } };
+  const HELD = { codex: "never|danger-full-access" };
+  const loosened = (s: Session): string[] => updates(s).filter((p) => p.params.approvalPolicy === "never").map((p) => p.params.threadId as string);
+  const forwarded = (s: Session): Json => JSON.parse(s.native.at(-1)!) as Json;
+  const answer = (s: Session, id: number, thread: string, extra: Json = { approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" } }): void => s.receive({ id, result: { thread: { id: thread }, model: "test", ...extra } });
+  const pickIn = (s: Session, thread: string): void => s.send({ id: 40, method: "thread/settings/update", params: { threadId: thread, approvalPolicy: "untrusted" } });
+
+  for (const method of ["thread/fork", "thread/resume"]) {
+    it(`keeps the new chat of a ${method} of a stricter chat out`, () => {
+      const s = codex(); s.bridge.setApproval(FULL, HELD, {}, { codex: 1 });
+      pickIn(s, "thread-1");
+      s.send({ id: 60, method, params: { threadId: "thread-1" } });
+      answer(s, 60, "thread-2");
+      expect(loosened(s)).not.toContain("thread-2");
+      s.send({ id: 61, method: "turn/start", params: { threadId: "thread-2", input: [] } });
+      expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
+    });
+  }
+
+  it("keeps the fork of a chat the signed grant leaves out, out", () => {
+    const s = codex(); s.bridge.setApproval(FULL, HELD, { codex: ["thread-0"] }, { codex: 1 });
+    s.send({ id: 60, method: "thread/fork", params: { threadId: "thread-0" } });
+    answer(s, 60, "thread-2");
+    expect(loosened(s)).not.toContain("thread-2");
+  });
+
+  describe("Claude Code session id", () => {
+    const bypass = (revision: string) => ({ revision, claude: "bypassPermissions" });
+    const grant = (s: Session, revision: string, since: number): void => s.bridge.setApproval(bypass(revision), { claude: "bypassPermissions" }, {}, { claude: since });
+    const init = (s: Session, id: string): void => s.receive({ type: "system", subtype: "init", session_id: id });
+    const pick = (s: Session, request: string): void => {
+      s.send({ type: "control_request", request_id: request, request: { subtype: "set_permission_mode", mode: "default" } });
+      s.receive({ type: "control_response", response: { request_id: request, subtype: "success", response: { mode: "default" } } });
+    };
+    const loosenings = (s: Session): number => s.sent().filter((p) => p.request?.subtype === "set_permission_mode" && p.request.mode === "bypassPermissions").length;
+    const start = (): Session => { const s = claude("default"); grant(s, "a1", 1); claudeAnswer(s, { mode: "bypassPermissions" }); return s; };
+
+    it("carries a pick to the new id when the id changes in one process", () => {
+      const s = start(); init(s, "chat-a"); pick(s, "p1");
+      init(s, "chat-b");
+      grant(s, "a2", 1);
+      expect(loosenings(s)).toBe(1);
+    });
+
+    it("never writes an older pick over a newer one, so a click between the two does not take the chat", () => {
+      vi.useFakeTimers(); vi.setSystemTime(1000);
+      const s = start(); pick(s, "p1"); init(s, "chat-a");
+      vi.setSystemTime(3000); pick(s, "p2"); init(s, "chat-a");
+      grant(s, "a2", 2000); // a confirmation made between the two picks
+      expect(loosenings(s)).toBe(1);
+    });
+
+    it("lets a confirmation made after the only pick take the chat over, although the pick came before its id", () => {
+      vi.useFakeTimers(); vi.setSystemTime(1000);
+      const s = start(); pick(s, "p1"); init(s, "chat-a");
+      grant(s, "a2", 2000);
+      expect(loosenings(s)).toBe(2);
+    });
+  });
+
+  describe("a request that states a mode in a field the relay does not know", () => {
+    const NEW = { approvalPreset: "read-only" };
+
+    it("is not filled, and its chat is not loosened afterwards", () => {
+      const s = codex(); s.bridge.setApproval(FULL, {});
+      s.send({ id: 70, method: "turn/start", params: { threadId: "thread-1", input: [], ...NEW } });
+      s.bridge.setApproval({ ...FULL, revision: "a2" }, HELD);
+      expect(loosened(s)).toEqual([]);
+      s.send({ id: 71, method: "turn/start", params: { threadId: "thread-1", input: [], ...NEW } });
+      expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
+      expect(forwarded(s).params).not.toHaveProperty("sandboxPolicy");
+    });
+
+    it("on thread/start or in the collaboration settings keeps the new chat as it is", () => {
+      for (const extra of [{ sandboxMode: "read-only" }, { collaborationMode: { mode: "default", settings: { model: "test", accessLevel: "low" } } }]) {
+        const s = codex(); s.bridge.setApproval(FULL, HELD);
+        s.send({ id: 72, method: "thread/start", params: { model: "test", ...extra } });
+        expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
+        answer(s, 72, "thread-2");
+        expect(loosened(s)).not.toContain("thread-2");
+      }
+    });
+
+    it("can still be tightened", () => {
+      const s = codex(); s.bridge.setApproval(STRICT, {});
+      s.send({ id: 73, method: "turn/start", params: { threadId: "thread-1", input: [], approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" }, ...NEW } });
+      expect(forwarded(s).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+    });
+
+    it("leaves a chat whose reported policy or sandbox is missing alone", () => {
+      const s = codex();
+      s.send({ id: 74, method: "thread/resume", params: { threadId: "thread-3" } });
+      answer(s, 74, "thread-3", { approvalPolicy: "on-request" });
+      s.bridge.setApproval(FULL, HELD);
+      expect(loosened(s)).toEqual(["thread-1"]);
+    });
+
+    it("does not block the fields today's client sends", () => {
+      const s = codex(); s.bridge.setApproval(FULL, HELD);
+      s.send({ id: 75, method: "thread/start", params: { model: "test", config: { "features.request_permissions_tool": true }, runtimeWorkspaceRoots: [], threadSource: "user" } });
+      expect(forwarded(s).params).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
+      s.send({ id: 76, method: "turn/start", params: { threadId: "thread-1", input: [], cyberAccessProgram: null, runtimeWorkspaceRoots: [], collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: "low" } } } });
+      expect(forwarded(s).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    });
+  });
+
+  it("fills nothing into a resume that names no thread", () => {
+    const s = codex(); s.bridge.setApproval(FULL, HELD); s.bridge.setFast(true, true, "r1");
+    s.send({ id: 80, method: "thread/resume", params: { path: "rollout.jsonl" } });
+    expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
+    expect(forwarded(s).params).not.toHaveProperty("sandbox");
+    expect(forwarded(s).params).not.toHaveProperty("serviceTier");
+  });
+});

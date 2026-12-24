@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 319
+**Open items**: 320
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 162 | 5 |
+| Deferred (DF) | 163 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6900,7 +6900,17 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).
 
-#### DF-225: A removed editor whose data folder remains still receives a looser approval mode
+#### DF-225: A mode chosen in Codex's menu before a chat's first turn is replaced by the panel's value
+
+**Source phase**: v4.16.14 second security review (item E)
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
+
+**Reason**: before the first turn the relay has no earlier request of that chat to compare with, so a choice made in Codex's own menu cannot be told from the pick Codex saved from an earlier session. It is treated like the saved pick: the panel's confirmed value applies to the open chat and Codex's chip follows it. A change made after the first turn is seen as a pick and kept. Treating every first value as a pick would stop new chats from following the panel, which is the behavior this version fixes.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open, accepted for this version. **Suggested next step**: revisit if the client marks a user's choice differently from its saved one.
+
+#### DF-226: A removed editor whose data folder remains still receives a looser approval mode
 
 **Source phase**: v4.16.15
 

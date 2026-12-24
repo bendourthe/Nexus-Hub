@@ -13,6 +13,7 @@
  *   setting points into them. A launcher that is running cannot be deleted on Windows and is skipped.
  * - Compiled runtimes (`live-effort/runtime-<hash>`): removed when no kept launch folder uses them; the newest stays.
  * - Relay status files (`live-effort/sessions/<pid>-<uuid>.json`): removed when their process is gone.
+ * - Pick records (`live-effort/picks`): removed after half a year; their leftover temporary files after a day.
  *
  * This module imports no editor API, so it can be tested and run without an editor.
  */
@@ -21,6 +22,12 @@ import * as path from "node:path";
 import { listReceipts, pruneEditorState, readEditorStates, samePath } from "./vendorReceipts";
 
 export const RETENTION_AGE_MS = 24 * 60 * 60 * 1000;
+/**
+ * Picks are kept far longer than anything else: a confirmation has no time limit, and a window writes each pick into the
+ * stored confirmation (`except`) when it next reads it, so only a pick no window has read for half a year can be lost.
+ */
+export const PICK_RETENTION_MS = 180 * RETENTION_AGE_MS;
+const PICK_RECORD = /^(claude|codex)-(fast|approval)-[A-Za-z0-9-]{1,40}\.json(\.\d+\.tmp)?$/;
 const VENDOR_FOLDER = /^(claude|codex|cursor)-[a-f0-9]{20}$/;
 const LAUNCH_FOLDER = /^(claude|codex)-[a-f0-9]{20}$/;
 const RUNTIME_FOLDER = /^runtime-[a-f0-9]{20}$/;
@@ -97,6 +104,14 @@ async function liveEffort(directory: string, launchers: string[], report: Retent
   for (const runtime of runtimes) {
     const used = runtime === newest || keptScripts.some(script => samePath(path.dirname(script), runtime.folder));
     if (!used && options.now - runtime.mtime > RETENTION_AGE_MS) { await remove(runtime.folder, report, options.dryRun); }
+  }
+  const picks = path.join(directory, "picks");
+  for (const name of await fs.readdir(picks).catch(() => [] as string[])) {
+    const match = PICK_RECORD.exec(name);
+    if (!match) { continue; }
+    const file = path.join(picks, name);
+    if (await age(file, options.now) <= (match[3] ? RETENTION_AGE_MS : PICK_RETENTION_MS)) { continue; }
+    await remove(file, report, options.dryRun);
   }
   const sessions = path.join(directory, "sessions");
   for (const name of await fs.readdir(sessions).catch(() => [] as string[])) {
