@@ -6904,13 +6904,13 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).
 
-#### DF-225: A mode chosen in Codex's menu before a chat's first turn is replaced by the panel's value
+#### DF-225: A mode chosen in Codex's menu before a chat's first turn is not recorded as that chat's choice
 
 **Source phase**: v4.16.14 second security review (item E)
 
 **Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
 
-**Reason**: before the first turn the relay has no earlier request of that chat to compare with, so a choice made in Codex's own menu cannot be told from the pick Codex saved from an earlier session. It is treated like the saved pick: the panel's confirmed value applies to the open chat and Codex's chip follows it. A change made after the first turn is seen as a pick and kept. Treating every first value as a pick would stop new chats from following the panel, which is the behavior this version fixes.
+**Reason**: a choice made in Codex's own menu before a chat's first turn sends no settings update, and `thread/start` states it the same way it states the pick Codex saved from an earlier session (read from the composer of build 26.1215.41732, not run), so the relay records no pick. The relay applies the panel's confirmed value to the new chat by its own update; the first turn, which states the chosen value, comes after it and sets the chat back. Later turns that state nothing are not loosened, so the chat keeps the chosen value and the chip shows it until the next panel choice, which the chat follows (stand-in test only). A change made after the first turn is seen as a pick and kept.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open, accepted for this version. **Suggested next step**: revisit if the client marks a user's choice differently from its saved one.
 
@@ -6988,7 +6988,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. The same result follows when the retry is accepted and the server then reports the looser value again. Turns that state their values are still tightened. A turn that omits them runs on the server's looser value, unless a confirmation held for the panel's value lets the relay fill it in.
+**Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. The same result follows when the retry is accepted and the server then reports the looser value again. A turn is still tightened, whether it states its values or omits them, where the chat's value is on record. It is not tightened for a chat the relay has no record of, for a custom (granular or external) value, or for a value a person picked in the chat.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: observe in the real-client rig whether the server ever refuses such an update and whether the client ever omits the values.
 
@@ -6998,7 +6998,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: the webview's `heartbeat-thread-permissions-by-id` store copies a chat's `activePermissionProfile`, so it can hold "Nexus Manual", "Nexus Auto" or "Nexus Fully automated" (read from build 26.1215.41732, not run). With the relay running, a replayed name is turned into Codex's own values and never runs looser than the panel. After Nexus is removed, the server would receive a profile name it does not know; the automation is expected to fail, which was not observed.
+**Reason**: the webview's `heartbeat-thread-permissions-by-id` store copies a chat's `activePermissionProfile`, so it can hold "Nexus Manual", "Nexus Auto" or "Nexus Fully automated" (read from build 26.1215.41732, not run). With the relay running, a replayed name is turned into Codex's own values and never runs looser than the panel. After Nexus is removed, the server would receive a profile name it does not know; the automation is expected to fail, which was not observed. The relay goes on translating a name it has shown, also when a profile of that name is then written to config.toml: until the relay restarts, the person's profile of that name is not used and a config write through the relay that defines it is dropped.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: in the real-client rig, store an automation from a named chat and replay it with and without the relay.
 
@@ -7013,8 +7013,11 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - A chat whose settings do not equal the panel's mode keeps Codex's own label and stays subject to the saved pick.
 - A name is taken off a chat opened by a start, resume or fork answer with a settings message that carries no collaboration mode. That the webview accepts such a message was not observed.
 - A second turn that still states the saved pick after a new panel choice is not sent the panel's value again.
-- When a grant ends without a new panel choice, the name is removed, and a saved pick on the next turn counts as a pick in that chat.
-- A named chat no longer keeps extra writable roots from its saved permissions at resume when the server reports no profile, and a turn does not refresh its workspace roots from the editor's environment unless an additional root is missing.
+- When a grant ends without a new panel choice, the name is removed. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
+- A turn or a resume of a chat the relay has no record of is filled with nothing, so it runs what the server holds, also when the panel is stricter.
+- A client without the experimental API gets no update from the relay, so its open chats are never loosened.
+- `thread/startAeon` has its mode name translated, but the relay neither records that chat nor fills its values.
+- A chat whose reported workspace sandbox lists writable folders gets no name. A named chat no longer keeps extra writable roots from its saved permissions at resume when the server reports no profile, and a turn does not refresh its workspace roots from the editor's environment unless an additional root is missing.
 - Network access from the person's configuration is not compared: the name says nothing about it.
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the saved-pick cases, a window reload and an added workspace folder in the real-client rig.
