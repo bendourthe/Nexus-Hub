@@ -140,6 +140,26 @@ describe("the panel inside an editor with its own agent", () => {
     document.querySelector<HTMLButtonElement>("[data-value='manual']")!.click();
     expect(posted).toEqual([{ type: "set", control: "approvals", value: "manual", tool: null }]);
   });
+  it.each([
+    ["Cursor", { cursor: { ...cursor(), installed: false, offers: [] } }, "Cursor's own mode is not known."],
+    ["Antigravity IDE", { antigravity: { ...antigravity(), installed: false, offers: [] } }, "Antigravity's own mode is not known."],
+  ])("reads an editor data folder that is not found inside %s as not known", async (app, editors, said) => {
+    const drawn = await draw(report("manual", editors), app, ["anthropic.claude-code"]);
+    expect(checked(drawn)).toEqual([]);
+    expect([...drawn.querySelectorAll(".own-line")].map((node) => node.textContent)).toEqual([said]);
+  });
+  it("keeps the guard fallback off the button an editor's own agent shares", async () => {
+    const shown = report("auto", { cursor: cursor("full-auto") });
+    Object.assign(shown.approvals!, { value: "auto", requested: "full-auto", reason: "no-guard" });
+    const full = (app: HTMLElement, part: string): string => app.querySelector(`#approvals [data-value='full-auto'] .${part}`)!.textContent!;
+    const note = "(runs as Auto here: no guard)";
+    const inCursor = await draw(shown, "Cursor", ["anthropic.claude-code"]);
+    expect(full(inCursor, "approval-label")).not.toContain(note);
+    expect(full(inCursor, "approval-outcome")).toContain(note);
+    const inCode = await draw(shown, "Visual Studio Code", ["anthropic.claude-code"]);
+    expect(full(inCode, "approval-label")).toContain(note);
+    expect(full(inCode, "approval-outcome")).not.toContain(note);
+  });
   it("knows a rebranded Cursor by its URI scheme", async () => {
     const { controller } = controllerFor(report("manual", { cursor: cursor("manual") }), "Grok Build", [], { editorScheme: () => "cursor", agents: (offers) => agentOptions({ hasExtension: () => false, appName: "Grok Build cursor", offers }) });
     await controller.refresh(true);

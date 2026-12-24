@@ -210,7 +210,10 @@
       var dialog = model.confirm && model.confirm.origin !== "fast" ? confirmDialog() : null;
       offered.forEach(function (option, index) {
         var checked = option.value === selected;
-        var label = option.value === "full-auto" && a.guardMissing && !ownOnly ? option.label + " (runs as Auto here: no guard)" : option.label;
+        // The guard fallback is Claude Code's and Codex's. Beside an editor's own agent, which has none, it moves off the
+        // button (shared with that agent) to the line that describes their runs.
+        var fallback = option.value === "full-auto" && a.guardMissing && !ownOnly ? " (runs as Auto here: no guard)" : "";
+        var label = own ? option.label : option.label + fallback;
         var choice = button("", "approval:" + option.value, function () {
           if (blocked()) { return; }
           setDraft("approvals", option.value);
@@ -224,7 +227,7 @@
         if (loadingNow("approvals") && drafts.approvals === option.value) { showSpinner(choice); }
         // The outcome texts describe Claude Code and Codex runs, which an editor's own agent does not have.
         if (!ownOnly) {
-          choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
+          choice.appendChild(text("span", own ? option.outcome + fallback : option.outcome, "hint approval-outcome"));
           choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
         }
         choice.addEventListener("keydown", function (event) {

@@ -330,7 +330,10 @@ export interface OwnAgentView {
 /** What Cursor's or Antigravity's panel shows: the state comes from that editor's file, never from memory. */
 export function ownAgentView(view: ApprovalsView, editor: OwnAgent, only: boolean): OwnAgentView | undefined {
   const state = view.editors?.[editor];
-  if (!state?.offers.length) { return undefined; }
+  if (!state) { return undefined; }
+  // We run inside this editor, so a data folder the engine did not find means its mode is not known, never that it is absent.
+  if (!state.installed) { return { only, line: `${state.label}'s own mode is not known.`, selected: "" }; }
+  if (!state.offers.length) { return undefined; }
   const shared = view.fallback ? null : view.guardMissing ? view.requested : view.value;
   const autoInCursor = editor === "cursor" && shared === "auto" && state.selected === "manual";
   // Beside another agent the panel shows the shared value, so a file that says something else is named instead.
