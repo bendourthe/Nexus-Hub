@@ -6778,7 +6778,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings extension maintainer. **Severity**: low - the person's own pick wins, which is the vendor's design. **Status**: open. **Suggested next step**: none unless the owner wants a vendor-patch recipe; it is not recommended.
 
-**Updated in v4.16.14 (2026-12-23)**: the gate's earlier view of this item was too narrow. Open chats do follow the panel with a saved "Full access" pick (`owner-saved`); a view with no message shows the saved pick. A restricted `configRequirements/read` answer overrides the pick after a new chat or a reload, but disables that mode in Codex's own menu and cannot force a looser mode, so it is not used without the owner's decision. The relay now never replaces a mode the client states with a looser one, so a turn is never looser than its chip. The two `owner-pin` checks still fail.
+**Updated in v4.16.14 (2026-12-23)**: the gate's earlier view of this item was too narrow. Open chats do follow the panel with a saved "Full access" pick (`owner-saved`); a view with no message shows the saved pick. A restricted `configRequirements/read` answer overrides the pick after a reload (sometimes after a new chat), but Codex's menu then shows the mode as "Disabled by requirements.toml", lifting the restriction brings the saved pick back, and it cannot force a looser mode, so it is not used without the owner's decision. The relay now never replaces a mode the client states with a looser one, so a turn is never looser than its chip. The two `owner-pin` checks still fail.
 
 #### DF-213: Cursor's own agent on 3.33.23 and the Antigravity agent are not controlled by the panel
 
