@@ -713,14 +713,22 @@ export class EffortProtocol {
     const name = this.experimental ? this.panelName() : undefined;
     return name && this.nameAllowed(name, chat) ? name : undefined;
   }
-  /** The panel's mode name when this chat's settings, as reported and as on record, are exactly that mode. */
+  /**
+   * The mode name this chat's settings, as reported and as on record, are exactly: the panel's mode, or the name the chat
+   * already shows. A panel change alone takes no name off, so the chip does not fall back to the saved pick while the chat
+   * still runs the old mode; a pick in the chat does.
+   */
   private nameFor(chat: string, state: ThreadState, settings: Packet): CodexModeName | undefined {
-    const name = this.shownName(chat), profile = object(settings.activePermissionProfile) ? settings.activePermissionProfile.id : null;
+    const profile = object(settings.activePermissionProfile) ? settings.activePermissionProfile.id : null;
     // A profile of the person's own is never renamed: only none, or one of Codex's built-in ones.
-    if (!name || !this.label.free(name) || (typeof profile === "string" && !profile.startsWith(":"))) { return undefined; }
-    const mode = CODEX_MODE_NAMES[name], reviewer = settings.approvalsReviewer;
-    return (reviewer === mode.reviewer || reviewer === REVIEWER_WIRE[mode.reviewer]) && settings.approvalPolicy === mode.approvalPolicy && sandboxName(settings.sandboxPolicy) === mode.sandbox
-      && state.policy === mode.approvalPolicy && state.sandbox === mode.sandbox && !writableRoots(settings.sandboxPolicy) ? name : undefined;
+    if ((typeof profile === "string" && !profile.startsWith(":")) || writableRoots(settings.sandboxPolicy)) { return undefined; }
+    const reviewer = settings.approvalsReviewer, sandbox = sandboxName(settings.sandboxPolicy);
+    return [this.shownName(chat), this.leftOut("codex", [chat]) ? undefined : state.shown].find((name): name is CodexModeName => {
+      if (!name || !this.label.free(name)) { return false; }
+      const mode = CODEX_MODE_NAMES[name];
+      return (reviewer === mode.reviewer || reviewer === REVIEWER_WIRE[mode.reviewer]) && settings.approvalPolicy === mode.approvalPolicy && sandbox === mode.sandbox
+        && state.policy === mode.approvalPolicy && state.sandbox === mode.sandbox;
+    });
   }
   /**
    * One chat's settings as the webview gets them. With a name as the profile id, its saved pick from Codex's own menu no
@@ -1100,7 +1108,9 @@ export class EffortProtocol {
         if (owner) {
           for (const field of own.fields ?? []) { const state = field === "fast" ? owner.fast : owner.approval; if (state) { state.acked = true; state.note = null; } }
           // The vendor accepted the update: its values are now the observed ones, so a later plain file is judged against them.
-          if (own.codex && (own.fields ?? []).includes("approval")) { owner.policy = own.codex.approvalPolicy; owner.sandbox = own.codex.sandbox; if (own.codex.reviewer) { owner.reviewer = own.codex.reviewer; } owner.readback = false; }
+          if (own.codex && (own.fields ?? []).includes("approval")) { owner.policy = own.codex.approvalPolicy; owner.sandbox = own.codex.sandbox; if (own.codex.reviewer) { owner.reviewer = own.codex.reviewer; } owner.readback = false;
+            if (owner.view) { owner.view = follow(owner.view, { approvalPolicy: own.codex.approvalPolicy, sandboxPolicy: SANDBOX_POLICY[own.codex.sandbox], ...own.codex.reviewer ? { approvalsReviewer: REVIEWER_WIRE[own.codex.reviewer] } : {} }); }
+          }
         }
         this.codexState(); this.applyFields();
         return;
@@ -1211,6 +1221,8 @@ export class EffortProtocol {
           else {
             const started: ThreadState = { model: typeof result.model === "string" ? result.model : original.model, applied: typeof result.reasoningEffort === "string" ? result.reasoningEffort : undefined, ...(typeof result.reasoningEffort === "string" ? { effective: result.reasoningEffort } : {}), at: this.now() };
             this.observeCodexSettings(started, result);
+            // A resume of a chat that shows a name keeps it, as any other report of it does.
+            started.shown = this.threads.get(result.thread.id)?.shown;
             const source = original.source;
             if (original.foreign || (source && this.threads.get(source)?.foreign)) { started.foreign = true; }
             // A fork, or a resume answered with another id, stays as left out as the chat it continues.

@@ -7013,7 +7013,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - A chat whose settings do not equal the panel's mode keeps Codex's own label and stays subject to the saved pick.
 - A name is taken off a chat opened by a start, resume or fork answer with a settings message that carries no collaboration mode. That the webview accepts such a message was not observed.
 - A second turn that still states the saved pick after a new panel choice is not sent the panel's value again.
-- When a grant ends without a new panel choice, the name is removed. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
+- A name stays on a chat while the chat runs that mode, also after the panel moved or the grant ended. A turn that carries it then runs no looser than the panel, and runs Manual without the grant, so until the server reports the new values the chip can read looser than that turn. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
 - A turn or a resume of a chat the relay has no record of is filled with nothing, so it runs what the server holds, also when the panel is stricter.
 - A client without the experimental API gets no update from the relay, so its open chats are never loosened.
 - `thread/startAeon` is read as `thread/start` and `turn/addUserMessage` as `turn/start` (request shapes read from builds 26.1215.41732 and 26.1218.51550, neither run). A user message answered `steered` or `duplicate` records nothing.

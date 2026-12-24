@@ -682,33 +682,66 @@ describe("the mode name on an open chat", () => {
     vi.useRealTimers();
   });
 
-  it.each([["Nexus Fully automated", "Nexus Manual"], ["Nexus Manual", "Nexus Fully automated"]] as const)("takes %s off an open chat at once when the panel moves to %s, then names what the server reports", (from, to) => {
+  const note = (s: ReturnType<typeof codex>): { note: string | null; acked: boolean } => (s.bridge as unknown as { threads: Map<string, { approval: { note: string | null; acked: boolean } }> }).threads.get(A)!.approval;
+  /** Every profile id the webview was given for the chat. */
+  const ids = (told: Json[]): (string | null)[] => told.map((settings) => settings.activePermissionProfile?.id ?? null);
+  // Measured in the editor on bec3edd2f: the name went as soon as the panel moved, and the chip read the saved pick while the chat still ran the old mode.
+  it.each([["Nexus Fully automated", "Nexus Manual"], ["Nexus Manual", "Nexus Fully automated"], ["Nexus Fully automated", "Nexus Auto"]] as const)("keeps %s on an open chat until the server has accepted %s, then names that", (from, to) => {
     const { s, open, told, lastId, report, relayed } = chats(from);
     open(A);
+    report(A, vendor(from));
+    // The new target first; the grant for it, where one is needed, arrives after.
+    s.panel(to, from, "r2");
+    expect(lastId(A)).toBe(from);
     s.panel(to, to, "r2");
-    // Before the server answers anything: the name is gone, and the rest is what the webview already had.
-    expect(lastId(A)).toBe(CODEX_MODE_NAMES[from].profile);
-    expect(told(A).at(-1)).toMatchObject({ model: "test", modelProvider: "openai", effort: "low", cwd: "c:\\work", approvalPolicy: CODEX_MODE_NAMES[from].approvalPolicy });
+    expect(lastId(A)).toBe(from);
+    // The answer alone, before any settings report.
     s.receive({ id: relayed(A).at(-1)!.id, result: {} });
-    report(A, { ...vendor(to), activePermissionProfile: null });
     expect(lastId(A)).toBe(to);
+    report(A, { ...vendor(to), activePermissionProfile: null });
+    expect(ids(told(A)).every((id) => id === from || id === to)).toBe(true);
   });
-  it.each([["refused", (s: ReturnType<typeof codex>, id: string) => s.receive({ id, error: { code: -32000, message: "refused" } })], ["unanswered", () => vi.advanceTimersByTime(6_000)]] as const)("keeps the name off when the relay's update is %s", (_name, end) => {
+  it("runs a turn that still carries the old name no looser than the new mode, and without its grant as Manual", () => {
+    const { s, open } = chats("Nexus Fully automated");
+    open(A);
+    s.panel("Nexus Auto", "Nexus Fully automated", "r2");
+    expect(s.send("turn/start", { threadId: A, permissions: "Nexus Fully automated" }).params).toMatchObject({ permissions: ":workspace", approvalPolicy: "on-request", approvalsReviewer: "user" });
+    s.panel("Nexus Auto", "Nexus Auto", "r2");
+    expect(s.send("turn/start", { threadId: A, permissions: "Nexus Manual" }).params).toMatchObject({ approvalsReviewer: "user" });
+    s.panel("Nexus Manual", null, "r3");
+    expect(s.send("turn/start", { threadId: A, permissions: "Nexus Fully automated" }).params).toMatchObject({ permissions: ":workspace", approvalPolicy: "on-request", approvalsReviewer: "user" });
+  });
+  it.each([["refused", (s: ReturnType<typeof codex>, id: string) => s.receive({ id, error: { code: -32000, message: "refused" } })], ["unanswered", () => vi.advanceTimersByTime(6_000)]] as const)("keeps the name of what the chat runs when the relay's update is %s, and says it differs", (_name, end) => {
     vi.useFakeTimers();
     const { s, open, lastId, relayed } = chats("Nexus Fully automated");
     expect(open(A)).toBe("Nexus Fully automated");
     s.panel("Nexus Manual", null, "r2");
     end(s, relayed(A).at(-1)!.id as string);
-    expect(lastId(A)).toBe(":danger-full-access");
+    expect(lastId(A) ?? "Nexus Fully automated").toBe("Nexus Fully automated");
+    expect(note(s).acked).toBe(false);
     vi.useRealTimers();
   });
-  it("takes the name off when the grant ends", () => {
+  it("keeps the name when the grant ends, and runs a turn that carries it as Manual", () => {
     const { s, open, lastId, report } = chats("Nexus Fully automated");
     expect(open(A)).toBe("Nexus Fully automated");
     report(A, vendor("Nexus Fully automated"));
-    expect(lastId(A)).toBe("Nexus Fully automated");
     s.panel("Nexus Fully automated", null);
+    expect(lastId(A)).toBe("Nexus Fully automated");
+    expect(s.send("turn/start", { threadId: A, permissions: "Nexus Fully automated" }).params).toMatchObject({ permissions: ":workspace", approvalPolicy: "on-request" });
+  });
+  it("ends an earlier mode's name at a pick in the chat, also a pick of the same values", () => {
+    const { s, open, lastId } = chats("Nexus Fully automated");
+    open(A);
+    s.panel("Nexus Auto", "Nexus Fully automated", "r2");
+    const pick = s.send("thread/settings/update", { threadId: A, approvalPolicy: "never", approvalsReviewer: "user", permissions: ":danger-full-access" });
+    s.receive({ id: pick.id, result: {} });
     expect(lastId(A)).toBe(":danger-full-access");
+  });
+  it("keeps an earlier mode's name on a chat that is resumed before the server has the new one", () => {
+    const { s, open } = chats("Nexus Fully automated");
+    open(A);
+    s.panel("Nexus Auto", "Nexus Fully automated", "r2");
+    expect(open(A, vendor("Nexus Fully automated"), "thread/resume")).toBe("Nexus Fully automated");
   });
   it("takes the name off when an accepted turn runs other values before the server reports them", () => {
     const { s, open, lastId } = chats("Nexus Fully automated");

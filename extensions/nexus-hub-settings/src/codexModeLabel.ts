@@ -84,9 +84,10 @@ export class CodexModeLabel {
     if (typeof method !== "string" || !object(params)) { return { changed: false }; }
     // The names are listed from strictest to loosest.
     const order = Object.keys(CODEX_MODE_NAMES);
+    // The mode that runs needs its own grant too: an older name's grant does not cover the mode it is capped to.
     const bounded = (said: CodexModeName): CodexModeName => {
-      const run = allowed(said) ? said : "Nexus Manual";
-      return current && order.indexOf(current) < order.indexOf(run) ? current : run;
+      const capped = current && order.indexOf(current) < order.indexOf(said) ? current : said;
+      return allowed(said) && allowed(capped) ? capped : "Nexus Manual";
     };
     if (method === "config/value/write") {
       const verdict = this.scrubEdit(params);
