@@ -76,13 +76,16 @@ const writableRoots = (policy: unknown): boolean => object(policy) && Array.isAr
 /** A chat's settings after the server accepted `sent`, for the message the relay writes itself. */
 function follow(view: Packet, sent: Packet): Packet {
   const next: Packet = { ...view };
-  for (const key of ["model", "effort", "cwd", "serviceTier", "collaborationMode", "approvalPolicy", "approvalsReviewer"]) { if (sent[key] !== undefined && sent[key] !== null) { next[key] = sent[key]; } }
+  // A null service tier is a value (standard speed); elsewhere it leaves the setting as it was.
+  for (const key of ["model", "effort", "cwd", "serviceTier", "collaborationMode", "approvalPolicy", "approvalsReviewer"]) { if (sent[key] !== undefined && (sent[key] !== null || key === "serviceTier")) { next[key] = sent[key]; } }
   const profile = typeof sent.permissions === "string" ? sent.permissions : undefined, policy = profile ? SANDBOX_POLICY[PROFILE_SANDBOX[profile] ?? ""] : sent.sandboxPolicy;
   // The same sandbox stated again keeps the fuller policy the server reported.
   if (object(policy) && (sandboxName(policy) !== sandboxName(view.sandboxPolicy) || writableRoots(policy))) { next.sandboxPolicy = policy; }
   if (profile) { next.activePermissionProfile = { id: profile, extends: null }; } else if (object(policy)) { next.activePermissionProfile = null; }
   return next;
 }
+/** Methods that carry the same request as another one, and are read as it. */
+const SAME_REQUEST: Record<string, string> = { "turn/addUserMessage": "turn/start", "thread/startAeon": "thread/start" };
 /** What a client request states. */
 const statedApproval = (method: string, request: Packet): StatedApproval => ({ ...clientApproval(method, request), reviewer: typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null });
 /** A chat's chosen values after the server accepted its own update. */
@@ -938,7 +941,7 @@ export class EffortProtocol {
     // Before anything else reads the request: a Nexus mode name becomes Codex's own values, so none reaches the server.
     const label: { changed: boolean; said?: string } = this.provider === "codex" ? this.label.request(packet, (name) => this.nameAllowed(name, object(packet.params) && typeof packet.params.threadId === "string" ? packet.params.threadId : undefined), REVIEWER_WIRE, this.panelName()) : { changed: false };
     const request = this.provider === "claude" ? packet.request : packet.params;
-    const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : packet.method;
+    const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : SAME_REQUEST[packet.method as string] ?? packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
       if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request) }); }
@@ -987,7 +990,8 @@ export class EffortProtocol {
     }
     // A turn's or the chat's own update's approval fields count as the thread's value once the vendor answers success; record what is actually sent.
     if ((typeof id === "string" || typeof id === "number") && this.provider === "codex" && (method === "turn/start" || method === "thread/settings/update") && object(request) && typeof request.threadId === "string") {
-      const sandbox = typeof request.permissions === "string" ? PROFILE_SANDBOX[request.permissions] : sandboxName(request.sandboxPolicy);
+      // "external" for a profile the relay does not know: the sandbox on record before no longer holds.
+      const sandbox = clientApproval("turn/start", request).sandbox;
       this.requests.set(id, { ...this.requests.get(id), method, thread: request.threadId, again, sent: request, ...(typeof request.approvalsReviewer === "string" ? { reviewer: reviewerKind(request.approvalsReviewer) } : {}), ...(typeof request.approvalPolicy === "string" ? { policy: request.approvalPolicy } : request.approvalPolicy !== undefined && request.approvalPolicy !== null ? { policy: "granular" } : {}), ...(sandbox ? { sandbox } : {}) });
     }
     const forward = (): void => this.native(overlaid ? JSON.stringify(packet) + ending(line) : line);
@@ -1158,13 +1162,24 @@ export class EffortProtocol {
       if (reason) { this.client(line); this.passThrough(reason); return; }
     }
     if (original && (typeof id === "string" || typeof id === "number")) {
-      this.requests.delete(id);
       const refused = !!response.error || response.subtype === "error";
+      // A user message that joins a running turn, or repeats one, changes no setting.
+      const took = !refused && !(object(packet.result) && ["steered", "duplicate"].includes(packet.result.admissionOutcome as string));
+      // A later request's values stand over an earlier one's still unanswered, whatever order the answers come in.
+      if (took && original.sent) {
+        for (const other of this.requests.values()) {
+          if (other === original) { break; }
+          if (other.thread !== original.thread) { continue; }
+          for (const key of ["policy", "sandbox", "reviewer"] as const) { if (original[key]) { delete other[key]; } }
+          other.sent &&= {};
+        }
+      }
+      this.requests.delete(id);
       if (!refused && original.method === "set_permission_mode" && original.mode) { this.observeClaudeMode(original.mode, true); this.publishClaude(); }
       // A chat's own pick counts as chosen once the vendor accepted it.
       const picker = !refused && original.chosen && original.thread ? this.threads.get(original.thread) : undefined;
       if (picker) { picker.chosen = choose(picker.chosen, original.chosen as StatedApproval); }
-      if (!refused && original.sent && original.thread) {
+      if (took && original.sent && original.thread) {
         const thread = this.threads.get(original.thread);
         if (thread && (original.policy || original.sandbox || original.reviewer)) { if (original.policy) { thread.policy = original.policy; } if (original.sandbox) { thread.sandbox = original.sandbox; } if (original.reviewer) { thread.reviewer = original.reviewer; } thread.readback = false; }
         if (thread?.view) { thread.view = follow(thread.view, original.sent); this.relabel(); }

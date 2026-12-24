@@ -887,8 +887,9 @@ describe("second security review: what the relay must not loosen", () => {
       s.send({ id: 60, method, params: { threadId: "thread-1" } });
       answer(s, 60, "thread-2");
       expect(loosened(s)).not.toContain("thread-2");
-      s.send({ id: 61, method: "turn/start", params: { threadId: "thread-2", input: [] } });
-      expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
+      // A left-out chat is held to the on-request it holds; any other keeps the "never" it states.
+      s.send({ id: 61, method: "turn/start", params: { threadId: "thread-2", input: [], approvalPolicy: "never" } });
+      expect(forwarded(s).params.approvalPolicy).toBe("on-request");
     });
   }
 
@@ -941,6 +942,8 @@ describe("second security review: what the relay must not loosen", () => {
       s.send({ id: 70, method: "turn/start", params: { threadId: "thread-1", input: [], ...NEW } });
       s.bridge.setApproval({ ...FULL, revision: "a2" }, HELD);
       expect(loosened(s)).toEqual([]);
+      // Stricter than what the chat holds: without the unknown field the turn would be filled.
+      s.bridge.setApproval({ revision: "a3", codex: { approvalPolicy: "untrusted", sandbox: "read-only" } }, {});
       s.send({ id: 71, method: "turn/start", params: { threadId: "thread-1", input: [], ...NEW } });
       expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
       expect(forwarded(s).params).not.toHaveProperty("sandboxPolicy");
@@ -978,6 +981,11 @@ describe("second security review: what the relay must not loosen", () => {
       // The open chat is on record as on-request: the turn is left as it is.
       expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
       expect(forwarded(s).params).not.toHaveProperty("sandboxPolicy");
+      // Read as fields the relay knows: on a chat at full access under Manual, the same turn is tightened.
+      s.receive({ method: "thread/settings/updated", params: { threadId: "thread-1", threadSettings: { model: "test", approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } } } });
+      s.bridge.setApproval({ ...STRICT, revision: "a2" }, {});
+      s.send({ id: 77, method: "turn/start", params: { threadId: "thread-1", input: [], cyberAccessProgram: null, runtimeWorkspaceRoots: [], collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: "low" } } } });
+      expect(forwarded(s).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
     });
   });
 

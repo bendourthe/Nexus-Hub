@@ -108,12 +108,12 @@ export class CodexModeLabel {
     }
     if (method === "command/exec") {
       if (!this.ours(params.permissionProfile)) { return { changed: false }; }
-      const run = bounded(params.permissionProfile), policy = object(params.sandboxPolicy) ? SANDBOX_TYPES[params.sandboxPolicy.type as string] ?? "unknown" : undefined;
+      const theirs = this.own.has(params.permissionProfile), run = bounded(params.permissionProfile), policy = object(params.sandboxPolicy) ? SANDBOX_TYPES[params.sandboxPolicy.type as string] ?? "unknown" : undefined;
       if (this.keeps("sandbox", policy, run)) { delete params.permissionProfile; }
-      else { params.permissionProfile = CODEX_MODE_NAMES[run].profile; delete params.sandboxPolicy; }
+      else { params.permissionProfile = theirs ? ":read-only" : CODEX_MODE_NAMES[run].profile; delete params.sandboxPolicy; }
       return { changed: true };
     }
-    if (!["thread/start", "thread/startAeon", "thread/resume", "thread/fork", "turn/start", "thread/settings/update"].includes(method)) {
+    if (!["thread/start", "thread/startAeon", "thread/resume", "thread/fork", "turn/start", "turn/addUserMessage", "thread/settings/update"].includes(method)) {
       // No name reaches the server in a request the relay does not know either: such a request runs read-only.
       return { changed: this.closeOff(params) };
     }
@@ -125,8 +125,10 @@ export class CodexModeLabel {
     const run = bounded(said), chosen = CODEX_MODE_NAMES[run];
     // A stricter sandbox stated beside the name stays instead of the profile: a request cannot carry both.
     const sandbox = object(params.sandboxPolicy) ? SANDBOX_TYPES[params.sandboxPolicy.type as string] ?? "unknown" : params.sandbox;
-    if (this.keeps("sandbox", sandbox, run)) { delete params.permissions; }
-    else { params.permissions = chosen.profile; delete params.sandbox; delete params.sandboxPolicy; }
+    // A shown name that is also a profile of the person's own may allow less than the mode: it runs read-only.
+    const theirs = this.own.has(said);
+    if (!theirs && this.keeps("sandbox", sandbox, run)) { delete params.permissions; }
+    else { params.permissions = theirs ? ":read-only" : chosen.profile; delete params.sandbox; delete params.sandboxPolicy; }
     if (!this.keeps("approvalPolicy", params.approvalPolicy, run)) { params.approvalPolicy = chosen.approvalPolicy; }
     if (!this.keeps("reviewer", params.approvalsReviewer, run)) { params.approvalsReviewer = reviewerWire[chosen.reviewer]; }
     return { changed: true, said };

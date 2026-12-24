@@ -203,7 +203,7 @@ describe("Codex through the compiled relay", () => {
     expect(back.params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
   }, 60000);
 
-  it("overlays the approval fields on the client's own thread/start and turn/start only under a grant, for new and open chats alike", async () => {
+  it("overlays the approval fields on the client's own thread/start and turn/start only under a grant, filling an omission only into a new chat", async () => {
     writeJson("live-approvals.json", { revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } });
     const session = start("codex"); open(session, false); // no experimental API: only the overlay of the client's own requests can apply
     await until(() => entry()?.approval?.note ? true : undefined, "the row");
@@ -211,12 +211,13 @@ describe("Codex through the compiled relay", () => {
     session.send({ id: 10, method: "turn/start", params: { threadId: "thread-1", input: [], approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } } });
     await until(() => logged().find((m) => m.id === 10) ? true : undefined, "the first turn");
     expect(logged().find((m) => m.id === 10)!.params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
-    // The host signs after the person confirmed: a turn that omits the fields and the next new thread carry the Nexus value.
+    // The host signs after the person confirmed: the next new thread carries the Nexus value. An open chat's turn that omits
+    // the fields is left as it is: it is loosened only by a settings update, which this client cannot take.
     authority!.issue("approval", "codex", "never|danger-full-access");
     await quiet(1500); // the relay reads a new record at most 500 ms later
     session.send({ id: 11, method: "turn/start", params: { threadId: "thread-2", input: [] } });
     await until(() => logged().find((m) => m.id === 11) ? true : undefined, "the overlaid turn");
-    expect(logged().find((m) => m.id === 11)!.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" }, threadId: "thread-2" });
+    expect(logged().find((m) => m.id === 11)!.params).toEqual({ threadId: "thread-2", input: [] });
     session.send({ id: 12, method: "thread/start", params: { model: "gpt-test" } });
     await until(() => logged().find((m) => m.id === 12) ? true : undefined, "the new thread");
     expect(logged().find((m) => m.id === 12)!.params).toMatchObject({ model: "gpt-test", approvalPolicy: "never", sandbox: "danger-full-access" });

@@ -457,7 +457,7 @@ describe("the mode name on an open chat", () => {
     const pick = c.s.send("thread/settings/update", { threadId: B, ...ASK });
     c.s.receive({ id: pick.id, result: {} });
     c.report(B, vendor("Nexus Manual"));
-    c.choose("Nexus Manual");
+    c.tick();
     c.read("Nexus Manual");
     c.choose("Nexus Fully automated");
     return c;
@@ -534,7 +534,7 @@ describe("the mode name on an open chat", () => {
     c.report(A, vendor("Nexus Manual"));
     for (const _turn of [2, 3]) { expect(loose(c.turn(A))).toBe(false); }
     expect(c.lastId(A)).toBe(":workspace");
-    c.choose("Nexus Manual");
+    c.tick();
     c.choose("Nexus Fully automated");
     expect(c.lastId(A)).toBe("Nexus Fully automated");
     vi.useRealTimers();
@@ -596,7 +596,9 @@ describe("the mode name on an open chat", () => {
     expect(open(A)).toBe("Nexus Manual");
     if (source === "a config read") { s.config({ permissions: { "Nexus Manual": { extends: ":danger-full-access" } } }); } else { s.list([{ id: "Nexus Manual", allowed: true }]); }
     expect(lastId(A)).toBe(":workspace");
-    expect(s.send("turn/start", { threadId: A, permissions: "Nexus Manual" }).params).toMatchObject({ permissions: ":workspace", approvalPolicy: "on-request" });
+    // The person's profile may allow less than the panel: the name then runs read-only.
+    expect(s.send("turn/start", { threadId: A, permissions: "Nexus Manual" }).params).toMatchObject({ permissions: ":read-only", approvalPolicy: "on-request" });
+    expect(s.send("command/exec", { permissionProfile: "Nexus Manual", command: ["x"] }).params.permissionProfile).toBe(":read-only");
   });
   it("takes the name off at once when the chat's own accepted update runs other values", () => {
     const { s, open, told, lastId } = chats("Nexus Manual");
@@ -625,6 +627,59 @@ describe("the mode name on an open chat", () => {
     expect(s.send("some/newMethod", { steps: [{ permissions: "Nexus Fully automated" }], activePermissionProfile: { id: "Nexus Auto" } }).params)
       .toEqual({ steps: [{ permissions: ":read-only" }], activePermissionProfile: { id: ":read-only" } });
     expect(s.send("thread/startAeon", { permissions: "Nexus Manual" }).params).toMatchObject({ permissions: ":workspace", approvalPolicy: "on-request" });
+  });
+
+  const MESSAGE = { clientUserMessageId: "m1", messageThreadId: "g1" };
+  it("treats turn/addUserMessage as a turn: translated, tightened, and recorded once it starts one", () => {
+    const c = live("Nexus Fully automated");
+    c.open(A);
+    c.tick();
+    c.s.panel("Nexus Manual", null, "r2");
+    expect(c.s.send("turn/addUserMessage", { threadId: A, ...MESSAGE }).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" }, ...MESSAGE });
+    expect(c.s.send("turn/addUserMessage", { threadId: A, permissions: "Nexus Manual", ...MESSAGE }).params).toMatchObject({ permissions: ":workspace", approvalPolicy: "on-request" });
+    vi.useRealTimers();
+  });
+  it.each([["started", ":read-only"], ["steered", "Nexus Manual"], ["duplicate", "Nexus Manual"]] as const)("records a user message's values only when its answer says %s", (admissionOutcome, shown) => {
+    const { s, open, lastId } = chats("Nexus Manual");
+    open(A);
+    const sent = s.send("turn/addUserMessage", { threadId: A, approvalPolicy: "on-request", permissions: ":read-only", ...MESSAGE });
+    s.receive({ id: sent.id, result: { turn: { id: "t1" }, admissionOutcome, clientUserMessageId: "m1" } });
+    expect(lastId(A) ?? "Nexus Manual").toBe(shown);
+  });
+  it("treats thread/startAeon as thread/start: filled under the grant, and its chat recorded and named", () => {
+    const { s } = chats("Nexus Fully automated");
+    expect(s.send("thread/startAeon", {}).params).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
+    const { sandboxPolicy, ...values } = vendor("Nexus Fully automated");
+    expect(s.ask("thread/startAeon", { thread: { id: B }, ...rest, ...values, sandbox: sandboxPolicy }).activePermissionProfile.id).toBe("Nexus Fully automated");
+  });
+  it("sends back a cleared service tier, not the one reported before", () => {
+    const { s, open, told, report } = chats("Nexus Fully automated");
+    open(A);
+    report(A, { ...vendor("Nexus Fully automated"), serviceTier: "priority" });
+    const sent = s.send("turn/start", { threadId: A, input: [], serviceTier: null, approvalPolicy: "on-request", permissions: ":read-only" });
+    s.receive({ id: sent.id, result: {} });
+    expect(told(A).at(-1)!.serviceTier).toBeNull();
+  });
+  it("does not replace a profile the relay does not know with a sandbox of its own", () => {
+    const c = live("Nexus Fully automated");
+    c.open(A);
+    c.turn(A, { permissions: "team" });
+    c.tick();
+    c.s.panel("Nexus Manual", null, "r2");
+    expect(c.turn(A)).not.toHaveProperty("sandboxPolicy");
+    vi.useRealTimers();
+  });
+  it("keeps the later turn's values when the earlier turn is answered last", () => {
+    const c = live("Nexus Fully automated");
+    c.open(A);
+    const first = c.s.send("turn/start", { threadId: A, input: [], ...ASK });
+    const second = c.s.send("turn/start", { threadId: A, input: [], approvalPolicy: "never", permissions: ":danger-full-access" });
+    c.s.receive({ id: second.id, result: {} });
+    c.s.receive({ id: first.id, result: {} });
+    c.tick();
+    c.s.panel("Nexus Manual", null, "r2");
+    expect(c.turn(A)).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+    vi.useRealTimers();
   });
 
   it.each([["Nexus Fully automated", "Nexus Manual"], ["Nexus Manual", "Nexus Fully automated"]] as const)("takes %s off an open chat at once when the panel moves to %s, then names what the server reports", (from, to) => {
