@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 326
+**Open items**: 328
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 169 | 5 |
+| Deferred (DF) | 171 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6991,3 +6991,30 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. The same result follows when the retry is accepted and the server then reports the looser value again. Turns that state their values are still tightened. A turn that omits them runs on the server's looser value, unless a confirmation held for the panel's value lets the relay fill it in.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: observe in the real-client rig whether the server ever refuses such an update and whether the client ever omits the values.
+
+#### DF-233: A Nexus mode name can stay in Codex's stored automation permissions
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the webview's `heartbeat-thread-permissions-by-id` store copies a chat's `activePermissionProfile`, so it can hold "Nexus Manual", "Nexus Auto" or "Nexus Fully automated" (read from build 26.1215.41732, not run). With the relay running, a replayed name is turned into Codex's own values and never runs looser than the panel. After Nexus is removed, the server would receive a profile name it does not know; the automation is expected to fail, which was not observed.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: in the real-client rig, store an automation from a named chat and replay it with and without the relay.
+
+#### DF-234: What the mode name on an open chat does not cover
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: read from the webview code and a stand-in, none of it run in the editor.
+
+- A chat whose settings do not equal the panel's mode keeps Codex's own label and stays subject to the saved pick.
+- A name is taken off a chat opened by a start, resume or fork answer with a settings message that carries no collaboration mode. That the webview accepts such a message was not observed.
+- A second turn that still states the saved pick after a new panel choice is not sent the panel's value again.
+- When a grant ends without a new panel choice, the name is removed, and a saved pick on the next turn counts as a pick in that chat.
+- A named chat no longer keeps extra writable roots from its saved permissions at resume when the server reports no profile, and a turn does not refresh its workspace roots from the editor's environment unless an additional root is missing.
+- Network access from the person's configuration is not compared: the name says nothing about it.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the saved-pick cases, a window reload and an added workspace folder in the real-client rig.
