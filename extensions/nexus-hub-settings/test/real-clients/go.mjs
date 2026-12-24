@@ -17,6 +17,8 @@ const scenarios = {
   "owner-clean": () => import("./scn-owner-clean.mjs").then((m) => m.ownerCleanScenario),
   // A person's own pick in the Codex permission dropdown versus the panel's approval mode.
   "owner-pin": () => import("./scn-owner-pin.mjs").then((m) => m.ownerPinScenario),
+  // The owner's saved "Full access" pick with open, blank and new sessions, and one confirmation across a reload.
+  "owner-saved": () => import("./scn-owner-saved.mjs").then((m) => m.ownerSavedScenario),
   // Installs the previous release, upgrades over it with windows open, reloads twice. Opens its own windows.
   "owner-upgrade": () => import("./scn-owner-upgrade.mjs").then((m) => (_page, out) => m.ownerUpgradeScenario(out)),
   // Two windows of the same editor: a change in window A's panel must show in window B's chats and panel. Opens its own windows.
@@ -32,7 +34,7 @@ const scenarios = {
 const headless = new Set(["pinned-relay", "owner-upgrade", "owner-multiwindow"]);
 // The release gate is what the owner checks by eye: what the vendor chat shows in an open chat (clean install and after an
 // upgrade), plus the panel's own behavior. `claude`, `codex` and `pinned-blanked` judge by the model request and stay as secondary evidence.
-const list = which === "all" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-upgrade", "owner-multiwindow", "panel", "pinned-relay"] : which === "owner" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-upgrade", "owner-multiwindow"] : which === "legacy" ? ["claude", "codex", "pinned-blanked"] : [which];
+const list = which === "all" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-saved", "owner-upgrade", "owner-multiwindow", "panel", "pinned-relay"] : which === "owner" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-saved", "owner-upgrade", "owner-multiwindow"] : which === "legacy" ? ["claude", "codex", "pinned-blanked"] : [which];
 fs.mkdirSync(path.join(RIG, "shots"), { recursive: true }); fs.mkdirSync(path.join(RIG, "results"), { recursive: true });
 /** The extension writes the launch settings at first activation, after the vendor extensions already started; warm once. */
 async function warm() {
@@ -60,7 +62,7 @@ for (const name of list) {
   if (name === "owner-card") { await (await import("./scn-owner-card.mjs")).ownerCardPrepare(out); }
   if (name === "owner-exp2") { await (await import("./scn-owner-exp2.mjs")).ownerExp2Prepare(out); }
   if (name === "owner-exp") { await (await import("./scn-owner-exp.mjs")).ownerExpPrepare(out); }
-  if (name === "owner-clean" || name === "owner-pin" || name === "owner-nomsg" || name === "owner-clicks") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
+  if (name === "owner-clean" || name === "owner-pin" || name === "owner-saved" || name === "owner-nomsg" || name === "owner-clicks") { await (await import("./scn-owner-clean.mjs")).ownerCleanPrepare(out); }
   const app = headless.has(name) ? { close: async () => undefined } : await launchCode();
   try {
     const page = headless.has(name) ? null : await app.firstWindow();

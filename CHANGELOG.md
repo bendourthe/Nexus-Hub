@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+No new opt-in surface and no changed opt-in capability: this fixes Nexus Hub Settings behavior found in the owner's run of v4.16.12 (extension 0.10.5, relay generation 5).
+
+### Fixed
+
+- Nexus Hub Settings: one confirmation of Fast or a looser approval mode now stays until you change the value. It reaches open chats, new chats and other windows, including after a window reload. The "Confirm for open chats" and "Confirm Fast for open chats" buttons are removed.
+- Codex: the relay no longer replaces a mode that a chat states with a looser one. Before this fix a chat whose chip read "Ask for approval" could run its turn with full access after a Fully automated confirmation.
+- Nexus Hub Settings: the rating dots of the confirmation card line up in one column, and the loading ring stays on the title row of the approval option and of Fast mode.
+
+### Known limits
+
+- A Codex view with no message yet can keep its old effort and approval mode labels after a panel change. Its first message uses the panel's effort and Fast, and never a looser mode than the chip shows (DF-211, DF-212).
+
+### Changed
+
+- Nexus Hub Settings keeps a confirmation in VS Code's encrypted secret storage and signs the 15 minute grant again from it (decision record of 2026-12-23).
+
 ## [4.16.13] - 2026-12-23
 
 This release adds no opt-in surface and changes no opt-in capability: it corrects the default effort level for the current Claude models and keeps your own effort choice on an upgrade.

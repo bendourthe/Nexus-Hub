@@ -83,6 +83,16 @@ export const cardAnatomy = (frame) => frame.evaluate(() => {
   return { title: d.querySelector(".confirm-title")?.textContent, summary: d.querySelector(".confirm-summary")?.textContent, rows, extras: d.querySelectorAll("details, table, .confirm-points").length, words: visible.split(/\s+/).filter(Boolean).length, buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) };
 });
 
+/** Puts a spinner on each approval option and on Fast, as a press does, and says where it lands against the title row and what it moves. */
+export const spinnerGeometry = (frame) => frame.evaluate(() => [...document.querySelectorAll("button.approval-choice"), document.querySelector('button[data-setting="fast"]')].filter(Boolean).map((control) => {
+  const row = control.closest(".session-row") || control, title = row.querySelector(".approval-label, .setting-label");
+  const before = row.getBoundingClientRect().height, spin = document.createElement("span");
+  spin.className = "spinner"; control.appendChild(spin);
+  const s = spin.getBoundingClientRect(), t = title.getBoundingClientRect(), r = row.getBoundingClientRect();
+  spin.remove();
+  return { name: title.textContent, offset: Math.round(s.top + s.height / 2 - (t.top + Math.min(t.height, 20) / 2)), fromRightEdge: Math.round(r.right - s.right), grew: Math.round(r.height - before) };
+}));
+
 /** Where the card sits and how big it is: the gap below the control that was clicked, the card height, and whether every rating is one row (label, dots, sentence). */
 export const cardGeometry = (frame, selector) => frame.evaluate((sel) => {
   const d = document.querySelector(".confirm-dialog"), clicked = document.querySelector(sel);
@@ -93,5 +103,6 @@ export const cardGeometry = (frame, selector) => frame.evaluate((sel) => {
     const label = row.querySelector(".rating-label").getBoundingClientRect(), dots = row.querySelector(".rating-dots").getBoundingClientRect(), note = row.querySelector(".rating-note").getBoundingClientRect(), r = row.getBoundingClientRect();
     return { label: row.querySelector(".rating-label").textContent, rowHeight: Math.round(r.height), noteHeight: Math.round(note.height), sameLine: Math.abs(label.top - dots.top) < 8 && Math.abs(note.top + note.height / 2 - (dots.top + dots.height / 2)) < note.height, noteRightOfDots: note.left >= dots.right - 1 };
   });
-  return { gapBelowControl: Math.round(dr.top - cr.bottom), cardHeight: Math.round(dr.height), cardWidth: Math.round(dr.width), rows };
+  const dotsX = [...d.querySelectorAll(".rating-dots")].map((n) => Math.round(n.getBoundingClientRect().left * 10) / 10);
+  return { dotsColumnSpread: Math.max(...dotsX) - Math.min(...dotsX), gapBelowControl: Math.round(dr.top - cr.bottom), cardHeight: Math.round(dr.height), cardWidth: Math.round(dr.width), rows };
 }, selector);

@@ -6766,6 +6766,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings extension maintainer. **Severity**: low - the label is wrong for up to five minutes or until a new tab, and the chat itself uses the right values. **Status**: open. **Suggested next step**: (1) a person-triggered "Refresh chat views" button with a plain warning, or (2) a vendor-patch recipe for Codex 26.1215.41732 (qualification plus the recovery hook), which gives one app-server restart at window start and a provider-only Restart path.
 
+**Updated in v4.16.14 (2026-12-23)**: reproduced with Codex 26.1218.51550 (`owner-saved`). The side-bar view with no message keeps its effort and mode labels after a panel change, also after its own New chat button and after more than five minutes; a window reload draws the current values. Its first message sends the panel's effort and Fast, and the panel's mode when that is equal to or stricter than the label. No notification the client handles was found that refetches `config/read`, so the item stays open.
+
 #### DF-212: A person's saved Codex mode is not changed by the panel
 
 **Source phase**: v4.16.11 Phase 1
@@ -6775,6 +6777,8 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: a person who once picked a mode in the Codex chat's own permission dropdown has it saved in the vendor's `globalState` entry `persisted-atom-state` (key `agent-mode-by-host-id`, `extension.js` offset 3543844), written only by the webview message `persisted-atom-update`. A memento belongs to one extension id, and no command or setting edits it. Two `owner-pin` checks fail for this reason; the other three pass. Overwriting it would also undo a choice the person made on purpose.
 
 **Owner**: settings extension maintainer. **Severity**: low - the person's own pick wins, which is the vendor's design. **Status**: open. **Suggested next step**: none unless the owner wants a vendor-patch recipe; it is not recommended.
+
+**Updated in v4.16.14 (2026-12-23)**: the gate's earlier view of this item was too narrow. Open chats do follow the panel with a saved "Full access" pick (`owner-saved`); a view with no message shows the saved pick. A restricted `configRequirements/read` answer overrides the pick after a new chat or a reload, but disables that mode in Codex's own menu and cannot force a looser mode, so it is not used without the owner's decision. The relay now never replaces a mode the client states with a looser one, so a turn is never looser than its chip. The two `owner-pin` checks still fail.
 
 #### DF-213: Cursor's own agent on 3.33.23 and the Antigravity agent are not controlled by the panel
 
