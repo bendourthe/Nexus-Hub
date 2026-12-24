@@ -22,6 +22,8 @@ const PERMISSIONS_KEY = /(?:^|\.)permissions\.(?:"([^"]*)"|'([^']*)'|([^.]*))/;
 export class CodexModeLabel {
   /** Profiles with one of the three names that the server itself reported: the person's own. Only ever added to. */
   private readonly own = new Set<string>();
+  /** Names the webview has been given. Each is translated from then on, also once a profile of that name appears. */
+  readonly shown = new Set<string>();
   /** Base profiles the server's list reports as not allowed. */
   private readonly denied = new Set<string>();
   /** The last config read, and its active profile. */
@@ -30,7 +32,7 @@ export class CodexModeLabel {
   /** `order` lists each field's values from strictest to loosest. */
   constructor(private readonly order: Record<Kind, readonly string[]>) {}
 
-  private ours(value: unknown): value is CodexModeName { return typeof value === "string" && Object.hasOwn(CODEX_MODE_NAMES, value) && !this.own.has(value); }
+  private ours(value: unknown): value is CodexModeName { return typeof value === "string" && Object.hasOwn(CODEX_MODE_NAMES, value) && (this.shown.has(value) || !this.own.has(value)); }
   /** True when `value` is stated and is stricter than the mode's, or of no known strictness. */
   private keeps(kind: Kind, value: unknown, mode: CodexModeName): boolean {
     if (value === undefined || value === null) { return false; }
@@ -55,6 +57,7 @@ export class CodexModeLabel {
     const active = typeof config.profile === "string" && object(config.profiles) ? config.profiles[config.profile] : undefined;
     this.layers = [{ ...config }, ...(object(active) ? [active] : [])];
     if (!name || !this.allows(name)) { return false; }
+    this.shown.add(name);
     config.default_permissions = name;
     config.permissions = { ...profiles, [name]: { extends: CODEX_MODE_NAMES[name].profile } };
     return true;
@@ -68,6 +71,7 @@ export class CodexModeLabel {
       if (entry.allowed === false) { this.denied.add(entry.id); } else { this.denied.delete(entry.id); }
     }
     if (!name || !this.allows(name) || result.nextCursor) { return false; }
+    this.shown.add(name);
     result.data.push({ id: name, description: null, allowed: true });
     return true;
   }
@@ -109,7 +113,7 @@ export class CodexModeLabel {
       else { params.permissionProfile = CODEX_MODE_NAMES[run].profile; delete params.sandboxPolicy; }
       return { changed: true };
     }
-    if (!["thread/start", "thread/resume", "thread/fork", "turn/start", "thread/settings/update"].includes(method)) {
+    if (!["thread/start", "thread/startAeon", "thread/resume", "thread/fork", "turn/start", "thread/settings/update"].includes(method)) {
       // No name reaches the server in a request the relay does not know either: such a request runs read-only.
       return { changed: this.closeOff(params) };
     }
@@ -132,7 +136,11 @@ export class CodexModeLabel {
     let changed = false;
     for (const [key, value] of Object.entries(node)) {
       if (["permissions", "permissionProfile", "default_permissions"].includes(key) && this.ours(value)) { node[key] = ":read-only"; changed = true; }
-      else if (object(value) && this.closeOff(value)) { changed = true; }
+      else if (value && typeof value === "object") {
+        const inner = value as Packet;
+        if (key === "activePermissionProfile" && this.ours(inner.id)) { inner.id = ":read-only"; changed = true; }
+        changed = this.closeOff(inner) || changed;
+      }
     }
     return changed;
   }

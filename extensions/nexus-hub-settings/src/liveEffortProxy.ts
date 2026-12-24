@@ -71,6 +71,18 @@ type ApprovalField = keyof StatedApproval;
 /** The values a chat chose itself, per field: only ones whose strictness is known. */
 type ChosenApproval = Partial<Record<ApprovalField, string>>;
 const APPROVAL_RANKS: Record<ApprovalField, readonly string[]> = { policy: CODEX_POLICY_RANK, sandbox: CODEX_SANDBOX_RANK, reviewer: ["user", "auto_review"] };
+/** True when a workspace sandbox names folders of its own: a Nexus name would stand for the profile without them. */
+const writableRoots = (policy: unknown): boolean => object(policy) && Array.isArray(policy.writableRoots) && policy.writableRoots.length > 0;
+/** A chat's settings after the server accepted `sent`, for the message the relay writes itself. */
+function follow(view: Packet, sent: Packet): Packet {
+  const next: Packet = { ...view };
+  for (const key of ["model", "effort", "cwd", "serviceTier", "collaborationMode", "approvalPolicy", "approvalsReviewer"]) { if (sent[key] !== undefined && sent[key] !== null) { next[key] = sent[key]; } }
+  const profile = typeof sent.permissions === "string" ? sent.permissions : undefined, policy = profile ? SANDBOX_POLICY[PROFILE_SANDBOX[profile] ?? ""] : sent.sandboxPolicy;
+  // The same sandbox stated again keeps the fuller policy the server reported.
+  if (object(policy) && (sandboxName(policy) !== sandboxName(view.sandboxPolicy) || writableRoots(policy))) { next.sandboxPolicy = policy; }
+  if (profile) { next.activePermissionProfile = { id: profile, extends: null }; } else if (object(policy)) { next.activePermissionProfile = null; }
+  return next;
+}
 /** What a client request states. */
 const statedApproval = (method: string, request: Packet): StatedApproval => ({ ...clientApproval(method, request), reviewer: typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null });
 /** A chat's chosen values after the server accepted its own update. */
@@ -330,7 +342,7 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; policy?: string; sandbox?: string; chosen?: StatedApproval }>();
+  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
@@ -705,7 +717,7 @@ export class EffortProtocol {
     if (!name || !this.label.free(name) || (typeof profile === "string" && !profile.startsWith(":"))) { return undefined; }
     const mode = CODEX_MODE_NAMES[name], reviewer = settings.approvalsReviewer;
     return (reviewer === mode.reviewer || reviewer === REVIEWER_WIRE[mode.reviewer]) && settings.approvalPolicy === mode.approvalPolicy && sandboxName(settings.sandboxPolicy) === mode.sandbox
-      && state.policy === mode.approvalPolicy && state.sandbox === mode.sandbox ? name : undefined;
+      && state.policy === mode.approvalPolicy && state.sandbox === mode.sandbox && !writableRoots(settings.sandboxPolicy) ? name : undefined;
   }
   /**
    * One chat's settings as the webview gets them. With a name as the profile id, its saved pick from Codex's own menu no
@@ -713,6 +725,7 @@ export class EffortProtocol {
    */
   private named(chat: string, state: ThreadState, settings: Packet): Packet {
     state.view = settings; state.shown = this.nameFor(chat, state, settings);
+    if (state.shown) { this.label.shown.add(state.shown); }
     return state.shown ? { ...settings, activePermissionProfile: { id: state.shown, extends: null } } : settings;
   }
   /** Takes a name off an open chat as soon as it no longer holds; no answer of the server is awaited for that. */
@@ -759,8 +772,8 @@ export class EffortProtocol {
    * a turn must not run with more access than the chip says (observed with the real client 26.1218.51550). Precedence,
    * per field: where the Nexus value is provably as strict as the client's, or stricter, it replaces the client's field;
    * where it is looser, the client's field stays; where the client's value has no known strictness (a granular policy, an
-   * external sandbox) it stays too, grant or not; where the client omits the field (Custom (config.toml)), the Nexus value
-   * applies only under a grant. A
+   * external sandbox) it stays too, grant or not; where the client omits the field, a new chat gets the Nexus value under
+   * a grant, and a chat that exists gets it only when it is stricter than what the chat holds (`fills`). A
    * loosening reaches an open chat through `thread/settings/update` (`codexFieldsNext`), which the chip then follows. A
    * request that names one of the client's built-in permissions profiles gets the profile for the Nexus sandbox in the
    * same field, never a sandbox policy beside it; a profile the relay does not know is left alone. Returns true when the
@@ -774,16 +787,22 @@ export class EffortProtocol {
     const chat = typeof request.threadId === "string" ? request.threadId : undefined;
     const granted = codexGranted(this.approvalGranted.codex, panel) && (method === "thread/start" || !!chat) && !statesUnknownMode(request) && !this.leftOut("codex", [chat]) && !(chat && this.threads.get(chat)?.approval?.manual);
     const target = this.targetFor(panel, chat);
+    // What goes into an omitted field. A new chat holds nothing yet: the panel's value, under the grant. A chat that exists
+    // is only ever tightened here, with or without a grant, and left alone where its value is not on record.
+    const held = chat ? this.threads.get(chat) : undefined, unknown = statesUnknownMode(request);
+    const fills = (order: readonly string[], recorded: string | undefined, wanted: string): boolean =>
+      method === "thread/start" ? granted : !unknown && recorded !== undefined && order.includes(recorded) && looser(order, wanted, recorded);
     let changed = false;
     // Who reviews: "Approve for me" only under a held grant; handing review back to the person is stricter and needs none.
     if (target.reviewer) {
       const client = typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null;
       // The person reviewing is the stricter choice: it replaces a stated reviewer. "Approve for me" only fills an omission.
-      if (client !== target.reviewer && (target.reviewer === "user" ? client !== null : client === null && granted)) { request.approvalsReviewer = REVIEWER_WIRE[target.reviewer]; changed = true; }
+      const omitted = method === "thread/start" ? target.reviewer === "auto_review" && granted : target.reviewer === "user" && held?.reviewer === "auto_review";
+      if (client !== target.reviewer && (client === null ? omitted : target.reviewer === "user")) { request.approvalsReviewer = REVIEWER_WIRE[target.reviewer]; changed = true; }
     }
     const clientPolicy = clientApproval(method, request).policy;
     if (clientPolicy !== target.approvalPolicy) {
-      const replace = stated(CODEX_POLICY_RANK, clientPolicy) ? !looser(CODEX_POLICY_RANK, clientPolicy, target.approvalPolicy) : clientPolicy === null && granted;
+      const replace = stated(CODEX_POLICY_RANK, clientPolicy) ? !looser(CODEX_POLICY_RANK, clientPolicy, target.approvalPolicy) : clientPolicy === null && fills(CODEX_POLICY_RANK, held?.policy, target.approvalPolicy);
       if (replace) { request.approvalPolicy = target.approvalPolicy; changed = true; }
     }
     // `thread/start` and `thread/resume` name a sandbox mode; `turn/start` carries a sandbox policy object.
@@ -792,7 +811,7 @@ export class EffortProtocol {
     if (named && (typeof request.permissions !== "string" || !(request.permissions in PROFILE_SANDBOX))) { return changed; }
     const clientSandbox = clientApproval(method, request).sandbox;
     if (clientSandbox !== target.sandbox) {
-      const replace = stated(CODEX_SANDBOX_RANK, clientSandbox) ? !looser(CODEX_SANDBOX_RANK, clientSandbox, target.sandbox) : clientSandbox === null && granted;
+      const replace = stated(CODEX_SANDBOX_RANK, clientSandbox) ? !looser(CODEX_SANDBOX_RANK, clientSandbox, target.sandbox) : clientSandbox === null && fills(CODEX_SANDBOX_RANK, held?.sandbox, target.sandbox);
       if (replace) {
         if (named) { request.permissions = PROFILE_FOR[target.sandbox] ?? request.permissions; }
         else if (turn) { request.sandboxPolicy = SANDBOX_POLICY[target.sandbox] ?? request.sandboxPolicy; }
@@ -966,10 +985,10 @@ export class EffortProtocol {
       this.lower(request.threadId, picked, true);
       if (typeof id === "string" || typeof id === "number") { this.requests.set(id, { method, thread: request.threadId, chosen: picked }); }
     }
-    // A turn's own approval fields count as the thread's value once the vendor answers success; record what is actually sent.
-    if ((typeof id === "string" || typeof id === "number") && this.provider === "codex" && method === "turn/start" && object(request) && typeof request.threadId === "string") {
+    // A turn's or the chat's own update's approval fields count as the thread's value once the vendor answers success; record what is actually sent.
+    if ((typeof id === "string" || typeof id === "number") && this.provider === "codex" && (method === "turn/start" || method === "thread/settings/update") && object(request) && typeof request.threadId === "string") {
       const sandbox = typeof request.permissions === "string" ? PROFILE_SANDBOX[request.permissions] : sandboxName(request.sandboxPolicy);
-      this.requests.set(id, { method, thread: request.threadId, again, ...(typeof request.approvalPolicy === "string" ? { policy: request.approvalPolicy } : request.approvalPolicy !== undefined && request.approvalPolicy !== null ? { policy: "granular" } : {}), ...(sandbox ? { sandbox } : {}) });
+      this.requests.set(id, { ...this.requests.get(id), method, thread: request.threadId, again, sent: request, ...(typeof request.approvalsReviewer === "string" ? { reviewer: reviewerKind(request.approvalsReviewer) } : {}), ...(typeof request.approvalPolicy === "string" ? { policy: request.approvalPolicy } : request.approvalPolicy !== undefined && request.approvalPolicy !== null ? { policy: "granular" } : {}), ...(sandbox ? { sandbox } : {}) });
     }
     const forward = (): void => this.native(overlaid ? JSON.stringify(packet) + ending(line) : line);
     if (!this.wanted || !object(request)) { forward(); return; }
@@ -1145,9 +1164,10 @@ export class EffortProtocol {
       // A chat's own pick counts as chosen once the vendor accepted it.
       const picker = !refused && original.chosen && original.thread ? this.threads.get(original.thread) : undefined;
       if (picker) { picker.chosen = choose(picker.chosen, original.chosen as StatedApproval); }
-      if (!refused && original.method === "turn/start" && original.thread) {
+      if (!refused && original.sent && original.thread) {
         const thread = this.threads.get(original.thread);
-        if (thread && (original.policy || original.sandbox)) { if (original.policy) { thread.policy = original.policy; } if (original.sandbox) { thread.sandbox = original.sandbox; } thread.readback = false; this.relabel(); }
+        if (thread && (original.policy || original.sandbox || original.reviewer)) { if (original.policy) { thread.policy = original.policy; } if (original.sandbox) { thread.sandbox = original.sandbox; } if (original.reviewer) { thread.reviewer = original.reviewer; } thread.readback = false; }
+        if (thread?.view) { thread.view = follow(thread.view, original.sent); this.relabel(); }
         if (original.again && thread?.approval) { thread.approval.attempted = ""; this.applyFields(); }
       }
       if (original.method === "initialize" && !response.error && response.subtype !== "error") {
@@ -1169,6 +1189,8 @@ export class EffortProtocol {
           if (this.label.config(config, this.shownName()) || mapped) { line = JSON.stringify(packet) + ending(line); }
         }
         if (original.method === "permissionProfile/list" && this.label.list(result, this.shownName())) { line = JSON.stringify(packet) + ending(line); }
+        // Either may show a profile of the person's own with a mode's name: it then comes off the open chats.
+        if (original.method === "config/read" || original.method === "permissionProfile/list") { this.relabel(); }
         if (["thread/start", "thread/resume", "thread/fork"].includes(original.method) && object(result.thread) && typeof result.thread.id === "string") {
           if (original.ephemeral) { this.threads.delete(result.thread.id); this.excludedThreads.add(result.thread.id); }
           else {

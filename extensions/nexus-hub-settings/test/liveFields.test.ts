@@ -257,11 +257,15 @@ describe("Codex approval overlay on the client's own requests", () => {
     }
   });
 
-  it("adds the Nexus value where the client omits the fields (Custom config.toml) only under a grant", () => {
+  it("adds the Nexus value where a new chat omits the fields (Custom config.toml) only under a grant, and loosens no open chat", () => {
+    const start = (s: Session): Json => { s.send({ id: 41, method: "thread/start", params: { model: "test" } }); return last(s).params; };
     const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, {});
-    expect(turn(s, {}).params).not.toHaveProperty("approvalPolicy");
+    expect(start(s)).not.toHaveProperty("approvalPolicy");
     const granted = codex(); granted.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
-    expect(turn(granted, {}).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    expect(start(granted)).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
+    // thread-1 is on record as on-request: a turn that states nothing is not loosened, grant or not.
+    expect(turn(granted, {}).params).not.toHaveProperty("approvalPolicy");
+    expect(turn(granted, {}).params).not.toHaveProperty("sandboxPolicy");
   });
 
   it("keeps a granular policy and an external sandbox, whose strictness is unknown, even under a grant", () => {
@@ -306,7 +310,8 @@ describe("Codex approval overlay on the client's own requests", () => {
     const contract = WRAPPER_CONTRACT.codex.overlaidRequests as Record<string, readonly string[]>;
     expect(Object.keys(contract).sort()).toEqual(["thread/resume", "thread/start", "turn/start"]);
     for (const [method, fields] of Object.entries(contract)) {
-      const s = codex(); s.bridge.setApproval({ revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } }, { codex: "never|danger-full-access" });
+      // Stricter than what thread-1 holds, so an existing chat's request is filled as well as a new one's.
+      const s = codex(); s.bridge.setApproval({ revision: "a1", codex: { approvalPolicy: "untrusted", sandbox: "read-only" } }, { codex: "untrusted|read-only" });
       const params: Json = { threadId: "thread-1", model: "test", input: [], cwd: "/work", config: { a: 1 } };
       s.send({ id: 70, method, params });
       const after = (JSON.parse(s.native.at(-1)!) as Json).params as Json;
@@ -324,7 +329,8 @@ describe("Codex approval overlay on the client's own requests", () => {
       expect(reviewerOf(held, method, { approvalsReviewer: "user" })).toBe("user");
       const granted = codex(); granted.bridge.setApproval(AUTO, { codex: "on-request|workspace-write|auto_review" });
       expect(reviewerOf(granted, method, { approvalsReviewer: "user" })).toBe("user");
-      expect(reviewerOf(granted, method)).toBe("guardian_subagent");
+      // Only a new chat is given "Approve for me"; one that exists keeps its reviewer.
+      expect(reviewerOf(granted, method)).toBe(method === "thread/start" ? "guardian_subagent" : undefined);
       expect(reviewerOf(held, method)).toBeUndefined();
     }
     // Handing the review back to the person is stricter: it needs no grant and replaces the vendor's automatic reviewer.
@@ -969,7 +975,9 @@ describe("second security review: what the relay must not loosen", () => {
       s.send({ id: 75, method: "thread/start", params: { model: "test", config: { "features.request_permissions_tool": true }, runtimeWorkspaceRoots: [], threadSource: "user" } });
       expect(forwarded(s).params).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
       s.send({ id: 76, method: "turn/start", params: { threadId: "thread-1", input: [], cyberAccessProgram: null, runtimeWorkspaceRoots: [], collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: "low" } } } });
-      expect(forwarded(s).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+      // The open chat is on record as on-request: the turn is left as it is.
+      expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
+      expect(forwarded(s).params).not.toHaveProperty("sandboxPolicy");
     });
   });
 
