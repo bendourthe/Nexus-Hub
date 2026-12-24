@@ -33,20 +33,12 @@ def four(preset: str, run: str, sandbox: bool, files: str) -> dict[str, Any]:
     }
 
 
-# No real Manual is proven for Antigravity yet: tests of the machinery use a stand-in.
-MANUAL = four("REQUEST_REVIEW", "OFF", False, "ASK")
-# The set that ran a command without asking. It must never be written or shown as Manual.
-DEFAULT_SET = four("DEFAULT", "PROCEED_IN_SANDBOX", True, "ASK")
+# Manual is the DEFAULT set plus an ask rule: without the rule a real chat ran commands without asking.
+FIELDS = four("DEFAULT", "PROCEED_IN_SANDBOX", True, "ASK")
+RULE = {"globalPermissionGrants": {"ask": ["command(*)"]}}
+MANUAL = {**FIELDS, **RULE}
 AUTO = four("AUTO", "AUTO", True, "ASK")
 TURBO = four("TURBO", "EAGER", False, "ALLOW")
-
-
-@pytest.fixture(autouse=True)
-def proven_manual(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    if "no_manual" not in request.node.name:
-        monkeypatch.setitem(
-            editor_agents.ANTIGRAVITY_MODES, "manual", tuple(MANUAL.values())
-        )
 
 
 def install(m: Machine, *editors: str) -> None:
@@ -294,7 +286,9 @@ def test_a_dry_run_writes_nothing(machine: Machine, catalog: dict[str, Any]) -> 
         ("manual", MANUAL),
         ("auto", AUTO),
         ("full-auto", TURBO),
-        (None, {**MANUAL, "enableTerminalSandbox": True}),
+        (None, FIELDS),
+        (None, {**AUTO, **RULE}),
+        (None, {**TURBO, **RULE}),
         (None, {}),
     ],
 )
@@ -354,7 +348,8 @@ def test_reset_never_leaves_a_loose_value(
     choose(machine, catalog, "full-auto")
     apply.reset_control(machine.context(catalog), control)
     assert cursor_mode(machine) == "manual" and ag_user(machine) == MANUAL
-    assert apply.load_record(machine.home)["editor_agents"] == {}
+    held = apply.load_record(machine.home)["editor_agents"]
+    assert list(held) == ["antigravity"] and list(held["antigravity"]) == ["rule"]
 
 
 def test_reset_with_no_previous_cursor_file_keeps_manual(
@@ -365,7 +360,7 @@ def test_reset_with_no_previous_cursor_file_keeps_manual(
     choose(machine, catalog, "full-auto")
     apply.reset_control(machine.context(catalog), "editor_approvals")
     assert cursor_mode(machine) == "manual"
-    assert ag_user(machine) == {"keep": 1}
+    assert ag_user(machine) == {"keep": 1, **MANUAL}
 
 
 def test_reset_restores_a_stricter_previous_value_exactly(
@@ -418,60 +413,139 @@ def test_installed_is_the_editors_own_data_folder(
     assert editor_agents.installed(ctx, "cursor")
 
 
-def test_no_manual_antigravity_offers_two_modes_and_default_reads_custom(
+def test_manual_adds_the_rule_and_keeps_every_other_rule_key_and_comment(
     machine: Machine, catalog: dict[str, Any]
 ) -> None:
     install(machine, "antigravity")
-    put_ag(machine, dict(DEFAULT_SET))
-    state = editor_agents.state(machine.context(catalog))["antigravity"]
-    assert state["offers"] == ["auto", "full-auto"]
-    assert state["selected"] is None and state["custom"] is True
-
-
-def test_no_manual_choosing_manual_leaves_antigravity_and_changes_cursor(
-    machine: Machine, catalog: dict[str, Any]
-) -> None:
-    install(machine, "cursor", "antigravity")
-    put_ag(machine, dict(TURBO))
-    put(cursor_file(machine), '{"approvalMode":"unrestricted"}')
-    doc = choose(machine, catalog, "manual")
-    assert cursor_mode(machine) == "manual" and ag_user(machine) == TURBO
-    row = rows(doc, "antigravity")[0]
-    assert row["status"] == "skipped" and "no Manual" in row["detail"]
-
-
-@pytest.mark.parametrize("previous", [AUTO, TURBO])
-def test_no_manual_reset_never_writes_the_default_set_over_a_looser_one(
-    machine: Machine, catalog: dict[str, Any], previous: dict[str, Any]
-) -> None:
-    install(machine, "antigravity")
-    put_ag(machine, dict(previous))
-    other = "full-auto" if previous == AUTO else "auto"
-    choose(machine, catalog, other)
-    written = ag_user(machine)
-    doc = apply.reset_control(machine.context(catalog), "editor_approvals")
-    assert ag_user(machine) == written
-    assert rows(doc, "antigravity")[0]["status"] == "refused"
+    text = (
+        '{\n  // mine\n  "userSettings": {\n    "globalPermissionGrants": {\n'
+        '      "allow": ["command(git)"],\n      "ask": [\n        // why\n        "mcp(x)"\n      ],\n'
+        '      "deny": []\n    },\n    "keep": 1\n  }\n}\n'
+    )
+    put(ag_file(machine), text)
+    choose(machine, catalog, "manual")
+    after = ag_file(machine).read_text(encoding="utf-8")
+    grants = editor_agents._parse(after)["userSettings"]["globalPermissionGrants"]
+    assert grants == {
+        "allow": ["command(git)"],
+        "ask": ["command(*)", "mcp(x)"],
+        "deny": [],
+    }
+    assert "// mine" in after and "// why" in after
+    choose(machine, catalog, "full-auto")
+    user = editor_agents._parse(ag_file(machine).read_text(encoding="utf-8"))[
+        "userSettings"
+    ]
+    assert user["globalPermissionGrants"]["ask"] == ["mcp(x)"] and user["keep"] == 1
+    assert user["permissionPreset"] == TURBO["permissionPreset"]
 
 
 @pytest.mark.parametrize(
-    "previous", [DEFAULT_SET, four("REQUEST_REVIEW", "OFF", False, "ASK")]
+    "grants", [None, {"allow": ["a"]}, {"ask": []}, {"ask": ["mcp(x)"]}]
 )
-def test_no_manual_reset_restores_the_persons_own_stricter_values(
+def test_what_manual_created_is_removed_again(
+    machine: Machine, catalog: dict[str, Any], grants: dict[str, Any] | None
+) -> None:
+    install(machine, "antigravity")
+    extra = {} if grants is None else {"globalPermissionGrants": grants}
+    put_ag(machine, {**TURBO, **extra})
+    choose(machine, catalog, "manual")
+    assert "command(*)" in ag_user(machine)["globalPermissionGrants"]["ask"]
+    choose(machine, catalog, "full-auto")
+    assert ag_user(machine) == {**TURBO, **extra}
+
+
+def test_leaving_manual_is_one_atomic_write(
+    machine: Machine, catalog: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install(machine, "antigravity")
+    put_ag(machine, {})
+    choose(machine, catalog, "manual")
+    seen: list[dict[str, Any]] = []
+    real = writers.replace_file
+
+    def record(source: Path, target: Path) -> None:
+        if target.name == "config.json":
+            seen.append(json.loads(source.read_text(encoding="utf-8"))["userSettings"])
+        real(source, target)
+
+    monkeypatch.setattr(writers, "replace_file", record)
+    choose(machine, catalog, "auto")
+    assert seen == [AUTO]
+
+
+@pytest.mark.parametrize(
+    "value,fields", [("auto", AUTO), ("full-auto", TURBO)]
+)
+def test_the_persons_own_rule_stays_and_the_click_says_so(
+    machine: Machine, catalog: dict[str, Any], value: str, fields: dict[str, Any]
+) -> None:
+    install(machine, "antigravity")
+    put_ag(machine, {**MANUAL})
+    doc = choose(machine, catalog, value)
+    assert ag_user(machine) == {**fields, **RULE}
+    assert rows(doc, "antigravity")[0]["note"] == (
+        "Antigravity still asks because of your own command rule."
+    )
+    state = editor_agents.state(machine.context(catalog))["antigravity"]
+    assert state["selected"] is None and state["custom"] is True
+    apply.reset_control(machine.context(catalog), "editor_approvals")
+    assert ag_user(machine) == MANUAL
+
+
+def test_our_rule_is_still_ours_after_the_person_changes_a_field(
+    machine: Machine, catalog: dict[str, Any]
+) -> None:
+    install(machine, "antigravity")
+    put_ag(machine, {})
+    choose(machine, catalog, "manual")
+    put_ag(machine, {**TURBO, **RULE})
+    apply.reset_control(machine.context(catalog), "editor_approvals")
+    assert ag_user(machine) == {**TURBO, **RULE}
+    doc = choose(machine, catalog, "full-auto")
+    assert ag_user(machine) == TURBO
+    assert "note" not in rows(doc, "antigravity")[0]
+
+
+def test_undo_from_manual_keeps_the_rule_and_a_later_click_still_removes_it(
+    machine: Machine, catalog: dict[str, Any]
+) -> None:
+    install(machine, "antigravity")
+    put_ag(machine, dict(FIELDS))
+    choose(machine, catalog, "manual")
+    apply.reset_control(machine.context(catalog), "editor_approvals")
+    assert ag_user(machine) == MANUAL
+    assert not apply.reset_control(machine.context(catalog), "editor_approvals")["results"]
+    choose(machine, catalog, "auto")
+    assert ag_user(machine) == AUTO
+
+
+@pytest.mark.parametrize(
+    "previous",
+    [FIELDS, AUTO, TURBO, four("REQUEST_REVIEW", "OFF", False, "ASK")],
+)
+def test_undo_never_leaves_a_set_that_runs_without_asking(
     machine: Machine, catalog: dict[str, Any], previous: dict[str, Any]
 ) -> None:
     install(machine, "antigravity")
     put_ag(machine, dict(previous))
-    choose(machine, catalog, "full-auto")
-    apply.reset_control(machine.context(catalog), "editor_approvals")
-    assert ag_user(machine) == previous
-
-
-def test_reset_replaces_a_previous_default_set_with_manual(
-    machine: Machine, catalog: dict[str, Any]
-) -> None:
-    install(machine, "antigravity")
-    put_ag(machine, dict(DEFAULT_SET))
-    choose(machine, catalog, "full-auto")
+    choose(machine, catalog, "full-auto" if previous != TURBO else "auto")
     apply.reset_control(machine.context(catalog), "editor_approvals")
     assert ag_user(machine) == MANUAL
+
+
+@pytest.mark.parametrize(
+    "user",
+    [
+        {"globalPermissionGrants": []},
+        {"globalPermissionGrants": {"ask": "command(*)"}},
+    ],
+)
+def test_an_unexpected_rule_shape_is_not_changed(
+    machine: Machine, catalog: dict[str, Any], user: dict[str, Any]
+) -> None:
+    install(machine, "antigravity")
+    put_ag(machine, user)
+    doc = choose(machine, catalog, "manual")
+    assert ag_user(machine) == user
+    assert rows(doc, "antigravity")[0]["status"] == "refused"

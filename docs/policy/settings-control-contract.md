@@ -94,19 +94,22 @@ Observed in a scratch home against Claude Code 2.1.283 and Codex 0.136.0, record
 
 ## Editor agent approvals (v4.16.15)
 
-The approval mode also writes the agents built into Cursor and Antigravity IDE, when that editor's own user-data folder exists. The mapping is one table at the top of `scripts/lib/settings_control/editor_agents.py`. Neither vendor documents these keys; they were observed on Cursor 3.33.23 and Antigravity IDE 1.107.0, Real messages on 2026-12-23 showed Cursor's two values and Antigravity's Fully automated working, and Antigravity's Auto running a command outside the sandbox without asking.
+The approval mode also writes the agents built into Cursor and Antigravity IDE, when that editor's own user-data folder exists. The mapping is one table at the top of `scripts/lib/settings_control/editor_agents.py`. Neither vendor documents these keys; they were observed on Cursor 3.33.23 and Antigravity IDE 1.107.0,
 
 | Mode | `~/.cursor/permissions.json` `approvalMode` | `~/.gemini/config/config.json` `userSettings` (preset, execution, sandbox, outside files) |
 |---|---|---|
-| Manual | `manual` | none yet (see below) |
+| Manual | `manual` | DEFAULT, PROCEED_IN_SANDBOX, true, ASK, plus `command(*)` in `globalPermissionGrants.ask` |
 | Auto | `manual` (Cursor has no Auto) | AUTO, AUTO, true, ASK |
 | Fully automated | `unrestricted` | TURBO, EAGER, false, ALLOW |
 
-- Antigravity has no proven Manual. DEFAULT, PROCEED_IN_SANDBOX, true, ASK ran a command inside its sandbox without asking, so it is never written or shown as Manual; the panel reads it as Custom. Until a set is proven, choosing Manual leaves Antigravity's file alone and says so.
+- Antigravity Manual needs the ask rule: without it the same four values ran a command without asking. The rule overrides Auto and Fully automated, so leaving Manual removes it, in the same file write. Only a rule Nexus Hub added is removed. A rule you already had stays, so Auto and Fully automated then read as Custom and the click says that Antigravity still asks because of your own rule. Other rules, keys and comments are not touched.
+- While Manual is on, the rule also suspends your own command allow rules in Antigravity.
+- Edits to files inside the project are not asked about in Cursor or Antigravity Manual.
+- Proven with real messages on 2026-12-23: Cursor Manual held a terminal command and Fully automated ran it; Antigravity Manual with the rule held a command in an already open chat; Antigravity Auto ran a command outside the sandbox without asking; Fully automated ran it. Not proven: a command in a new Antigravity chat under the rule (only its label was checked), file edits, MCP tools, project-level rules, other windows, and team or administrator settings.
 - In Antigravity the panel says that a chat where you picked a mode keeps it.
 - The control acts on file shape, not editor version. A file that does not parse, or holds an unknown value, is reported as not changed and left alone. Antigravity's file is never created.
 - A value looser than the file's current one needs a person, even when the stored mode does not change. Without a person, that editor is skipped and the others still change.
-- A reset of `posture` or of `editor_approvals` restores a file only while it holds what Nexus Hub wrote, and writes Manual where the previous value was looser (for Cursor, also where it was absent). Where Antigravity has no Manual and the previous value was looser than its DEFAULT set, the file is left as set and reported as not restored.
+- A reset of `posture` or of `editor_approvals` restores a file only while it holds what Nexus Hub wrote, and writes Manual where the previous value was looser (for Cursor, also where it was absent). For Antigravity that includes the rule whenever the earlier values ran commands without asking.
 - **Undo vendor changes** can be run again after a new pick; it puts these two files back again.
 - An editor counts as installed while its user-data folder exists, which can outlast the program.
 - Team or administrator overrides are not visible in local files, so none is reported.

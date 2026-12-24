@@ -350,11 +350,12 @@ export function appliedLine(value: ApprovalValue, outcome?: HostOutcome, relayed
   return outcome ? `${outcomeText(outcome)} ${tail}` : `Applied. ${tail}`;
 }
 /** Which hosts a set wrote and which it did not, each with its reason. */
-export interface HostOutcome { saved: string[]; notChanged: string[] }
+export interface HostOutcome { saved: string[]; notChanged: string[]; notes?: string[] }
 /** "Saved for:" names only hosts that were written; "Not changed:" names every other host and why. A set that wrote nothing says so. */
 export function outcomeText(outcome: HostOutcome): string {
   const saved = outcome.saved.length ? `Saved for: ${outcome.saved.join(", ")}.` : "Nothing was written.";
-  return outcome.notChanged.length ? `${saved} Not changed: ${outcome.notChanged.join("; ")}.` : saved;
+  const line = outcome.notChanged.length ? `${saved} Not changed: ${outcome.notChanged.join("; ")}.` : saved;
+  return [line, ...(outcome.notes ?? [])].join(" ");
 }
 
 const APPROVAL_OUTCOMES: Record<ApprovalValue, string> = {

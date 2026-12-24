@@ -184,6 +184,8 @@ export interface ActionResult {
   key_path: string[] | null;
   status: string;
   detail: string;
+  /** One extra line for the person about a row that was written. */
+  note?: string;
   previous?: PriorState;
   new?: PriorState;
 }

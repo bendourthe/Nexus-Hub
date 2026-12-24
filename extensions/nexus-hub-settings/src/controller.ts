@@ -760,7 +760,8 @@ export class SettingsController {
     }
     for (const w of applied) { saved.add(this.label(w.tool)); }
     for (const s of skipped) { const entry = `${this.label(s.write.tool)} (${s.reason})`; if (!notChanged.includes(entry)) { notChanged.push(entry); } }
-    return { saved: [...saved], notChanged };
+    const notes = results.flatMap((r) => r.note ? [r.note] : []);
+    return { saved: [...saved], notChanged, ...(notes.length ? { notes } : {}) };
   }
 
   /** A VS Code write failed after the engine wrote files: undo the control and say so. */

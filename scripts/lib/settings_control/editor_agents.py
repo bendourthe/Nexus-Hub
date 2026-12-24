@@ -47,12 +47,19 @@ CURSOR_MODES: dict[str, tuple[Any, ...]] = {
     "manual": ("manual",),
     "full-auto": ("unrestricted",),
 }
-# No "manual" line yet: DEFAULT / PROCEED_IN_SANDBOX ran a command inside its sandbox without asking (real
-# message test, 2026-12-23), so it is not Manual. Adding a proven set here turns the option on.
-ANTIGRAVITY_DEFAULT = _four("DEFAULT", "PROCEED_IN_SANDBOX", True, "ASK")
+# Antigravity runs commands without asking under every four-value set tried as Manual (real message tests,
+# 2026-12-23). What holds them is an ask rule for every command, so Manual is the DEFAULT set plus that rule.
+# The rule is handled as a fifth on/off key; it overrides Auto and Fully automated, so leaving Manual removes it.
+_RULE = "askEveryCommand"
+_GRANTS = ("globalPermissionGrants", "ask")
+_EVERY_COMMAND = "command(*)"
+_DEFAULT = _four("DEFAULT", "PROCEED_IN_SANDBOX", True, "ASK")
+#: Four-value sets seen to run a command without asking. Without the rule they are looser than Manual.
+_RUNS_UNASKED = (_DEFAULT, _four("REQUEST_REVIEW", "OFF", False, "ASK"))
 ANTIGRAVITY_MODES: dict[str, tuple[Any, ...]] = {
-    "auto": _four("AUTO", "AUTO", True, "ASK"),
-    "full-auto": _four("TURBO", "EAGER", False, "ALLOW"),
+    "manual": (*_DEFAULT, True),
+    "auto": (*_four("AUTO", "AUTO", True, "ASK"), False),
+    "full-auto": (*_four("TURBO", "EAGER", False, "ALLOW"), False),
 }
 
 
@@ -70,7 +77,7 @@ class Editor:
     may_create: bool
     #: True where a missing key lets the editor follow a stored pick that can be looser than Manual.
     absent_is_loose: bool = False
-    #: What an absent key counts as where it is not the Manual value.
+    #: What an absent key counts as where it is not the Manual value: the vendor's own default.
     assumed: tuple[Any, ...] = ()
 
 
@@ -90,16 +97,17 @@ EDITORS: dict[str, Editor] = {
         "Antigravity IDE",
         (".gemini", "config", "config.json"),
         ("userSettings",),
-        _FIELDS,
+        (*_FIELDS, _RULE),
         ANTIGRAVITY_MODES,
         (
             (_P + "REQUEST_REVIEW", _P + "DEFAULT", _P + "AUTO", _P + "TURBO"),
             (_E + "OFF", _E + "PROCEED_IN_SANDBOX", _E + "AUTO", _E + "EAGER"),
             (True, False),
             (_F + "DENY", _F + "ASK", _F + "ALLOW"),
+            (True, False),
         ),
         False,
-        assumed=ANTIGRAVITY_DEFAULT,
+        assumed=(*_DEFAULT, False),
     ),
 }
 RECORD_KEY = "editor_agents"
@@ -138,19 +146,11 @@ def _object_at(text: str, parent: tuple[str, ...]) -> writers._Node:
     return node
 
 
-def _set_key(
-    text: str, parent: tuple[str, ...], key: str, value: Any, newline: str
-) -> str:
-    node = _object_at(text, parent)
-    member = writers._member(node, key)
-    rendered = json.dumps(value)
-    if member is not None:
-        return text[: member.value.start] + rendered + text[member.value.end :]
+def _insert(text: str, node: writers._Node, first: int | None, entry: str, newline: str) -> str:
+    """Put `entry` first in the object or list `node`, laid out like what is already there."""
     at = node.start + 1
-    entry = f"{json.dumps(key)}: {rendered}"
-    if node.members:
-        first = node.members[0]
-        lead = _mask(text)[first.lead_start : first.kstart]
+    if first is not None:
+        lead = _mask(text)[at:first]
         gap = newline + lead[lead.rfind("\n") + 1 :] if "\n" in lead else ""
         return text[:at] + gap + entry + "," + ("" if gap else " ") + text[at:]
     if "\n" not in text:
@@ -160,12 +160,21 @@ def _set_key(
     return text[:at] + newline + indent + "  " + entry + closing + text[at:]
 
 
-def _remove_key(text: str, parent: tuple[str, ...], key: str) -> str:
-    member = writers._member(_object_at(text, parent), key)
-    if member is None:
-        return text
+def _set_key(
+    text: str, parent: tuple[str, ...], key: str, value: Any, newline: str
+) -> str:
+    node = _object_at(text, parent)
+    member = writers._member(node, key)
+    rendered = json.dumps(value)
+    if member is not None:
+        return text[: member.value.start] + rendered + text[member.value.end :]
+    first = node.members[0].kstart if node.members else None
+    return _insert(text, node, first, f"{json.dumps(key)}: {rendered}", newline)
+
+
+def _cut(text: str, start: int, end: int) -> str:
+    """Remove one member or list item together with one comma next to it."""
     masked = _mask(text)
-    start, end = member.kstart, member.value.end
     after = end + len(masked[end:]) - len(masked[end:].lstrip())
     before = len(masked[:start].rstrip())
     if masked[after : after + 1] == ",":
@@ -173,6 +182,64 @@ def _remove_key(text: str, parent: tuple[str, ...], key: str) -> str:
     if masked[before - 1 : before] == ",":
         return text[: before - 1] + text[before:start] + text[end:]
     return text[:start] + text[end:]
+
+
+def _remove_key(text: str, parent: tuple[str, ...], key: str) -> str:
+    member = writers._member(_object_at(text, parent), key)
+    return text if member is None else _cut(text, member.kstart, member.value.end)
+
+
+def _items(text: str, node: writers._Node) -> list[tuple[int, int, Any]]:
+    """Where each item of the list `node` starts and ends."""
+    masked, found, at = _mask(text), [], node.start + 1
+    while True:
+        at = re.compile(r"[\s,]*").match(masked, at).end()  # type: ignore[union-attr]
+        if at >= node.end - 1:
+            return found
+        value, end = json.JSONDecoder().raw_decode(masked, at)
+        found.append((at, end, value))
+        at = end
+
+
+def _set_rule(
+    text: str, holder: dict[str, Any], parent: tuple[str, ...], on: bool, made: list[str], newline: str
+) -> str:
+    """Add or remove the ask rule in `text` and in `holder`, the parsed object at `parent`. `made` names the
+    containers Nexus-Hub creates (filled when adding) and may remove again when they end up empty."""
+    outer, inner = _GRANTS
+    grants = holder.get(outer)
+    rules = grants.get(inner) if grants is not None else None
+    if on:
+        if rules is None:
+            made.append(inner)
+            if grants is None:
+                made.insert(0, outer)
+                holder[outer] = {inner: [_EVERY_COMMAND]}
+                return _set_key(text, parent, outer, holder[outer], newline)
+            grants[inner] = [_EVERY_COMMAND]
+            return _set_key(text, (*parent, outer), inner, grants[inner], newline)
+        if _EVERY_COMMAND in rules:
+            return text
+        node = writers._member(_object_at(text, (*parent, outer)), inner)
+        assert node is not None
+        items = _items(text, node.value)
+        rules.insert(0, _EVERY_COMMAND)
+        return _insert(text, node.value, items[0][0] if items else None, json.dumps(_EVERY_COMMAND), newline)
+    if rules is None or _EVERY_COMMAND not in rules:
+        return text
+    node = writers._member(_object_at(text, (*parent, outer)), inner)
+    assert node is not None
+    for start, end, value in reversed(_items(text, node.value)):
+        if value == _EVERY_COMMAND:
+            text = _cut(text, start, end)
+    rules[:] = [rule for rule in rules if rule != _EVERY_COMMAND]
+    if not rules and inner in made:
+        del grants[inner]
+        text = _remove_key(text, (*parent, outer), inner)
+    if not grants and outer in made:
+        del holder[outer]
+        text = _remove_key(text, parent, outer)
+    return text
 
 
 # --------------------------------------------------------------------------
@@ -228,6 +295,12 @@ def read(ctx: apply.Context, editor: str) -> Read:
     if not isinstance(holder, dict):
         return Read(None, {}, f"{shown} has a layout Nexus-Hub does not know")
     values = {key: holder[key] for key in spec.keys if key in holder}
+    if _RULE in spec.keys:
+        grants = holder.get(_GRANTS[0])
+        rules = grants.get(_GRANTS[1]) if isinstance(grants, dict) else None
+        if not isinstance(grants, (dict, type(None))) or not isinstance(rules, (list, type(None))):
+            return Read(None, {}, f"{shown} has permission rules Nexus-Hub does not know")
+        values[_RULE] = _EVERY_COMMAND in (rules or [])
     for key, known in zip(spec.keys, spec.ladder):
         if key in values and not any(writers.same(values[key], v) for v in known):
             return Read(
@@ -275,7 +348,9 @@ def state(ctx: apply.Context) -> dict[str, Any]:
             if usable
             else [],
             "selected": selected,
-            "custom": usable and selected is None and bool(current.values),
+            "custom": usable
+            and selected is None
+            and any(key != _RULE or on for key, on in current.values.items()),
         }
     return found
 
@@ -314,21 +389,30 @@ class Planned:
     wanted: dict[str, Any]
     loosens: bool
     skip: str = ""
+    note: str = ""
+
+
+def _ours(entry: dict[str, Any] | None, values: dict[str, Any]) -> bool:
+    """The rule in the file is one Nexus-Hub added. A rule the person had is never removed."""
+    return bool(entry) and "rule" in entry and values.get(_RULE) is True
 
 
 def plan(ctx: apply.Context, value: str) -> list[Planned]:
     """What `value` would write for every installed editor. An absent key counts as that editor's Manual."""
     found = []
+    held = apply.load_record(ctx.home).get(RECORD_KEY, {})
     for name, spec in EDITORS.items():
         if not installed(ctx, name):
             continue
         current = read(ctx, name)
-        mode = spec.modes.get(value, spec.modes.get("manual"))
-        wanted = dict(zip(spec.keys, mode or ()))
+        mode = spec.modes.get(value, spec.modes["manual"])
+        wanted = dict(zip(spec.keys, mode))
+        note = ""
+        if current.values.get(_RULE) and not wanted[_RULE] and not _ours(held.get(name), current.values):
+            wanted[_RULE] = True
+            note = f"{spec.label} still asks because of your own command rule."
         skip = ""
-        if mode is None:
-            skip = f"Nexus-Hub has no Manual for {spec.label} yet; set it in {spec.label}"
-        elif (
+        if (
             current.loaded is not None
             and not current.loaded.exists
             and not spec.may_create
@@ -340,7 +424,7 @@ def plan(ctx: apply.Context, value: str) -> list[Planned]:
             and not skip
             and _loosens(spec, wanted, {**assumed, **current.values})
         )
-        found.append(Planned(name, current, wanted, loosens, skip))
+        found.append(Planned(name, current, wanted, loosens, skip, note))
     return found
 
 
@@ -355,7 +439,7 @@ def _row(editor: str, status: str, detail: str = "", **extra: Any) -> dict[str, 
 
 
 def _commit(
-    spec: Editor, loaded: writers.Loaded, changes: dict[str, dict[str, Any]]
+    spec: Editor, loaded: writers.Loaded, changes: dict[str, dict[str, Any]], made: list[str]
 ) -> None:
     """Edit only the named keys, check the result parses to exactly that, then temp file plus rename."""
     text = loaded.text if loaded.exists else "{\n}\n"
@@ -364,7 +448,10 @@ def _commit(
     for part in spec.parent:
         holder = holder[part]
     for key, change in changes.items():
-        if change["present"]:
+        if key == _RULE:
+            on = change["present"] and change["value"]
+            text = _set_rule(text, holder, spec.parent, on, made, loaded.newline)
+        elif change["present"]:
             text = _set_key(text, spec.parent, key, change["value"], loaded.newline)
             holder[key] = change["value"]
         else:
@@ -393,14 +480,25 @@ def _write_recorded(
     original = apply.load_record(ctx.home)
     updated = copy.deepcopy(original)
     held = updated.setdefault(RECORD_KEY, {})
+    made = list(held.get(editor, {}).get("rule", []))  # containers an earlier write of ours created
+    assert current.loaded is not None
     if entry is None:
         held.pop(editor, None)
     else:
         held[editor] = entry
+        if "rule" in entry:
+            # Name the containers this write creates before writing, so the record is never behind the file.
+            spec = EDITORS[editor]
+            holder: Any = current.loaded.data
+            for part in spec.parent:
+                holder = holder[part]
+            grants = holder.get(_GRANTS[0])
+            missing = _GRANTS if grants is None else _GRANTS[1:] if _GRANTS[1] not in grants else ()
+            entry["rule"] = list(dict.fromkeys([*entry["rule"], *(missing if changes else ())]))
+            made = list(entry["rule"])
     apply.save_record(ctx.home, updated)
-    assert current.loaded is not None
     try:
-        _commit(EDITORS[editor], current.loaded, changes)
+        _commit(EDITORS[editor], current.loaded, changes, made)
     except writers.WriterRefusal:
         apply.save_record(ctx.home, original)
         raise
@@ -413,6 +511,7 @@ def write(
     results = []
     for item in planned:
         name, spec = item.editor, EDITORS[item.editor]
+        extra = {"note": item.note} if item.note else {}
         if item.current.problem or item.skip:
             results.append(
                 _row(
@@ -428,7 +527,7 @@ def write(
                     _state(item.current.values, k) == {"present": True, "value": v}
                     for k, v in item.wanted.items()
                 )
-                results.append(_row(name, "would-keep" if same else "would-write"))
+                results.append(_row(name, "would-keep" if same else "would-write", **extra))
                 continue
             with apply.record_lock(ctx.home):
                 current = read(
@@ -443,19 +542,23 @@ def write(
                     key: {"present": True, "value": v} for key, v in item.wanted.items()
                 }
                 before = {key: _state(current.values, key) for key in spec.keys}
+                old = apply.load_record(ctx.home).get(RECORD_KEY, {}).get(name)
                 if before == new:
                     results.append(
-                        _row(name, "unchanged")
+                        _row(name, "unchanged", **extra)
                     )  # nothing written, so nothing is claimed as ours
                     continue
-                old = apply.load_record(ctx.home).get(RECORD_KEY, {}).get(name)
                 previous = (
                     old["previous"] if old and old.get("new") == before else before
                 )
-                _write_recorded(
-                    ctx, name, current, new, {"previous": previous, "new": new}
-                )
-            results.append(_row(name, "written"))
+                entry: dict[str, Any] = {"previous": previous, "new": new}
+                if item.wanted.get(_RULE):
+                    if not current.values.get(_RULE):
+                        entry["rule"] = []
+                    elif _ours(old, current.values):
+                        entry["rule"] = old["rule"]
+                _write_recorded(ctx, name, current, new, entry)
+            results.append(_row(name, "written", **extra))
         except (writers.WriterRefusal, apply.RecordError, OSError) as exc:
             results.append(_row(name, "refused", str(exc)))
     return results
@@ -467,23 +570,37 @@ def write(
 
 
 def _restore_target(
-    spec: Editor, previous: dict[str, dict[str, Any]]
-) -> dict[str, dict[str, Any]] | None:
-    """What a reset writes. Never a value looser than Manual: the person may have run loose before choosing a
+    spec: Editor, previous: dict[str, dict[str, Any]], ours: bool, has_rule: bool
+) -> dict[str, dict[str, Any]]:
+    """What a reset writes. Never a set looser than Manual: the person may have run loose before choosing a
     mode here, and removing Nexus must not silently bring that back. For Cursor an absent key is loose too,
-    because Cursor then follows its own stored pick, which can be "Run Everything". None means the previous
-    values are loose and there is no Manual to write instead, so the file is left as it is."""
-    manual = spec.modes.get("manual")
-    limit = dict(zip(spec.keys, manual or spec.assumed))
-    held = {key: previous[key]["value"] for key in spec.keys if previous[key]["present"]}
-    loose = _loosens(spec, held, limit) or (
-        spec.absent_is_loose and len(held) != len(spec.keys)
-    )
-    if not loose:
+    because Cursor then follows its own stored pick, which can be "Run Everything". For Antigravity, a set
+    seen to run commands without asking is loose. A rule the person had stays; ours goes with our values."""
+    manual = dict(zip(spec.keys, spec.modes["manual"]))
+    held = {key: previous[key]["value"] for key in spec.keys if key != _RULE and previous[key]["present"]}
+    loose = _loosens(spec, held, manual)
+    if spec.absent_is_loose:
+        loose = loose or len(held) != len(spec.keys)
+    if _RULE in spec.keys:
+        fields = dict(zip(spec.keys, spec.assumed))
+        fields.update(held)
+        four_values = tuple(fields[key] for key in spec.keys if key != _RULE)
+        loose = loose or four_values in _RUNS_UNASKED
+    if loose:
+        return {key: {"present": True, "value": manual[key]} for key in spec.keys}
+    if _RULE not in spec.keys:
         return previous
-    if manual is None:
-        return None
-    return {key: {"present": True, "value": limit[key]} for key in spec.keys}
+    return {**previous, _RULE: {"present": True, "value": has_rule and not ours}}
+
+
+def _forget(ctx: apply.Context, editor: str, rule: list[str] | None) -> None:
+    """Drop what is recorded for an editor, keeping only that the ask rule in its file is ours."""
+    record = apply.load_record(ctx.home)
+    if rule is None:
+        record[RECORD_KEY].pop(editor, None)
+    else:
+        record[RECORD_KEY][editor] = {"rule": rule}
+    apply.save_record(ctx.home, record)
 
 
 def reset(ctx: apply.Context, dry_run: bool) -> list[dict[str, Any]]:
@@ -501,23 +618,28 @@ def reset(ctx: apply.Context, dry_run: bool) -> list[dict[str, Any]]:
             continue
         assert current.loaded is not None
         try:
+            mine = _ours(entry, current.values)
+            if "new" not in entry:  # only the ownership of our rule is left to remember
+                if not mine and not dry_run:
+                    _forget(ctx, name, None)
+                continue
             ours = (
                 current.loaded.exists
                 and {key: _state(current.values, key) for key in spec.keys}
                 == entry["new"]
             )
-            target = _restore_target(spec, entry["previous"]) if ours else None
-            if ours and target is None:
-                detail = f"Nexus-Hub has no Manual for {spec.label} yet, so it was left as set; change it in {spec.label}"
-                results.append(_row(name, "refused", detail))
-                continue
+            target = _restore_target(spec, entry["previous"], mine, bool(current.values.get(_RULE))) if ours else None
+            kept = None
+            if _RULE in spec.keys:
+                if target is None:
+                    kept = entry["rule"] if mine else None
+                elif target[_RULE]["value"]:
+                    kept = entry["rule"] if mine else None if current.values.get(_RULE) else []
             if not dry_run:
                 if target is None:
-                    record = apply.load_record(ctx.home)
-                    record[RECORD_KEY].pop(name)
-                    apply.save_record(ctx.home, record)
+                    _forget(ctx, name, kept)
                 else:
-                    _write_recorded(ctx, name, current, target, None)
+                    _write_recorded(ctx, name, current, target, None if kept is None else {"rule": kept})
         except (
             writers.WriterRefusal,
             apply.RecordError,

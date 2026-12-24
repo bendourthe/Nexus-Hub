@@ -196,6 +196,21 @@ describe("what a set reports", () => {
     const model = await controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
     expect(model.notice?.text).toContain("Saved for: Nexus-Hub, Antigravity. Not changed: Cursor (refused: ~/.cursor/permissions.json does not parse).");
   });
+  it("says in one line when the person's own rule keeps Antigravity asking", async () => {
+    const note = "Antigravity still asks because of your own command rule.";
+    const shown = report("full-auto", { antigravity: antigravity(null, true) });
+    const bridge: BridgeLike = {
+      show: async () => structuredClone(shown),
+      explain: async (id) => explains()[id]!,
+      action: async (spec) => ({ exitCode: 0, message: "", doc: { action: "set", control: spec.control, value: spec.value, results: [{ tool: "antigravity", status: spec.dryRun ? "would-write" : "written", note }], editor_writes: [] } }) as never,
+      recordEditorWrite: async () => undefined,
+      describe: () => "settings show",
+    };
+    const { controller } = controllerFor(shown, "Antigravity IDE", [], { bridge });
+    await controller.refresh(true);
+    const model = await controller.handle({ type: "set", control: "approvals", value: "full-auto", tool: null });
+    expect(model.notice?.text).toContain(note);
+  });
   it("treats a stricter mode as stricter even when one editor's file needed a click", async () => {
     const { controller, revoke } = withRows({ required: true, editor_only: true });
     await controller.refresh(true);
