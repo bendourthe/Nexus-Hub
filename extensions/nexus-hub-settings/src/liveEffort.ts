@@ -501,7 +501,7 @@ export interface LiveControl {
   /** End every grant of one kind: a stricter value was chosen. */
   revoke(kind: GrantKind): void;
   /** The values the panel holds now; a kept confirmation of any other value is forgotten. `undefined` means not known. */
-  keep?(current: { fast?: string; approval?: string }): void;
+  keep?(current: { fast?: string; approval?: string; readAt?: number }): void;
   /** Tell the relays which approval values Nexus wants (a plain file; a looser value still needs a grant). */
   publishApprovals(targets: ApprovalTargets | null): void;
   dispose(): void;
@@ -540,8 +540,8 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
     if (JSON.stringify(confirmed) === JSON.stringify(before)) { return; }
     if (confirmed.length) { await store.store(CONFIRMATIONS_KEY, JSON.stringify(confirmed)); } else { await store.delete(CONFIRMATIONS_KEY); }
   });
-  /** `before`: only confirmations older than a revoke end with it. */
-  const forget = (kind: GrantKind, before = Infinity): void => save((list) => list.filter((item) => item.kind !== kind || item.at >= before));
+  /** `before`: a revoke ends the confirmations made up to its own epoch, never a later one. */
+  const forget = (kind: GrantKind, before = Infinity): void => save((list) => list.filter((item) => item.kind !== kind || item.at > before));
   const mirror = new GrantMirror(directory, authority, pid, undefined, undefined, forget);
   restore(true);
   const watch = store?.onDidChange?.((event) => { if (event.key === CONFIRMATIONS_KEY) { restore(false); } });
@@ -564,7 +564,12 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
         const stored = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
         for (const kind of ["fast", "approval"] as const) {
           const now = current[kind];
-          if (now !== undefined && stored.some((item) => item.kind === kind && item.choice !== now)) { mirror.noteLocal(authority.revoke(kind), true); forget(kind); }
+          // Only a confirmation older than this read, and the revoke carries that confirmation's own time: a window
+          // that has not seen a newer click yet must not cancel it.
+          const stale = stored.filter((item) => item.kind === kind && now !== undefined && item.choice !== now && item.at < (current.readAt ?? Infinity));
+          if (!stale.length) { continue; }
+          const upTo = Math.max(...stale.map((item) => item.at));
+          mirror.noteLocal(authority.revoke(kind, undefined, upTo), true); forget(kind, upTo);
         }
       });
     },

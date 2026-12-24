@@ -401,6 +401,7 @@ export class SettingsController {
     const profile = this.deps.profile();
     const project = this.deps.project();
     try {
+      const readAt = Date.now();
       const report = await this.deps.bridge.show(project, editorStateFor(this.inspect));
       const ids = [...new Set(report.records.map((record) => record.control))];
       if (full || ids.some((id) => !this.explains[id])) {
@@ -435,7 +436,7 @@ export class SettingsController {
       }
       // What the person confirmed stands only while the value stays.
       const approvals = this.model.approvals;
-      this.deps.liveControl?.()?.keep?.({ fast: this.model.fast?.nexus || undefined, approval: !approvals ? undefined : approvals.fallback ? "" : approvals.guardMissing ? approvals.requested ?? undefined : approvals.value });
+      this.deps.liveControl?.()?.keep?.({ readAt, fast: this.model.fast?.nexus || undefined, approval: !approvals ? undefined : approvals.fallback ? "" : approvals.guardMissing ? approvals.requested ?? undefined : approvals.value });
     } catch (error) {
       this.report = null;
       this.model = errorModel(profile, this.deps.platform, bridgeCard(error, this.deps.bridge.describe()), notice);

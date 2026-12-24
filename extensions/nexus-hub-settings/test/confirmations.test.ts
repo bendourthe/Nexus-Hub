@@ -115,6 +115,30 @@ describe("kept confirmations", () => {
     other.stop(); own.stop();
   });
 
+  it("does not cancel a new confirmation when another window's store still holds the older one", async () => {
+    const stale = secrets();
+    const first = window();
+    first.issue([{ kind: "approval", provider: "codex", value: "on-request|workspace-write" }], "manual"); await settle();
+    stale.data.set(CONFIRMATIONS_KEY, store.data.get(CONFIRMATIONS_KEY)!);
+    const second = createLiveControl(hub, process.ppid, stale); open.push(second); await settle();
+    await vi.advanceTimersByTimeAsync(1000);
+    first.issue(full, "full-auto"); await settle();
+    await vi.advanceTimersByTimeAsync(1000);
+    second.keep!({ approval: "full-auto" }); // it has read the new settings before the store reached it
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(granted().codex).toBe("never|danger-full-access");
+    expect(store.data.get(CONFIRMATIONS_KEY)).toContain("full-auto");
+  });
+
+  it("ignores a settings read that began before the confirmation", async () => {
+    const control = window(), readAt = Date.now();
+    await vi.advanceTimersByTimeAsync(1000);
+    control.issue(full, "full-auto"); await settle();
+    control.keep!({ approval: "manual", readAt }); await settle();
+    expect(granted().codex).toBe("never|danger-full-access");
+    expect(store.data.has(CONFIRMATIONS_KEY)).toBe(true);
+  });
+
   it("reads only well-formed records", () => {
     expect(parseConfirmed("not json")).toEqual([]);
     expect(parseConfirmed(JSON.stringify([{ kind: "fast", provider: "all", value: "off", choice: "on", at: 1 }, { kind: "revoke", provider: "all", value: "x", choice: "y" }]))).toEqual([]);
