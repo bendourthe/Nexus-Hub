@@ -5,14 +5,14 @@ import { CLAUDE_MODE_RANK, CODEX_POLICY_RANK, CODEX_SANDBOX_RANK, EFFORTS, Effor
 const INITIALIZED = { userAgent: "codex_vscode/0.179.0 (Windows 11; x86_64)" };
 type Json = Record<string, any>;
 function session(provider: "claude" | "codex") {
-  const native: string[] = [], client: string[] = [], states: LiveState[] = [], tightened: string[] = [];
-  const bridge = new EffortProtocol(provider, (line) => native.push(line), (line) => client.push(line), (state) => states.push(state), Date.now, { tightened: (field) => tightened.push(field) });
+  const native: string[] = [], client: string[] = [], states: LiveState[] = [], tightened: string[] = [], picks: string[] = [];
+  const bridge = new EffortProtocol(provider, (line) => native.push(line), (line) => client.push(line), (state) => states.push(state), Date.now, { tightened: (field) => tightened.push(field), picked: (pick) => picks.push(`${pick.kind}|${pick.chat}`) });
   bridge.setModels("test", new Map([["test", [...EFFORTS]]]));
   const send = (packet: unknown) => bridge.fromClient(JSON.stringify(packet) + "\n");
   const receive = (packet: unknown) => bridge.fromNative(JSON.stringify(packet) + "\n");
   const sent = (): Json[] => native.map((line) => JSON.parse(line) as Json);
   const entry = (): SessionEntry => Object.values(states.at(-1)!.entries!)[0]!;
-  return { bridge, native, client, states, tightened, send, receive, sent, entry };
+  return { bridge, native, client, states, tightened, picks, send, receive, sent, entry };
 }
 type Session = ReturnType<typeof session>;
 
@@ -414,6 +414,70 @@ describe("Codex approval overlay on the client's own requests", () => {
     s.receive({ id: 40, error: { code: -32000, message: "refused" } });
     s.bridge.setApproval({ revision: "a2", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } }, {});
     expect(s.entry().approval).toMatchObject({ note: "waiting for confirmation" });
+  });
+});
+
+// Codex's webview applies a pick made in one chat to the next turn of every open chat; only the chat it was made in also
+// sends `thread/settings/update` (rig tap of 2026-12-24, row M1).
+describe("a Codex pick that the webview spreads to other chats", () => {
+  const A = "01a2a7da-65b7-7072-9a7c-12ac6810fdd8", B = "01a2a7da-be05-7f50-8051-7e08fa5edd33";
+  const ASK = { approvalPolicy: "on-request", approvalsReviewer: "user", permissions: ":workspace" };
+  const FULL = { approvalPolicy: "never", approvalsReviewer: "user", permissions: ":danger-full-access" };
+  const vendor = (values: typeof ASK): Json => ({ approvalPolicy: values.approvalPolicy, approvalsReviewer: values.approvalsReviewer, sandboxPolicy: { type: values.permissions === ":workspace" ? "workspaceWrite" : "dangerFullAccess" } });
+  const full = { approvalPolicy: "never", sandbox: "danger-full-access", reviewer: "user" as const };
+  const manual = { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" as const };
+
+  function chats(panel: typeof manual | typeof full, start: typeof ASK) {
+    const s = session("codex");
+    let id = 0;
+    const ask = (method: string, params: Json): Json => { s.send({ id: ++id, method, params }); return s.sent().filter((packet) => packet.id === id).at(-1)!.params; };
+    const answer = (result: Json = {}): void => s.receive({ id, result });
+    const turn = (thread: string, values: Json = {}): Json => { const sent = ask("turn/start", { threadId: thread, input: [], ...values }); answer(); return sent; };
+    ask("initialize", { capabilities: { experimentalApi: true } }); answer(INITIALIZED);
+    s.bridge.setApproval({ revision: "a1", codex: panel }, { codex: `${panel.approvalPolicy}|${panel.sandbox}|user` });
+    for (const thread of [A, B]) {
+      ask("thread/start", {}); answer({ thread: { id: thread }, ...vendor(start) });
+      turn(thread, start);
+    }
+    /** The pick made in chat A's menu. */
+    const pick = (values: typeof ASK): void => {
+      expect(ask("thread/settings/update", { threadId: A, ...values })).toMatchObject(values);
+      answer();
+      s.receive({ method: "thread/settings/updated", params: { threadId: A, threadSettings: vendor(values) } });
+    };
+    return { s, turn, pick };
+  }
+
+  it("keeps the panel's Manual on a chat that only got the looser pick on its turn, and records the pick for A alone", () => {
+    const { s, turn, pick } = chats(manual, ASK);
+    pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+    expect(turn(A)).toEqual({ threadId: A, input: [] });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+    expect([...new Set(s.picks)]).toEqual([`approval|${A}`]);
+  });
+  it.each([
+    ["a legacy sandbox field", { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } }, { approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } }],
+    ["the sandbox alone", { approvalPolicy: "on-request", permissions: ":danger-full-access" }, { approvalPolicy: "on-request", permissions: ":workspace" }],
+  ])("does the same for %s", (_name, sent, forwarded) => {
+    const { s, turn } = chats(manual, ASK);
+    expect(turn(B, sent)).toMatchObject(forwarded);
+    expect(s.picks).toEqual([]);
+  });
+  it("lets a stricter value seen on the turn win for that chat, as before", () => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(ASK);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+    expect([...new Set(s.picks)]).toEqual([`approval|${A}`, `approval|${B}`]);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+  });
+  it.each([
+    ["mixed (looser policy, stricter sandbox)", { approvalPolicy: "never", permissions: ":read-only" }],
+    ["of unknown strictness", { approvalPolicy: "never", sandboxPolicy: { type: "externalSandbox" } }],
+  ])("still reads a value %s as a pick", (_name, sent) => {
+    const { s, turn } = chats(manual, ASK);
+    turn(B, sent);
+    expect(s.picks).toEqual([`approval|${B}`]);
   });
 });
 

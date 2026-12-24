@@ -53,7 +53,20 @@ function clientApproval(method: string, request: Packet): { policy: string | nul
       : typeof request.sandbox === "string" ? request.sandbox : request.sandbox === undefined || request.sandbox === null ? null : "external";
   return { policy: typeof policy === "string" ? policy : policy === undefined || policy === null ? null : "granular", sandbox };
 }
-const SANDBOX_POLICY: Record<string, Packet> = { "read-only": { type: "readOnly" }, "workspace-write": { type: "workspaceWrite" }, "danger-full-access": { type: "dangerFullAccess" } };
+/**
+ * True when what a request states is looser than `target` in some field and stricter in none. A mixed value, or one of
+ * no known strictness, is not; an omitted field does not count.
+ */
+function onlyLooser(value: { policy: string | null; sandbox: string | null }, target: CodexTarget): boolean {
+  let found = false;
+  for (const [order, said, wanted] of [[CODEX_POLICY_RANK, value.policy, target.approvalPolicy], [CODEX_SANDBOX_RANK, value.sandbox, target.sandbox]] as const) {
+    if (said === null || said === wanted) { continue; }
+    if (!order.includes(said) || !looser(order, wanted, said)) { return false; }
+    found = true;
+  }
+  return found;
+}
+const SANDBOX_POLICY: Record<string, Packet> ={ "read-only": { type: "readOnly" }, "workspace-write": { type: "workspaceWrite" }, "danger-full-access": { type: "dangerFullAccess" } };
 
 /** The values Nexus wants for approvals, from the engine's own mapping (see `liveControl.ts`). */
 /** What Nexus wants for Codex: the policy and sandbox, and who reviews a request (`auto_review` is the vendor's "Approve for me"). */
@@ -272,7 +285,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null; name?: string };clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null; name?: string }; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -849,7 +862,10 @@ export class EffortProtocol {
         const following = now.policy === state.policy && now.sandbox === state.sandbox;
         // The same Nexus name sent again is no pick, even when a changed grant makes it map to other values.
         const repeated = !!label.said && before?.name === label.said;
-        if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !repeated && this.approvalDesired?.codex) { this.pickedInChat(state); }
+        // The webview applies a pick made in one chat to the next turn of every open chat; only the chat it was made in also
+        // sends `thread/settings/update`. So a value looser than the panel's, seen on a turn alone, is no pick.
+        const target = this.approvalDesired?.codex;
+        if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !repeated && target && !onlyLooser(now, target)) { this.pickedInChat(state); }
         state.lastClient = now;
       }
       if (!state?.approval?.manual && this.overlayApproval(method, request)) { overlaid = true; }
