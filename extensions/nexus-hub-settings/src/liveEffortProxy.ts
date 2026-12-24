@@ -942,16 +942,18 @@ export class EffortProtocol {
         const now = clientApproval(method, request);
         const before = state.lastClient;
         const following = now.policy === state.policy && now.sandbox === state.sandbox;
+        // A turn that states neither changes nothing: it is no pick, and what was last stated stands. A named chat's turns are such.
+        const silent = now.policy === null && now.sandbox === null;
         // The webview applies a pick made in one chat to the next turn of every open chat; only the chat it was made in also
         // sends `thread/settings/update`. So a value looser than the panel's, seen on a turn alone, is no pick. Neither is a
         // Nexus name: it means the panel's mode.
         const target = this.approvalDesired?.codex;
-        if (before && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !label.said && target && !onlyLooser(now, target)) { this.pickedInChat(state); }
+        if (before && !silent && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !label.said && target && !onlyLooser(now, target)) { this.pickedInChat(state); }
         // The first turn after a new panel choice (`null`) may still carry the saved pick the webview applied before it
         // saw the chat's new settings. A real pick also sends its own update, so this one is none; the value stays for
         // this turn, and the panel's is sent once more when the turn is accepted.
-        again = before === null && !label.said && (now.policy !== null || now.sandbox !== null);
-        state.lastClient = label.said ? before || undefined : now;
+        again = before === null && !label.said && !silent;
+        if (!silent) { state.lastClient = label.said ? before || undefined : now; }
       }
       if (this.overlayApproval(method, request)) { overlaid = true; }
       if (typeof request.threadId === "string") { this.lower(request.threadId, statedApproval(method, request)); }

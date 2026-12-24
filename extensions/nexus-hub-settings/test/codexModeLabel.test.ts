@@ -467,6 +467,37 @@ describe("the mode name on an open chat", () => {
     expect(EVERY.map(lastId)).toEqual(EVERY.map(() => "Nexus Fully automated"));
     vi.useRealTimers();
   });
+  it("keeps the name and records no pick when a turn that states no approval follows a stale one", () => {
+    const { s, accept, read, turn, report, lastId, picks, relayed } = measured();
+    read("Nexus Fully automated");
+    // The stale turn: the server reports its values, answers it, and takes the relay's update.
+    const stale = s.send("turn/start", { threadId: A, input: [], ...ASK });
+    report(A, vendor("Nexus Manual"));
+    s.receive({ id: stale.id, result: {} });
+    accept();
+    expect(lastId(A)).toBe("Nexus Fully automated");
+    const before = relayed(A).length;
+    // The next turn states nothing. The relay fills in the panel's values, which it does for no chat on record as picked:
+    // the log showed such turns reach the server still empty.
+    expect(turn(A)).toMatchObject({ approvalPolicy: "never" });
+    expect(picks()).toEqual([]);
+    // Any later event runs the relay's withdrawal of names.
+    report(C, vendor("Nexus Fully automated"));
+    expect(lastId(A)).toBe("Nexus Fully automated");
+    expect(relayed(A)).toHaveLength(before);
+    vi.useRealTimers();
+  });
+  it("still sends the panel's mode again when the stale turn follows a turn that states nothing", () => {
+    const { s, accept, turn, report, lastId, picks } = measured();
+    turn(A);
+    const stale = s.send("turn/start", { threadId: A, input: [], ...ASK });
+    report(A, vendor("Nexus Manual"));
+    s.receive({ id: stale.id, result: {} });
+    accept();
+    expect(picks()).toEqual([]);
+    expect(lastId(A)).toBe("Nexus Fully automated");
+    vi.useRealTimers();
+  });
   it.each([
     ["Nexus Manual", "Nexus Fully automated"], ["Nexus Manual", "Nexus Auto"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Fully automated", "Nexus Auto"],
   ] as const)("goes by the chat, not by a config read as %s, under %s", (stale, to) => {
