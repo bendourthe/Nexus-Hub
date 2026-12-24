@@ -604,11 +604,15 @@ export class EffortProtocol {
       else if (loosening && (state.foreign || state.policy === undefined || state.sandbox === undefined)) { blocked(field, "what this chat is set to is not known"); }
       else if (loosening && codexGranted(this.approvalGranted.codex, target) && this.leftOut("codex", [thread])) { blocked(field, "set in the chat"); }
       else if (state.policy === target.approvalPolicy && state.sandbox === target.sandbox && reviewerSame) { field.acked = true; if (state.readback) { field.effective = field.requested; } field.note = null; field.attempted = field.attempted.replace(key, "") + key; }
-      else if (loosening && !codexGranted(this.approvalGranted.codex, target)) { blocked(field, "waiting for confirmation"); }
+      else if (loosening && !codexGranted(this.approvalGranted.codex, target)) {
+        // Manual is never confirmed by a person, so under it nothing here waits for one.
+        const above = looser(CODEX_POLICY_RANK, target.approvalPolicy, state.policy!) || looser(CODEX_SANDBOX_RANK, target.sandbox, state.sandbox!) || reviewer === "auto_review";
+        blocked(field, codexGrantValue(target) !== codexGrantValue(CODEX_MODE_NAMES["Nexus Manual"]) ? "waiting for confirmation" : above ? "this chat runs a different setting" : "stricter than the panel");
+      }
       else if (!this.experimental) { blocked(field, "the Codex client did not enable the experimental API"); }
       else if (!field.attempted.includes(key)) { field.attempted += key; field.note = null; field.acked = false; field.effective = null; fields.push("approval"); codex = target; }
-      // Both directions are spent and the chat still differs from the panel: it does not count as set.
-      else if (field.acked) { blocked(field, "this chat reports another setting"); }
+      // The direction needed now is spent and the chat still differs from the panel: it does not count as set.
+      else if (field.acked) { blocked(field, "this chat runs a different setting"); }
     } else if (state.approval) { state.approval.requested = null; }
     return fields.length ? { type: "codex-field", fields, fast, codex, thread, wanted: this.wanted, mapped: null } : null;
   }
@@ -702,15 +706,17 @@ export class EffortProtocol {
   }
   /**
    * A stricter value sent on a chat lowers what it chose, also in an update the server has not accepted yet. A value of
-   * no known strictness in the chat's own update (a custom profile) ends what it chose for that field.
+   * no known strictness in the chat's own update (a custom profile) ends what it chose for that field where that is
+   * looser than the panel; a stricter one stays until the server accepts the update.
    */
   private lower(chat: string, sent: StatedApproval, update = false): void {
     const waiting = [...this.requests.values()].filter((request) => request.thread === chat).map((request) => request.chosen);
+    const panel = this.approvalDesired?.codex, wanted: Partial<Record<ApprovalField, string>> = { policy: panel?.approvalPolicy, sandbox: panel?.sandbox };
     for (const chosen of [this.threads.get(chat)?.chosen, ...waiting]) {
       for (const key of Object.keys(APPROVAL_RANKS) as ApprovalField[]) {
         const own = chosen?.[key], value = sent[key];
         if (!own || !value) { continue; }
-        if (!APPROVAL_RANKS[key].includes(value)) { if (update) { delete (chosen as ChosenApproval)[key]; } }
+        if (!APPROVAL_RANKS[key].includes(value)) { if (update && looser(APPROVAL_RANKS[key], wanted[key], own)) { delete (chosen as ChosenApproval)[key]; } }
         else if (looser(APPROVAL_RANKS[key], value, own)) { chosen![key] = value; }
       }
     }

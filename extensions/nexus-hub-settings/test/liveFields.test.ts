@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLAUDE_MODE_RANK, CODEX_POLICY_RANK, CODEX_SANDBOX_RANK, EFFORTS, EffortProtocol, WRAPPER_CONTRACT, looser, type LiveState, type SessionEntry } from "../src/liveEffortProxy";
+import { waitingForConfirmation } from "../src/viewModel";
 
 // Stand-in vendor processes: the relay is driven line by line, no model request exists anywhere in this file.
 const INITIALIZED = { userAgent: "codex_vscode/0.179.0 (Windows 11; x86_64)" };
@@ -606,12 +607,44 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     for (const id of answers) { s.receive({ id, result: {} }); }
     expect(turn(B, FULL)).toMatchObject(ASK);
   });
+  // A profile selection in the webview states `permissions` alone.
+  const PROFILE_ONLY = { permissions: "team" };
+  it("keeps a chat's own stricter sandbox while its custom profile selection is unanswered under a Fully automated panel", () => {
+    const { s, turn } = chats(full, FULL);
+    s.send({ id: 930, method: "thread/settings/update", params: { threadId: B, ...ASK } });
+    s.receive({ id: 930, result: {} });
+    s.send({ id: 931, method: "thread/settings/update", params: { threadId: B, ...PROFILE_ONLY } });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  // Recorded as DF-230: the selection ends the sandbox the chat picked, and the policy it picked stays.
+  it("keeps the policy a chat picked itself when its custom profile selection states none", () => {
+    const { s, turn } = chats(manual, ASK);
+    s.send({ id: 932, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.receive({ id: 932, result: {} });
+    s.send({ id: 933, method: "thread/settings/update", params: { threadId: B, ...PROFILE_ONLY } });
+    s.receive({ id: 933, result: {} });
+    expect(turn(B, FULL)).toMatchObject({ approvalPolicy: "never", permissions: ":workspace" });
+  });
+  it.each([
+    ["read-only", "on-request", "readOnly", "stricter than the panel"],
+    ["read-only with a looser policy", "never", "readOnly", "this chat runs a different setting"],
+  ])("does not ask for a confirmation nobody can give when a chat resumed under Manual is %s", (_name, approvalPolicy, type, note) => {
+    const { s } = chats(manual, ASK);
+    const C = "01a2a7da-ffff-7000-8000-000000000000";
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {}); // the extension never signs a grant for Manual
+    s.send({ id: 940, method: "thread/resume", params: { threadId: C } });
+    s.receive({ id: 940, result: { thread: { id: C }, approvalPolicy, approvalsReviewer: "user", sandbox: { type } } });
+    const row = Object.values(s.states.at(-1)!.entries!).map((entry) => entry.approval!).find((approval) => approval.acknowledged === false)!;
+    expect(row).toMatchObject({ acknowledged: false, note });
+    expect(waitingForConfirmation({ liveEffort: { sessions: [{ approval: row }] } } as never, "approval")).toBe(false);
+    expect(updates(s).filter((packet) => packet.params.threadId === C)).toEqual([]);
+  });
   /** Chat B's approval row, found by what it was last seen running. */
   const rowOfB = (s: Session, effective: string): Json | undefined => Object.values(s.states.at(-1)!.entries!).map((entry) => entry.approval!).find((row) => row.effective === effective);
   it("does not count a chat as set when the server reports it looser again after the retry", () => {
     const { s, changed, last } = late();
     s.receive({ id: last(), result: {} }); changed(B, FULL);
-    expect(rowOfB(s, "never|danger-full-access")).toMatchObject({ acknowledged: false, note: "this chat reports another setting" });
+    expect(rowOfB(s, "never|danger-full-access")).toMatchObject({ acknowledged: false, note: "this chat runs a different setting" });
     changed(B, ASK);
     expect(rowOfB(s, "on-request|workspace-write")).toMatchObject({ acknowledged: true, note: null });
   });
@@ -646,7 +679,7 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     }
     changed(B, ASK);
     expect(relayed()).toHaveLength(1);
-    expect(rowOfB(s, "on-request|workspace-write")).toMatchObject({ acknowledged: false, note: "this chat reports another setting" });
+    expect(rowOfB(s, "on-request|workspace-write")).toMatchObject({ acknowledged: false, note: "this chat runs a different setting" });
   });
   // The limit restarts when a chat is resumed or the relay reconnects: it lives with the relay's record of the chat.
   it("keeps the one retry for each chat on its own", () => {
