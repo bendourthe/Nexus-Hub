@@ -1,9 +1,9 @@
-/** The worker-thread `execFile`: it finishes when the child has exited, not when every holder of its pipe has. */
+/** Both `execFile` wrappers finish when the child has exited, not when every holder of its pipe has. */
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { offThreadExec, type LaunchFailure, type LaunchOptions } from "../src/offThreadExec";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { execFileToExit, offThreadExec, type LaunchFailure, type LaunchOptions } from "../src/offThreadExec";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-offthread-"));
 const holders: number[] = [];
@@ -14,9 +14,17 @@ afterAll(() => {
 });
 
 interface Result { failure: LaunchFailure | null; stdout: string; stderr: string; ms: number }
+type Exec = typeof offThreadExec;
+const onMainThread: Exec = (command, args, options, done) => {
+  void execFileToExit(command, args, options).then(
+    ({ stdout, stderr }) => done(null, stdout, stderr),
+    (error: LaunchFailure & { stdout?: string; stderr?: string }) => done(error, error.stdout ?? "", error.stderr ?? ""),
+  );
+};
+let exec: Exec = offThreadExec;
 const run = (command: string, args: string[], over: Partial<LaunchOptions> = {}): Promise<Result> => new Promise((resolve) => {
   const started = Date.now();
-  offThreadExec(command, args, { cwd: directory, env: process.env, timeout: 15_000, maxBuffer: 8 * 1024 * 1024, shell: false, windowsHide: true, ...over },
+  exec(command, args, { cwd: directory, env: process.env, timeout: 15_000, maxBuffer: 8 * 1024 * 1024, shell: false, windowsHide: true, ...over },
     (failure, stdout, stderr) => resolve({ failure, stdout, stderr, ms: Date.now() - started }));
 });
 const node = (script: string, over: Partial<LaunchOptions> = {}): Promise<Result> => run(process.execPath, ["-e", script], over);
@@ -30,7 +38,8 @@ const holdPipes = (pidFile: string): string => `
   require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(holder.pid));
   holder.unref();`;
 
-describe("offThreadExec", () => {
+describe.each([["offThreadExec", offThreadExec], ["execFileToExit", onMainThread]])("%s", (_wrapper, wrapper) => {
+  beforeEach(() => { exec = wrapper; });
   it.each([
     ["a short answer", `process.stdout.write("done"); process.stderr.write("note");`, "done", 0],
     ["over a megabyte", `process.stdout.write("x".repeat(3_000_000) + "end"); process.stderr.write("note");`, "x".repeat(3_000_000) + "end", 0],

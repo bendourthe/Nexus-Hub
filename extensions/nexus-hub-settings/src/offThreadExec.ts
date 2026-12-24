@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import type { ChildProcess, ExecFileOptions } from "node:child_process";
 import { Worker } from "node:worker_threads";
 
 /**
@@ -54,6 +56,39 @@ child.once("exit", () => {
   wait();
 });
 `;
+
+/**
+ * The rule the worker code above follows, for a launch that stays on this thread: a process another thread starts can
+ * hold these pipes too. Change both together.
+ */
+function releaseAfterExit(child: ChildProcess): void {
+  child.once("exit", () => {
+    let timer: NodeJS.Timeout | undefined, reads = 0;
+    const wait = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const seen = reads;
+        setImmediate(() => { if (reads === seen) { child.stdout?.destroy(); child.stderr?.destroy(); } });
+      }, QUIET_MS);
+    };
+    const read = (): void => { reads++; wait(); };
+    child.stdout?.on("data", read);
+    child.stderr?.on("data", read);
+    child.once("close", () => clearTimeout(timer));
+    wait();
+  });
+}
+
+/** `execFile` on this thread that finishes when the child has exited. */
+export function execFileToExit(command: string, args: string[], options: ExecFileOptions): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(command, args, { ...options, encoding: "utf8", shell: false, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) { reject(Object.assign(error, { stdout, stderr })); }
+      else { resolve({ stdout, stderr }); }
+    });
+    releaseAfterExit(child);
+  });
+}
 
 export function offThreadExec(command: string, args: string[], options: LaunchOptions, done: (failure: LaunchFailure | null, stdout: string, stderr: string) => void): void {
   let settled = false;
