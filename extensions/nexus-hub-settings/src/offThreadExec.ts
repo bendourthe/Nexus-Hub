@@ -24,11 +24,34 @@ export interface LaunchOptions {
   windowsHide: true;
 }
 
+/** How long the output must be silent, after the child has exited, before its pipes are given up. */
+const QUIET_MS = 250;
+
+/**
+ * `execFile` reports when the child's pipes close, and a process that another thread started at the same moment can hold
+ * them open after the child has exited: a finished read then sat until the timeout. So once the child has exited and its
+ * output has been silent, the pipes are closed here. The extra turn after the timer lets data that is already waiting be
+ * read first, also when this thread was too busy to read it in time.
+ */
 const WORKER = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { execFile } = require("node:child_process");
-execFile(workerData.command, workerData.args, { ...workerData.options, encoding: "utf8", shell: false, windowsHide: true }, (error, stdout, stderr) => {
+const child = execFile(workerData.command, workerData.args, { ...workerData.options, encoding: "utf8", shell: false, windowsHide: true }, (error, stdout, stderr) => {
   parentPort.postMessage({ failure: error ? { message: error.message, code: error.code, killed: error.killed } : null, stdout, stderr });
+});
+child.once("exit", () => {
+  let timer, reads = 0;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const seen = reads;
+      setImmediate(() => { if (reads === seen) { child.stdout.destroy(); child.stderr.destroy(); } });
+    }, ${QUIET_MS});
+  };
+  const read = () => { reads++; wait(); };
+  child.stdout.on("data", read); child.stderr.on("data", read);
+  child.once("close", () => clearTimeout(timer));
+  wait();
 });
 `;
 
