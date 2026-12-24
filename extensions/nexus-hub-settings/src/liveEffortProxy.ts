@@ -369,8 +369,6 @@ export class EffortProtocol {
   private resumed: string | null = null;
   /** True when the Codex client enabled the experimental API at `initialize`; without it `thread/settings/update` is refused. */
   private experimental = false;
-  /** True while the last `config/read` answer named the panel's mode as the default. */
-  private defaulted = false;
   private readonly label = new CodexModeLabel({ approvalPolicy: APPROVAL_RANKS.policy, sandbox: APPROVAL_RANKS.sandbox, reviewer: APPROVAL_RANKS.reviewer });
   private claudeFast = newField();
   private claudeApproval = newField();
@@ -962,10 +960,10 @@ export class EffortProtocol {
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
       if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request) }); }
-      // With a mode name as the default, stricter built-in values on a new chat are a pick from Codex's menu. Helper chats
+      // Stricter built-in values on a new chat that carries no mode name are a pick from Codex's menu. Helper chats
       // say so (`ephemeral`, or a thread source other than the composer's) and are left out.
       const target = this.approvalDesired?.codex;
-      if (method === "thread/start" && this.defaulted && !label.said && target && object(request) && (request.threadSource ?? "user") === "user" && anyStricter(statedApproval(method, request), target)) { this.requests.get(id)!.menuPick = true; }
+      if (method === "thread/start" && !label.said && target && object(request) && (request.threadSource ?? "user") === "user" && anyStricter(statedApproval(method, request), target)) { this.requests.get(id)!.menuPick = true; }
       // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
       if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
     }
@@ -1227,8 +1225,7 @@ export class EffortProtocol {
           this.fallbackModel = model;
           const mapped = this.wanted ? this.mapped(this.wanted, model) : null;
           if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } }
-          this.defaulted = this.label.config(config, this.shownName());
-          if (this.defaulted || mapped) { line = JSON.stringify(packet) + ending(line); }
+          if (this.label.config(config, this.shownName()) || mapped) { line = JSON.stringify(packet) + ending(line); }
         }
         if (original.method === "permissionProfile/list" && this.label.list(result, this.shownName())) { line = JSON.stringify(packet) + ending(line); }
         // Either may show a profile of the person's own with a mode's name: it then comes off the open chats.

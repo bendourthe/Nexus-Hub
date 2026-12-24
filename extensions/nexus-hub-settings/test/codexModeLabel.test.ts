@@ -526,14 +526,50 @@ describe("the mode name on an open chat", () => {
     expect(c.picks()).toEqual([]);
     vi.useRealTimers();
   });
-  it("records the composer's own thread source, and nothing when no name was given as the default", () => {
-    const named = blank("Nexus Fully automated");
-    start(named, A, { ...ASK, threadSource: "user" });
-    expect(named.picks()).toEqual([A]);
-    const unnamed = live("Nexus Fully automated");
-    expect(unnamed.s.config({ approval_policy: "on-request" }).default_permissions).toBeUndefined();
-    start(unnamed, A, ASK);
-    expect(unnamed.picks()).toEqual([]);
+  it("records the composer's own thread source", () => {
+    const c = blank("Nexus Fully automated");
+    start(c, A, { ...ASK, threadSource: "user" });
+    expect(c.picks()).toEqual([A]);
+    vi.useRealTimers();
+  });
+  it.each([
+    ["a stricter value in config.toml", (c: ReturnType<typeof live>) => { expect(c.s.config({ approval_policy: "on-request" }).default_permissions).toBeUndefined(); }],
+    ["no config read answered yet", () => undefined],
+  ])("keeps Ask picked in a blank chat with no name shown (%s): first turn and resume", (_name, before) => {
+    const c = live("Nexus Fully automated");
+    before(c);
+    start(c, A, ASK);
+    expect(c.turn(A, ASK)).toMatchObject(ASK);
+    c.report(A, vendor("Nexus Manual"));
+    c.open(A, vendor("Nexus Manual"), "thread/resume");
+    c.turn(A);
+    expect(c.picks().concat(c.relayed(A))).toEqual([]);
+    c.choose("Nexus Manual");
+    c.choose("Nexus Fully automated");
+    expect(c.relayed(A).at(-1)!.params.approvalPolicy).toBe("never");
+    vi.useRealTimers();
+  });
+  it("keeps it when the grant arrives later", () => {
+    const c = live("Nexus Fully automated");
+    c.s.panel("Nexus Fully automated", null);
+    start(c, A, ASK);
+    c.s.panel("Nexus Fully automated");
+    c.turn(A, ASK);
+    c.report(A, vendor("Nexus Manual"));
+    c.turn(A);
+    expect(c.relayed(A)).toEqual([]);
+    vi.useRealTimers();
+  });
+  it("keeps it with no name shown and an effort update that is never answered", () => {
+    const c = live("Nexus Fully automated");
+    c.s.config({ approval_policy: "on-request" });
+    c.s.bridge.setModels("test", new Map([["test", ["low", "medium", "high"]]]));
+    c.s.bridge.setEffort("high", "e1");
+    start(c, A, ASK);
+    vi.advanceTimersByTime(60_000);
+    c.open(A, vendor("Nexus Manual"), "thread/resume");
+    c.turn(A);
+    expect(c.relayed(A)).toEqual([]);
     vi.useRealTimers();
   });
 
@@ -637,9 +673,8 @@ describe("the mode name on an open chat", () => {
   it("never runs a new chat set to Ask looser on a later turn that states nothing", () => {
     const c = live("Nexus Fully automated");
     startAsk(c);
-    // The relay applies the panel to the open chat by its own update; the first turn, stating Ask, is the later word.
-    c.accept();
-    expect(c.lastId(A)).toBe("Nexus Fully automated");
+    // The pick is on record from the start, so no update of the relay's goes out.
+    expect(c.relayed(A)).toEqual([]);
     expect(c.turn(A, ASK)).toMatchObject(ASK);
     c.report(A, vendor("Nexus Manual"));
     for (const _turn of [2, 3]) { expect(loose(c.turn(A))).toBe(false); }
@@ -651,7 +686,8 @@ describe("the mode name on an open chat", () => {
   });
   it("leaves a chat at its own value when the loosening update is refused, and shows that value", () => {
     const c = live("Nexus Fully automated");
-    startAsk(c);
+    // A chat that already holds Ask, with no pick on record: the relay sends it the panel's mode.
+    c.open(A, vendor("Nexus Manual"), "thread/resume");
     c.s.receive({ id: c.relayed(A).at(-1)!.id, error: { code: -32000, message: "refused" } });
     c.turn(A, ASK);
     c.report(A, vendor("Nexus Manual"));
