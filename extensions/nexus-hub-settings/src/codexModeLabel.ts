@@ -38,12 +38,15 @@ export class CodexModeLabel {
     return this.order[kind].indexOf(word) < this.order[kind].indexOf(CODEX_MODE_NAMES[mode][kind]);
   }
   private stricterConfig(name: CodexModeName): boolean {
-    return this.denied.has(CODEX_MODE_NAMES[name].profile) || this.layers.some((layer) => this.keeps("approvalPolicy", layer.approval_policy, name) || this.keeps("sandbox", layer.sandbox_mode, name) || this.keeps("reviewer", layer.approvals_reviewer, name)
+    return this.layers.some((layer) => this.keeps("approvalPolicy", layer.approval_policy, name) || this.keeps("sandbox", layer.sandbox_mode, name) || this.keeps("reviewer", layer.approvals_reviewer, name)
       || (!this.ours(layer.default_permissions) && this.keeps("sandbox", layer.default_permissions === null || layer.default_permissions === undefined ? undefined : PROFILES[layer.default_permissions as string] ?? "unknown", name)));
   }
 
-  /** True when the webview may be told `name`: not the person's own profile, and nothing stricter is set beside it. */
-  allows(name: CodexModeName): boolean { return !this.own.has(name) && !this.stricterConfig(name); }
+  /** True unless `name` is a profile of the person's own, or the server does not allow its base profile. All that an open
+   * chat needs: its own settings say what it runs, and the config file read last may be an earlier mode's. */
+  free(name: CodexModeName): boolean { return !this.own.has(name) && !this.denied.has(CODEX_MODE_NAMES[name].profile); }
+  /** True when `name` may be a new chat's default: also nothing stricter is set in the config. */
+  private allows(name: CodexModeName): boolean { return this.free(name) && !this.stricterConfig(name); }
 
   /** `config/read`: makes `name` the default profile. */
   config(config: Packet, name: CodexModeName | undefined): boolean {

@@ -702,7 +702,7 @@ export class EffortProtocol {
   private nameFor(chat: string, state: ThreadState, settings: Packet): CodexModeName | undefined {
     const name = this.shownName(chat), profile = object(settings.activePermissionProfile) ? settings.activePermissionProfile.id : null;
     // A profile of the person's own is never renamed: only none, or one of Codex's built-in ones.
-    if (!name || !this.label.allows(name) || (typeof profile === "string" && !profile.startsWith(":"))) { return undefined; }
+    if (!name || !this.label.free(name) || (typeof profile === "string" && !profile.startsWith(":"))) { return undefined; }
     const mode = CODEX_MODE_NAMES[name], reviewer = settings.approvalsReviewer;
     return (reviewer === mode.reviewer || reviewer === REVIEWER_WIRE[mode.reviewer]) && settings.approvalPolicy === mode.approvalPolicy && sandboxName(settings.sandboxPolicy) === mode.sandbox
       && state.policy === mode.approvalPolicy && state.sandbox === mode.sandbox ? name : undefined;

@@ -422,6 +422,71 @@ describe("the mode name on an open chat", () => {
     expect(relayed(A)).toHaveLength(before);
   });
 
+  /** Open chats and the server, stepping a fake clock: a pick counts only when made after the panel's choice. */
+  function live(from: CodexModeName) {
+    vi.useFakeTimers();
+    const c = chats(from), answered = new Set<string>();
+    const tick = (): void => { vi.advanceTimersByTime(10); };
+    let revision = 1, mode = from;
+    /** The server accepts every update the relay has sent and reports the new settings. */
+    const accept = (): void => {
+      for (const chat of [A, B, C]) {
+        for (const packet of c.relayed(chat)) {
+          if (answered.has(packet.id)) { continue; }
+          answered.add(packet.id);
+          c.s.receive({ id: packet.id, result: {} });
+          c.report(chat, { ...vendor(mode), activePermissionProfile: null });
+        }
+      }
+    };
+    const choose = (to: CodexModeName): void => {
+      tick(); mode = to;
+      c.s.bridge.setApproval({ revision: `r${++revision}`, codex: target(to) }, to === "Nexus Manual" ? {} : { codex: codexGrantValue(target(to)) }, {}, { codex: Date.now() });
+      tick(); accept();
+    };
+    /** What Codex's `config/read` answers once Nexus has written `of`'s values. */
+    const read = (of: CodexModeName): void => { const values = CODEX_MODE_NAMES[of]; c.s.config({ approval_policy: values.approvalPolicy, sandbox_mode: values.sandbox, approvals_reviewer: values.reviewer }); };
+    const turn = (chat: string, values: Json = {}): Json => { const sent = c.s.send("turn/start", { threadId: chat, input: [], ...values }); c.s.receive({ id: sent.id, result: {} }); return sent.params; };
+    return { ...c, accept, choose, read, turn };
+  }
+  const EVERY = [A, B, C];
+  /** The editor run on 052d11817: Full, "Ask for approval" picked in B, the panel to Manual, then to Full again. */
+  function measured() {
+    const c = live("Nexus Fully automated");
+    for (const chat of EVERY) { c.open(chat); c.turn(chat); c.report(chat, vendor("Nexus Fully automated")); }
+    const pick = c.s.send("thread/settings/update", { threadId: B, ...ASK });
+    c.s.receive({ id: pick.id, result: {} });
+    c.report(B, vendor("Nexus Manual"));
+    c.choose("Nexus Manual");
+    c.read("Nexus Manual");
+    c.choose("Nexus Fully automated");
+    return c;
+  }
+  it("names open chats after the panel returns, with the config last read still the earlier mode's", () => {
+    const { lastId } = measured();
+    expect(EVERY.map(lastId)).toEqual(EVERY.map(() => "Nexus Fully automated"));
+    vi.useRealTimers();
+  });
+  it.each([
+    ["Nexus Manual", "Nexus Fully automated"], ["Nexus Manual", "Nexus Auto"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Fully automated", "Nexus Auto"],
+  ] as const)("goes by the chat, not by a config read as %s, under %s", (stale, to) => {
+    const { open, choose, read, turn, lastId } = live(stale);
+    open(A);
+    read(stale);
+    choose(to);
+    expect(lastId(A)).toBe(to);
+    // A turn that carries the name runs the panel's mode, never looser, whatever was last read.
+    const mode = CODEX_MODE_NAMES[to];
+    expect(turn(A, { permissions: to })).toMatchObject({ permissions: mode.profile, approvalPolicy: mode.approvalPolicy, approvalsReviewer: mode.reviewer === "user" ? "user" : "guardian_subagent" });
+    expect(turn(A, { permissions: "Nexus Fully automated" })).toMatchObject({ permissions: mode.profile, approvalPolicy: mode.approvalPolicy });
+    vi.useRealTimers();
+  });
+  it("gives an open chat no name whose base profile the server does not allow", () => {
+    const { s, open } = chats("Nexus Fully automated");
+    s.list([{ id: ":danger-full-access", allowed: false }]);
+    expect(open(A)).toBe(":danger-full-access");
+  });
+
   it.each([["Nexus Fully automated", "Nexus Manual"], ["Nexus Manual", "Nexus Fully automated"]] as const)("takes %s off an open chat at once when the panel moves to %s, then names what the server reports", (from, to) => {
     const { s, open, told, lastId, report, relayed } = chats(from);
     open(A);
