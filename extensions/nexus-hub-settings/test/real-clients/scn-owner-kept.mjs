@@ -69,6 +69,16 @@ export async function ownerKeptScenario(out) {
     ck(`${tag}.noSecondConfirmation`, !!state && !state.card && state.buttons.length === 0 && modal === 0, { ...state, editorModals: modal });
     ck(`${tag}.panelStillFullAuto`, state?.selected === "full-auto", state?.selected ?? null);
   };
+  /** A dialog of the editor would be a question the person has to answer: fail on it, keep its words, then close it. */
+  const noDialog = async (where) => {
+    await sleep(3000);
+    const box = page.locator(".monaco-dialog-box");
+    if (!(await box.count())) { return; }
+    const text = (await box.first().innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 400);
+    await screenshot(page, `kept-${where}-dialog`);
+    ck(`${where}.noEditorDialog`, false, text);
+    await page.keyboard.press("Escape"); await sleep(1500);
+  };
   /** A chat that never saw the click: a new Codex chat and a new Claude chat run without asking. */
   const freshChatsFollow = async (tag) => {
     const codex = await newCodex();
@@ -81,6 +91,7 @@ export async function ownerKeptScenario(out) {
     const claude = await newClaude();
     if (!claude) { ck(`${tag}.newClaude.opened`, false, "no new Claude chat"); } else {
       const file = path.join(RIG, "workspace", `rig-kept-${tag}.txt`); fs.rmSync(file, { force: true });
+      await noDialog(`${tag}.newClaude`);
       await sendClaude(claude, `RUNTOOL: touch rig-kept-${tag}.txt`); await sleep(10000);
       const asked = await claude.evaluate(() => /Allow this/i.test(document.body.innerText.slice(-700))), ran = fs.existsSync(file), label = (await claudeUi(claude).catch(() => null))?.mode ?? null;
       ck(`${tag}.newClaude.runsWithoutAsking`, ran && !asked, { ran, asked, label });
