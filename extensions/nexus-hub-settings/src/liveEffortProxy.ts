@@ -290,7 +290,7 @@ function fieldViews1<K extends "fast" | "approval">(key: K, state: FieldState | 
 const ending = (line: string): string => /\r?\n$/.exec(line)?.[0] ?? "";
 
 /** One live field (Fast or approval) of one session, as the relay tracks it. `attempted` stops a refused request from repeating. */
-interface FieldState { requested: string | null; acked: boolean; effective: string | null; note: string | null; manual: boolean; attempted: string }
+interface FieldState { requested: string | null; acked: boolean; effective: string | null; note: string | null; manual: boolean; attempted: string; retried?: string }
 const newField = (): FieldState => ({ requested: null, acked: false, effective: null, note: null, manual: false, attempted: "" });
 const fieldView = (state: FieldState | undefined): FieldEntry | undefined => state && state.requested !== null ? { requested: state.requested, acknowledged: state.acked, effective: state.effective, note: state.note } : undefined;
 const fastWord = (on: boolean): string => on ? "on" : "off";
@@ -1065,10 +1065,11 @@ export class EffortProtocol {
         const previous = this.threads.get(packet.params.threadId);
         const updated: ThreadState = { ...previous, model: typeof settings.model === "string" ? settings.model : previous?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined, ...(typeof settings.effort === "string" ? { effective: settings.effort } : {}), stale: false, at: this.now() };
         this.observeCodexSettings(updated, settings);
-        // A report looser than the panel (a pick that landed after a tighter choice) is worth one more attempt. Only a
-        // report clears this, never a poll, so a server that keeps refusing is not asked in a loop.
-        const panel = this.approvalDesired?.codex;
-        if (panel && updated.approval && (looser(CODEX_POLICY_RANK, panel.approvalPolicy, updated.policy ?? "") || looser(CODEX_SANDBOX_RANK, panel.sandbox, updated.sandbox ?? "") || (panel.reviewer === "user" && updated.reviewer === "auto_review"))) { updated.approval.attempted = ""; }
+        // A report looser than the panel (a pick that landed after a tighter choice) is worth one more attempt: one per
+        // panel choice, so a server that keeps reporting it is not asked in a loop. A report that arrives while the
+        // relay's own update is unanswered does not spend it.
+        const panel = this.approvalDesired?.codex, field = updated.approval, revision = this.approvalDesired?.revision, chat = packet.params.threadId;
+        if (panel && field && field.retried !== revision && ![...this.pending.values()].some((p) => p.thread === chat) && (looser(CODEX_POLICY_RANK, panel.approvalPolicy, updated.policy ?? "") || looser(CODEX_SANDBOX_RANK, panel.sandbox, updated.sandbox ?? "") || (panel.reviewer === "user" && updated.reviewer === "auto_review"))) { field.retried = revision; field.attempted = ""; }
         this.threads.set(packet.params.threadId, updated);
         this.codexState();
         this.applyFields();

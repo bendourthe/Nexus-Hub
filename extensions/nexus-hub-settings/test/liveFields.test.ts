@@ -552,22 +552,50 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     s.receive({ id: 904, result: {} }); s.receive({ id: 903, result: {} });
     expect(turn(B, FULL)).toMatchObject(ASK);
   });
-  it("tightens again a pick that lands after a newer panel choice, once for each looser report", () => {
-    const { s, changed } = chats(manual, ASK);
-    const relayed = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"));
-    const refuse = (): void => s.receive({ id: relayed().at(-1)!.id, error: { code: -32000, message: "refused" } });
-    s.send({ id: 905, method: "thread/settings/update", params: { threadId: B, ...FULL } });
-    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+  /** A pick in flight, then a newer Manual choice; `relayed` lists the relay's own updates. */
+  const late = () => {
+    const c = chats(manual, ASK);
+    const relayed = (): Json[] => updates(c.s).filter((packet) => String(packet.id).startsWith("nexus-effort-"));
+    const last = (): string => relayed().at(-1)!.id as string;
+    c.s.send({ id: 905, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    c.s.bridge.setApproval({ revision: "a2", codex: manual }, {});
     expect(relayed()).toEqual([]);
-    s.receive({ id: 905, result: {} }); changed(B, FULL);
+    c.s.receive({ id: 905, result: {} }); c.changed(B, FULL);
     expect(relayed()).toHaveLength(1);
     expect(relayed()[0]!.params).toMatchObject({ threadId: B, approvalPolicy: "on-request" });
-    refuse(); s.bridge.poll(); s.bridge.poll();
+    return { ...c, relayed, last };
+  };
+  it("tightens again a pick that lands after a newer panel choice, and a poll after a refusal asks nothing", () => {
+    const { s, changed, relayed, last } = late();
+    s.receive({ id: last(), error: { code: -32000, message: "refused" } }); s.bridge.poll(); s.bridge.poll();
+    changed(B, FULL); s.bridge.poll();
     expect(relayed()).toHaveLength(1);
+  });
+  it.each([["the same looser value", [FULL]], ["the strict and the looser value in turn", [ASK, FULL]]])("asks a server that accepts and then reports %s only once", (_name, reports) => {
+    const { s, changed, relayed, last } = late();
+    for (let round = 0; round < 5; round++) {
+      s.receive({ id: last(), result: {} });
+      for (const values of reports) { changed(B, values); }
+    }
+    expect(relayed()).toHaveLength(1);
+  });
+  it("keeps its one new attempt when a looser report arrives while the relay's update is still in flight", () => {
+    const { s, changed } = chats(manual, ASK);
+    const relayed = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"));
     changed(B, FULL);
-    expect(relayed()).toHaveLength(2);
-    refuse(); s.bridge.poll();
-    expect(relayed()).toHaveLength(2);
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    const first = relayed().filter((packet) => packet.params.threadId === B);
+    expect(first).toHaveLength(1);
+    changed(B, FULL);
+    s.receive({ id: first[0]!.id, result: {} });
+    changed(B, FULL);
+    expect(relayed().filter((packet) => packet.params.threadId === B)).toHaveLength(2);
+  });
+  it("makes no tightening attempt on a chat that chose Full access itself under a Manual panel", () => {
+    const { s, turn, pick, changed } = chats(manual, ASK);
+    pick(FULL, B); changed(B, FULL); changed(B, FULL); s.bridge.poll();
+    expect(updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"))).toEqual([]);
+    expect(turn(B, FULL)).toMatchObject(FULL);
   });
   it("tightens every chat on a newer, stricter panel choice", () => {
     const { s, turn, pick } = chats(full, FULL);
