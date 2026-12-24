@@ -6910,14 +6910,13 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
 
-**Reason**: while the panel's mode name is the default, a `thread/start` that states built-in values stricter than the panel is recorded as that chat's pick (rig run on bec3edd2f, build 26.1215.41732, and a stand-in; the recording itself was not run in the editor). The webview's own request was not seen directly: that it states the name when the menu is not used is inferred. What is left:
+**Reason**: a `thread/start` without a mode name that states built-in values stricter than the panel is recorded as that chat's pick, with or without a name shown (rig runs on bec3edd2f and 0583c1149, build 26.1215.41732, and a stand-in; the recording itself was not run in the editor, and build 26.1218.51550 is not measured). The webview's own request was not seen directly: that it states the name when the menu is not used is inferred. What is left:
 
 - A pick looser than the panel on `thread/start` is held to the panel, because internal threads and a composer without a loaded default can state values too. A looser pick takes effect only when made after the first message.
-- **High, open:** with no name given as the default (a stricter value in `config.toml`, `config/read` not answered yet, or the last `config/read` was for another folder, because one flag serves the whole relay), a stricter pick in a blank chat is not stored. A resume, a grant that arrives later or an unanswered effort update can then send that chat to the panel's looser mode. A later turn that states nothing is not loosened by the turn itself; the chat moves only by the relay's own update. The chip can read the earlier pick until the next message (seen in the rig for a menu pick before the recording rule; inferred for these cases).
-- Recording without a name was proposed and not built: after an editor start no grant exists until the window has signed one again, and a new chat that states an older saved pick in that interval would keep it until the next panel choice. How often the composer starts a chat in that interval was not measured.
+- If the composer sends an older saved Ask, or a stricter value from `config.toml`, without a name, that new chat stays on it until the next panel choice, although the person did not use the menu. The chip says what runs. The rig saw this only with a stricter value in `config.toml`; after a window reload or editor restart, 0 of 11 new chats stated a saved Ask.
 - A helper thread is left out when it is `ephemeral` or states a thread source other than `user` (read from build 26.1215.41732, not run). A helper with neither mark that states stricter values would store a pick for a chat nobody opens. A menu pick made in a composer that sends another thread source is not recorded.
 
-**Owner**: settings maintainer. **Severity**: high. **Status**: open. **Suggested next step**: measure in the rig, after an editor start, when the window signs the grant against the first `config/read` and `thread/start`; then decide the condition for recording without a name.
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the blank-chat pick in the rig on this change, and measure build 26.1218.51550.
 
 #### DF-226: A removed editor whose data folder remains still receives a looser approval mode
 
@@ -7021,6 +7020,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - A name stays on a chat while the chat runs that mode, also after the panel moved to another mode or the grant ended; with no panel mode it is taken off. A turn that carries it then runs no looser than the panel, and runs Manual without the grant, so until the server reports the new values the chip can read looser than that turn. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
 - A turn that states nothing keeps what the server holds, so after a grant ends it still runs the old mode.
 - A fork does not inherit the name its source chat shows from an earlier panel mode.
+- A chat where a person picked Ask keeps the chip "Ask for approval" after the panel moves to Manual, because the values are the same.
 - A turn or a resume of a chat the relay has no record of is filled with nothing, so it runs what the server holds, also when the panel is stricter.
 - A client without the experimental API gets no update from the relay, so its open chats are never loosened.
 - `thread/startAeon` is read as `thread/start` and `turn/addUserMessage` as `turn/start` (request shapes read from builds 26.1215.41732 and 26.1218.51550, neither run). A user message answered `steered` or `duplicate` records nothing.
