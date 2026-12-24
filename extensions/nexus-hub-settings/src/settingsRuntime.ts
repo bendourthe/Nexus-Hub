@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Interpreter } from "./cliBridge";
+import { execFileToExit } from "./offThreadExec";
 
 const TOMLKIT = "0.15.1";
 const preparing = new Map<string, Promise<void>>();
@@ -9,13 +9,9 @@ export const settingsRuntimePath = (root: string): string => path.join(root, "py
 export function runtimeEnvironment(env: NodeJS.ProcessEnv, directory: string): NodeJS.ProcessEnv {
   return {...env, PYTHONPATH: [directory, env.PYTHONPATH].filter(Boolean).join(path.delimiter)};
 }
-function run(interpreter: Interpreter, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile(interpreter.command, [...interpreter.args, ...args], {env, windowsHide: true, shell: false, timeout: 60_000, maxBuffer: 1024 * 1024, encoding: "utf8"}, error => {
-      if (error) { reject(new Error("Required TOML support could not be prepared with the selected Python interpreter.")); }
-      else { resolve(); }
-    });
-  });
+async function run(interpreter: Interpreter, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  try { await execFileToExit(interpreter.command, [...interpreter.args, ...args], {env, timeout: 60_000, maxBuffer: 1024 * 1024}); }
+  catch { throw new Error("Required TOML support could not be prepared with the selected Python interpreter."); }
 }
 async function prepare(root: string, interpreter: Interpreter, env: NodeJS.ProcessEnv): Promise<void> {
   const destination = settingsRuntimePath(root);

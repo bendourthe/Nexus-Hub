@@ -440,7 +440,7 @@ export class SettingsController {
         const relayed = this.deps.liveControl?.() ? appliedHosts(this.model.liveEffort, approvalTargets(report, this.model.approvals.value, this.deps.vendorMaps?.() ?? {})) : [];
         this.model.approvals.rows = approvalRows(report, this.model.features, relayed);
         this.model.approvals.pending = waitingForConfirmation(this.model, "approval");
-        const editor = ownAgent(`${this.deps.editorAppName?.() ?? ""} ${this.deps.editorScheme?.() ?? ""}`);
+        const editor = this.ownEditor();
         // Effort is offered only by an agent extension, so without it the choices belong to the editor's own agent alone.
         if (editor) { this.model.approvals.own = ownAgentView(this.model.approvals, editor, !this.model.agentOptions?.effort); }
       }
@@ -728,6 +728,9 @@ export class SettingsController {
       else if (grants.length) { this.deps.liveControl!()!.issue(grants, value); }
     }
     const outcome = this.outcome(out.doc.results ?? [], pre.apply, pre.skipped);
+    // Set from inside an editor whose data folder the engine did not find: it wrote nothing there and lists no row for it.
+    const own = control === "approvals" ? this.ownEditor() : null, unfound = own ? this.report?.approvals?.editors?.[own] : undefined;
+    if (unfound && !unfound.installed) { outcome.notChanged.push(`${unfound.label} (data folder not found)`); }
     const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
     const reported = control === "approvals" || control === "effort" || control === "fast" ? ` ${outcomeText(outcome)}` : "";
@@ -748,6 +751,9 @@ export class SettingsController {
     }
     return this.model;
   }
+
+  /** The agent of the editor this panel runs in, if it has one of its own. */
+  private ownEditor(): OwnAgent | null { return ownAgent(`${this.deps.editorAppName?.() ?? ""} ${this.deps.editorScheme?.() ?? ""}`); }
 
   /** The hosts a set wrote and the ones it did not. An unknown status is listed as not changed, with its own text. */
   private outcome(results: ActionResult[], applied: EditorWrite[], skipped: { write: EditorWrite; reason: string }[]): HostOutcome {

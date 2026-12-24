@@ -1,18 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLAUDE_MODE_RANK, CODEX_POLICY_RANK, CODEX_SANDBOX_RANK, EFFORTS, EffortProtocol, WRAPPER_CONTRACT, looser, type LiveState, type SessionEntry } from "../src/liveEffortProxy";
+import { waitingForConfirmation } from "../src/viewModel";
 
 // Stand-in vendor processes: the relay is driven line by line, no model request exists anywhere in this file.
 const INITIALIZED = { userAgent: "codex_vscode/0.179.0 (Windows 11; x86_64)" };
 type Json = Record<string, any>;
 function session(provider: "claude" | "codex") {
-  const native: string[] = [], client: string[] = [], states: LiveState[] = [], tightened: string[] = [];
-  const bridge = new EffortProtocol(provider, (line) => native.push(line), (line) => client.push(line), (state) => states.push(state), Date.now, { tightened: (field) => tightened.push(field) });
+  const native: string[] = [], client: string[] = [], states: LiveState[] = [], tightened: string[] = [], picks: string[] = [];
+  const bridge = new EffortProtocol(provider, (line) => native.push(line), (line) => client.push(line), (state) => states.push(state), Date.now, { tightened: (field) => tightened.push(field), picked: (pick) => picks.push(`${pick.kind}|${pick.chat}`) });
   bridge.setModels("test", new Map([["test", [...EFFORTS]]]));
   const send = (packet: unknown) => bridge.fromClient(JSON.stringify(packet) + "\n");
   const receive = (packet: unknown) => bridge.fromNative(JSON.stringify(packet) + "\n");
   const sent = (): Json[] => native.map((line) => JSON.parse(line) as Json);
   const entry = (): SessionEntry => Object.values(states.at(-1)!.entries!)[0]!;
-  return { bridge, native, client, states, tightened, send, receive, sent, entry };
+  return { bridge, native, client, states, tightened, picks, send, receive, sent, entry };
 }
 type Session = ReturnType<typeof session>;
 
@@ -256,11 +257,15 @@ describe("Codex approval overlay on the client's own requests", () => {
     }
   });
 
-  it("adds the Nexus value where the client omits the fields (Custom config.toml) only under a grant", () => {
+  it("adds the Nexus value where a new chat omits the fields (Custom config.toml) only under a grant, and loosens no open chat", () => {
+    const start = (s: Session): Json => { s.send({ id: 41, method: "thread/start", params: { model: "test" } }); return last(s).params; };
     const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, {});
-    expect(turn(s, {}).params).not.toHaveProperty("approvalPolicy");
+    expect(start(s)).not.toHaveProperty("approvalPolicy");
     const granted = codex(); granted.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
-    expect(turn(granted, {}).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    expect(start(granted)).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
+    // thread-1 is on record as on-request: a turn that states nothing is not loosened, grant or not.
+    expect(turn(granted, {}).params).not.toHaveProperty("approvalPolicy");
+    expect(turn(granted, {}).params).not.toHaveProperty("sandboxPolicy");
   });
 
   it("keeps a granular policy and an external sandbox, whose strictness is unknown, even under a grant", () => {
@@ -305,7 +310,8 @@ describe("Codex approval overlay on the client's own requests", () => {
     const contract = WRAPPER_CONTRACT.codex.overlaidRequests as Record<string, readonly string[]>;
     expect(Object.keys(contract).sort()).toEqual(["thread/resume", "thread/start", "turn/start"]);
     for (const [method, fields] of Object.entries(contract)) {
-      const s = codex(); s.bridge.setApproval({ revision: "a1", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } }, { codex: "never|danger-full-access" });
+      // Stricter than what thread-1 holds, so an existing chat's request is filled as well as a new one's.
+      const s = codex(); s.bridge.setApproval({ revision: "a1", codex: { approvalPolicy: "untrusted", sandbox: "read-only" } }, { codex: "untrusted|read-only" });
       const params: Json = { threadId: "thread-1", model: "test", input: [], cwd: "/work", config: { a: 1 } };
       s.send({ id: 70, method, params });
       const after = (JSON.parse(s.native.at(-1)!) as Json).params as Json;
@@ -323,7 +329,8 @@ describe("Codex approval overlay on the client's own requests", () => {
       expect(reviewerOf(held, method, { approvalsReviewer: "user" })).toBe("user");
       const granted = codex(); granted.bridge.setApproval(AUTO, { codex: "on-request|workspace-write|auto_review" });
       expect(reviewerOf(granted, method, { approvalsReviewer: "user" })).toBe("user");
-      expect(reviewerOf(granted, method)).toBe("guardian_subagent");
+      // Only a new chat is given "Approve for me"; one that exists keeps its reviewer.
+      expect(reviewerOf(granted, method)).toBe(method === "thread/start" ? "guardian_subagent" : undefined);
       expect(reviewerOf(held, method)).toBeUndefined();
     }
     // Handing the review back to the person is stricter: it needs no grant and replaces the vendor's automatic reviewer.
@@ -414,6 +421,362 @@ describe("Codex approval overlay on the client's own requests", () => {
     s.receive({ id: 40, error: { code: -32000, message: "refused" } });
     s.bridge.setApproval({ revision: "a2", codex: { approvalPolicy: "never", sandbox: "danger-full-access" } }, {});
     expect(s.entry().approval).toMatchObject({ note: "waiting for confirmation" });
+  });
+});
+
+// Codex's webview applies a pick made in one chat to the next turn of every open chat; only the chat it was made in also
+// sends `thread/settings/update` (rig tap of 2026-12-24, row M1).
+describe("a Codex pick that the webview spreads to other chats", () => {
+  const A = "01a2a7da-65b7-7072-9a7c-12ac6810fdd8", B = "01a2a7da-be05-7f50-8051-7e08fa5edd33";
+  const ASK = { approvalPolicy: "on-request", approvalsReviewer: "user", permissions: ":workspace" };
+  const FULL = { approvalPolicy: "never", approvalsReviewer: "user", permissions: ":danger-full-access" };
+  const vendor = (values: typeof ASK): Json => ({ approvalPolicy: values.approvalPolicy, approvalsReviewer: values.approvalsReviewer, sandboxPolicy: { type: values.permissions === ":workspace" ? "workspaceWrite" : "dangerFullAccess" } });
+  const full = { approvalPolicy: "never", sandbox: "danger-full-access", reviewer: "user" as const };
+  const manual = { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "user" as const };
+
+  function chats(panel: typeof manual | typeof full, start: typeof ASK) {
+    const s = session("codex");
+    let id = 0;
+    const ask = (method: string, params: Json): Json => { s.send({ id: ++id, method, params }); return s.sent().filter((packet) => packet.id === id).at(-1)!.params; };
+    const answer = (result: Json = {}): void => s.receive({ id, result });
+    const turn = (thread: string, values: Json = {}): Json => { const sent = ask("turn/start", { threadId: thread, input: [], ...values }); answer(); return sent; };
+    ask("initialize", { capabilities: { experimentalApi: true } }); answer(INITIALIZED);
+    s.bridge.setApproval({ revision: "a1", codex: panel }, { codex: `${panel.approvalPolicy}|${panel.sandbox}|user` });
+    for (const thread of [A, B]) {
+      ask("thread/start", {}); answer({ thread: { id: thread }, ...vendor(start) });
+      turn(thread, start);
+    }
+    const changed = (thread: string, values: typeof ASK): void => s.receive({ method: "thread/settings/updated", params: { threadId: thread, threadSettings: vendor(values) } });
+    /** A pick made in one chat's menu (chat A unless said). */
+    const pick = (values: typeof ASK, thread = A): void => {
+      expect(ask("thread/settings/update", { threadId: thread, ...values })).toMatchObject(values);
+      answer();
+      changed(thread, values);
+    };
+    const refused = (values: typeof ASK): void => { ask("thread/settings/update", { threadId: B, ...values }); s.receive({ id, error: { code: -32000, message: "refused" } }); };
+    return { s, turn, pick, refused, changed };
+  }
+
+  it("keeps the panel's Manual on a chat that only got the looser pick on its turn, and records the pick for A alone", () => {
+    const { s, turn, pick } = chats(manual, ASK);
+    pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+    expect(turn(A)).toEqual({ threadId: A, input: [] });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+    expect([...new Set(s.picks)]).toEqual([`approval|${A}`]);
+  });
+  it.each([
+    ["a legacy sandbox field", { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } }, { approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } }],
+    ["the sandbox alone", { approvalPolicy: "on-request", permissions: ":danger-full-access" }, { approvalPolicy: "on-request", permissions: ":workspace" }],
+  ])("does the same for %s", (_name, sent, forwarded) => {
+    const { s, turn } = chats(manual, ASK);
+    expect(turn(B, sent)).toMatchObject(forwarded);
+    expect(s.picks).toEqual([]);
+  });
+  it("lets a stricter value seen on the turn win for that chat, as before", () => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(ASK);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+    expect([...new Set(s.picks)]).toEqual([`approval|${A}`, `approval|${B}`]);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+  });
+  it.each([
+    ["mixed (looser policy, stricter sandbox)", { approvalPolicy: "never", permissions: ":read-only" }],
+    ["of unknown strictness", { approvalPolicy: "never", sandboxPolicy: { type: "externalSandbox" } }],
+  ])("still reads a value %s as a pick", (_name, sent) => {
+    const { s, turn } = chats(manual, ASK);
+    turn(B, sent);
+    expect(s.picks).toEqual([`approval|${B}`]);
+  });
+
+  // A chat already marked as picked: a looser value on its turn counts only when its own update set it and it still runs it.
+  it("applies the panel to a spread pick on a chat with its own stricter pick, and keeps that pick's record", () => {
+    const { s, turn, pick } = chats(manual, ASK);
+    pick(ASK, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+    expect(s.picks).toContain(`approval|${B}`);
+  });
+  it("keeps a looser value the chat picked itself, repeated or left out", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(FULL, B);
+    expect(turn(B, FULL)).toMatchObject(FULL);
+    expect(turn(B)).toEqual({ threadId: B, input: [] });
+    expect(turn(B, FULL)).toMatchObject(FULL);
+  });
+  it("forgets a looser value once the chat picked a stricter one itself", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(FULL, B); turn(B, FULL); pick(ASK, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("no longer honors its own looser pick once the chat stopped running it", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(FULL, B);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("does not count a pick the server refused", () => {
+    const { turn, pick, refused, changed } = chats(manual, ASK);
+    pick(ASK, B);
+    refused(FULL);
+    changed(B, FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("holds a chat to its own stricter pick under a Fully automated panel", () => {
+    const { turn, pick } = chats(full, FULL);
+    pick(ASK, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+  });
+  it("keeps a chat on read-only under a Manual panel when Full access is spread to it", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick({ ...ASK, permissions: ":read-only" }, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject({ ...ASK, permissions: ":read-only" });
+  });
+  it("holds a resume to the chat's own pick as it holds a turn", () => {
+    const { s, pick } = chats(full, FULL);
+    pick(ASK, B);
+    s.send({ id: 900, method: "thread/resume", params: { threadId: B, approvalPolicy: "never", approvalsReviewer: "user", sandbox: "danger-full-access" } });
+    expect(s.sent().at(-1)!.params).toMatchObject({ approvalPolicy: "on-request", sandbox: "workspace-write" });
+  });
+  it("lowers a chat's own Full access once something stricter is sent on it", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(FULL, B);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+    pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("lowers a pick the server has not accepted yet when something stricter follows it", () => {
+    const { s, turn } = chats(manual, ASK);
+    s.send({ id: 901, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    turn(B, ASK);
+    s.receive({ id: 901, result: {} });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("does not let two updates answered out of order leave the older, looser one as chosen", () => {
+    const { s, turn } = chats(manual, ASK);
+    s.send({ id: 903, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.send({ id: 904, method: "thread/settings/update", params: { threadId: B, ...ASK } });
+    s.receive({ id: 904, result: {} }); s.receive({ id: 903, result: {} });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  /** A pick in flight, then a newer Manual choice; `relayed` lists the relay's own updates. */
+  const late = () => {
+    const c = chats(manual, ASK);
+    const relayed = (): Json[] => updates(c.s).filter((packet) => String(packet.id).startsWith("nexus-effort-"));
+    const last = (): string => relayed().at(-1)!.id as string;
+    c.s.send({ id: 905, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    c.s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    expect(relayed()).toEqual([]);
+    c.s.receive({ id: 905, result: {} }); c.changed(B, FULL);
+    expect(relayed()).toHaveLength(1);
+    expect(relayed()[0]!.params).toMatchObject({ threadId: B, approvalPolicy: "on-request" });
+    return { ...c, relayed, last };
+  };
+  it("tightens again a pick that lands after a newer panel choice, and asks no second time after a refusal", () => {
+    const { s, changed, relayed, last } = late();
+    s.receive({ id: last(), error: { code: -32000, message: "refused" } });
+    changed(B, FULL);
+    expect(relayed()).toHaveLength(1);
+  });
+  it.each([["the same looser value", [FULL]], ["the strict and the looser value in turn", [ASK, FULL]]])("asks a server that accepts and then reports %s only once", (_name, reports) => {
+    const { s, changed, relayed, last } = late();
+    for (let round = 0; round < 5; round++) {
+      s.receive({ id: last(), result: {} });
+      for (const values of reports) { changed(B, values); }
+    }
+    expect(relayed()).toHaveLength(1);
+  });
+  it("keeps its one new attempt when a looser report arrives while the relay's update is still in flight", () => {
+    const { s, changed } = chats(manual, ASK);
+    const relayed = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"));
+    changed(B, FULL);
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    const first = relayed().filter((packet) => packet.params.threadId === B);
+    expect(first).toHaveLength(1);
+    changed(B, FULL);
+    s.receive({ id: first[0]!.id, result: {} });
+    changed(B, FULL);
+    expect(relayed().filter((packet) => packet.params.threadId === B)).toHaveLength(2);
+  });
+  it("makes no tightening attempt on a chat that chose Full access itself under a Manual panel", () => {
+    const { s, turn, pick, changed } = chats(manual, ASK);
+    pick(FULL, B); changed(B, FULL); changed(B, FULL);
+    expect(updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"))).toEqual([]);
+    expect(turn(B, FULL)).toMatchObject(FULL);
+  });
+  // A custom profile has no known strictness: once B's own update states it, no older looser pick of B still counts.
+  const CUSTOM = { approvalPolicy: "on-request", permissions: "team" };
+  it.each([["while the custom update is unanswered", [910]], ["when the two answers arrive in reverse order", [911, 910]], ["after both answers, in order", [910, 911]]])("drops a chat's own looser pick for a custom profile %s", (_name, answers) => {
+    const { s, turn } = chats(manual, ASK);
+    s.send({ id: 910, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.send({ id: 911, method: "thread/settings/update", params: { threadId: B, ...CUSTOM } });
+    for (const id of answers) { s.receive({ id, result: {} }); }
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  // A profile selection in the webview states `permissions` alone.
+  const PROFILE_ONLY = { permissions: "team" };
+  it("keeps a chat's own stricter sandbox while its custom profile selection is unanswered under a Fully automated panel", () => {
+    const { s, turn } = chats(full, FULL);
+    s.send({ id: 930, method: "thread/settings/update", params: { threadId: B, ...ASK } });
+    s.receive({ id: 930, result: {} });
+    s.send({ id: 931, method: "thread/settings/update", params: { threadId: B, ...PROFILE_ONLY } });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  // Recorded as DF-230: the selection ends the sandbox the chat picked, and the policy it picked stays.
+  it("keeps the policy a chat picked itself when its custom profile selection states none", () => {
+    const { s, turn } = chats(manual, ASK);
+    s.send({ id: 932, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.receive({ id: 932, result: {} });
+    s.send({ id: 933, method: "thread/settings/update", params: { threadId: B, ...PROFILE_ONLY } });
+    s.receive({ id: 933, result: {} });
+    expect(turn(B, FULL)).toMatchObject({ approvalPolicy: "never", permissions: ":workspace" });
+  });
+  it.each([
+    ["read-only", "on-request", "readOnly", "stricter than the panel"],
+    ["read-only with a looser policy", "never", "readOnly", "this chat runs a different setting"],
+  ])("does not ask for a confirmation nobody can give when a chat resumed under Manual is %s", (_name, approvalPolicy, type, note) => {
+    const { s } = chats(manual, ASK);
+    const C = "01a2a7da-ffff-7000-8000-000000000000";
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {}); // the extension never signs a grant for Manual
+    s.send({ id: 940, method: "thread/resume", params: { threadId: C } });
+    s.receive({ id: 940, result: { thread: { id: C }, approvalPolicy, approvalsReviewer: "user", sandbox: { type } } });
+    const row = Object.values(s.states.at(-1)!.entries!).map((entry) => entry.approval!).find((approval) => approval.acknowledged === false)!;
+    expect(row).toMatchObject({ acknowledged: false, note });
+    expect(waitingForConfirmation({ liveEffort: { sessions: [{ approval: row }] } } as never, "approval")).toBe(false);
+    expect(updates(s).filter((packet) => packet.params.threadId === C)).toEqual([]);
+  });
+  /** Chat B's approval row, found by what it was last seen running. */
+  const rowOfB = (s: Session, effective: string): Json | undefined => Object.values(s.states.at(-1)!.entries!).map((entry) => entry.approval!).find((row) => row.effective === effective);
+  it("does not count a chat as set when the server reports it looser again after the retry", () => {
+    const { s, changed, last } = late();
+    s.receive({ id: last(), result: {} }); changed(B, FULL);
+    expect(rowOfB(s, "never|danger-full-access")).toMatchObject({ acknowledged: false, note: "this chat runs a different setting" });
+    changed(B, ASK);
+    expect(rowOfB(s, "on-request|workspace-write")).toMatchObject({ acknowledged: true, note: null });
+  });
+  it.each([["answered", { result: {} }], ["refused", { error: { code: -32000, message: "refused" } }]])("tightens a late looser pick reported while an effort update is unanswered, once that update is %s", (_name, answer) => {
+    const { s, changed } = chats(manual, ASK);
+    const approvals = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-") && packet.params.approvalPolicy);
+    s.bridge.setEffort("low", "e1");
+    const effort = updates(s).filter((packet) => packet.params.threadId === B).at(-1)!;
+    expect(effort.params.effort).toBe("low");
+    changed(B, FULL);
+    expect(approvals()).toEqual([]);
+    s.receive({ id: effort.id, ...answer });
+    expect(approvals().map((packet) => packet.params.threadId)).toEqual([B]);
+  });
+  it("tightens a late looser pick once an effort update that the server never answered times out", () => {
+    vi.useFakeTimers();
+    const { s, changed } = chats(manual, ASK);
+    const approvals = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-") && packet.params.approvalPolicy);
+    s.bridge.setEffort("low", "e1");
+    changed(B, FULL);
+    expect(approvals()).toEqual([]);
+    vi.advanceTimersByTime(5_000);
+    expect(approvals().map((packet) => packet.params.threadId)).toEqual([B]);
+  });
+  it("asks a server that keeps reporting a stricter value only once under a confirmed Fully automated panel", () => {
+    const { s, changed } = chats(full, FULL);
+    const relayed = (): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-"));
+    for (let round = 0; round < 5; round++) {
+      changed(B, ASK);
+      const last = relayed().at(-1);
+      if (last) { s.receive({ id: last.id, result: {} }); }
+    }
+    changed(B, ASK);
+    expect(relayed()).toHaveLength(1);
+    expect(rowOfB(s, "on-request|workspace-write")).toMatchObject({ acknowledged: false, note: "this chat runs a different setting" });
+  });
+  // The limit restarts when a chat is resumed or the relay reconnects: it lives with the relay's record of the chat.
+  it("keeps the one retry for each chat on its own", () => {
+    const { s, changed } = chats(manual, ASK);
+    const relayed = (thread: string): Json[] => updates(s).filter((packet) => String(packet.id).startsWith("nexus-effort-") && packet.params.threadId === thread);
+    s.send({ id: 920, method: "thread/settings/update", params: { threadId: A, ...FULL } });
+    s.send({ id: 921, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    s.receive({ id: 920, result: {} }); s.receive({ id: 921, result: {} });
+    for (let round = 0; round < 4; round++) {
+      for (const thread of [A, B]) {
+        changed(thread, FULL);
+        const last = relayed(thread).at(-1);
+        if (last) { s.receive({ id: last.id, result: {} }); }
+      }
+    }
+    expect([relayed(A).length, relayed(B).length]).toEqual([1, 1]);
+  });
+  it("tightens every chat on a newer, stricter panel choice", () => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(FULL, B);
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("drops a pick still waiting for the server when the panel choice changes", () => {
+    const { s, turn } = chats(full, FULL);
+    s.send({ id: 902, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    s.receive({ id: 902, result: {} });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("forgets a chosen value on a new panel choice once the chat is no longer left out", () => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(ASK, B);
+    s.bridge.setApproval({ revision: "a2", codex: full }, { codex: "never|danger-full-access|user" }, {}, { codex: Date.now() + 1000 });
+    expect(turn(B, FULL)).toMatchObject(FULL);
+  });
+  it.each([["with its grant still naming the chat", { codex: [B] }], ["before its new grant arrives", {}]])("does not loosen a left-out chat on a new panel choice %s", (_name, except) => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(ASK, B);
+    s.bridge.setApproval({ revision: "a2", codex: full }, { codex: "never|danger-full-access|user" }, except);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("clears nothing when the same choice's grant is only renewed", () => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(ASK, B);
+    s.bridge.setApproval({ revision: "a1", codex: full }, { codex: "never|danger-full-access|user" }, {}, { codex: Date.now() + 1000 });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("does not take a server value of unknown strictness for a chat on record", () => {
+    const s = session("codex");
+    s.send({ id: 1, method: "initialize", params: { capabilities: { experimentalApi: true } } }); s.receive({ id: 1, result: INITIALIZED });
+    s.bridge.setApproval({ revision: "a1", codex: manual }, {}, { codex: [B] });
+    s.send({ id: 2, method: "thread/resume", params: { threadId: B } }); s.receive({ id: 2, result: { thread: { id: B }, ...vendor(ASK), approvalPolicy: { granular: {} } } });
+    s.send({ id: 3, method: "turn/start", params: { threadId: B, input: [], ...FULL } });
+    expect(s.sent().filter((packet) => packet.id === 3).at(-1)!.params).toMatchObject(ASK);
+  });
+  it.each([
+    ["holds a chat on record to the stricter value the server reports", ASK, ASK],
+    ["holds a chat on record to the panel when the server reports nothing stricter", FULL, FULL],
+  ])("after a reload %s", (_name, reported, forwarded) => {
+    const s = session("codex");
+    s.send({ id: 1, method: "initialize", params: { capabilities: { experimentalApi: true } } }); s.receive({ id: 1, result: INITIALIZED });
+    s.bridge.setApproval({ revision: "a1", codex: full }, { codex: "never|danger-full-access|user" }, { codex: [B] });
+    s.send({ id: 2, method: "thread/resume", params: { threadId: B } }); s.receive({ id: 2, result: { thread: { id: B }, ...vendor(reported) } });
+    s.send({ id: 3, method: "turn/start", params: { threadId: B, input: [], ...FULL } });
+    expect(s.sent().filter((packet) => packet.id === 3).at(-1)!.params).toMatchObject(forwarded);
+  });
+  it("applies an Auto panel to a spread Full access on a picked chat", () => {
+    const { turn, pick } = chats({ ...manual, reviewer: "auto_review" as never }, ASK);
+    pick(ASK, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject({ approvalPolicy: "on-request", permissions: ":workspace" });
+  });
+  it("applies the panel to a spread automatic reviewer on a picked chat", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(ASK, B);
+    expect(turn(B, { ...ASK, approvalsReviewer: "guardian_subagent" })).toMatchObject(ASK);
+  });
+  it.each([
+    ["mixed", { approvalPolicy: "never", permissions: ":read-only" }, { permissions: ":read-only" }],
+    ["of unknown strictness", { approvalPolicy: "never", sandboxPolicy: { type: "externalSandbox" } }, { sandboxPolicy: { type: "externalSandbox" } }],
+    ["mixed the other way", { approvalPolicy: "untrusted", permissions: ":danger-full-access" }, { approvalPolicy: "untrusted", permissions: ":workspace" }],
+  ])("judges a value %s field by field on a picked chat", (_name, sent, kept) => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(ASK, B);
+    expect(turn(B, sent)).toMatchObject({ approvalPolicy: "on-request", ...kept });
+  });
+  it("judges a cached Nexus name by the values it maps to", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(ASK, B); pick(FULL);
+    expect(turn(B, { permissions: "Nexus Fully automated" })).toMatchObject(ASK);
   });
 });
 
@@ -524,8 +887,9 @@ describe("second security review: what the relay must not loosen", () => {
       s.send({ id: 60, method, params: { threadId: "thread-1" } });
       answer(s, 60, "thread-2");
       expect(loosened(s)).not.toContain("thread-2");
-      s.send({ id: 61, method: "turn/start", params: { threadId: "thread-2", input: [] } });
-      expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
+      // A left-out chat is held to the on-request it holds; any other keeps the "never" it states.
+      s.send({ id: 61, method: "turn/start", params: { threadId: "thread-2", input: [], approvalPolicy: "never" } });
+      expect(forwarded(s).params.approvalPolicy).toBe("on-request");
     });
   }
 
@@ -578,6 +942,8 @@ describe("second security review: what the relay must not loosen", () => {
       s.send({ id: 70, method: "turn/start", params: { threadId: "thread-1", input: [], ...NEW } });
       s.bridge.setApproval({ ...FULL, revision: "a2" }, HELD);
       expect(loosened(s)).toEqual([]);
+      // Stricter than what the chat holds: without the unknown field the turn would be filled.
+      s.bridge.setApproval({ revision: "a3", codex: { approvalPolicy: "untrusted", sandbox: "read-only" } }, {});
       s.send({ id: 71, method: "turn/start", params: { threadId: "thread-1", input: [], ...NEW } });
       expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
       expect(forwarded(s).params).not.toHaveProperty("sandboxPolicy");
@@ -612,7 +978,14 @@ describe("second security review: what the relay must not loosen", () => {
       s.send({ id: 75, method: "thread/start", params: { model: "test", config: { "features.request_permissions_tool": true }, runtimeWorkspaceRoots: [], threadSource: "user" } });
       expect(forwarded(s).params).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
       s.send({ id: 76, method: "turn/start", params: { threadId: "thread-1", input: [], cyberAccessProgram: null, runtimeWorkspaceRoots: [], collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: "low" } } } });
-      expect(forwarded(s).params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+      // The open chat is on record as on-request: the turn is left as it is.
+      expect(forwarded(s).params).not.toHaveProperty("approvalPolicy");
+      expect(forwarded(s).params).not.toHaveProperty("sandboxPolicy");
+      // Read as fields the relay knows: on a chat at full access under Manual, the same turn is tightened.
+      s.receive({ method: "thread/settings/updated", params: { threadId: "thread-1", threadSettings: { model: "test", approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } } } });
+      s.bridge.setApproval({ ...STRICT, revision: "a2" }, {});
+      s.send({ id: 77, method: "turn/start", params: { threadId: "thread-1", input: [], cyberAccessProgram: null, runtimeWorkspaceRoots: [], collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: "low" } } } });
+      expect(forwarded(s).params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
     });
   });
 

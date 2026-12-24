@@ -236,15 +236,33 @@ describe("a stricter pick in one chat survives a window reload", () => {
     return live;
   }
 
+  it("keeps Ask picked in a blank chat for a new relay process", async () => {
+    const first = await chosen("full-auto");
+    const relay = codexRelay({});
+    relay.sync();
+    relay.send({ id: 40, method: "config/read", params: {} });
+    relay.receive({ id: 40, result: { config: { model: "test" } } });
+    relay.send({ id: 41, method: "thread/start", params: { approvalPolicy: "on-request", permissions: ":workspace", approvalsReviewer: "user" } });
+    relay.receive({ id: 41, result: { thread: { id: "thread-1" }, model: "test", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" }, approvalsReviewer: "user" } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(relay.updates()).toEqual([]);
+    first.live.dispose();
+    const live = window_();
+    await controllerFor(live).handle({ type: "ready" }); await settle();
+    const next = codexRelay({ "thread-1": {}, "thread-2": {} });
+    next.sync();
+    expect(next.updated()).toEqual(["thread-2"]);
+    live.dispose();
+  });
+
   it("leaves that chat as it is and still loosens the others without a second confirmation", async () => {
     await pickedThenReloaded();
     const relay = codexRelay({ "thread-1": {}, "thread-2": {} });
     relay.sync();
     expect(relay.updates().map((params) => params.threadId)).toEqual(["thread-2"]);
-    relay.send({ id: 50, method: "turn/start", params: { threadId: "thread-1" } });
-    expect(relay.sent().at(-1)!.params).toEqual({ threadId: "thread-1" });
-    relay.send({ id: 51, method: "turn/start", params: { threadId: "thread-2" } });
-    expect(relay.sent().at(-1)!.params).toMatchObject({ approvalPolicy: "never" });
+    // A turn that states a looser value: the left-out chat is held to what it holds, the other keeps it.
+    expect(relay.turn("thread-1", { approvalPolicy: "never" })).toMatchObject({ approvalPolicy: "on-request" });
+    expect(relay.turn("thread-2", { approvalPolicy: "never" })).toMatchObject({ approvalPolicy: "never" });
   });
 
   it("still holds after a second reload and through another window's copy without the exclusion", async () => {
@@ -326,14 +344,14 @@ describe("items dated in the future", () => {
 
 describe("a Codex value of unknown strictness", () => {
   const granted = { codex: "never|danger-full-access|user" };
-  it("is not replaced by a looser one on a request, even under a grant; omissions are filled", () => {
+  it("is not replaced by a looser one on a request, even under a grant; omissions of a new chat are filled", () => {
     const relay = codexRelay();
     relay.protocol.setApproval({ revision: "a", codex: FULL_TARGETS }, granted);
     const params = { threadId: "other", approvalPolicy: { granular: { rules: true } }, sandboxPolicy: { type: "externalSandbox" } };
     relay.send({ id: 30, method: "turn/start", params });
     expect(relay.sent().at(-1)!.params).toEqual(params);
-    relay.send({ id: 31, method: "turn/start", params: { threadId: "new" } });
-    expect(relay.sent().at(-1)!.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    relay.send({ id: 31, method: "thread/start", params: {} });
+    expect(relay.sent().at(-1)!.params).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
   });
 
   it.each([{ approvalPolicy: { granular: {} } }, { sandbox: { type: "externalSandbox" } }])("is not loosened in an open chat that reports %j", (values) => {
@@ -366,8 +384,8 @@ describe("a pick in one chat affects only that chat", () => {
     relay.sync();
     relay.openThread("thread-c");
     expect(relay.updated()).toEqual(["thread-a", "thread-b", "thread-c"]);
-    expect(relay.turn("thread-a")).toEqual({ threadId: "thread-a" });
-    expect(relay.turn("thread-b")).toMatchObject({ approvalPolicy: "never" });
+    expect(relay.turn("thread-a", { approvalPolicy: "never" })).toMatchObject({ approvalPolicy: "on-request" });
+    expect(relay.turn("thread-b", { approvalPolicy: "never" })).toMatchObject({ approvalPolicy: "never" });
     republish(first.live); relay.sync();
     expect(relay.updated()).toEqual(["thread-a", "thread-b", "thread-c"]);
     await vi.advanceTimersByTimeAsync(1000);
@@ -375,7 +393,7 @@ describe("a pick in one chat affects only that chat", () => {
     await controllerFor(window_()).handle({ type: "ready" }); await settle();
     const restarted = codexRelay({ "thread-a": {}, "thread-b": {}, "thread-c": {} }); restarted.sync();
     expect(restarted.updated()).toEqual(["thread-b", "thread-c"]);
-    expect(restarted.turn("thread-a")).toEqual({ threadId: "thread-a" });
+    expect(restarted.turn("thread-a", { approvalPolicy: "never" })).toMatchObject({ approvalPolicy: "on-request" });
   });
 
   it("Codex Fast: the same, and a new click takes the picked chat over", async () => {
@@ -456,7 +474,9 @@ describe("the security review's list", () => {
     first.live.publishApprovals({ codex: { approvalPolicy: "on-request", sandbox: "workspace-write", reviewer: "auto_review" } });
     const relay = codexRelay({ "thread-a": {} }); relay.sync();
     expect(relay.updates()).toEqual([]);
-    expect(relay.turn("thread-b")).toEqual({ threadId: "thread-b" });
+    // A new chat is where an omitted reviewer would be filled.
+    relay.send({ id: 30, method: "thread/start", params: {} });
+    expect(relay.sent().at(-1)!.params).not.toHaveProperty("approvalsReviewer");
   });
 
   it("signs nothing after the clock is set back", async () => {

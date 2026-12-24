@@ -3,10 +3,9 @@ import * as fsSync from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
+import { execFileToExit } from "./offThreadExec";
 import { APPROVAL_TARGETS_FILE, PICK_FILE, RELAY_GENERATION, effort, resolveVendorBinary, withinMode, type Provider, type ProxyConfig } from "./liveEffortProxy";
 import { GRANT_TTL_MS, GrantAuthority, GrantMirror, MAX_CLOCK_AHEAD_MS, MAX_EXCEPT, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
 import { CONFIRMATIONS_KEY, parseConfirmed, type Confirmed, type SecretStore } from "./confirmations";
@@ -15,7 +14,6 @@ import { pruneRuntime } from "./runtimeRetention";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
 import { connectionCheckIssue } from "./viewModel";
 
-const execute = promisify(execFile);
 const digest = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
 const owned = (root: string, file: unknown): file is string => typeof file === "string" && path.relative(root, file) !== "" && !path.relative(root, file).startsWith("..") && !path.isAbsolute(path.relative(root, file));
 const exists = async (file: string): Promise<boolean> => { try { return (await fs.stat(file)).isFile(); } catch { return false; } };
@@ -286,7 +284,7 @@ export async function prepareWindowsRuntime(extension: string, directory: string
     if (!command) { throw new Error("The Windows .NET launcher compiler is unavailable."); }
     const temporary = path.join(build, `launcher-${randomUUID()}.exe`);
     try {
-      await execute(command, ["/nologo", "/target:exe", "/optimize+", "/r:System.Web.Extensions.dll", `/out:${temporary}`, sourcePath], { windowsHide: true, timeout: 30000, maxBuffer: 1_000_000 });
+      await execFileToExit(command, ["/nologo", "/target:exe", "/optimize+", "/r:System.Web.Extensions.dll", `/out:${temporary}`, sourcePath], { windowsHide: true, timeout: 30000, maxBuffer: 1_000_000 });
       try { await fs.copyFile(temporary, launcher, fs.constants.COPYFILE_EXCL); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") { throw error; } }
       await immutable(receipt, digest(await fs.readFile(launcher)));
@@ -462,7 +460,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
         inspectedAt = Date.now();
         try {
           const limit = inspections++ === 0 ? INSPECT_FIRST_TIMEOUT_MS : INSPECT_TIMEOUT_MS;
-          const result = await execute(inspector, ["--nexus-editor-connections", String(process.pid)], { windowsHide: true, timeout: limit, maxBuffer: 4096 }).catch((failure: unknown) => { throw new Error(inspectionFailure(failure, limit)); });
+          const result = await execFileToExit(inspector, ["--nexus-editor-connections", String(process.pid)], { windowsHide: true, timeout: limit, maxBuffer: 4096 }).catch((failure: unknown) => { throw new Error(inspectionFailure(failure, limit)); });
           let clients: unknown;
           try { clients = JSON.parse(result.stdout); } catch { clients = undefined; }
           if (!Array.isArray(clients)) { throw new Error("it returned an answer Nexus Hub could not read"); }

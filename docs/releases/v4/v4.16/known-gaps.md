@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 321
+**Open items**: 330
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 164 | 5 |
+| Deferred (DF) | 173 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6904,15 +6904,20 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).
 
-#### DF-225: A mode chosen in Codex's menu before a chat's first turn is replaced by the panel's value
+#### DF-225: A mode chosen in Codex's menu before a chat's first turn is recorded only in part
 
-**Source phase**: v4.16.14 second security review (item E)
+**Source phase**: v4.16.14 second security review (item E); changed by the blank-chat pick rule (2026-12-24)
 
 **Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
 
-**Reason**: before the first turn the relay has no earlier request of that chat to compare with, so a choice made in Codex's own menu cannot be told from the pick Codex saved from an earlier session. It is treated like the saved pick: the panel's confirmed value applies to the open chat and Codex's chip follows it. A change made after the first turn is seen as a pick and kept. Treating every first value as a pick would stop new chats from following the panel, which is the behavior this version fixes.
+**Reason**: a `thread/start` without a mode name that states built-in values stricter than the panel is recorded as that chat's pick, with or without a name shown (rig runs on bec3edd2f and 0583c1149, build 26.1215.41732, and a stand-in; the recording itself was not run in the editor, and build 26.1218.51550 is not measured). The webview's own request was not seen directly: that it states the name when the menu is not used is inferred. What is left:
 
-**Owner**: settings maintainer. **Severity**: low. **Status**: open, accepted for this version. **Suggested next step**: revisit if the client marks a user's choice differently from its saved one.
+- A pick looser than the panel on `thread/start` is held to the panel, because internal threads and a composer without a loaded default can state values too. A looser pick takes effect only when made after the first message.
+- If the composer sends an older saved Ask, or a stricter value from `config.toml`, without a name, that new chat stays on it until the next panel choice, although the person did not use the menu. The chip says what runs. The rig saw this only with a stricter value in `config.toml`; after a window reload or editor restart, 0 of 11 new chats stated a saved Ask.
+- A window that keeps an old config answer, read during a change to a stricter mode, can later start chats on the stricter values until the next panel choice. This errs only on the strict side, and the chip shows it.
+- A helper thread is left out when it is `ephemeral` or states a thread source other than `user` (read from build 26.1215.41732, not run). A helper with neither mark that states stricter values would store a pick for a chat nobody opens. A menu pick made in a composer that sends another thread source is not recorded.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the blank-chat pick in the rig on this change, and measure build 26.1218.51550.
 
 #### DF-226: A removed editor whose data folder remains still receives a looser approval mode
 
@@ -6933,3 +6938,126 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the record says Nexus Hub added `command(*)` to Antigravity's ask list. If the person removes it and later adds the same text, nothing in the file tells the two apart, so leaving Manual removes it. A file time or hash would also change for unrelated edits. A pick that writes after the removal ends the claim.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: none unless Antigravity adds an owner field to rules.
+
+#### DF-228: On a managed machine a saved read-only pick can lose to the "Nexus Manual" label
+
+**Source phase**: Codex mode name and pick review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the Codex menu (webview builds 26.1215.41732 and 26.1218.51550, read from the code) drops read-only whenever an automatic mode is allowed. Where managed requirements rule those modes out, read-only stays in the menu and can be picked. In a new tab, a pick held in the older per-host map is ignored when the default permissions profile is a custom one such as "Nexus Manual", so the label can win over it. The managed limits themselves still apply.
+
+**Narrowed**: the label is no longer added once the server's profile list reports its base profile as not allowed. What remains: a config read answered before the first profile list still names the label until the next read, and a requirement that limits only the approval policy or the reviewer, not the profile, is not seen, because the label code does not read managed requirements.
+
+**Unverified**: no managed machine was run; that such a machine reports the profile with `allowed: false` in the list was not observed; which of the two stored keys the current menu writes was not traced.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: check on a managed machine that offers read-only, then decide whether the label should read the managed requirements.
+
+#### DF-229: Another chat's mode chip can read looser than what that chat runs
+
+**Source phase**: Codex mode name and pick review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the Codex webview applies a pick made in one chat to the next turn of every open chat. The relay holds each other chat to the value it chose itself, or else to the panel's, so that chat runs the stricter value while its chip can still show the looser one. The relay changes requests only and does not rewrite the chip.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: revisit if the client keeps a pick per chat; confirm the chip's behavior in the real-client rig.
+
+#### DF-230: A spread pick takes the place of a chat's own custom permissions profile
+
+**Source phase**: Codex mode name and pick security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: chat B picks the person's own custom profile from Codex's menu, then a Full access pick made in chat A reaches B's next turn. B loses its profile. Under a Manual panel the turn is sent with `:workspace` only if the server does not report B as `readOnly`; if it does, B is held to read-only. Under a Fully automated panel B can run with full access unless the server reports a stricter value. The relay holds a chat only to values of known strictness, and a custom profile has none. Released versions let the spread value through as well (read from the v4.16.13 relay code, which leaves a chat alone once its turn value changes).
+
+**Not built**: putting the raw profile name back would overwrite a stated value with one of unknown strictness, so a stricter spread value such as `:read-only` could be loosened. Guarding that needs its own exception to the rule, plus clearing and lowering for the stored name.
+
+**Narrowed**: a profile selection in the webview states only `permissions`, no approval policy. B's own settings update with a custom profile therefore ends only B's sandbox pick: at once where that pick is looser than the panel's, also when the answers arrive in reverse order, and otherwise once the server accepts the update. A policy pick stays. After Full access and then a custom profile in B, a Full access pick spread from A to a Manual panel runs B with `never` and `:workspace`, or with read-only where the server reports that. A turn alone that states a custom profile changes no recorded pick.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: confirm the sequence in the real-client rig, then decide how a chat on a custom profile should be held.
+
+#### DF-231: A fork of a read-only chat becomes Manual
+
+**Source phase**: Codex mode name and pick security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the fork itself starts as Manual: the client states no permissions on the fork request and the relay does not adjust forks. Carrying the chosen values over would fix only later turns. Recorded as reported by the review; the client's fork request was not observed here.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the relay should set the permissions of the fork request itself; carrying the chosen values over with the pick record covers later turns only.
+
+#### DF-232: A refused retry can leave a chat's server setting looser than the panel
+
+**Source phase**: Codex approval security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. The same result follows when the retry is accepted and the server then reports the looser value again. A turn is still tightened, whether it states its values or omits them, where the chat's value is on record. It is not tightened for a chat the relay has no record of, for a custom (granular or external) value, or for a value a person picked in the chat. A turn that states nothing and carries a mode field the relay does not know is not tightened either.
+
+Two answer orders can also leave a wrong record. Neither has been seen with the real client.
+
+- A client turn that states Ask is sent, then the relay's update to Full; Full is answered first and the turn second. The record says Ask while the server holds Full, so after a move to Manual a turn that states nothing is not tightened until the server next reports the chat.
+- A turn that states only one of policy and sandbox lets a relay answer that arrives later overwrite both. With a relay update to Manual and a menu pick that states only a looser policy, the record says Manual while the server is looser. A turn that states no reviewer also drops the relay's reviewer from the record.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: observe in the real-client rig whether the server ever refuses such an update. For the two orders, the smallest fixes: when the relay's update is accepted, delete the fields it states from the client requests still unanswered; and when a turn is accepted, remove from an earlier relay update only the fields that turn stated.
+
+#### DF-233: A Nexus mode name can stay in Codex's stored automation permissions
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the webview's `heartbeat-thread-permissions-by-id` store copies a chat's `activePermissionProfile`, so it can hold "Nexus Manual", "Nexus Auto" or "Nexus Fully automated" (read from build 26.1215.41732, not run). With the relay running, a replayed name is turned into Codex's own values and never runs looser than the panel. After Nexus is removed, the server would receive a profile name it does not know; the automation is expected to fail, which was not observed. The relay goes on translating a name it has shown, also when a profile of that name is then written to config.toml: until the relay restarts, the person's profile of that name is not used, a request that selects it runs read-only (it may allow less than the panel), and a config write through the relay that defines it is dropped.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: in the real-client rig, store an automation from a named chat and replay it with and without the relay.
+
+#### DF-234: What the mode name on an open chat does not cover
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: read from the webview code and a stand-in, none of it run in the editor.
+
+- A chat whose settings do not equal the panel's mode keeps Codex's own label and stays subject to the saved pick.
+- A name is taken off a chat opened by a start, resume or fork answer with a settings message that carries no collaboration mode. That the webview accepts such a message was not observed.
+- A second turn that still states the saved pick after a new panel choice is not sent the panel's value again.
+- A name stays on a chat while the chat runs that mode, also after the panel moved to another mode or the grant ended; with no panel mode it is taken off. A turn that carries it then runs no looser than the panel, and runs Manual without the grant, so until the server reports the new values the chip can read looser than that turn. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
+- A turn that states nothing keeps what the server holds, so after a grant ends it still runs the old mode.
+- A fork does not inherit the name its source chat shows from an earlier panel mode.
+- A chat where a person picked Ask keeps the chip "Ask for approval" after the panel moves to Manual, because the values are the same.
+- A turn or a resume of a chat the relay has no record of is filled with nothing, so it runs what the server holds, also when the panel is stricter.
+- A client without the experimental API gets no update from the relay, so its open chats are never loosened.
+- `thread/startAeon` is read as `thread/start` and `turn/addUserMessage` as `turn/start` (request shapes read from builds 26.1215.41732 and 26.1218.51550, neither run). A user message answered `steered` or `duplicate` records nothing.
+- A chat whose reported workspace sandbox lists writable folders gets no name. A named chat no longer keeps extra writable roots from its saved permissions at resume when the server reports no profile, and a turn does not refresh its workspace roots from the editor's environment unless an additional root is missing.
+- Network access from the person's configuration is not compared: the name says nothing about it.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the saved-pick cases, a window reload and an added workspace folder in the real-client rig.
+
+#### DF-235: Short redraws of the permission chip in a new chat
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: seen in the real-client rig on bec3edd2f, before the change that keeps a name while the chat runs its mode (52ac1aedb); the cause was not established.
+
+- "Ask for approval" for 31 to 75 ms in new chats during the first send.
+- "Full access" for 27 to 63 ms in new chats during the first send (60 to 188 ms in an earlier batch).
+- "Custom" for at least 212 ms in the first chat after an editor start.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: record the messages the webview gets during a first send and match them to the redraws.
+
+#### DF-236: Two later simplifications of the Codex relay's chat record
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: left for later to keep the release change small. Keeping the two records apart can leave one of them wrong: see the answer orders in DF-232.
+
+- A chat's values are recorded twice (policy, sandbox and reviewer, and the settings view), and each path that changes one must change the other. They could become one record.
+- The `again` flag, which sends the panel's value once more after a turn that carried a saved pick, is its own path beside the other ways an update is retried. It could be folded into them.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: simplify after this release, with the current tests unchanged.
