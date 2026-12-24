@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 325
+**Open items**: 326
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 168 | 5 |
+| Deferred (DF) | 169 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6964,9 +6964,11 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: chat B picks the person's own custom profile from Codex's menu, then a Full access pick made in chat A reaches B's next turn. B loses its profile: under a Manual panel the turn is sent with `:workspace`, and under a Fully automated panel it can run with full access. The relay holds a chat only to values of known strictness, and a custom profile has none. Released versions let the spread value through as well (read from the v4.16.13 relay code, which leaves a chat alone once its turn value changes).
+**Reason**: chat B picks the person's own custom profile from Codex's menu, then a Full access pick made in chat A reaches B's next turn. B loses its profile. Under a Manual panel the turn is sent with `:workspace` only if the server does not report B as `readOnly`; if it does, B is held to read-only. Under a Fully automated panel B can run with full access unless the server reports a stricter value. The relay holds a chat only to values of known strictness, and a custom profile has none. Released versions let the spread value through as well (read from the v4.16.13 relay code, which leaves a chat alone once its turn value changes).
 
 **Not built**: putting the raw profile name back would overwrite a stated value with one of unknown strictness, so a stricter spread value such as `:read-only` could be loosened. Guarding that needs its own exception to the rule, plus clearing and lowering for the stored name.
+
+**Narrowed**: once B's own settings update states the custom profile, B's earlier, looser pick no longer counts, also before the update is answered or when the answers arrive in reverse order. A turn alone that states a custom profile changes no recorded pick.
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: confirm the sequence in the real-client rig, then decide how a chat on a custom profile should be held.
 
@@ -6976,7 +6978,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the panel's value applies and a fork of a read-only chat can run as Manual. Recorded as reported by the review; not reproduced or traced further.
+**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the fork itself starts as Manual: the client states no permissions on the fork request and the relay does not adjust forks. Carrying the chosen values over would fix only later turns. Recorded as reported by the review; the client's fork request was not observed here.
 
-**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: carry the chosen values to the fork together with the pick record it already inherits.
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the relay should set the permissions of the fork request itself; carrying the chosen values over with the pick record covers later turns only.
 
+#### DF-232: A refused retry can leave a chat's server setting looser than the panel
+
+**Source phase**: Codex approval security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. Turns that state their values are still tightened. A turn that omits them runs on the server's looser value, unless a confirmation held for the panel's value lets the relay fill it in.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: observe in the real-client rig whether the server ever refuses such an update and whether the client ever omits the values.
