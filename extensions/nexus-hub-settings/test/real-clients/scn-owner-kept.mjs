@@ -6,7 +6,7 @@
 // Claude Code runs a command without asking). Opens its own windows.
 import fs from "node:fs";
 import path from "node:path";
-import { RIG, sleep, check, limit, screenshot, launchCode, killPids } from "./lib.mjs";
+import { RIG, sleep, check, limit, screenshot, launchCode, killPids, startFake } from "./lib.mjs";
 import { palette, frames, clickDialog, sendClaude, sendCodex } from "./drive.mjs";
 import { realClick } from "./panel.mjs";
 import { codexUi, claudeUi, until, dismissCodexTour } from "./owner-lib.mjs";
@@ -61,7 +61,9 @@ export async function ownerKeptScenario(out) {
   /** Nothing asks again: no card, no confirm button in the panel, no modal of the editor. */
   const noSecondAsk = async (tag) => {
     await palette(page, "Nexus Hub: Open Settings", 2500);
-    const panel = (await frames(page)).nexus;
+    // A slow window draws the panel late; what is judged is what it shows once it is there.
+    let panel = null;
+    for (let i = 0; !panel && i < 20; i++) { panel = (await frames(page)).nexus; if (!panel) { await sleep(1500); } }
     const state = panel ? await panel.evaluate(() => ({ card: !!document.querySelector(".confirm-dialog"), buttons: [...document.querySelectorAll("button")].map((b) => b.textContent.trim()).filter((t) => /Confirm|^Apply$/.test(t)), selected: document.querySelector('button[data-setting="approvals"][aria-checked="true"]')?.getAttribute("data-value") ?? null })).catch(() => null) : null;
     const modal = await page.locator(".monaco-dialog-box").count();
     ck(`${tag}.noSecondConfirmation`, !!state && !state.card && state.buttons.length === 0 && modal === 0, { ...state, editorModals: modal });
@@ -138,6 +140,8 @@ export async function ownerKeptScenario(out) {
 
     // ---- editor restart -------------------------------------------------------------------------------------------------
     await app.close().catch(() => undefined); app = null; killPids(); await sleep(5000);
+    // killPids also ends the stand-in model server: without a new one no chat gets an answer.
+    startFake();
     app = await launchCode(); page = await app.firstWindow(); page.setDefaultTimeout(20000); await sleep(30000);
     await clickDialog(page, /Trust/).catch(() => undefined);
     await noSecondAsk("restart");
