@@ -514,11 +514,86 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     changed(B, FULL);
     expect(turn(B, FULL)).toMatchObject(ASK);
   });
-  it("leaves a value no looser than a Fully automated panel alone on a picked chat", () => {
+  it("holds a chat to its own stricter pick under a Fully automated panel", () => {
     const { turn, pick } = chats(full, FULL);
-    pick(ASK, B);
-    expect(turn(B, FULL)).toMatchObject(FULL);
+    pick(ASK, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
     expect(turn(B, ASK)).toMatchObject(ASK);
+  });
+  it("keeps a chat on read-only under a Manual panel when Full access is spread to it", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick({ ...ASK, permissions: ":read-only" }, B); pick(FULL);
+    expect(turn(B, FULL)).toMatchObject({ ...ASK, permissions: ":read-only" });
+  });
+  it("holds a resume to the chat's own pick as it holds a turn", () => {
+    const { s, pick } = chats(full, FULL);
+    pick(ASK, B);
+    s.send({ id: 900, method: "thread/resume", params: { threadId: B, approvalPolicy: "never", approvalsReviewer: "user", sandbox: "danger-full-access" } });
+    expect(s.sent().at(-1)!.params).toMatchObject({ approvalPolicy: "on-request", sandbox: "workspace-write" });
+  });
+  it("lowers a chat's own Full access once something stricter is sent on it", () => {
+    const { turn, pick } = chats(manual, ASK);
+    pick(FULL, B);
+    expect(turn(B, ASK)).toMatchObject(ASK);
+    pick(FULL);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("lowers a pick the server has not accepted yet when something stricter follows it", () => {
+    const { s, turn } = chats(manual, ASK);
+    s.send({ id: 901, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    turn(B, ASK);
+    s.receive({ id: 901, result: {} });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("tightens every chat on a newer, stricter panel choice", () => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(FULL, B);
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("drops a pick still waiting for the server when the panel choice changes", () => {
+    const { s, turn } = chats(full, FULL);
+    s.send({ id: 902, method: "thread/settings/update", params: { threadId: B, ...FULL } });
+    s.bridge.setApproval({ revision: "a2", codex: manual }, {});
+    s.receive({ id: 902, result: {} });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("forgets a chosen value on a new panel choice once the chat is no longer left out", () => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(ASK, B);
+    s.bridge.setApproval({ revision: "a2", codex: full }, { codex: "never|danger-full-access|user" }, {}, { codex: Date.now() + 1000 });
+    expect(turn(B, FULL)).toMatchObject(FULL);
+  });
+  it.each([["with its grant still naming the chat", { codex: [B] }], ["before its new grant arrives", {}]])("does not loosen a left-out chat on a new panel choice %s", (_name, except) => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(ASK, B);
+    s.bridge.setApproval({ revision: "a2", codex: full }, { codex: "never|danger-full-access|user" }, except);
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("clears nothing when the same choice's grant is only renewed", () => {
+    const { s, turn, pick } = chats(full, FULL);
+    pick(ASK, B);
+    s.bridge.setApproval({ revision: "a1", codex: full }, { codex: "never|danger-full-access|user" }, {}, { codex: Date.now() + 1000 });
+    expect(turn(B, FULL)).toMatchObject(ASK);
+  });
+  it("does not take a server value of unknown strictness for a chat on record", () => {
+    const s = session("codex");
+    s.send({ id: 1, method: "initialize", params: { capabilities: { experimentalApi: true } } }); s.receive({ id: 1, result: INITIALIZED });
+    s.bridge.setApproval({ revision: "a1", codex: manual }, {}, { codex: [B] });
+    s.send({ id: 2, method: "thread/resume", params: { threadId: B } }); s.receive({ id: 2, result: { thread: { id: B }, ...vendor(ASK), approvalPolicy: { granular: {} } } });
+    s.send({ id: 3, method: "turn/start", params: { threadId: B, input: [], ...FULL } });
+    expect(s.sent().filter((packet) => packet.id === 3).at(-1)!.params).toMatchObject(ASK);
+  });
+  it.each([
+    ["holds a chat on record to the stricter value the server reports", ASK, ASK],
+    ["holds a chat on record to the panel when the server reports nothing stricter", FULL, FULL],
+  ])("after a reload %s", (_name, reported, forwarded) => {
+    const s = session("codex");
+    s.send({ id: 1, method: "initialize", params: { capabilities: { experimentalApi: true } } }); s.receive({ id: 1, result: INITIALIZED });
+    s.bridge.setApproval({ revision: "a1", codex: full }, { codex: "never|danger-full-access|user" }, { codex: [B] });
+    s.send({ id: 2, method: "thread/resume", params: { threadId: B } }); s.receive({ id: 2, result: { thread: { id: B }, ...vendor(reported) } });
+    s.send({ id: 3, method: "turn/start", params: { threadId: B, input: [], ...FULL } });
+    expect(s.sent().filter((packet) => packet.id === 3).at(-1)!.params).toMatchObject(forwarded);
   });
   it("applies an Auto panel to a spread Full access on a picked chat", () => {
     const { turn, pick } = chats({ ...manual, reviewer: "auto_review" as never }, ASK);
@@ -531,12 +606,13 @@ describe("a Codex pick that the webview spreads to other chats", () => {
     expect(turn(B, { ...ASK, approvalsReviewer: "guardian_subagent" })).toMatchObject(ASK);
   });
   it.each([
-    ["mixed", { approvalPolicy: "never", permissions: ":read-only" }],
-    ["of unknown strictness", { approvalPolicy: "never", sandboxPolicy: { type: "externalSandbox" } }],
-  ])("leaves a value %s alone on a picked chat", (_name, sent) => {
+    ["mixed", { approvalPolicy: "never", permissions: ":read-only" }, { permissions: ":read-only" }],
+    ["of unknown strictness", { approvalPolicy: "never", sandboxPolicy: { type: "externalSandbox" } }, { sandboxPolicy: { type: "externalSandbox" } }],
+    ["mixed the other way", { approvalPolicy: "untrusted", permissions: ":danger-full-access" }, { approvalPolicy: "untrusted", permissions: ":workspace" }],
+  ])("judges a value %s field by field on a picked chat", (_name, sent, kept) => {
     const { turn, pick } = chats(manual, ASK);
     pick(ASK, B);
-    expect(turn(B, sent)).toMatchObject(sent);
+    expect(turn(B, sent)).toMatchObject({ approvalPolicy: "on-request", ...kept });
   });
   it("judges a cached Nexus name by the values it maps to", () => {
     const { turn, pick } = chats(manual, ASK);

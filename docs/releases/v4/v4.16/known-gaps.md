@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 321
+**Open items**: 323
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 164 | 5 |
+| Deferred (DF) | 166 | 5 |
 | Bugs / regressions (BG) | 7 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6933,3 +6933,26 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the record says Nexus Hub added `command(*)` to Antigravity's ask list. If the person removes it and later adds the same text, nothing in the file tells the two apart, so leaving Manual removes it. A file time or hash would also change for unrelated edits. A pick that writes after the removal ends the claim.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: none unless Antigravity adds an owner field to rules.
+
+#### DF-228: On a managed machine a saved read-only pick can lose to the "Nexus Manual" label
+
+**Source phase**: Codex mode name and pick review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the Codex menu (webview builds 26.1215.41732 and 26.1218.51550, read from the code) drops read-only whenever an automatic mode is allowed. Where managed requirements rule those modes out, read-only stays in the menu and can be picked. In a new tab, a pick held in the older per-host map is ignored when the default permissions profile is a custom one such as "Nexus Manual", so the label can win over it. The managed limits themselves still apply. The label code does not read managed requirements.
+
+**Unverified**: no managed machine was run; which of the two stored keys the current menu writes was not traced; whether such a machine offers the "Nexus Manual" profile at all was not traced.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: check on a managed machine that offers read-only, then decide whether the label should read the managed requirements.
+
+#### DF-229: Another chat's mode chip can read looser than what that chat runs
+
+**Source phase**: Codex mode name and pick review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the Codex webview applies a pick made in one chat to the next turn of every open chat. The relay holds each other chat to the value it chose itself, or else to the panel's, so that chat runs the stricter value while its chip can still show the looser one. The relay changes requests only and does not rewrite the chip.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: revisit if the client keeps a pick per chat; confirm the chip's behavior in the real-client rig.
+
