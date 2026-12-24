@@ -281,7 +281,7 @@ export const WRAPPER_CONTRACT = {
  * or approval handling). A status record without this number, or with a lower one, comes from such a process. Raise it
  * whenever a release changes what a running relay can do.
  */
-export const RELAY_GENERATION = 5;
+export const RELAY_GENERATION = 6;
 /** The longest the first Claude `initialize` response is held, in total, before it is released untouched. */
 export const INITIALIZE_HOLD_CAP_MS = 6000;
 /**
