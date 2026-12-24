@@ -537,6 +537,41 @@ describe("the mode name on an open chat", () => {
     vi.useRealTimers();
   });
 
+  it("does not keep a pick from a start that a new panel choice overtook", () => {
+    const c = blank("Nexus Fully automated");
+    const sent = c.s.send("thread/start", ASK);
+    c.choose("Nexus Fully automated");
+    const { sandboxPolicy, ...values } = vendor("Nexus Manual");
+    c.s.receive({ id: sent.id, result: { ...values, sandbox: sandboxPolicy, model: "test", thread: { id: A } } });
+    expect(c.picks()).toEqual([]);
+    expect(c.relayed(A).at(-1)!.params.approvalPolicy).toBe("never");
+    vi.useRealTimers();
+  });
+  it("records no pick for Full picked in a blank chat under Nexus Auto", () => {
+    const c = blank("Nexus Auto");
+    start(c, A, { approvalPolicy: "never", permissions: ":danger-full-access", approvalsReviewer: "user" });
+    expect(c.picks()).toEqual([]);
+    vi.useRealTimers();
+  });
+  it.each(NAMES)("takes %s off an open chat once the panel sets no mode", (name) => {
+    const { s, open, lastId, report } = chats(name);
+    expect(open(A)).toBe(name);
+    s.panel(null);
+    expect(lastId(A)).not.toBe(name);
+    report(A, vendor(name));
+    expect(lastId(A)).not.toBe(name);
+  });
+  it("records the Ask turn when its answer comes before the answer to the relay's earlier update", () => {
+    const c = live("Nexus Fully automated");
+    c.open(A, vendor("Nexus Manual"));
+    const update = c.relayed(A)[0]!;
+    expect(update.params.approvalPolicy).toBe("never");
+    c.turn(A, ASK);
+    c.s.receive({ id: update.id, result: {} });
+    expect((c.s.bridge as unknown as { threads: Map<string, Json> }).threads.get(A)).toMatchObject({ policy: "on-request", sandbox: "workspace-write" });
+    vi.useRealTimers();
+  });
+
   it("names open chats after the panel returns, with the config last read still the earlier mode's", () => {
     const { lastId } = measured();
     expect(EVERY.map(lastId)).toEqual(EVERY.map(() => "Nexus Fully automated"));

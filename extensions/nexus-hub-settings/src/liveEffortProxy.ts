@@ -89,8 +89,12 @@ const SAME_REQUEST: Record<string, string> = { "turn/addUserMessage": "turn/star
 /** What a client request states. */
 const statedApproval = (method: string, request: Packet): StatedApproval => ({ ...clientApproval(method, request), reviewer: typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null });
 /** True when a request states a value of known strictness that is stricter than `target`, in any field. */
-const anyStricter = (said: StatedApproval, target: CodexTarget): boolean => ([[said.policy, "policy", target.approvalPolicy], [said.sandbox, "sandbox", target.sandbox], [said.reviewer, "reviewer", target.reviewer]] as const)
-  .some(([value, key, wanted]) => !!value && !!wanted && APPROVAL_RANKS[key].includes(value) && looser(APPROVAL_RANKS[key], value, wanted));
+const anyStricter = (said: StatedApproval, target: CodexTarget): boolean => {
+  const fields = ([[said.policy, "policy", target.approvalPolicy], [said.sandbox, "sandbox", target.sandbox], [said.reviewer, "reviewer", target.reviewer]] as const)
+    .map(([value, key, wanted]) => !value || !wanted || !APPROVAL_RANKS[key].includes(value) ? 0 : looser(APPROVAL_RANKS[key], value, wanted) ? 1 : looser(APPROVAL_RANKS[key], wanted, value) ? -1 : 0);
+  // The reviewer counts only beside a policy and sandbox no looser than the panel: Full access states "you review" too.
+  return fields[0] === 1 || fields[1] === 1 || (fields[2] === 1 && fields[0] === 0 && fields[1] === 0);
+};
 /** A chat's chosen values after the server accepted its own update. */
 const choose = (chosen: ChosenApproval | undefined, said: StatedApproval): ChosenApproval => {
   const next: ChosenApproval = { ...chosen };
@@ -348,7 +352,7 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
+  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
@@ -554,7 +558,7 @@ export class EffortProtocol {
     this.since.claude = since.claude; this.since.codex = since.codex;
     const same = unchanged && this.approvalDesired?.revision === desired?.revision && JSON.stringify(this.approvalDesired) === JSON.stringify(desired) && JSON.stringify(this.approvalGranted) === JSON.stringify(granted);
     if (same) { return; }
-    if (this.approvalDesired?.revision !== desired?.revision) { this.claudeApproval.manual = false; for (const thread of this.threads.values()) { thread.chosen = undefined; thread.lastClient = null; if (thread.approval) { thread.approval.manual = false; } } for (const waiting of this.requests.values()) { delete waiting.chosen; } }
+    if (this.approvalDesired?.revision !== desired?.revision) { this.claudeApproval.manual = false; for (const thread of this.threads.values()) { thread.chosen = undefined; thread.lastClient = null; if (thread.approval) { thread.approval.manual = false; } } for (const waiting of this.requests.values()) { delete waiting.chosen; delete waiting.menuPick; } }
     this.approvalDesired = desired; this.approvalGranted = { ...granted };
     this.apply();
     this.publishFields();
@@ -728,7 +732,7 @@ export class EffortProtocol {
     // A profile of the person's own is never renamed: only none, or one of Codex's built-in ones.
     if ((typeof profile === "string" && !profile.startsWith(":")) || writableRoots(settings.sandboxPolicy)) { return undefined; }
     const reviewer = settings.approvalsReviewer, sandbox = sandboxName(settings.sandboxPolicy);
-    return [this.shownName(chat), this.leftOut("codex", [chat]) ? undefined : state.shown].find((name): name is CodexModeName => {
+    return [this.shownName(chat), this.leftOut("codex", [chat]) || !this.approvalDesired?.codex ? undefined : state.shown].find((name): name is CodexModeName => {
       if (!name || !this.label.free(name)) { return false; }
       const mode = CODEX_MODE_NAMES[name];
       return (reviewer === mode.reviewer || reviewer === REVIEWER_WIRE[mode.reviewer]) && settings.approvalPolicy === mode.approvalPolicy && sandbox === mode.sandbox
@@ -1009,7 +1013,8 @@ export class EffortProtocol {
     if ((typeof id === "string" || typeof id === "number") && this.provider === "codex" && (method === "turn/start" || method === "thread/settings/update") && object(request) && typeof request.threadId === "string") {
       // "external" for a profile the relay does not know: the sandbox on record before no longer holds.
       const sandbox = clientApproval("turn/start", request).sandbox;
-      this.requests.set(id, { ...this.requests.get(id), method, thread: request.threadId, again, sent: request, ...(typeof request.approvalsReviewer === "string" ? { reviewer: reviewerKind(request.approvalsReviewer) } : {}), ...(typeof request.approvalPolicy === "string" ? { policy: request.approvalPolicy } : request.approvalPolicy !== undefined && request.approvalPolicy !== null ? { policy: "granular" } : {}), ...(sandbox ? { sandbox } : {}) });
+      const earlier = [...this.pending].filter(([, own]) => own.thread === request.threadId && own.fields?.includes("approval")).map(([own]) => own);
+      this.requests.set(id, { ...this.requests.get(id), method, thread: request.threadId, again, sent: request, earlier, ...(typeof request.approvalsReviewer === "string" ? { reviewer: reviewerKind(request.approvalsReviewer) } : {}), ...(typeof request.approvalPolicy === "string" ? { policy: request.approvalPolicy } : request.approvalPolicy !== undefined && request.approvalPolicy !== null ? { policy: "granular" } : {}), ...(sandbox ? { sandbox } : {}) });
     }
     const forward = (): void => this.native(overlaid ? JSON.stringify(packet) + ending(line) : line);
     if (!this.wanted || !object(request)) { forward(); return; }
@@ -1198,6 +1203,8 @@ export class EffortProtocol {
       // A chat's own pick counts as chosen once the vendor accepted it.
       const picker = !refused && original.chosen && original.thread ? this.threads.get(original.thread) : undefined;
       if (picker) { picker.chosen = choose(picker.chosen, original.chosen as StatedApproval); }
+      // An update of the relay's sent before this request must not write its values over these when it is answered later.
+      if (took && original.policy && original.sandbox) { for (const update of original.earlier ?? []) { delete this.pending.get(update)?.codex; } }
       if (took && original.sent && original.thread) {
         const thread = this.threads.get(original.thread);
         if (thread && (original.policy || original.sandbox || original.reviewer)) { if (original.policy) { thread.policy = original.policy; } if (original.sandbox) { thread.sandbox = original.sandbox; } if (original.reviewer) { thread.reviewer = original.reviewer; } thread.readback = false; }
