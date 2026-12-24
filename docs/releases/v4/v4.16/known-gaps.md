@@ -6914,6 +6914,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 - A pick looser than the panel on `thread/start` is held to the panel, because internal threads and a composer without a loaded default can state values too. A looser pick takes effect only when made after the first message.
 - If the composer sends an older saved Ask, or a stricter value from `config.toml`, without a name, that new chat stays on it until the next panel choice, although the person did not use the menu. The chip says what runs. The rig saw this only with a stricter value in `config.toml`; after a window reload or editor restart, 0 of 11 new chats stated a saved Ask.
+- A window that keeps an old config answer, read during a change to a stricter mode, can later start chats on the stricter values until the next panel choice. This errs only on the strict side, and the chip shows it.
 - A helper thread is left out when it is `ephemeral` or states a thread source other than `user` (read from build 26.1215.41732, not run). A helper with neither mark that states stricter values would store a pick for a chat nobody opens. A menu pick made in a composer that sends another thread source is not recorded.
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the blank-chat pick in the rig on this change, and measure build 26.1218.51550.
@@ -6994,7 +6995,12 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. The same result follows when the retry is accepted and the server then reports the looser value again. A turn is still tightened, whether it states its values or omits them, where the chat's value is on record. It is not tightened for a chat the relay has no record of, for a custom (granular or external) value, or for a value a person picked in the chat. A turn that states nothing and carries a mode field the relay does not know is not tightened either.
 
-**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: observe in the real-client rig whether the server ever refuses such an update.
+Two answer orders can also leave a wrong record. Neither has been seen with the real client.
+
+- A client turn that states Ask is sent, then the relay's update to Full; Full is answered first and the turn second. The record says Ask while the server holds Full, so after a move to Manual a turn that states nothing is not tightened until the server next reports the chat.
+- A turn that states only one of policy and sandbox lets a relay answer that arrives later overwrite both. With a relay update to Manual and a menu pick that states only a looser policy, the record says Manual while the server is looser. A turn that states no reviewer also drops the relay's reviewer from the record.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: observe in the real-client rig whether the server ever refuses such an update. For the two orders, the smallest fixes: when the relay's update is accepted, delete the fields it states from the client requests still unanswered; and when a turn is accepted, remove from an earlier relay update only the fields that turn stated.
 
 #### DF-233: A Nexus mode name can stay in Codex's stored automation permissions
 
@@ -7049,7 +7055,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: left for later to keep the release change small; no wrong behavior is known from either.
+**Reason**: left for later to keep the release change small. Keeping the two records apart can leave one of them wrong: see the answer orders in DF-232.
 
 - A chat's values are recorded twice (policy, sandbox and reviewer, and the settings view), and each path that changes one must change the other. They could become one record.
 - The `again` flag, which sends the panel's value once more after a turn that carried a saved pick, is its own path beside the other ways an update is retried. It could be folded into them.

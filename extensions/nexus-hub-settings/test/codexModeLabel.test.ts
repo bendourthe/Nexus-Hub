@@ -684,6 +684,18 @@ describe("the mode name on an open chat", () => {
     expect(c.lastId(A)).toBe("Nexus Fully automated");
     vi.useRealTimers();
   });
+  it("never loosens a resumed chat again on silent turns after a turn states Ask over an accepted update", () => {
+    const c = live("Nexus Fully automated");
+    c.open(A, vendor("Nexus Manual"), "thread/resume");
+    c.accept();
+    expect(c.lastId(A)).toBe("Nexus Fully automated");
+    expect(c.turn(A, ASK)).toMatchObject(ASK);
+    c.report(A, vendor("Nexus Manual"));
+    for (const _turn of [2, 3]) { expect(loose(c.turn(A))).toBe(false); }
+    expect(c.relayed(A)).toHaveLength(1);
+    expect(c.lastId(A)).toBe(":workspace");
+    vi.useRealTimers();
+  });
   it("leaves a chat at its own value when the loosening update is refused, and shows that value", () => {
     const c = live("Nexus Fully automated");
     // A chat that already holds Ask, with no pick on record: the relay sends it the panel's mode.
