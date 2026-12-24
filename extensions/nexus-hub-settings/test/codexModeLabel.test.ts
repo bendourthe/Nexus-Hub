@@ -2,7 +2,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CODEX_MODE_NAMES, type CodexModeName } from "../src/codexModeLabel";
 import { EffortProtocol, WRAPPER_CONTRACT, codexGrantValue, type CodexTarget } from "../src/liveEffortProxy";
 
@@ -260,5 +260,224 @@ describe("the mode that runs", () => {
     expect(s.send("turn/start", { threadId: "t", permissions: "Nexus Fully automated" }).params).toMatchObject({ permissions: ":workspace", ...MANUAL });
     // The chat still follows the panel: confirmed again, the chat's built-in pick is judged by the panel once more.
     expect(s.send("turn/start", { threadId: "t", permissions: ":danger-full-access", approvalPolicy: "never" }).params.permissions).toBe(":workspace");
+  });
+});
+
+// Codex's webview lets a saved pick from its own menu override an open chat only while the chat's profile id is missing
+// or starts with ":" (read from builds 26.1215.41732 and 26.1218.51550). The relay names the profile in what it shows.
+describe("the mode name on an open chat", () => {
+  const A = "01a2a7da-65b7-7072-9a7c-12ac6810fdd8", B = "01a2a7da-be05-7f50-8051-7e08fa5edd33", C = "01a2a7da-ffff-7000-8000-000000000000";
+  const SANDBOX: Record<string, string> = { "read-only": "readOnly", "workspace-write": "workspaceWrite", "danger-full-access": "dangerFullAccess" };
+  const profile = (id: string | null): Json | null => id === null ? null : { id, extends: null };
+  /** The server's own values for one mode. */
+  const vendor = (name: CodexModeName): Json => {
+    const mode = CODEX_MODE_NAMES[name];
+    return { approvalPolicy: mode.approvalPolicy, approvalsReviewer: mode.reviewer === "user" ? "user" : "guardian_subagent", sandboxPolicy: { type: SANDBOX[mode.sandbox] }, activePermissionProfile: profile(mode.profile) };
+  };
+  const rest = { model: "test", modelProvider: "openai", cwd: "c:\\work" };
+
+  function chats(name: CodexModeName) {
+    const s = codex();
+    s.panel(name);
+    /** A `thread/start`, `thread/resume` or `thread/fork` answer; returns the profile id the webview gets. */
+    const open = (chat: string, values: Json = vendor(name), method = "thread/start"): string | null => {
+      const { sandboxPolicy, ...rest_ } = values;
+      return s.ask(method, { thread: { id: chat }, ...rest, reasoningEffort: "low", serviceTier: null, ...rest_, sandbox: sandboxPolicy }, method === "thread/start" ? {} : { threadId: method === "thread/fork" ? A : chat }).activePermissionProfile?.id ?? null;
+    };
+    const messages = (): Json[] => s.client.map((line) => JSON.parse(line) as Json);
+    /** The settings messages the webview got for one chat, oldest first. */
+    const told = (chat: string): Json[] => messages().filter((packet) => packet.method === "thread/settings/updated" && packet.params.threadId === chat).map((packet) => packet.params.threadSettings);
+    const lastId = (chat: string): string | null | undefined => told(chat).at(-1)?.activePermissionProfile?.id ?? (told(chat).length ? null : undefined);
+    const report = (chat: string, values: Json): void => s.receive({ method: "thread/settings/updated", params: { threadId: chat, threadSettings: { ...rest, effort: "low", collaborationMode: { mode: "default" }, ...values } } });
+    const relayed = (chat: string): Json[] => s.native.map((line) => JSON.parse(line) as Json).filter((packet) => String(packet.id).startsWith("nexus-effort-") && packet.params.threadId === chat && packet.params.approvalPolicy);
+    /** The chats the relay has on record as picked. */
+    const picks = (): string[] => [...(s.bridge as unknown as { threads: Map<string, Json> }).threads].filter(([, state]) => state.approval?.manual).map(([id]) => id);
+    return { s, open, told, lastId, report, relayed, picks };
+  }
+
+  it.each(NAMES)("names %s in a start, resume and fork answer and in a settings report, the null profile included", (name) => {
+    const { open, lastId, report } = chats(name);
+    expect(open(A)).toBe(name);
+    expect(open(B, vendor(name), "thread/resume")).toBe(name);
+    expect(open(C, vendor(name), "thread/fork")).toBe(name);
+    for (const id of [CODEX_MODE_NAMES[name].profile, null]) {
+      report(A, { ...vendor(name), activePermissionProfile: profile(id) });
+      expect(lastId(A)).toBe(name);
+    }
+  });
+  it.each([
+    ["another policy", { approvalPolicy: "on-failure" }],
+    ["another sandbox", { sandboxPolicy: { type: "readOnly" } }],
+    ["a sandbox of no known strictness", { sandboxPolicy: { type: "externalSandbox" } }],
+    ["another reviewer", { approvalsReviewer: "guardian_subagent" }],
+    ["no reviewer", { approvalsReviewer: undefined }],
+    ["no policy", { approvalPolicy: undefined }],
+    ["a person's own profile", { activePermissionProfile: profile("team") }],
+  ])("passes on %s unchanged", (_name, over) => {
+    const { s, open, told, report } = chats("Nexus Manual");
+    const values = { ...vendor("Nexus Manual"), ...over };
+    expect(open(A, values)).toBe(values.activePermissionProfile?.id);
+    report(A, values);
+    expect(told(A)).toHaveLength(1);
+    expect(s.client.at(-1)).not.toContain("Nexus");
+  });
+  it("gives no name the panel may not show: no grant, or a profile of the person's own with that name", () => {
+    const ungranted = chats("Nexus Manual");
+    ungranted.s.panel("Nexus Auto", null, "r2");
+    expect(ungranted.open(A, vendor("Nexus Auto"))).toBe(":workspace");
+    const own = chats("Nexus Manual");
+    own.s.list([{ id: "Nexus Manual", allowed: true }]);
+    expect(own.open(A)).toBe(":workspace");
+    own.report(A, { ...vendor("Nexus Manual"), activePermissionProfile: profile("Nexus Manual") });
+    expect(own.lastId(A)).toBe("Nexus Manual");
+    expect(own.s.send("turn/start", { threadId: A, permissions: "Nexus Manual" }).params.permissions).toBe("Nexus Manual");
+  });
+
+  // What the webview sends once the chat is named: no saved pick, at most the chat's own profile id.
+  it.each(["Ask over Full", "Ask over Auto", "Full over Manual", "Full over Auto"].map((label, index) => [label, (["Nexus Fully automated", "Nexus Auto", "Nexus Manual", "Nexus Auto"] as const)[index]!] as const))("keeps turn 2 in the panel's mode with a saved pick: %s", (_label, name) => {
+    const { s, open, report, lastId, picks } = chats(name);
+    expect(open(A)).toBe(name);
+    s.send("turn/start", { threadId: A, input: [] });
+    report(A, vendor(name));
+    expect(lastId(A)).toBe(name);
+    const sent = s.send("turn/start", { threadId: A, input: [], permissions: name }).params;
+    const mode = CODEX_MODE_NAMES[name];
+    expect(sent).toMatchObject({ permissions: mode.profile, approvalPolicy: mode.approvalPolicy });
+    expect(JSON.stringify(sent)).not.toContain("Nexus");
+    expect(picks()).toEqual([]);
+  });
+  it("leaves a pick made in one chat in that chat", () => {
+    const { s, open, told, report, lastId, picks } = chats("Nexus Fully automated");
+    for (const chat of [A, B, C]) { open(chat); report(chat, vendor("Nexus Fully automated")); }
+    s.send("thread/settings/update", { threadId: B, approvalPolicy: "on-request", approvalsReviewer: "user", permissions: ":workspace" });
+    report(B, vendor("Nexus Manual"));
+    expect([lastId(A), lastId(B), lastId(C)]).toEqual(["Nexus Fully automated", ":workspace", "Nexus Fully automated"]);
+    expect([told(A).length, told(C).length]).toEqual([1, 1]);
+    expect(picks()).toEqual([B]);
+  });
+
+  // Measured in the editor on 5f98c0367: a pick of "Ask for approval" in one chat outlived later panel choices.
+  const ASK = { approvalPolicy: "on-request", approvalsReviewer: "user", permissions: ":workspace" };
+  /** Three open chats under Fully automated, a pick in B, then a new confirmed panel choice. */
+  function afterPick(to: CodexModeName) {
+    const c = chats("Nexus Fully automated");
+    const turn = (chat: string, values: Json = {}): Json => { const sent = c.s.send("turn/start", { threadId: chat, input: [], ...values }); c.s.receive({ id: sent.id, result: {} }); return sent.params; };
+    for (const chat of [A, B, C]) { c.open(chat); turn(chat); c.report(chat, vendor("Nexus Fully automated")); }
+    const pick = c.s.send("thread/settings/update", { threadId: B, ...ASK });
+    c.s.receive({ id: pick.id, result: {} });
+    c.report(B, vendor("Nexus Manual"));
+    c.s.bridge.setApproval({ revision: "r2", codex: target(to) }, { codex: codexGrantValue(target(to)) }, {}, { codex: Date.now() + 1 });
+    /** The server accepts every update the relay has sent and reports the new settings. */
+    const answered = new Set<string>();
+    const accept = (report = true): void => {
+      for (const chat of [A, B, C]) {
+        for (const packet of c.relayed(chat)) {
+          if (answered.has(packet.id)) { continue; }
+          answered.add(packet.id);
+          c.s.receive({ id: packet.id, result: {} });
+          if (report) { c.report(chat, { ...vendor(to), activePermissionProfile: null }); }
+        }
+      }
+    };
+    return { ...c, turn, accept };
+  }
+  it.each(["Nexus Fully automated", "Nexus Auto"] as const)("applies a new confirmed choice of %s to every open chat after a pick in one of them", (to) => {
+    const { turn, accept, lastId, picks } = afterPick(to);
+    accept();
+    expect([lastId(A), lastId(B), lastId(C)]).toEqual([to, to, to]);
+    const mode = CODEX_MODE_NAMES[to];
+    for (const chat of [A, B, C]) {
+      expect(turn(chat, { permissions: to })).toMatchObject({ permissions: mode.profile, approvalPolicy: mode.approvalPolicy, approvalsReviewer: mode.reviewer === "user" ? "user" : "guardian_subagent" });
+    }
+    expect(picks()).toEqual([]);
+  });
+  // The webview may send a turn before it has seen the chat's new settings: it still states the saved pick.
+  it.each([["before the relay's update is answered", false], ["after it, before the settings report", true]] as const)("keeps the saved pick for one turn sent %s, records no pick and sends the panel's mode again", (_name, answeredFirst) => {
+    for (const to of ["Nexus Fully automated", "Nexus Auto"] as const) {
+      for (const chat of [A, B]) {
+        const { s, turn, accept, report, lastId, picks, relayed } = afterPick(to);
+        if (answeredFirst) { accept(false); }
+        const sent = s.send("turn/start", { threadId: chat, input: [], ...ASK });
+        expect(sent.params).toMatchObject(ASK);
+        accept(false);
+        const before = relayed(chat).length;
+        s.receive({ id: sent.id, result: {} });
+        report(chat, vendor("Nexus Manual"));
+        expect(picks()).toEqual([]);
+        expect(relayed(chat)).toHaveLength(before + 1);
+        accept();
+        expect(lastId(chat)).toBe(to);
+        expect(turn(chat, { permissions: to })).toMatchObject({ permissions: CODEX_MODE_NAMES[to].profile });
+      }
+    }
+  });
+  it("still counts a pick made with its own settings update right after a new panel choice", () => {
+    const { s, turn, accept, picks, relayed } = afterPick("Nexus Fully automated");
+    accept();
+    const pick = s.send("thread/settings/update", { threadId: A, ...ASK });
+    s.receive({ id: pick.id, result: {} });
+    const before = relayed(A).length;
+    expect(turn(A, ASK)).toMatchObject(ASK);
+    expect(picks()).toEqual([A]);
+    expect(relayed(A)).toHaveLength(before);
+  });
+
+  it.each([["Nexus Fully automated", "Nexus Manual"], ["Nexus Manual", "Nexus Fully automated"]] as const)("takes %s off an open chat at once when the panel moves to %s, then names what the server reports", (from, to) => {
+    const { s, open, told, lastId, report, relayed } = chats(from);
+    open(A);
+    s.panel(to, to, "r2");
+    // Before the server answers anything: the name is gone, and the rest is what the webview already had.
+    expect(lastId(A)).toBe(CODEX_MODE_NAMES[from].profile);
+    expect(told(A).at(-1)).toMatchObject({ model: "test", modelProvider: "openai", effort: "low", cwd: "c:\\work", approvalPolicy: CODEX_MODE_NAMES[from].approvalPolicy });
+    s.receive({ id: relayed(A).at(-1)!.id, result: {} });
+    report(A, { ...vendor(to), activePermissionProfile: null });
+    expect(lastId(A)).toBe(to);
+  });
+  it.each([["refused", (s: ReturnType<typeof codex>, id: string) => s.receive({ id, error: { code: -32000, message: "refused" } })], ["unanswered", () => vi.advanceTimersByTime(6_000)]] as const)("keeps the name off when the relay's update is %s", (_name, end) => {
+    vi.useFakeTimers();
+    const { s, open, lastId, relayed } = chats("Nexus Fully automated");
+    expect(open(A)).toBe("Nexus Fully automated");
+    s.panel("Nexus Manual", null, "r2");
+    end(s, relayed(A).at(-1)!.id as string);
+    expect(lastId(A)).toBe(":danger-full-access");
+    vi.useRealTimers();
+  });
+  it("takes the name off when the grant ends", () => {
+    const { s, open, lastId, report } = chats("Nexus Fully automated");
+    expect(open(A)).toBe("Nexus Fully automated");
+    report(A, vendor("Nexus Fully automated"));
+    expect(lastId(A)).toBe("Nexus Fully automated");
+    s.panel("Nexus Fully automated", null);
+    expect(lastId(A)).toBe(":danger-full-access");
+  });
+  it("takes the name off when an accepted turn runs other values before the server reports them", () => {
+    const { s, open, lastId } = chats("Nexus Fully automated");
+    open(A);
+    const turn = s.send("turn/start", { threadId: A, input: [], approvalPolicy: "on-request", permissions: ":read-only" });
+    s.receive({ id: turn.id, result: {} });
+    expect(lastId(A)).toBe(":danger-full-access");
+  });
+
+  it.each([
+    ["Nexus Fully automated", "Nexus Auto", "Nexus Auto"],
+    ["Nexus Fully automated", "Nexus Manual", "Nexus Manual"],
+    ["Nexus Manual", "Nexus Fully automated", "Nexus Manual"],
+  ] as const)("runs a turn that says %s under %s as %s, and records no pick", (said, current, run) => {
+    const { s, open, picks } = chats(said);
+    open(A);
+    s.send("turn/start", { threadId: A, input: [] });
+    s.panel(current, current, "r2");
+    const sent = s.send("turn/start", { threadId: A, input: [], permissions: said }).params;
+    const mode = CODEX_MODE_NAMES[run];
+    expect(sent).toMatchObject({ permissions: mode.profile, approvalPolicy: mode.approvalPolicy });
+    expect(picks()).toEqual([]);
+  });
+  it("turns a name in a request the relay does not know into read-only", () => {
+    const { s } = chats("Nexus Fully automated");
+    for (const key of ["permissions", "permissionProfile"]) {
+      expect(s.send("review/start", { threadId: A, [key]: "Nexus Fully automated" }).params[key]).toBe(":read-only");
+    }
+    const nested = s.send("review/start", { threadId: A, config: { default_permissions: "Nexus Manual" }, target: { permissions: "Nexus Auto", title: "Nexus Manual" } }).params;
+    expect(nested).toMatchObject({ config: { default_permissions: ":read-only" }, target: { permissions: ":read-only", title: "Nexus Manual" } });
   });
 });

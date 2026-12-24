@@ -42,13 +42,16 @@ export class CodexModeLabel {
       || (!this.ours(layer.default_permissions) && this.keeps("sandbox", layer.default_permissions === null || layer.default_permissions === undefined ? undefined : PROFILES[layer.default_permissions as string] ?? "unknown", name)));
   }
 
+  /** True when the webview may be told `name`: not the person's own profile, and nothing stricter is set beside it. */
+  allows(name: CodexModeName): boolean { return !this.own.has(name) && !this.stricterConfig(name); }
+
   /** `config/read`: makes `name` the default profile. */
   config(config: Packet, name: CodexModeName | undefined): boolean {
     const profiles = object(config.permissions) ? config.permissions : {};
     for (const key of Object.keys(profiles)) { if (Object.hasOwn(CODEX_MODE_NAMES, key)) { this.own.add(key); } }
     const active = typeof config.profile === "string" && object(config.profiles) ? config.profiles[config.profile] : undefined;
     this.layers = [{ ...config }, ...(object(active) ? [active] : [])];
-    if (!name || this.own.has(name) || this.stricterConfig(name)) { return false; }
+    if (!name || !this.allows(name)) { return false; }
     config.default_permissions = name;
     config.permissions = { ...profiles, [name]: { extends: CODEX_MODE_NAMES[name].profile } };
     return true;
@@ -61,18 +64,23 @@ export class CodexModeLabel {
       if (Object.hasOwn(CODEX_MODE_NAMES, entry.id)) { this.own.add(entry.id); }
       if (entry.allowed === false) { this.denied.add(entry.id); } else { this.denied.delete(entry.id); }
     }
-    if (!name || this.own.has(name) || this.stricterConfig(name) || result.nextCursor) { return false; }
+    if (!name || !this.allows(name) || result.nextCursor) { return false; }
     result.data.push({ id: name, description: null, allowed: true });
     return true;
   }
   /**
    * Replaces the three names in one client request, in place. `allowed` bounds a name by the grants: a name without one
-   * runs as Manual. `said` is the name the request selected.
+   * runs as Manual, and no name runs looser than `current`, the panel's mode. `said` is the name the request selected.
    */
-  request(packet: Packet, allowed: (name: CodexModeName) => boolean, reviewerWire: Record<"user" | "auto_review", string>): { changed: boolean; said?: string } {
+  request(packet: Packet, allowed: (name: CodexModeName) => boolean, reviewerWire: Record<"user" | "auto_review", string>, current?: CodexModeName): { changed: boolean; said?: string } {
     const method = packet.method, params = packet.params;
     if (typeof method !== "string" || !object(params)) { return { changed: false }; }
-    const bounded = (said: CodexModeName): CodexModeName => allowed(said) ? said : "Nexus Manual";
+    // The names are listed from strictest to loosest.
+    const order = Object.keys(CODEX_MODE_NAMES);
+    const bounded = (said: CodexModeName): CodexModeName => {
+      const run = allowed(said) ? said : "Nexus Manual";
+      return current && order.indexOf(current) < order.indexOf(run) ? current : run;
+    };
     if (method === "config/value/write") {
       const verdict = this.scrubEdit(params);
       if (verdict !== "drop") { return { changed: verdict === "changed" }; }
@@ -98,7 +106,10 @@ export class CodexModeLabel {
       else { params.permissionProfile = CODEX_MODE_NAMES[run].profile; delete params.sandboxPolicy; }
       return { changed: true };
     }
-    if (!["thread/start", "thread/resume", "thread/fork", "turn/start", "thread/settings/update"].includes(method)) { return { changed: false }; }
+    if (!["thread/start", "thread/resume", "thread/fork", "turn/start", "thread/settings/update"].includes(method)) {
+      // No name reaches the server in a request the relay does not know either: such a request runs read-only.
+      return { changed: this.closeOff(params) };
+    }
     const copied = object(params.config) ? params.config.default_permissions : undefined;
     let changed = object(params.config) && this.scrub(params.config, "");
     const unstated = [params.permissions, params.sandbox, params.sandboxPolicy].every((value) => value === undefined || value === null);
@@ -112,6 +123,15 @@ export class CodexModeLabel {
     if (!this.keeps("approvalPolicy", params.approvalPolicy, run)) { params.approvalPolicy = chosen.approvalPolicy; }
     if (!this.keeps("reviewer", params.approvalsReviewer, run)) { params.approvalsReviewer = reviewerWire[chosen.reviewer]; }
     return { changed: true, said };
+  }
+  /** Replaces a name, under any key that selects a profile, with Codex's read-only one. */
+  private closeOff(node: Packet): boolean {
+    let changed = false;
+    for (const [key, value] of Object.entries(node)) {
+      if (["permissions", "permissionProfile", "default_permissions"].includes(key) && this.ours(value)) { node[key] = ":read-only"; changed = true; }
+      else if (object(value) && this.closeOff(value)) { changed = true; }
+    }
+    return changed;
   }
   /** True when the key at `path` selects or defines one of our names. */
   private names(path: string, value: unknown): boolean {
