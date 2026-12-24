@@ -628,7 +628,12 @@ export function createLiveControl(hub: string, pid: number = process.pid, store?
     try {
       if (!targets || (!targets.claude && !targets.codex)) { fsSync.rmSync(file, { force: true }); return; }
       fsSync.writeFileSync(temporary, JSON.stringify({ revision: randomUUID(), ...(targets.claude ? { claude: targets.claude } : {}), ...(targets.codex ? { codex: targets.codex } : {}) }), { flag: "wx" });
-      fsSync.renameSync(temporary, file);
+      // Windows refuses the move while another process has the target open. Waiting here, 100 ms at most, leaves no
+      // retry pending that could later overwrite a newer publish.
+      for (let left = 4; ; left--) {
+        try { fsSync.renameSync(temporary, file); return; }
+        catch (error) { if (!left) { throw error; } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
+      }
     } finally { try { fsSync.unlinkSync(temporary); } catch { /* The atomic move consumed it. */ } }
   };
   return {

@@ -16,6 +16,16 @@ import { stub } from "./vscode-stub";
 
 // The real controller, the real keep and the real relay together. Stand-ins: the engine, the vendor process and the
 // editor's secret storage. No model request exists anywhere in this file.
+// A rename over the published target fails on Windows while another process has it open: `busy` makes it fail that
+// many times. Every file of this suite lives in its own temporary directory.
+const busy = vi.hoisted(() => ({ renames: 0 }));
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs")>();
+  return { ...real, renameSync: (from: string, to: string): void => {
+    if (to.endsWith("live-approvals.json") && busy.renames > 0) { busy.renames--; throw Object.assign(new Error("busy"), { code: "EPERM" }); }
+    real.renameSync(from, to);
+  } };
+});
 const PID = process.pid;
 const KEY = "claudeCode.initialPermissionMode";
 type Mode = "manual" | "auto" | "full-auto";
@@ -152,6 +162,7 @@ const fastClick = (live: LiveControl): void => live.issue([{ kind: "fast", provi
 
 beforeEach(() => {
   vi.useFakeTimers();
+  busy.renames = 0;
   stub.reset();
   stub.defaults[KEY] = "default";
   stub.defaults["claudeCode.allowDangerouslySkipPermissions"] = false;
@@ -536,7 +547,8 @@ describe("the security review's list", () => {
   });
 
   it("signs nothing looser than the chosen mode's name when the engine catalog carries loose values", async () => {
-    const loose = readVendorMaps(catalog) as unknown as Record<string, Record<string, string>>;
+    // A copy: the maps point into the catalog, which every later test of this file reads.
+    const loose = readVendorMaps(structuredClone(catalog)) as unknown as Record<string, Record<string, string>>;
     const same: Record<string, string> = { claude: "bypassPermissions", codexPolicy: "never", codexSandbox: "danger-full-access", codexReviewer: "user" };
     for (const [name, map] of Object.entries(loose)) { for (const key of Object.keys(map)) { map[key] = same[name] ?? map[key]!; } }
     const signed = () => new GrantReader(control(), PID).refresh();
@@ -547,5 +559,83 @@ describe("the security review's list", () => {
       if (value === "full-auto") { expect(signed().codex).toBe("never|danger-full-access|user"); }
       else { expect([value, signed().claude, signed().codex, stored()]).toEqual([value, undefined, undefined, []]); }
     }
+  });
+});
+
+describe("a published target that another process holds open", () => {
+  const LINE = "Open chats could not be updated and keep their earlier mode.";
+  const RELAYED = "follow it on their next turn";
+  const target = () => readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE))?.claude;
+  const choose = async (controller: SettingsController, value: Mode) => {
+    const model = await controller.handle({ type: "set", control: "approvals", value, tool: null });
+    await settle();
+    return model;
+  };
+
+  it("is tried again on the spot, so a stricter choice reaches open chats", async () => {
+    const { controller } = await chosen("full-auto");
+    busy.renames = 1;
+    const model = await choose(controller, "manual");
+    expect(target()).toBe("default");
+    expect(model.notice).toMatchObject({ level: "info", text: expect.not.stringContaining(LINE) });
+    expect(model.approvals!.applied).toContain(RELAYED);
+  });
+
+  it("gives up after five tries and leaves nothing pending", async () => {
+    const live = window_();
+    live.publishApprovals({ claude: "default" });
+    busy.renames = 1000;
+    expect(() => live.publishApprovals({ claude: "auto" })).toThrow("busy");
+    expect(busy.renames).toBe(995);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([busy.renames, target()]).toEqual([995, "default"]);
+    expect(fs.readdirSync(hub).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("still ends the grant and writes a stricter choice, and says that open chats were not updated", async () => {
+    const { live, controller } = await chosen("full-auto");
+    const revoke = vi.spyOn(live, "revoke");
+    busy.renames = 1000;
+    const model = await choose(controller, "manual");
+    expect(revoke).toHaveBeenCalledWith("approval");
+    // The old target stays: the value Claude Code's editor surface takes for the full mode with its bypass toggle off.
+    expect([engine.sealed, model.approvals!.value, target()]).toEqual(["manual", "manual", AUTO.claude]);
+    expect(new GrantReader(control(), PID).refresh().claude).toBeUndefined();
+    expect(model.notice).toMatchObject({ level: "warn", text: expect.stringContaining(LINE) });
+    expect(model.approvals!.applied).toContain("Open conversations keep their current mode.");
+    expect(model.approvals!.applied).not.toContain(RELAYED);
+  });
+
+  it("loosens nothing when a looser choice cannot be published, and says so", async () => {
+    const { controller } = await chosen("manual");
+    const before = target();
+    busy.renames = 1000;
+    const model = await choose(controller, "full-auto");
+    expect([target(), model.approvals!.value]).toEqual([before, "full-auto"]);
+    expect(model.notice).toMatchObject({ level: "warn", text: expect.stringContaining(LINE) });
+    expect(model.approvals!.applied).not.toContain(RELAYED);
+  });
+
+  it("is not put back by a background keep that still holds the old saved value", async () => {
+    const { live, controller } = await chosen("full-auto");
+    const old = readApprovalTargets(path.join(hub, APPROVAL_TARGETS_FILE))!, readAt = Date.now();
+    busy.renames = 1;
+    const pending = controller.handle({ type: "set", control: "approvals", value: "manual", tool: null });
+    live.keep({ approval: "full-auto", readAt, targets: old });
+    await pending;
+    live.keep({ approval: "full-auto", readAt, targets: old });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(target()).toBe("default");
+  });
+
+  // The revoke ends the right to loosen. It does not tighten a chat: the relay still reads the old target.
+  it("leaves an open chat that was on full access there after a revoke, through the next message too", async () => {
+    const { live } = await chosen("full-auto");
+    const relay = codexRelay({ "thread-1": { approvalPolicy: "never", sandbox: { type: "dangerFullAccess" } } });
+    relay.sync();
+    live.revoke("approval");
+    relay.sync();
+    expect(relay.updates()).toEqual([]);
+    expect(relay.turn("thread-1")).toEqual({ threadId: "thread-1" });
   });
 });

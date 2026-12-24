@@ -595,15 +595,20 @@ export class SettingsController {
     return [...targets.claude ? [{ kind: "approval" as const, provider: "claude" as const, value: targets.claude }] : [], ...targets.codex ? [{ kind: "approval" as const, provider: "codex" as const, value: codexGrantValue(targets.codex) }] : []];
   }
 
-  /** After a successful write: publish the approval targets, and end held grants of a kind when the value got stricter. */
-  private publishLive(control: string, value: string, loosened: boolean): void {
+  /**
+   * Publish the approval targets, and end held grants of a kind when the value got stricter, whether or not the publish
+   * succeeds. False when it failed, so open chats were not told.
+   */
+  private publishLive(control: string, value: string, loosened: boolean): boolean {
     const live = this.deps.liveControl?.();
-    if (!live) { return; }
+    let told = true;
+    if (!live) { return told; }
     if (control === "approvals") {
-      live.publishApprovals(approvalTargets(this.report, value as ApprovalValue, this.deps.vendorMaps?.() ?? {}));
+      try { live.publishApprovals(approvalTargets(this.report, value as ApprovalValue, this.deps.vendorMaps?.() ?? {})); } catch { told = false; }
       if (!loosened) { live.revoke("approval"); }
     }
     if (control === "fast" && value === "off") { live.revoke("fast"); }
+    return told;
   }
 
   private confirmed(request: ConfirmRequest): Promise<boolean> {
@@ -704,7 +709,7 @@ export class SettingsController {
       return this.done({ level: "info", text: "Cancelled. Nothing was written." });
     }
     // A stricter value needs no grant and no successful write to be right: tell the relays and end the held grants first.
-    if (!loosens) { this.publishLive(control, value, false); }
+    let told = loosens || this.publishLive(control, value, false);
     const written = await this.attempt({ action: "set", control, value, tool, token: required ? { action: "set", control, value, tool } : undefined });
     if ("error" in written) {
       return written.error;
@@ -724,7 +729,7 @@ export class SettingsController {
     lines.push(...pre.skipped.map((s) => `skipped: ${s.reason}`));
     // A looser value is signed and published only after the write succeeded (a partial write, exit 1, still changed files).
     if (out.exitCode === 0 || out.exitCode === 1) {
-      if (loosens) { if (grants.length) { this.deps.liveControl!()!.issue(grants, value); } this.publishLive(control, value, true); }
+      if (loosens) { if (grants.length) { this.deps.liveControl!()!.issue(grants, value); } told = this.publishLive(control, value, true); }
       else if (grants.length) { this.deps.liveControl!()!.issue(grants, value); }
     }
     const outcome = this.outcome(out.doc.results ?? [], pre.apply, pre.skipped);
@@ -734,9 +739,10 @@ export class SettingsController {
     const label = control === "approvals" ? "Approval mode" : this.model.controls.find((item) => item.id === control)?.label ?? control;
     const exitNote = out.exitCode === 0 ? "" : " Some settings could not be applied.";
     const reported = control === "approvals" || control === "effort" || control === "fast" ? ` ${outcomeText(outcome)}` : "";
-    let refreshed = await this.done({ level: out.exitCode === 0 ? "info" : "warn", text: `${label} saved.${exitNote}${reported}`, lines: lines.slice(0, MAX_LINES) });
+    const chats = told ? "" : " Open chats could not be updated and keep their earlier mode.";
+    let refreshed = await this.done({ level: out.exitCode === 0 && told ? "info" : "warn", text: `${label} saved.${exitNote}${chats}${reported}`, lines: lines.slice(0, MAX_LINES) });
     if (control === "approvals" && out.exitCode === 0 && refreshed.approvals && !refreshed.error) {
-      refreshed.approvals.applied = appliedLine(value as ApprovalValue, outcome, !!this.deps.liveControl?.());
+      refreshed.approvals.applied = appliedLine(value as ApprovalValue, outcome, told && !!this.deps.liveControl?.());
     }
     if (control === "effort" && tool === null && !refreshed.error) {
       const editorSync = await this.deps.syncEditorEffort?.(this.report?.records.filter((row) => row.control === "effort") ?? []);
