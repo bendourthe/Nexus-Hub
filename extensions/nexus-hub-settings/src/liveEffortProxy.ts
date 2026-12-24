@@ -204,12 +204,10 @@ export const WRAPPER_CONTRACT = {
 export const RELAY_GENERATION = 5;
 /** The longest the first Claude `initialize` response is held, in total, before it is released untouched. */
 export const INITIALIZE_HOLD_CAP_MS = 6000;
-/** Codex app-server versions whose protocol the wrapper knows. Another major version passes through unchanged. */
-export const KNOWN_CODEX_MAJORS: readonly number[] = [0];
-
 /**
  * Null when the `initialize` response is the protocol the wrapper knows; otherwise why not. Codex's documented
- * response carries a `userAgent` with the server version; Claude Code answers with a `control_response`.
+ * response carries a `userAgent`; Claude Code answers with a `control_response`. No version number is compared:
+ * later messages are checked one by one, and a field of an unknown shape is left as the client sent it.
  */
 export function unknownProtocol(provider: Provider, packet: Packet): string | null {
   if (provider === "claude") {
@@ -218,10 +216,7 @@ export function unknownProtocol(provider: Provider, packet: Packet): string | nu
   }
   if (packet.error !== undefined) { return null; }
   const agent = object(packet.result) ? packet.result.userAgent : undefined;
-  if (typeof agent !== "string") { return "its initialize response has no userAgent"; }
-  const version = /(\d+)\.\d+\.\d+/.exec(agent);
-  if (!version) { return `its userAgent states no version (${agent.slice(0, 80)})`; }
-  return KNOWN_CODEX_MAJORS.includes(Number(version[1])) ? null : `app-server ${version[0]} is newer than the versions Nexus-Hub knows`;
+  return typeof agent === "string" ? null : "its initialize response has no userAgent";
 }
 const fieldViews = (fast: FieldState | undefined, approval: FieldState | undefined): { fast?: FieldEntry; approval?: FieldEntry } => ({ ...fieldViews1("fast", fast), ...fieldViews1("approval", approval) });
 function fieldViews1<K extends "fast" | "approval">(key: K, state: FieldState | undefined): Partial<Record<K, FieldEntry>> { const view = fieldView(state); return view ? { [key]: view } as Record<K, FieldEntry> : {}; }
