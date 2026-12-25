@@ -182,7 +182,11 @@ $script:HookSession = ''
 if ($payload.PSObject.Properties.Name -contains 'session_id' -and $payload.session_id -is [string]) {
     $script:HookSession = $payload.session_id -replace "`r", ''
 }
+# The host's working directory identifies the repository of a branch deletion without `cd`.
+$script:HookCwd = ''
+if ($payload.PSObject.Properties.Name -contains 'cwd' -and $payload.cwd -is [string]) { $script:HookCwd = $payload.cwd }
 $script:GrantHint = $false
+$script:GrantNote = ''
 function Test-NexusAllowedOnce {
     param([string] $Text)
     $homeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
@@ -190,13 +194,14 @@ function Test-NexusAllowedOnce {
     $helper = Join-Path $homeDir '.nexus-hub/scripts/git_guard_grant.py'
     if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { return $false }
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Text))
+    $cwd = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($script:HookCwd))
     foreach ($name in @('python3', 'python')) {
         $exe = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $exe) { continue }
         try {
             $info = New-Object System.Diagnostics.ProcessStartInfo
             $info.FileName = $exe.Source
-            $info.Arguments = '"' + $helper + '" guard --session "' + ($script:HookSession -replace '"', '') + '"'
+            $info.Arguments = '"' + $helper + '" guard --session "' + ($script:HookSession -replace '"', '') + '" --cwd "' + $cwd + '"'
             $info.UseShellExecute = $false
             $info.CreateNoWindow = $true
             $info.RedirectStandardInput = $true
@@ -205,13 +210,13 @@ function Test-NexusAllowedOnce {
             $proc = [System.Diagnostics.Process]::Start($info)
             $proc.StandardInput.Write($encoded)
             $proc.StandardInput.Close()
-            $null = $proc.StandardOutput.ReadToEnd()
+            $note = $proc.StandardOutput.ReadToEnd()
             $null = $proc.StandardError.ReadToEnd()
             $proc.WaitForExit()
             $rc = $proc.ExitCode
         } catch { continue }
         if ($rc -eq 0) { return $true }
-        if ($rc -eq 1) { $script:GrantHint = $true; return $false }
+        if ($rc -eq 1) { $script:GrantHint = $true; $script:GrantNote = $note.Trim(); return $false }
         if ($rc -eq 2 -or $rc -eq 3) { return $false }
         # Any other code is not a working Python (the Windows Store stub): try the next one.
     }
@@ -461,7 +466,8 @@ if ($blocking.Count -eq 0 -and (Test-NexusAllowedOnce -Text $command)) {
 }
 $first = if ($blocking.Count -gt 0) { $blocking[0].Message } else { $script:Hits[0].Message }
 Write-NexusMessage $first
+if ($blocking.Count -eq 0 -and $script:GrantNote) { Write-NexusMessage $script:GrantNote }
 if ($blocking.Count -eq 0 -and $script:GrantHint) {
-    Write-NexusMessage "To allow this exact command once, the user approves it in their next message, in any words; then run the same command again. Do not ask for it in other words."
+    Write-NexusMessage "To allow this exact command once: end your closing message with this exact command in a code block and put no text after it. The user's next message can approve it (for example: Approve). A plain deletion of named branches (git branch -D <names>) then stays open for 24 hours, any other command for 15 minutes. While it waits, end every later closing message the same way. Once approved, run this same command first. Do not ask for it in other words or for a different command."
 }
 exit 2

@@ -37,6 +37,7 @@ import os
 import re
 import stat
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from functools import wraps
@@ -8944,6 +8945,23 @@ def archive_task_status(rctx: RepoContext, version: str, path: str, start: str, 
     landing = archive_landing(rctx, record)
     if landing is None:
         return "cannot-verify"
+    return _archive_path_status(rctx, version, path, start, record, landing)
+
+
+def archive_task_batch(rctx: RepoContext, version: str, paths: list[str], start: str, record: dict) -> dict[str, str]:
+    """Share one verified landing and deadline across independent read-only Git queries."""
+    landing = archive_landing(rctx, record)
+    if landing is None:
+        return dict.fromkeys(paths, "cannot-verify")
+
+    def check(path: str) -> str:
+        return _archive_path_status(rctx, version, path, start, record, landing)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return dict(zip(paths, pool.map(check, paths)))
+
+
+def _archive_path_status(rctx: RepoContext, version: str, path: str, start: str, record: dict, landing: Landing) -> str:
     origin = task_origin(version, path, record.get("archived"))
     specs = [path, *((origin,) if origin else ())]
     extra = getattr(rctx, "task_exclude", None)

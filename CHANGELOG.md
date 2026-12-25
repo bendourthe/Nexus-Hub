@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.14] - 2026-12-24
+
+This release adds no opt-in surface and changes no opt-in capability: it corrects how the git safety guard reads your approval of a blocked command, and it makes one completion check faster.
+
+### Fixed
+
+- The git guard no longer drops a waiting command without telling you. When your approval comes too late, it shows the command again and your next message can approve it. When a newer blocked command replaces an older one, it names the older one.
+- You can now approve deleting named branches up to 24 hours after the agent showed the command, as long as its latest closing message still shows it. The guard deletes them only if every branch still points at the same commit. Every other blocked command keeps the 15-minute limit.
+- One message can approve a branch deletion and ask for something else, for example `Approve, and plan the guard fix`. If the added request could change what gets deleted, the guard asks for a separate approval.
+- A yes meant for one command no longer approves another: if a newer command was blocked and the agent did not show it, the guard shows it before it accepts a yes.
+- An approval that was not used yet ends with your next message, unless you approve again. "Wrong branch!" now stops the command.
+- Background-task notifications in Claude Code no longer count as your reply to a blocked command.
+
+### Changed
+
+- The guard's block message now tells the agent how to show the command and how long an approval stays open. One-time approval still works only in Claude Code.
+- The completion check of an archived plan with 16 or more finished tasks is faster: it reads the task history with up to four lookups at a time. The verdicts stay the same.
+
 ## [4.16.13] - 2026-12-23
 
 This release adds no opt-in surface and changes no opt-in capability: it corrects the default effort level for the current Claude models and keeps your own effort choice on an upgrade.
