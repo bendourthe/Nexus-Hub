@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 317
+**Open items**: 325
 
 ## v4.16.0
 
@@ -11,11 +11,11 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 160 | 5 |
-| Bugs / regressions (BG) | 7 | 15 |
+| Deferred (DF) | 165 | 5 |
+| Bugs / regressions (BG) | 9 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
-| Quality-gate gaps (QG) | 21 | 0 |
+| Quality-gate gaps (QG) | 22 | 0 |
 
 ### Open Items
 
@@ -6885,3 +6885,83 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: the Anthropic column was read on 2026-12-22, but `verified_as_of` stays 2026-10-29 because the other three vendors were not read again. The Cursor model IDs in the plan's routing table are not confirmed either.
 
 **Owner**: model-routing maintainer. **Severity**: low. **Status**: open. **Suggested next step**: refresh all four vendors together and confirm the Cursor IDs.
+
+#### DF-224: A reply that approves a branch deletion and adds a request can still be misread
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.2
+
+**Reason**: the rule accepts a listed verb, up to three describing words, and a listed noun, and it refuses words that could speak about the branches. A short phrase outside those lists could still mean the deletion. The owner accepted this risk on 2026-12-24. The guard compares the commit of every branch before it deletes, so no newer work is lost.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: add the exact reply to the refused cases in `catalog/hooks/tests/test_git_guard_approve_once.py` when a misreading is reported.
+
+#### DF-225: One-time approval of a blocked git command works only in Claude Code
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.2
+
+**Reason**: the guard blocks on every host, but only Claude Code is verified to show the block message and to deliver the reply and the closing message to a hook. A process of the same user outside a guarded tool call can still forge an entry, which is the boundary recorded as DF-19 in v4.15.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: verify the same three facts on one more host before enabling it there.
+
+#### DF-226: A yes within 15 minutes can approve a blocked command that the closing message did not mention
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 1.2
+
+**Reason**: when only one command is waiting and the agent asks about something else, a plain yes in the first 15 minutes still approves the command. This is the behavior since v4.15.28, and the plan kept it, because closing it would refuse approvals that work today. The confirmation names the command, and a new message cancels the approval until it is used.
+
+**Owner**: hooks maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether a closing message that asks another question should first show the command again.
+
+#### DF-227: A user who always answers after 15 minutes is asked again each time
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 1.2
+
+**Reason**: for commands other than a branch deletion, a late yes approves nothing and shows the command again. A second late yes does the same. The guard says so every time, but it does not learn that this user answers slowly.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the second approval of the same shown command may have a longer limit.
+
+#### DF-228: Two git commands blocked at the same moment can hide the approval hint of one
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.6
+
+**Reason**: `_write_private` in `scripts/approval_binding.py` uses one fixed temporary file name for each entry. When several calls write the same entry at the same moment, one can fail with a missing file. The guard then keeps that command blocked, but it does not say how to approve it. The next attempt works. The file belongs to approval rounds and was outside this plan.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: use a unique temporary file name for every write.
+
+#### BG-31: The Windows installer stops when more than one Python is on the PATH
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.9
+
+**Reason**: `scripts/installer.ps1` keeps every match of `Get-Command` when it chooses the launcher for the `psutil` check. With no `py` launcher and two or more `python.exe` files on the PATH, for example in an active virtual environment, the paths become one string, and the installer ends with `is not recognized as the name of a cmdlet`. The code has shipped since v4.15.16. The full gate found it on 2026-12-24 in five installer tests, which pass with one Python on the PATH. QG-30 lists four of these tests as a limit of the maintainer PC; this entry names the cause. This plan did not change the installer, so the repair was left out.
+
+**Owner**: installer maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: keep only the first match (`Select-Object -First 1`) and add a test with two Python folders on the PATH.
+
+#### BG-32: The local gate runner can stop while it prints a failure on Windows
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.9
+
+**Reason**: `scripts/ci/run.py` prints the output of a failed step with the console encoding. When its own output goes to a file, Windows uses cp1252, and one character outside that set raises `UnicodeEncodeError`. The remaining steps do not run, and the name of the failed test is lost. The hosted jobs are not known to be affected.
+
+**Owner**: CI maintainer. **Severity**: low. **Status**: open. **Suggested next step**: print with `errors="backslashreplace"` and add a test with a cp1252 output file.
+
+#### QG-31: One Windows test needs Python 3.12, while CI and the local gate use 3.11
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.9
+
+**Reason**: `test_source_and_windows_junction_resolve_source_native_helpers[junction]` in `tests/test_reporting_runtime_delivery.py` calls `Path.is_junction`, which exists only since Python 3.12. With Python 3.11 on Windows it ends with an `AttributeError` before it checks anything. All 13 tests of the file pass with Python 3.12. This plan did not change the file.
+
+**Owner**: CI maintainer. **Severity**: low. **Status**: open. **Suggested next step**: detect the junction with a helper that also works on Python 3.11, such as `_is_junction` used by `tests/integrations/test_copilot_hermes_native.py`.
