@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 332
+**Open items**: 333
 
 ## v4.16.0
 
@@ -6985,7 +6985,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the fork itself starts as Manual: the client states no permissions on the fork request and the relay does not adjust forks. Carrying the chosen values over would fix only later turns. Recorded as reported by the review; the client's fork request was not observed here.
+**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the fork itself starts as Manual: the client states no permissions on the fork request and the relay does not adjust forks. Carrying the chosen values over would fix only later turns. Recorded as reported by the review; the client's fork request was not observed here. If the client does state a reviewer on a fork, the relay does not correct it, so a fork that states "Approve for me" under a Manual panel would keep that reviewer (security review of 152b63b9f, low).
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the relay should set the permissions of the fork request itself; carrying the chosen values over with the pick record covers later turns only.
 
@@ -7100,3 +7100,19 @@ Two answer orders can also leave a wrong record. Neither has been seen with the 
 - Not tried: the on-the-spot wait (`Atomics.wait`) in a real editor's extension host.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the relay should tighten a chat when its grant is revoked.
+
+#### DF-239: Codex keeps one approval choice for all chats on a computer
+
+**Source phase**: real-editor check of the final code (2026-12-24, build 26.1215.41732, 152b63b9f)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: Codex saves the choice made in its own menu once per host, not once per chat (key `agent-mode-by-host-id`, read from the webview code). The latest choice made in any chat therefore reaches the others. Measured with the panel on "Fully automated":
+
+- Ask chosen in unsent chat A, then "Approve for me" chosen in unsent chat B: A shows and runs "Approve for me". The first choice in A is lost before its first message, so the relay has nothing to keep.
+- Ask chosen in chat A and a message sent, then "Approve for me" chosen in chat B: A still asks the person on its next message, also after a window reload, but its label says "Approve for me".
+- Ask chosen in a single unsent chat holds for both messages sent, with the right label.
+
+The same comparison without Nexus Hub was not completed, so that Codex alone behaves this way rests on the code reading. Related: DF-225 (choices made before the first message) and DF-229 (another chat's label).
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: finish the comparison without Nexus Hub, and revisit when Codex keeps a choice per chat.
