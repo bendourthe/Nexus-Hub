@@ -7117,6 +7117,6 @@ A profile of the person's own with exactly a Nexus name, defined after that name
 - Ask chosen in chat A and a message sent, then "Approve for me" chosen in chat B: A still asks the person on its next message, also after a window reload, but its label says "Approve for me".
 - Ask chosen in a single unsent chat holds for both messages sent, with the right label.
 
-The same comparison without Nexus Hub was not completed, so that Codex alone behaves this way rests on the code reading. Related: DF-225 (choices made before the first message) and DF-229 (another chat's label).
+The same comparison without Nexus Hub was run on 2026-12-25 and settled nothing: in four runs, with no message sent, a pick in Codex's menu changed no label, not even in the chat it was made in. Both views showed "Finish Windows setup to continue", which may be the reason. So that Codex alone behaves this way rests on the code reading. Related: DF-225 (choices made before the first message) and DF-229 (another chat's label).
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: finish the comparison without Nexus Hub, and revisit when Codex keeps a choice per chat.
