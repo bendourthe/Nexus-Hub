@@ -323,7 +323,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null } | null; view?: Packet; shown?: CodexModeName; opened?: CodexModeName; chosen?: ChosenApproval; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null } | null; view?: Packet; shown?: CodexModeName; opened?: readonly StatedApproval[]; chosen?: ChosenApproval; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -1000,8 +1000,9 @@ export class EffortProtocol {
         if (before && !silent && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !label.run && target && !onlyLooser(now, target)) { this.pickedInChat(state); }
         // The first turn that states values in a chat started under a name may restate the mode that ran then; any other
         // value stricter than the panel was picked since. An older "Nexus Manual" and a pick of Ask look the same here.
-        const opened = !silent && state.opened ? CODEX_MODE_NAMES[state.opened] : undefined, stated = statedApproval(method, request);
-        const asOpened = !!opened && (stated.policy ?? opened.approvalPolicy) === opened.approvalPolicy && (stated.sandbox ?? opened.sandbox) === opened.sandbox && (stated.reviewer ?? opened.reviewer) === opened.reviewer;
+        // So does a turn that restates what the chat started with: the client can state a stricter reviewer beside the name.
+        const opened = silent ? undefined : state.opened, stated = statedApproval(method, request);
+        const asOpened = !!opened?.some((ran) => (stated.policy ?? ran.policy) === ran.policy && (stated.sandbox ?? ran.sandbox) === ran.sandbox && (stated.reviewer ?? ran.reviewer) === ran.reviewer);
         if (opened && !asOpened && !label.run && target && anyStricter(stated, target)) { this.pickedInChat(state); }
         // The first turn after a new panel choice (`null`) may still carry the saved pick the webview applied before it
         // saw the chat's new settings. A real pick also sends its own update, so this one is none; the value stays for
@@ -1252,7 +1253,10 @@ export class EffortProtocol {
             // A resume of a chat that shows a name keeps it, as any other report of it does.
             // A new chat started under a name shows the mode it runs, also an older one, and keeps it for its first turn.
             const run = original.method === "thread/start" ? original.run : undefined;
-            if (run) { started.opened = run; }
+            if (run) {
+              const mode = CODEX_MODE_NAMES[run];
+              started.opened = [{ policy: mode.approvalPolicy, sandbox: mode.sandbox, reviewer: mode.reviewer }, { policy: started.policy ?? null, sandbox: started.sandbox ?? null, reviewer: started.reviewer ?? null }];
+            }
             started.shown = run ?? this.threads.get(result.thread.id)?.shown;
             const source = original.source;
             if (original.foreign || (source && this.threads.get(source)?.foreign)) { started.foreign = true; }

@@ -1002,6 +1002,21 @@ describe("the mode name on an open chat", () => {
     expect(c.lastId(A) ?? first).toBe(to);
     vi.useRealTimers();
   });
+  // Measured in the editor on 152b63b9f: the client re-reads the config on send, so the reviewer beside an older name can
+  // be the new mode's. The chat then starts as Ask, and its first turn restates that.
+  it("records no pick when a first turn restates the values its chat started with, stricter than its name", () => {
+    const c = live("Nexus Auto");
+    c.choose("Nexus Fully automated");
+    const start = c.s.send("thread/start", { permissions: "Nexus Auto", approvalsReviewer: "user" });
+    expect(start.params).toEqual({ permissions: ":workspace", approvalPolicy: "on-request", approvalsReviewer: "user" });
+    c.s.receive({ id: start.id, result: { thread: { id: A }, model: "test", ...applied(start.params) } });
+    expect(c.turn(A, start.params)).toMatchObject(start.params);
+    c.accept();
+    expect(c.picks()).toEqual([]);
+    expect(c.relayed(A).at(-1)!.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
+    expect(c.lastId(A)).toBe("Nexus Fully automated");
+    vi.useRealTimers();
+  });
   it("lets no name through in a list or in a profile object, and translates one on thread/startAeon", () => {
     const { s } = chats("Nexus Manual");
     expect(s.send("some/newMethod", { steps: [{ permissions: "Nexus Fully automated" }], activePermissionProfile: { id: "Nexus Auto" } }).params)
