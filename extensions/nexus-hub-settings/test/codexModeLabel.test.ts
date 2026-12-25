@@ -955,6 +955,26 @@ describe("the mode name on an open chat", () => {
     vi.useRealTimers();
   });
 
+  // The webview carries a pick made in one chat into the next turn of other chats that show no Nexus name.
+  const ASKED = { approvalPolicy: "on-request", approvalsReviewer: "user", sandbox: { type: "workspaceWrite" }, activePermissionProfile: profile(":workspace") };
+  it("keeps the person reviewing in a blank chat that picked Ask, when a later turn states \"Approve for me\"", () => {
+    const c = live("Nexus Fully automated");
+    const sent = c.s.send("thread/start", ASK);
+    c.s.receive({ id: sent.id, result: { thread: { id: A }, model: "test", ...ASKED } });
+    expect(c.turn(A, ASK)).toMatchObject(ASK);
+    expect(c.turn(A, APPROVE)).toMatchObject({ approvalsReviewer: "user" });
+    vi.useRealTimers();
+  });
+  it("keeps the person reviewing in a chat with a stored Ask pick, on a new relay's resume and turn", () => {
+    const s = codex(), target_ = target("Nexus Fully automated");
+    // A pick kept from an earlier relay arrives in the grant's list of chats left out.
+    s.bridge.setApproval({ revision: "r1", codex: target_ }, { codex: codexGrantValue(target_) }, { codex: [A] }, { codex: 1 });
+    // Before the relay has a record of the chat, and after it.
+    expect(s.send("thread/resume", { threadId: A, ...APPROVE }).params).toMatchObject({ approvalsReviewer: "user" });
+    s.receive({ id: (JSON.parse(s.native.at(-1)!) as Json).id, result: { thread: { id: A }, model: "test", ...ASKED } });
+    expect(s.send("turn/start", { threadId: A, input: [], ...APPROVE }).params).toMatchObject({ approvalsReviewer: "user" });
+  });
+
   const RANK = (name: CodexModeName): number => NAMES.indexOf(name);
   const MOVES = [["Nexus Manual", "Nexus Fully automated"], ["Nexus Fully automated", "Nexus Auto"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Auto", "Nexus Fully automated"]] as const;
   /** The settings the server holds for a request's values, by its own names. */

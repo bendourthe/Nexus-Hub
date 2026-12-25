@@ -816,8 +816,10 @@ export class EffortProtocol {
     let changed = false;
     // Who reviews: "Approve for me" only under a held grant; handing review back to the person is stricter and needs none.
     // Under a confirmed panel that never asks, the reviewer says nothing about what the panel wants, so it is left as it
-    // is. A chat that chose the person with its own settings update keeps that.
-    const reviewerFree = panel.approvalPolicy === "never" && codexGranted(this.approvalGranted.codex, panel) && this.threads.get(chat ?? "")?.chosen?.reviewer !== "user";
+    // is. A chat that chose the person keeps that: by its own settings update, or as a picked chat whose reviewer on record
+    // is not "Approve for me". `chosen` is empty after a pick in a blank chat, a fork or a reload.
+    const own = held?.chosen?.reviewer;
+    const reviewerFree = panel.approvalPolicy === "never" && codexGranted(this.approvalGranted.codex, panel) && (own ? own !== "user" : held?.reviewer === "auto_review" || !this.leftOut("codex", [chat]));
     if (target.reviewer && !reviewerFree) {
       const client = typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null;
       // The person reviewing is the stricter choice: it replaces a stated reviewer. "Approve for me" only fills an omission.
