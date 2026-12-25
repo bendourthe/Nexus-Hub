@@ -431,8 +431,35 @@ describe("Codex approval overlay on the client's own requests", () => {
       }
     });
 
+    it("keeps a Standard pick when a settings answer from before the pick arrives after it", () => {
+      const s = codex(); s.bridge.setFast(true, true, "r1"); saved(s, "fast");
+      s.send({ id: "late", method: "config/read", params: {} }); pick(s, "default");
+      s.receive({ id: "late", result: { config: { model: "test", service_tier: "fast" } } });
+      expect(start(s, "default").serviceTier).toBe("default");
+      expect(turn(s, "default").serviceTier).toBe("default");
+      expect(s.picks).toEqual(["fast|thread-2"]);
+    });
+
+    it("also uses the panel's speed when a refused first turn is sent again", () => {
+      const s = codex(); s.bridge.setFast(false, false, "r1"); saved(s, null); start(s, "fast");
+      expect(turn(s, "fast").serviceTier).toBeNull();
+      s.receive({ id: 91, error: { code: -32000, message: "refused" } });
+      expect(turn(s, "fast").serviceTier).toBeNull();
+      expect(s.picks).toEqual([]);
+    });
+
+    it.each(["thread/resume", "thread/fork"])("uses the panel's speed on the first turn after %s, then keeps the chat's own", (method) => {
+      const s = codex(); s.bridge.setFast(false, false, "r1"); saved(s, null);
+      s.send({ id: 93, method, params: { threadId: "thread-1" } });
+      s.receive({ id: 93, result: { thread: { id: "thread-2" }, model: "test", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" }, serviceTier: "default" } });
+      expect(turn(s, "fast").serviceTier).toBeNull();
+      s.receive({ id: 91, result: { turn: { id: "turn-1" } } });
+      expect(turn(s, "fast").serviceTier).toBe("fast");
+    });
+
     it("keeps a pick made after the first turn", () => {
       const s = codex(); s.bridge.setFast(false, false, "r1"); saved(s, null); start(s, null); turn(s, null);
+      s.receive({ id: 91, result: { turn: { id: "turn-1" } } });
       expect(turn(s, "fast").serviceTier).toBe("fast");
       expect(turn(s, "fast").serviceTier).toBe("fast");
       expect(s.picks).toContain("fast|thread-2");

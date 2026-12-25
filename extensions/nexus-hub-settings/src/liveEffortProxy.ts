@@ -351,7 +351,7 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; run?: CodexModeName; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
+  private readonly requests = new Map<string | number, { method: string; speedWrites?: number; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; run?: CodexModeName; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
@@ -359,6 +359,8 @@ export class EffortProtocol {
   private fastRevision = "";
   /** Whether Codex's settings file says Fast, as last read or written by its client; undefined until seen. */
   private savedFast: boolean | undefined;
+  /** How often the client wrote a speed; an answer to a read sent before the latest write is out of date. */
+  private speedWrites = 0;
   private approvalDesired: ApprovalDesired | null = null;
   private approvalGranted: { claude?: string; codex?: string } = {};
   /** Chats the signed grants leave out, and when each held choice was made. */
@@ -898,7 +900,7 @@ export class EffortProtocol {
       this.publishClaude();
     }
     if (this.provider === "codex" && (method === "config/batchWrite" || method === "config/value/write")) {
-      for (const edit of Array.isArray(request.edits) ? request.edits : [request]) { if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)service_tier$/.test(edit.keyPath)) { this.savedFast = this.isFastTier(edit.value); } }
+      for (const edit of Array.isArray(request.edits) ? request.edits : [request]) { if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)service_tier$/.test(edit.keyPath)) { this.savedFast = this.isFastTier(edit.value); this.speedWrites += 1; } }
     }
     if (this.provider === "codex" && method === "initialize") { this.experimental = object(request.capabilities) && request.capabilities.experimentalApi === true; }
     if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.serviceTier === "string") {
@@ -983,7 +985,7 @@ export class EffortProtocol {
     const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : SAME_REQUEST[packet.method as string] ?? packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
-      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run }); }
+      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedWrites: this.speedWrites }); }
       // Stricter built-in values on a new chat that carries no mode name are a pick from Codex's menu. Helper chats
       // say so (`ephemeral`, or a thread source other than the composer's) and are left out.
       const target = this.approvalDesired?.codex;
@@ -1030,7 +1032,6 @@ export class EffortProtocol {
       if (this.overlayApproval(method, request)) { overlaid = true; }
       if (typeof request.threadId === "string") { this.lower(request.threadId, statedApproval(method, request)); }
       if (this.overlayFast(method, request, state)) { overlaid = true; }
-      if (state && method === "turn/start") { state.turned = true; }
     }
     if (this.provider === "codex" && method === "thread/settings/update" && object(request) && typeof request.threadId === "string" && (request.approvalPolicy !== undefined || request.sandboxPolicy !== undefined || request.permissions !== undefined || request.approvalsReviewer !== undefined)) {
       const state = this.threads.get(request.threadId);
@@ -1237,6 +1238,7 @@ export class EffortProtocol {
       if (took && original.policy && original.sandbox) { for (const update of original.earlier ?? []) { delete this.pending.get(update)?.codex; } }
       if (took && original.sent && original.thread) {
         const thread = this.threads.get(original.thread);
+        if (thread && original.method === "turn/start") { thread.turned = true; }
         if (thread && (original.policy || original.sandbox || original.reviewer)) { if (original.policy) { thread.policy = original.policy; } if (original.sandbox) { thread.sandbox = original.sandbox; } if (original.reviewer) { thread.reviewer = original.reviewer; } thread.readback = false; }
         if (thread?.view) { thread.view = follow(thread.view, original.sent); this.relabel(); }
         if (original.again && thread?.approval) { thread.approval.attempted = ""; this.applyFields(); }
@@ -1255,7 +1257,7 @@ export class EffortProtocol {
           const profile = typeof config.profile === "string" && object(config.profiles) && object(config.profiles[config.profile]) ? config.profiles[config.profile] : undefined;
           const model = object(profile) && typeof profile.model === "string" ? profile.model : typeof config.model === "string" ? config.model : undefined;
           this.fallbackModel = model;
-          this.savedFast = this.isFastTier((object(profile) ? profile.service_tier : undefined) ?? config.service_tier);
+          if (original.speedWrites === this.speedWrites) { this.savedFast = this.isFastTier((object(profile) ? profile.service_tier : undefined) ?? config.service_tier); }
           const mapped = this.wanted ? this.mapped(this.wanted, model) : null;
           if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } }
           if (this.label.config(config, this.shownName()) || mapped) { line = JSON.stringify(packet) + ending(line); }
