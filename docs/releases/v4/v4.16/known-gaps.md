@@ -6915,6 +6915,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - A pick looser than the panel on `thread/start` is held to the panel, because internal threads and a composer without a loaded default can state values too. A looser pick takes effect only when made after the first message.
 - If the composer sends an older saved Ask, or a stricter value from `config.toml`, without a name, that new chat stays on it until the next panel choice, although the person did not use the menu. The chip says what runs. The rig saw this only with a stricter value in `config.toml`; after a window reload or editor restart, 0 of 11 new chats stated a saved Ask.
 - A window that keeps an old config answer, read during a change to a stricter mode, can later start chats on the stricter values until the next panel choice. This errs only on the strict side, and the chip shows it.
+- A chat started under an older "Nexus Manual" runs its first message as Manual. A pick of Ask made before that message states the same values and cannot be told apart, so it is not recorded and the chat follows the panel.
 - A helper thread is left out when it is `ephemeral` or states a thread source other than `user` (read from build 26.1215.41732, not run). A helper with neither mark that states stricter values would store a pick for a chat nobody opens. A menu pick made in a composer that sends another thread source is not recorded.
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the blank-chat pick in the rig on this change, and measure build 26.1218.51550.
@@ -7026,7 +7027,8 @@ Two answer orders can also leave a wrong record. Neither has been seen with the 
 - A name stays on a chat while the chat runs that mode, also after the panel moved to another mode or the grant ended; with no panel mode it is taken off. A turn that carries it runs the stricter of that mode and the panel's, under the panel mode's grant, and Manual without one, so until the server reports the new values the chip can read looser than that turn. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
 - An empty chat that was open during a change to a looser mode runs its first message in the stricter of the two modes and follows the panel from then on. Its label is the old one until that first message is sent.
 - A chat that shows "Nexus Manual" keeps that label while the relay's update to a looser mode is unanswered, so for that round trip the label can be stricter than what the server holds.
-- A `thread/settings/update` that carries a mode name still records a pick, so that chat stops following the panel until the next panel choice. Whether the webview sends one for a Nexus entry was not observed.
+- A `thread/settings/update` that carries a mode name still records a pick, and so would the Nexus entry in Codex's own menu if the client sends it as such an update; whether it does was not observed. A pick can today be cleared only by a panel choice.
+- A server that applies an update of the relay's but never answers it can leave a label stricter than what runs until its next report.
 - A turn that states nothing keeps what the server holds, so after a grant ends it still runs the old mode.
 - A fork does not inherit the name its source chat shows from an earlier panel mode.
 - A panel choice clears a chat's pick. A chat that already has the new values is then named at once, with a settings message of the relay's own; a chat whose pick is newer than the choice, or whose update from the relay is unanswered, gets no name this way, though a later server report can still name it "Nexus Manual" when its values are Manual's.
@@ -7091,7 +7093,8 @@ Two answer orders can also leave a wrong record. Neither has been seen with the 
 
 - Fixed: the rename is tried five times over 100 ms, on the spot, so no retry is left pending. If all five fail, the revoke of a stricter choice still runs, the settings are still written, and the panel says "Open chats could not be updated and keep their earlier mode." A looser choice that cannot be published loosens nothing.
 - Still open: a revoke does not make an open chat stricter. The published target still names the looser mode, the chat matches it, and the relay sends nothing, so a chat on full access stays there, through its next message too, with no time limit. Choosing the stricter mode again publishes again.
-- Still open: if the settings write also fails after the publish failed, the panel shows only the write error. Nothing changed in that case.
+- Still open: if the settings write also fails after the publish failed, the panel shows only the write error. The grant was already revoked by then, so new chats no longer get the looser mode, while open chats keep it.
+- Still open: a publish that fails in the background check of confirmations (`src/liveEffort.ts`) is not reported and not tried again.
 - Not tried: the on-the-spot wait (`Atomics.wait`) in a real editor's extension host.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the relay should tighten a chat when its grant is revoked.

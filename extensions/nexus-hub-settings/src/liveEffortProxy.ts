@@ -323,7 +323,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null } | null; view?: Packet; shown?: CodexModeName; chosen?: ChosenApproval; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null } | null; view?: Packet; shown?: CodexModeName; opened?: CodexModeName; chosen?: ChosenApproval; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -555,7 +555,7 @@ export class EffortProtocol {
     this.since.claude = since.claude; this.since.codex = since.codex;
     const same = unchanged && this.approvalDesired?.revision === desired?.revision && JSON.stringify(this.approvalDesired) === JSON.stringify(desired) && JSON.stringify(this.approvalGranted) === JSON.stringify(granted);
     if (same) { return; }
-    if (this.approvalDesired?.revision !== desired?.revision) { this.claudeApproval.manual = false; for (const thread of this.threads.values()) { thread.chosen = undefined; thread.lastClient = null; if (thread.approval) { thread.approval.manual = false; } } for (const waiting of this.requests.values()) { delete waiting.chosen; delete waiting.menuPick; } }
+    if (this.approvalDesired?.revision !== desired?.revision) { this.claudeApproval.manual = false; for (const thread of this.threads.values()) { thread.chosen = undefined; thread.lastClient = null; thread.opened = undefined; if (thread.approval) { thread.approval.manual = false; } } for (const waiting of this.requests.values()) { delete waiting.chosen; delete waiting.menuPick; } }
     this.approvalDesired = desired; this.approvalGranted = { ...granted };
     this.apply();
     this.publishFields();
@@ -800,7 +800,7 @@ export class EffortProtocol {
    * same field, never a sandbox policy beside it; a profile the relay does not know is left alone. Returns true when the
    * request changed.
    */
-  private overlayApproval(method: string, request: Packet, asItRuns: boolean): boolean {
+  private overlayApproval(method: string, request: Packet, ownReviewer?: "name" | "restated"): boolean {
     const panel = this.approvalDesired?.codex;
     if (!panel) { return false; }
     // A turn or a resume that names no thread may continue a chat that is left out: nothing is filled in on the strength
@@ -818,9 +818,10 @@ export class EffortProtocol {
     if (target.reviewer) {
       const client = typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null;
       // The person reviewing is the stricter choice: it replaces a stated reviewer. "Approve for me" only fills an omission.
-      // Under a panel that never asks, an older mode keeps its own reviewer: an older "Nexus Auto" must run Auto.
+      // Under a panel that never asks, an older mode keeps its own reviewer: an older "Nexus Auto" must run Auto. Without
+      // its name in the request, only under the grant.
       const omitted = method === "thread/start" ? target.reviewer === "auto_review" && granted : target.reviewer === "user" && held?.reviewer === "auto_review";
-      if (client !== target.reviewer && (client === null ? omitted : target.reviewer === "user" && !(asItRuns && target.approvalPolicy === "never"))) { request.approvalsReviewer = REVIEWER_WIRE[target.reviewer]; changed = true; }
+      if (client !== target.reviewer && (client === null ? omitted : target.reviewer === "user" && !(target.approvalPolicy === "never" && (ownReviewer === "name" || (ownReviewer === "restated" && granted))))) { request.approvalsReviewer = REVIEWER_WIRE[target.reviewer]; changed = true; }
     }
     const clientPolicy = clientApproval(method, request).policy;
     if (clientPolicy !== target.approvalPolicy) {
@@ -958,7 +959,7 @@ export class EffortProtocol {
     if (!object(packet)) { this.native(line); return; }
     if (this.provider === "claude" && packet.type === "user") { this.claudeTurnOpen = true; }
     // Before anything else reads the request: a Nexus mode name becomes Codex's own values, so none reaches the server.
-    const label: { changed: boolean; said?: string; run?: CodexModeName } = this.provider === "codex" ? this.label.request(packet, (name) => this.nameAllowed(name, object(packet.params) && typeof packet.params.threadId === "string" ? packet.params.threadId : undefined), REVIEWER_WIRE, this.panelName()) : { changed: false };
+    const label: { changed: boolean; run?: CodexModeName } = this.provider === "codex" ? this.label.request(packet, (name) => this.nameAllowed(name, object(packet.params) && typeof packet.params.threadId === "string" ? packet.params.threadId : undefined), REVIEWER_WIRE, this.panelName()) : { changed: false };
     const request = this.provider === "claude" ? packet.request : packet.params;
     const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : SAME_REQUEST[packet.method as string] ?? packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
@@ -967,14 +968,14 @@ export class EffortProtocol {
       // Stricter built-in values on a new chat that carries no mode name are a pick from Codex's menu. Helper chats
       // say so (`ephemeral`, or a thread source other than the composer's) and are left out.
       const target = this.approvalDesired?.codex;
-      if (method === "thread/start" && !label.said && target && object(request) && (request.threadSource ?? "user") === "user" && anyStricter(statedApproval(method, request), target)) { this.requests.get(id)!.menuPick = true; }
+      if (method === "thread/start" && !label.run && target && object(request) && (request.threadSource ?? "user") === "user" && anyStricter(statedApproval(method, request), target)) { this.requests.get(id)!.menuPick = true; }
       // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
       if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
     }
     this.observeClient(method, request);
     // Approvals (v4.16.8): the Codex client sends its own approval fields on every turn, which override a thread setting,
     // so Nexus's value is overlaid on the request itself, under the precedence rule in `overlayApproval`.
-    let overlaid = label.changed, again = false;
+    let overlaid = label.changed, again = false, asOpened = false;
     if (this.provider === "codex" && object(request) && typeof method === "string" && ["thread/start", "thread/resume", "turn/start"].includes(method) && request.ephemeral !== true && !(typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) {
       const state = typeof request.threadId === "string" ? this.threads.get(request.threadId) : undefined;
       if (state && statesUnknownMode(request)) { state.foreign = true; }
@@ -993,17 +994,20 @@ export class EffortProtocol {
         // sends `thread/settings/update`. So a value looser than the panel's, seen on a turn alone, is no pick. Neither is a
         // Nexus name: it means the panel's mode.
         const target = this.approvalDesired?.codex;
-        if (before && !silent && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !label.said && target && !onlyLooser(now, target)) { this.pickedInChat(state); }
+        if (before && !silent && (before.policy !== now.policy || before.sandbox !== now.sandbox) && !following && !label.run && target && !onlyLooser(now, target)) { this.pickedInChat(state); }
+        // The first turn that states values in a chat started under a name may restate the mode that ran then; any other
+        // value stricter than the panel was picked since. An older "Nexus Manual" and a pick of Ask look the same here.
+        const opened = !silent && state.opened ? CODEX_MODE_NAMES[state.opened] : undefined, stated = statedApproval(method, request);
+        asOpened = !!opened && (stated.policy ?? opened.approvalPolicy) === opened.approvalPolicy && (stated.sandbox ?? opened.sandbox) === opened.sandbox && (stated.reviewer ?? opened.reviewer) === opened.reviewer;
+        if (opened && !asOpened && !label.run && target && anyStricter(stated, target)) { this.pickedInChat(state); }
         // The first turn after a new panel choice (`null`) may still carry the saved pick the webview applied before it
         // saw the chat's new settings. A real pick also sends its own update, so this one is none; the value stays for
         // this turn, and the panel's is sent once more when the turn is accepted.
         // A turn that carries a name may have run an older, stricter mode: the chat still follows the panel.
-        again = !!label.said || (before === null && !silent);
-        if (!silent) { state.lastClient = label.said ? before || undefined : now; }
+        again = !!label.run || !!opened || (before === null && !silent);
+        if (!silent) { state.lastClient = label.run ? before || undefined : now; state.opened = undefined; }
       }
-      // The reviewer beside a name, or restated by the first turn after one, is that mode's own.
-      const asItRuns = !!label.run || (again && state?.reviewer === reviewerKind(request.approvalsReviewer));
-      if (this.overlayApproval(method, request, asItRuns)) { overlaid = true; }
+      if (this.overlayApproval(method, request, label.run ? "name" : asOpened ? "restated" : undefined)) { overlaid = true; }
       if (typeof request.threadId === "string") { this.lower(request.threadId, statedApproval(method, request)); }
       if (this.overlayFast(method, request, state)) { overlaid = true; }
     }
@@ -1243,10 +1247,9 @@ export class EffortProtocol {
             const started: ThreadState = { model: typeof result.model === "string" ? result.model : original.model, applied: typeof result.reasoningEffort === "string" ? result.reasoningEffort : undefined, ...(typeof result.reasoningEffort === "string" ? { effective: result.reasoningEffort } : {}), at: this.now() };
             this.observeCodexSettings(started, result);
             // A resume of a chat that shows a name keeps it, as any other report of it does.
-            // A new chat started under a name shows the mode it runs, also an older one, and its first turn may still
-            // carry that mode's values: the panel's is then sent once more, as after a new panel choice.
+            // A new chat started under a name shows the mode it runs, also an older one, and keeps it for its first turn.
             const run = original.method === "thread/start" ? original.run : undefined;
-            if (run) { started.lastClient = null; }
+            if (run) { started.opened = run; }
             started.shown = run ?? this.threads.get(result.thread.id)?.shown;
             const source = original.source;
             if (original.foreign || (source && this.threads.get(source)?.foreign)) { started.foreign = true; }

@@ -875,6 +875,43 @@ describe("the mode name on an open chat", () => {
     }
   });
 
+  /** A blank chat started under the panel's own name, before its first turn. */
+  const opened = (name: CodexModeName): ReturnType<typeof live> => {
+    const c = live(name);
+    const sent = c.s.send("thread/start", { permissions: name }), mode = CODEX_MODE_NAMES[name];
+    c.s.receive({ id: sent.id, result: { thread: { id: A }, model: "test", approvalPolicy: mode.approvalPolicy, approvalsReviewer: sent.params.approvalsReviewer, sandbox: { type: SANDBOX[mode.sandbox] }, activePermissionProfile: profile(mode.profile) } });
+    return c;
+  };
+  it.each(["Nexus Fully automated", "Nexus Auto"] as const)("records a pick when the first turn of a chat started as %s states Ask, and never loosens it", (name) => {
+    const c = opened(name);
+    expect(c.turn(A, ASK)).toMatchObject(ASK);
+    c.accept();
+    for (const _turn of [2, 3]) {
+      expect(c.turn(A)).not.toHaveProperty("approvalPolicy");
+      c.accept();
+    }
+    expect(c.picks()).toEqual([A]);
+    expect(c.relayed(A)).toEqual([]);
+    vi.useRealTimers();
+  });
+  // A new panel choice after the start: the first turn may still carry a saved pick, as on any open chat.
+  it("records no pick on that first turn once the panel has moved again", () => {
+    const c = opened("Nexus Fully automated");
+    c.choose("Nexus Auto");
+    c.turn(A, ASK);
+    expect(c.picks()).toEqual([]);
+    vi.useRealTimers();
+  });
+  it("hands review to the person when a first turn restates an older reviewer and the grant is gone", () => {
+    const c = live("Nexus Auto");
+    c.choose("Nexus Fully automated");
+    const sent = c.s.send("thread/start", { permissions: "Nexus Auto" });
+    c.s.receive({ id: sent.id, result: { thread: { id: A }, model: "test", ...AUTO, sandbox: { type: "workspaceWrite" }, activePermissionProfile: profile(":workspace") } });
+    c.s.panel("Nexus Fully automated", null, "r2");
+    expect(c.turn(A, { ...AUTO, permissions: ":workspace" })).toMatchObject({ approvalsReviewer: "user" });
+    vi.useRealTimers();
+  });
+
   const RANK = (name: CodexModeName): number => NAMES.indexOf(name);
   const MOVES = [["Nexus Manual", "Nexus Fully automated"], ["Nexus Fully automated", "Nexus Auto"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Auto", "Nexus Fully automated"]] as const;
   /** The settings the server holds for a request's values, by its own names. */

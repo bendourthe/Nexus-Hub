@@ -77,10 +77,10 @@ export class CodexModeLabel {
   }
   /**
    * Replaces the three names in one client request, in place. `allowed` bounds a name by the grants: a name without one
-   * runs as Manual, and no name runs looser than `current`, the panel's mode. `said` is the name the request selected
-   * and `run` the mode it was given.
+   * runs as Manual, and no name runs looser than `current`, the panel's mode. `run` is the mode a request that
+   * selected a name was given.
    */
-  request(packet: Packet, allowed: (name: CodexModeName) => boolean, reviewerWire: Record<"user" | "auto_review", string>, current?: CodexModeName): { changed: boolean; said?: string; run?: CodexModeName } {
+  request(packet: Packet, allowed: (name: CodexModeName) => boolean, reviewerWire: Record<"user" | "auto_review", string>, current?: CodexModeName): { changed: boolean; run?: CodexModeName } {
     const method = packet.method, params = packet.params;
     if (typeof method !== "string" || !object(params)) { return { changed: false }; }
     // The names are listed from strictest to loosest.
@@ -134,7 +134,7 @@ export class CodexModeLabel {
     else { params.permissions = theirs ? ":read-only" : chosen.profile; delete params.sandbox; delete params.sandboxPolicy; }
     if (!this.keeps("approvalPolicy", params.approvalPolicy, run)) { params.approvalPolicy = chosen.approvalPolicy; }
     if (!this.keeps("reviewer", params.approvalsReviewer, run)) { params.approvalsReviewer = reviewerWire[chosen.reviewer]; }
-    return { changed: true, said, run };
+    return { changed: true, run };
   }
   /** Replaces a name, under any key that selects a profile, with Codex's read-only one. */
   private closeOff(node: Packet): boolean {
