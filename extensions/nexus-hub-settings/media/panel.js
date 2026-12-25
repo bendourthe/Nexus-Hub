@@ -24,6 +24,7 @@
     var drafts = {};
     var draftMeta = {};
     var lastKey = "";
+    var parked = null;
     var pointerDown = 0;
     var deferred = null;
     var announced = "";
@@ -431,8 +432,9 @@
       lastKey = key;
       var focused = doc.activeElement && app.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-focus") : null;
       var hadConfirm = !!(model && model.confirm);
-      // A redraw never takes the keyboard from a chat or a file, and never moves the page.
+      // A redraw never takes the keyboard from a chat or a file, and moves the page only to show a new card.
       var held = !doc.hasFocus || doc.hasFocus();
+      if (held) { parked = null; } else if (focused) { parked = focused; }
       var refocus = function (node) { if (held && node) { node.focus({ preventScroll: true }); } };
       model = next;
       settleLoading();
@@ -478,6 +480,14 @@
       announce();
       flush();
     }
+    // Back in the panel after a redraw replaced the control in use: the open card, or that same control.
+    function comeBack() {
+      if (doc.activeElement && doc.activeElement !== doc.body) { return; }
+      var node = app.querySelector(".confirm-dialog") || Array.from(app.querySelectorAll("[data-focus]")).find(function (item) { return item.getAttribute("data-focus") === parked; });
+      parked = null;
+      if (node) { node.focus({ preventScroll: true }); }
+    }
+    if (doc.defaultView) { doc.defaultView.addEventListener("focus", comeBack); }
     if (doc.addEventListener) {
       doc.addEventListener("pointerdown", function () { pointerDown = Date.now(); }, true);
       var released = function () {

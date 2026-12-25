@@ -384,6 +384,22 @@ describe("workspace, busy and focus handling", () => {
       expect(calls.mock.calls).toEqual([[{ preventScroll: true }]]);
     } finally { calls.mockRestore(); }
   });
+  it("returns to the same control, or to the open card, when the person comes back after a redraw", () => {
+    const card = { id: "c1", origin: "fast", title: "Turn on Fast mode", summary: "Faster.", confirmLabel: "Turn on", ratings: [] } as unknown as ViewModel["confirm"];
+    panel.render(fresh());
+    app.querySelector<HTMLButtonElement>("[data-focus='session:fast']")!.focus();
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      panel.render(fresh({ hubVersion: "9.9.8" }));
+      panel.render(fresh({ hubVersion: "9.9.9" }));
+      expect(document.activeElement).toBe(document.body);
+      window.dispatchEvent(new Event("focus"));
+      expect(document.activeElement?.getAttribute("data-focus")).toBe("session:fast");
+      panel.render(fresh({ confirm: card }));
+      window.dispatchEvent(new Event("focus"));
+      expect(document.activeElement).toBe(app.querySelector(".confirm-dialog"));
+    } finally { away.mockRestore(); }
+  });
   it("does not take focus from outside the panel", () => {
     panel.render(fresh());
     (document.body as HTMLElement).focus();
