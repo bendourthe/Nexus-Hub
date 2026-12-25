@@ -521,11 +521,28 @@ describe("Codex approval overlay on the client's own requests", () => {
       expect(s.picks).toEqual([]);
     });
 
-    it("leaves Codex's speed for the new model alone in a chat whose speed the person picked", () => {
+    it.each([[false, "priority", null], [true, null, "priority"]] as const)("keeps the speed picked in the chat over the one Codex remembers for the new model (panel %s)", (panel, picked, remembered) => {
+      const s = codex(); s.bridge.setFast(panel, panel, "r1"); codexAnswer(s, updates(s)[0]!);
+      expect(change(s, "test", picked).serviceTier).toBe(picked);
+      expect(change(s, "other", remembered)).not.toHaveProperty("serviceTier");
+      changed(s, "other", picked ?? "default");
+      expect(turn(s, picked, "thread-1").serviceTier).toBe(picked);
+    });
+
+    it.each([null, "priority"])("takes no speed from a change of model after the panel replaced an earlier pick in the chat (%s)", (picked) => {
+      const s = codex(); s.bridge.setFast(picked === null, picked === null, "r1"); codexAnswer(s, updates(s)[0]!);
+      change(s, "test", picked); expect(s.picks).toContain("fast|thread-1");
+      s.bridge.setFast(false, false, "r2"); saved(s, null); const before = s.picks.length;
+      expect(change(s, "other", "priority")).not.toHaveProperty("serviceTier");
+      expect(turn(s, "priority", "thread-1").serviceTier).toBeNull();
+      expect(s.picks).toHaveLength(before);
+    });
+
+    it("sees a change back to a model named earlier when a turn changed the model in between", () => {
       const s = codex(); s.bridge.setFast(false, false, "r1"); codexAnswer(s, updates(s)[0]!); saved(s, null);
-      change(s, "test", "priority");
-      expect(change(s, "other", "priority").serviceTier).toBe("priority");
-      expect(turn(s, "priority", "thread-1").serviceTier).toBe("priority");
+      change(s, "test"); changed(s, "other", "default");
+      expect(change(s, "test", "priority")).not.toHaveProperty("serviceTier");
+      expect(s.picks).toEqual([]);
     });
 
     it("also uses the panel's speed when a refused first turn is sent again", () => {

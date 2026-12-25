@@ -884,16 +884,18 @@ export class EffortProtocol {
   }
   /**
    * Codex remembers the last speed picked for each model and sends it with a change of model (read in 26.1218.51550). That
-   * is no pick for this chat, so the speed is taken out and the chat keeps the one it has. A speed picked in the chat's
-   * menu names the model the chat already uses. `modelFast` is the speed taken out, which a later turn may repeat.
+   * is no pick for this chat: once the panel has a choice, a change of model never changes a chat's speed. A speed picked
+   * in the chat's menu names the model the chat already uses. `modelFast` is a speed taken out that is not the panel's; a
+   * later turn may repeat it.
    */
   private dropModelSpeed(request: Packet): boolean {
-    const chat = typeof request.threadId === "string" ? request.threadId : "", state = this.threads.get(chat);
+    const state = typeof request.threadId === "string" ? this.threads.get(request.threadId) : undefined;
     if (!state || typeof request.model !== "string") { return false; }
     const current = state.asked ?? state.model;
-    state.asked = request.model;
-    if (current === undefined || request.model === current || request.serviceTier === undefined || this.fastDesired === null || this.isFastTier(request.serviceTier) === this.fastDesired || state.fast?.manual || this.leftOut("fast", [chat])) { return false; }
-    state.modelFast = !this.fastDesired; delete request.serviceTier;
+    state.asked = request.model === state.model ? undefined : request.model;
+    if (current === undefined || request.model === current || request.serviceTier === undefined || this.fastDesired === null) { return false; }
+    if (this.isFastTier(request.serviceTier) !== this.fastDesired) { state.modelFast = !this.fastDesired; }
+    delete request.serviceTier;
     return true;
   }
   private speedInChat(state: ThreadState, chat: string): void {
