@@ -491,3 +491,7 @@ Only the Claude effort lever and current model IDs were re-read. The key names a
 ### 2026-12-23 - v4.16.13 advisory release review
 
 This release changes one seeded default: the effort entries for current Claude models, checked on 2026-12-22 as recorded above. The [release platform review](../releases/v4/v4.16/development/v4.16.13-platform-verification.md) carries the v4.15.25 hook review for the other platforms.
+
+### 2026-12-24 - v4.16.14 advisory release review
+
+This release changes no seeded behavioral default. The [release platform review](../releases/v4/v4.16/development/v4.16.14-platform-verification.md) carries the v4.15.25 hook review.
