@@ -438,7 +438,6 @@ _UNCLEAR = frozenset(
     "rename use run "
     "branch branches tag tags stash stashes command commands git".split()
 )
-_OBJECT = re.compile(r"\"[^\"]*\"|'[^']*'|[^\s\"']+")
 
 
 def _stem(word: str) -> str:
