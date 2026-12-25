@@ -6915,7 +6915,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - A pick looser than the panel on `thread/start` is held to the panel, because internal threads and a composer without a loaded default can state values too. A looser pick takes effect only when made after the first message.
 - If the composer sends an older saved Ask, or a stricter value from `config.toml`, without a name, that new chat stays on it until the next panel choice, although the person did not use the menu. The chip says what runs. The rig saw this only with a stricter value in `config.toml`; after a window reload or editor restart, 0 of 11 new chats stated a saved Ask.
 - A window that keeps an old config answer, read during a change to a stricter mode, can later start chats on the stricter values until the next panel choice. This errs only on the strict side, and the chip shows it.
-- A chat started under an older "Nexus Manual" runs its first message as Manual. A pick of Ask made before that message states the same values and cannot be told apart, so it is not recorded and the chat follows the panel.
+- A chat started under an older "Nexus Manual" runs its first message as Manual. A pick of Ask made before that message states the same values and cannot be told apart, so it is not recorded and the chat follows the panel. The same holds for an older "Nexus Auto" that started as Ask, for a pick made between the start and the first turn.
 - When the panel changes while a `thread/start` is unanswered, a stricter saved value stated on that chat's first turn is stored as a pick.
 - A helper thread is left out when it is `ephemeral` or states a thread source other than `user` (read from build 26.1215.41732, not run). A helper with neither mark that states stricter values would store a pick for a chat nobody opens. A menu pick made in a composer that sends another thread source is not recorded.
 
@@ -6985,7 +6985,7 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the fork itself starts as Manual: the client states no permissions on the fork request and the relay does not adjust forks. Carrying the chosen values over would fix only later turns. Recorded as reported by the review; the client's fork request was not observed here. If the client does state a reviewer on a fork, the relay does not correct it, so a fork that states "Approve for me" under a Manual panel would keep that reviewer (security review of 152b63b9f, low).
+**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the fork itself starts as Manual: the client states no permissions on the fork request and the relay does not adjust forks. Carrying the chosen values over would fix only later turns. Recorded as reported by the review; the client's fork request was not observed here. If the client does state a reviewer on a fork, the relay does not correct it, so a fork that states "Approve for me" under a confirmed "Fully automated" panel would keep that reviewer; under Manual the person reviews (security review of 152b63b9f, low).
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the relay should set the permissions of the fork request itself; carrying the chosen values over with the pick record covers later turns only.
 
@@ -7011,6 +7011,8 @@ Two answer orders can also leave a wrong record. Neither has been seen with the 
 **Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
 **Reason**: the webview's `heartbeat-thread-permissions-by-id` store copies a chat's `activePermissionProfile`, so it can hold "Nexus Manual", "Nexus Auto" or "Nexus Fully automated" (read from build 26.1215.41732, not run). With the relay running, a replayed name is turned into Codex's own values and never runs looser than the panel. After Nexus is removed, the server would receive a profile name it does not know; the automation is expected to fail, which was not observed. The relay goes on translating a name it has shown, also when a profile of that name is then written to config.toml: until the relay restarts, the person's profile of that name is not used, a request that selects it runs read-only (it may allow less than the panel), and a config write through the relay that defines it is dropped.
+
+A profile of the person's own with exactly a Nexus name, defined after that name was shown, starts a new chat read-only, but the relay then treats the chat as following the panel and sends the panel's mode, never more than the panel and its grant (security review of d666f6792, low).
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: in the real-client rig, store an automation from a named chat and replay it with and without the relay.
 

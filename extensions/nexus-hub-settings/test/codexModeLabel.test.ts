@@ -1004,17 +1004,35 @@ describe("the mode name on an open chat", () => {
   });
   // Measured in the editor on 152b63b9f: the client re-reads the config on send, so the reviewer beside an older name can
   // be the new mode's. The chat then starts as Ask, and its first turn restates that.
-  it("records no pick when a first turn restates the values its chat started with, stricter than its name", () => {
+  const startedAsAsk = (answer: Json = {}): ReturnType<typeof live> => {
     const c = live("Nexus Auto");
     c.choose("Nexus Fully automated");
     const start = c.s.send("thread/start", { permissions: "Nexus Auto", approvalsReviewer: "user" });
-    expect(start.params).toEqual({ permissions: ":workspace", approvalPolicy: "on-request", approvalsReviewer: "user" });
-    c.s.receive({ id: start.id, result: { thread: { id: A }, model: "test", ...applied(start.params) } });
-    expect(c.turn(A, start.params)).toMatchObject(start.params);
+    expect(start.params).toEqual(ASK);
+    c.s.receive({ id: start.id, result: { thread: { id: A }, model: "test", ...applied(start.params), ...answer } });
+    return c;
+  };
+  it("records no pick when a first turn restates the values its chat started with, stricter than its name", () => {
+    const c = startedAsAsk();
+    expect(c.turn(A, ASK)).toMatchObject(ASK);
     c.accept();
     expect(c.picks()).toEqual([]);
     expect(c.relayed(A).at(-1)!.params).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
     expect(c.lastId(A)).toBe("Nexus Fully automated");
+    vi.useRealTimers();
+  });
+  it.each([
+    ["states read-only", {}, { ...ASK, permissions: ":read-only" }, false],
+    ["states a reviewer the start answer left out", { approvalsReviewer: undefined }, ASK, false],
+    ["follows an Ask pick sent as the chat's own update", {}, ASK, true],
+  ] as const)("keeps the pick of a chat started as Ask under an older name when its first turn %s", (_case, answer, stated, update) => {
+    const c = startedAsAsk(answer);
+    if (update) { const pick = c.s.send("thread/settings/update", { threadId: A, ...ASK }); c.s.receive({ id: pick.id, result: {} }); }
+    const before = c.relayed(A).length;
+    expect(c.turn(A, stated)).toMatchObject(stated);
+    c.accept();
+    expect(c.picks()).toEqual([A]);
+    expect(c.relayed(A)).toHaveLength(before);
     vi.useRealTimers();
   });
   it("lets no name through in a list or in a profile object, and translates one on thread/startAeon", () => {
