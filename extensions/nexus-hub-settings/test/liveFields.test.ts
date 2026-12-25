@@ -480,6 +480,54 @@ describe("Codex approval overlay on the client's own requests", () => {
       expect(s.picks).toEqual([]);
     });
 
+    // Codex remembers the last speed picked for each model and sends it with a change of model (read in 26.1218.51550).
+    const change = (s: Session, model: string, tier?: string | null): Json => { s.send({ id: 96, method: "thread/settings/update", params: { threadId: "thread-1", model, effort: "low", ...(tier === undefined ? {} : { serviceTier: tier }) } }); return last(s).params; };
+    const changed = (s: Session, model: string, tier: string): void => s.receive({ method: "thread/settings/updated", params: { threadId: "thread-1", threadSettings: { model, serviceTier: tier } } });
+
+    it("takes no speed from a change of model while the panel says Standard", () => {
+      const s = codex(); s.bridge.setFast(false, false, "r1"); codexAnswer(s, updates(s)[0]!); saved(s, null);
+      turn(s, null, "thread-1"); s.receive({ id: 91, result: { turn: { id: "turn-1" } } });
+      expect(change(s, "other", "priority")).toEqual({ threadId: "thread-1", model: "other", effort: "low" });
+      changed(s, "other", "default");
+      for (let i = 0; i < 2; i += 1) { expect(turn(s, "priority", "thread-1").serviceTier).toBeNull(); s.receive({ id: 91, result: { turn: { id: "turn" } } }); }
+      expect(s.picks).toEqual([]);
+      // Back to the first model, whose remembered speed is no pick either.
+      expect(change(s, "test", "priority")).not.toHaveProperty("serviceTier");
+    });
+
+    it("takes no speed from a change of model while the panel says Fast", () => {
+      const s = codex(); s.bridge.setFast(true, true, "r1"); codexAnswer(s, updates(s)[0]!); saved(s, "fast");
+      expect(change(s, "other", null)).not.toHaveProperty("serviceTier");
+      changed(s, "other", "priority");
+      expect(turn(s, null, "thread-1").serviceTier).toBe("priority");
+      expect(turn(s, "default", "thread-1").serviceTier).toBe("priority");
+      expect(s.picks).toEqual([]);
+    });
+
+    it("still keeps a speed picked after the change of model, also before Codex confirms the model", () => {
+      for (const confirmed of [true, false]) {
+        const s = codex(); s.bridge.setFast(false, false, "r1"); codexAnswer(s, updates(s)[0]!); saved(s, null);
+        change(s, "other", "priority"); if (confirmed) { changed(s, "other", "default"); }
+        expect(change(s, "other", "priority").serviceTier).toBe("priority");
+        expect(turn(s, "priority", "thread-1").serviceTier).toBe("priority");
+        expect(s.picks).toContain("fast|thread-1");
+      }
+    });
+
+    it("takes no speed from a change of model that is tried again after Codex refused it", () => {
+      const s = codex(); s.bridge.setFast(false, false, "r1"); codexAnswer(s, updates(s)[0]!); saved(s, null);
+      change(s, "other", "priority"); s.receive({ id: 96, error: { code: -32000, message: "refused" } });
+      expect(change(s, "other", "priority")).not.toHaveProperty("serviceTier");
+      expect(s.picks).toEqual([]);
+    });
+
+    it("leaves Codex's speed for the new model alone in a chat whose speed the person picked", () => {
+      const s = codex(); s.bridge.setFast(false, false, "r1"); codexAnswer(s, updates(s)[0]!); saved(s, null);
+      change(s, "test", "priority");
+      expect(change(s, "other", "priority").serviceTier).toBe("priority");
+      expect(turn(s, "priority", "thread-1").serviceTier).toBe("priority");
+    });
+
     it("also uses the panel's speed when a refused first turn is sent again", () => {
       const s = codex(); s.bridge.setFast(false, false, "r1"); saved(s, null); start(s, "fast");
       expect(turn(s, "fast").serviceTier).toBeNull();

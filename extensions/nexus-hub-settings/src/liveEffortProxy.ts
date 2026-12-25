@@ -323,7 +323,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null } | null; view?: Packet; shown?: CodexModeName; opened?: readonly StatedApproval[]; turned?: boolean; chosen?: ChosenApproval; clientEffort?: string; model?: string; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null } | null; view?: Packet; shown?: CodexModeName; opened?: readonly StatedApproval[]; turned?: boolean; chosen?: ChosenApproval; clientEffort?: string; model?: string; asked?: string; modelFast?: boolean; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -873,12 +873,28 @@ export class EffortProtocol {
    * is that old copy, not a pick.
    */
   private oldSpeed(method: string, request: Packet, state: ThreadState | undefined): boolean {
-    if (this.fastDesired === null || this.savedFast !== this.fastDesired || this.menuFast === !this.fastDesired || typeof request.serviceTier !== "string" || this.isFastTier(request.serviceTier) === this.fastDesired) { return false; }
+    if (this.fastDesired === null || typeof request.serviceTier !== "string" || this.isFastTier(request.serviceTier) === this.fastDesired) { return false; }
+    if (method === "turn/start" && state?.modelFast === !this.fastDesired) { return true; }
+    if (this.savedFast !== this.fastDesired || this.menuFast === !this.fastDesired) { return false; }
     return method === "thread/start" || (method === "turn/start" && !!state && !state.turned);
   }
   /** A new chat that states the speed picked in Codex's menu against the panel. For Standard the client names no tier. */
   private pickedSpeed(request: Packet): boolean {
     return this.fastDesired !== null && this.menuFast === !this.fastDesired && this.isFastTier(request.serviceTier) === this.menuFast;
+  }
+  /**
+   * Codex remembers the last speed picked for each model and sends it with a change of model (read in 26.1218.51550). That
+   * is no pick for this chat, so the speed is taken out and the chat keeps the one it has. A speed picked in the chat's
+   * menu names the model the chat already uses. `modelFast` is the speed taken out, which a later turn may repeat.
+   */
+  private dropModelSpeed(request: Packet): boolean {
+    const chat = typeof request.threadId === "string" ? request.threadId : "", state = this.threads.get(chat);
+    if (!state || typeof request.model !== "string") { return false; }
+    const current = state.asked ?? state.model;
+    state.asked = request.model;
+    if (current === undefined || request.model === current || request.serviceTier === undefined || this.fastDesired === null || this.isFastTier(request.serviceTier) === this.fastDesired || state.fast?.manual || this.leftOut("fast", [chat])) { return false; }
+    state.modelFast = !this.fastDesired; delete request.serviceTier;
+    return true;
   }
   private speedInChat(state: ThreadState, chat: string): void {
     const field = state.fast ??= newField();
@@ -1007,10 +1023,11 @@ export class EffortProtocol {
       // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
       if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
     }
+    const dropped = this.provider === "codex" && method === "thread/settings/update" && object(request) && this.dropModelSpeed(request);
     this.observeClient(method, request);
     // Approvals (v4.16.8): the Codex client sends its own approval fields on every turn, which override a thread setting,
     // so Nexus's value is overlaid on the request itself, under the precedence rule in `overlayApproval`.
-    let overlaid = label.changed, again = false;
+    let overlaid = label.changed || dropped, again = false;
     if (this.provider === "codex" && object(request) && typeof method === "string" && ["thread/start", "thread/resume", "turn/start"].includes(method) && request.ephemeral !== true && !(typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) {
       const state = typeof request.threadId === "string" ? this.threads.get(request.threadId) : undefined;
       if (state && statesUnknownMode(request)) { state.foreign = true; }
@@ -1204,7 +1221,7 @@ export class EffortProtocol {
       if (this.threads.has(packet.params.threadId) && !this.excludedThreads.has(packet.params.threadId)) {
         // The effort in `thread/settings/updated` is an undocumented source: it is accepted only when the field is present.
         const previous = this.threads.get(packet.params.threadId);
-        const updated: ThreadState = { ...previous, model: typeof settings.model === "string" ? settings.model : previous?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined, ...(typeof settings.effort === "string" ? { effective: settings.effort } : {}), stale: false, at: this.now() };
+        const updated: ThreadState = { ...previous, ...(settings.model === previous?.asked ? { asked: undefined } : {}), model: typeof settings.model === "string" ? settings.model : previous?.model, applied: typeof settings.effort === "string" ? settings.effort : undefined, ...(typeof settings.effort === "string" ? { effective: settings.effort } : {}), stale: false, at: this.now() };
         this.observeCodexSettings(updated, settings);
         // A report looser than the panel (a pick that landed after a tighter choice) is worth one more attempt: one per
         // chat and panel choice, so a server that keeps reporting it is not asked in a loop. A resume or a reconnect
@@ -1244,6 +1261,8 @@ export class EffortProtocol {
         }
       }
       this.requests.delete(id);
+      const unchanged = refused && original.method === "thread/settings/update" && original.thread ? this.threads.get(original.thread) : undefined;
+      if (unchanged) { unchanged.asked = undefined; }
       if (!refused && original.method === "set_permission_mode" && original.mode) { this.observeClaudeMode(original.mode, true); this.publishClaude(); }
       // A chat's own pick counts as chosen once the vendor accepted it.
       const picker = !refused && original.chosen && original.thread ? this.threads.get(original.thread) : undefined;
