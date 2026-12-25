@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 325
+**Open items**: 326
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 165 | 5 |
+| Deferred (DF) | 166 | 5 |
 | Bugs / regressions (BG) | 9 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
@@ -6935,6 +6935,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: `_write_private` in `scripts/approval_binding.py` uses one fixed temporary file name for each entry. When several calls write the same entry at the same moment, one can fail with a missing file. The guard then keeps that command blocked, but it does not say how to approve it. The next attempt works. The file belongs to approval rounds and was outside this plan.
 
 **Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: use a unique temporary file name for every write.
+
+#### DF-229: The approval note says "valid 15 minutes" without saying what the time covers
+
+**Source phase**: v4.16.14, found in use after the release on 2026-12-25
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), Definition of Done items 1 and 5
+
+**Reason**: after an approval, `_reply` in `scripts/git_guard_grant.py` answers "You approved this exact git command once (valid 15 minutes)". That is the time the agent has to run the command. The block message in both guard scripts gives a different time: a branch deletion that was shown can be approved for 24 hours. Both statements are correct, but side by side they read as a contradiction, and the first real branch deletion approved with v4.16.14 was reported as a possible fault. The limits themselves work: the installed file equals the release, and 16 timing tests passed on 2026-12-25.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: with the next guard change, replace "valid 15 minutes" with words that name the limit, such as "the agent must run it within 15 minutes", and check the new words in `catalog/hooks/tests/test_git_guard_approve_once.py`.
 
 #### BG-31: The Windows installer stops when more than one Python is on the PATH
 
