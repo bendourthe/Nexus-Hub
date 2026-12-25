@@ -71,16 +71,14 @@ type ApprovalField = keyof StatedApproval;
 /** The values a chat chose itself, per field: only ones whose strictness is known. */
 type ChosenApproval = Partial<Record<ApprovalField, string>>;
 const APPROVAL_RANKS: Record<ApprovalField, readonly string[]> = { policy: CODEX_POLICY_RANK, sandbox: CODEX_SANDBOX_RANK, reviewer: ["user", "auto_review"] };
-/** True when a workspace sandbox names folders of its own: a Nexus name would stand for the profile without them. */
-const writableRoots = (policy: unknown): boolean => object(policy) && Array.isArray(policy.writableRoots) && policy.writableRoots.length > 0;
 /** A chat's settings after the server accepted `sent`, for the message the relay writes itself. */
 function follow(view: Packet, sent: Packet): Packet {
   const next: Packet = { ...view };
   // A null service tier is a value (standard speed); elsewhere it leaves the setting as it was.
   for (const key of ["model", "effort", "cwd", "serviceTier", "collaborationMode", "approvalPolicy", "approvalsReviewer"]) { if (sent[key] !== undefined && (sent[key] !== null || key === "serviceTier")) { next[key] = sent[key]; } }
   const profile = typeof sent.permissions === "string" ? sent.permissions : undefined, policy = profile ? SANDBOX_POLICY[PROFILE_SANDBOX[profile] ?? ""] : sent.sandboxPolicy;
-  // The same sandbox stated again keeps the fuller policy the server reported.
-  if (object(policy) && (sandboxName(policy) !== sandboxName(view.sandboxPolicy) || writableRoots(policy))) { next.sandboxPolicy = policy; }
+  // The same sandbox stated again keeps the fuller policy the server reported, unless it lists folders of its own.
+  if (object(policy) && (sandboxName(policy) !== sandboxName(view.sandboxPolicy) || (Array.isArray(policy.writableRoots) && policy.writableRoots.length > 0))) { next.sandboxPolicy = policy; }
   if (profile) { next.activePermissionProfile = { id: profile, extends: null }; } else if (object(policy)) { next.activePermissionProfile = null; }
   return next;
 }
@@ -728,7 +726,7 @@ export class EffortProtocol {
   private nameFor(chat: string, state: ThreadState, settings: Packet): CodexModeName | undefined {
     const profile = object(settings.activePermissionProfile) ? settings.activePermissionProfile.id : null;
     // A profile of the person's own is never renamed: only none, or one of Codex's built-in ones.
-    if ((typeof profile === "string" && !profile.startsWith(":")) || writableRoots(settings.sandboxPolicy)) { return undefined; }
+    if (typeof profile === "string" && !profile.startsWith(":")) { return undefined; }
     const reviewer = settings.approvalsReviewer, sandbox = sandboxName(settings.sandboxPolicy);
     return [this.shownName(chat), this.leftOut("codex", [chat]) || !this.approvalDesired?.codex ? undefined : state.shown].find((name): name is CodexModeName => {
       if (!name || !this.label.free(name)) { return false; }
@@ -746,10 +744,13 @@ export class EffortProtocol {
     if (state.shown) { this.label.shown.add(state.shown); }
     return state.shown ? { ...settings, activePermissionProfile: { id: state.shown, extends: null } } : settings;
   }
-  /** Takes a name off an open chat as soon as it no longer holds; no answer of the server is awaited for that. */
+  /**
+   * Keeps each open chat's name in line with its values on record, with no answer of the server awaited. A chat without a
+   * name gets one only when it holds no pick of its own; a panel choice clears that mark.
+   */
   private relabel(): void {
     for (const [chat, state] of this.threads) {
-      if (state.shown && state.view && state.shown !== this.nameFor(chat, state, state.view)) {
+      if (state.view && state.shown !== this.nameFor(chat, state, state.view) && (state.shown || !state.approval?.manual)) {
         this.client(JSON.stringify({ method: "thread/settings/updated", params: { threadId: chat, threadSettings: this.named(chat, state, state.view) } }) + "\n");
       }
     }

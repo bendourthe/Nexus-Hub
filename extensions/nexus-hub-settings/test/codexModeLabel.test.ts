@@ -773,12 +773,47 @@ describe("the mode name on an open chat", () => {
     s.receive({ id: turn.id, result: {} });
     expect(told(A).at(-1)).toMatchObject({ model: "other", effort: "high", cwd: "c:\\else", approvalPolicy: "on-request", sandboxPolicy: { type: "readOnly" }, activePermissionProfile: { id: ":read-only" } });
   });
-  it("gives no name to a chat with writable folders of its own", () => {
-    const { open } = chats("Nexus Manual");
-    const sandbox = (writableRoots: string[]): Json => ({ ...vendor("Nexus Manual"), sandboxPolicy: { type: "workspaceWrite", writableRoots, networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false } });
-    expect(open(A, sandbox(["c:\\extra"]))).toBe(":workspace");
-    // What the server reports for the relay's own `{ type: "workspaceWrite" }`.
-    expect(open(B, sandbox([]))).toBe("Nexus Manual");
+  const roots = (writableRoots: string[]): Json => ({ type: "workspaceWrite", writableRoots, networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false });
+  // Codex lists every further folder of a window here, so a chat in a two-folder window must still be named.
+  it("names a chat whose workspace has further writable folders, as reported and as a turn states them", () => {
+    const { s, open, told } = chats("Nexus Manual");
+    expect(open(A, { ...vendor("Nexus Manual"), sandboxPolicy: roots(["c:\\second"]) })).toBe("Nexus Manual");
+    expect(open(B, { ...vendor("Nexus Manual"), sandboxPolicy: roots([]) })).toBe("Nexus Manual");
+    const sent = s.send("turn/start", { threadId: B, input: [], approvalPolicy: "on-request", sandboxPolicy: roots(["c:\\second"]) });
+    s.receive({ id: sent.id, result: {} });
+    expect(told(B)).toEqual([]);
+  });
+  it("sends back the folders an accepted turn stated, not the ones reported before", () => {
+    const { s, open, told } = chats("Nexus Manual");
+    open(A);
+    const sent = s.send("turn/start", { threadId: A, input: [], approvalPolicy: "untrusted", sandboxPolicy: roots(["c:\\second"]) });
+    s.receive({ id: sent.id, result: {} });
+    expect(told(A).at(-1)!.sandboxPolicy).toEqual(roots(["c:\\second"]));
+  });
+  // Measured in the editor on 48ccb10a2: Ask picked in a chat, the panel to Manual, and the chip stayed "Ask for approval".
+  it("names a chat that already has the panel's values once a panel choice has cleared its pick", () => {
+    const { s, open, lastId, report, picks, relayed } = chats("Nexus Fully automated");
+    open(B);
+    const pick = s.send("thread/settings/update", { threadId: B, ...ASK });
+    s.receive({ id: pick.id, result: {} });
+    report(B, vendor("Nexus Manual"));
+    expect(lastId(B)).toBe(":workspace");
+    // As the extension sends Manual: no grant, and so no time of choice to measure the old pick against.
+    s.panel("Nexus Manual", null, "r2");
+    expect(picks()).toEqual([]);
+    expect(relayed(B)).toEqual([]);
+    expect(lastId(B)).toBe("Nexus Manual");
+  });
+  it("gives no name to a chat whose pick still counts, also when its values equal the panel's", () => {
+    const { s, open, lastId, picks } = chats("Nexus Manual");
+    open(A);
+    for (const values of [{ approvalPolicy: "untrusted" }, ASK]) {
+      const pick = s.send("thread/settings/update", { threadId: A, ...values });
+      s.receive({ id: pick.id, result: {} });
+    }
+    s.config();
+    expect(picks()).toEqual([A]);
+    expect(lastId(A)).toBe(":workspace");
   });
   it("lets no name through in a list or in a profile object, and translates one on thread/startAeon", () => {
     const { s } = chats("Nexus Manual");
