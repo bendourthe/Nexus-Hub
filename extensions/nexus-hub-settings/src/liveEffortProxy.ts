@@ -800,7 +800,7 @@ export class EffortProtocol {
    * same field, never a sandbox policy beside it; a profile the relay does not know is left alone. Returns true when the
    * request changed.
    */
-  private overlayApproval(method: string, request: Packet, ownReviewer?: "name" | "restated"): boolean {
+  private overlayApproval(method: string, request: Packet): boolean {
     const panel = this.approvalDesired?.codex;
     if (!panel) { return false; }
     // A turn or a resume that names no thread may continue a chat that is left out: nothing is filled in on the strength
@@ -815,13 +815,14 @@ export class EffortProtocol {
       method === "thread/start" ? granted : !unknown && recorded !== undefined && order.includes(recorded) && looser(order, wanted, recorded);
     let changed = false;
     // Who reviews: "Approve for me" only under a held grant; handing review back to the person is stricter and needs none.
-    if (target.reviewer) {
+    // Under a confirmed panel that never asks, the reviewer says nothing about what the panel wants, so it is left as it
+    // is. A chat that chose the person with its own settings update keeps that.
+    const reviewerFree = panel.approvalPolicy === "never" && codexGranted(this.approvalGranted.codex, panel) && this.threads.get(chat ?? "")?.chosen?.reviewer !== "user";
+    if (target.reviewer && !reviewerFree) {
       const client = typeof request.approvalsReviewer === "string" ? reviewerKind(request.approvalsReviewer) : null;
       // The person reviewing is the stricter choice: it replaces a stated reviewer. "Approve for me" only fills an omission.
-      // Under a panel that never asks, an older mode keeps its own reviewer: an older "Nexus Auto" must run Auto. Without
-      // its name in the request, only under the grant.
       const omitted = method === "thread/start" ? target.reviewer === "auto_review" && granted : target.reviewer === "user" && held?.reviewer === "auto_review";
-      if (client !== target.reviewer && (client === null ? omitted : target.reviewer === "user" && !(target.approvalPolicy === "never" && (ownReviewer === "name" || (ownReviewer === "restated" && granted))))) { request.approvalsReviewer = REVIEWER_WIRE[target.reviewer]; changed = true; }
+      if (client !== target.reviewer && (client === null ? omitted : target.reviewer === "user")) { request.approvalsReviewer = REVIEWER_WIRE[target.reviewer]; changed = true; }
     }
     const clientPolicy = clientApproval(method, request).policy;
     if (clientPolicy !== target.approvalPolicy) {
@@ -975,7 +976,7 @@ export class EffortProtocol {
     this.observeClient(method, request);
     // Approvals (v4.16.8): the Codex client sends its own approval fields on every turn, which override a thread setting,
     // so Nexus's value is overlaid on the request itself, under the precedence rule in `overlayApproval`.
-    let overlaid = label.changed, again = false, asOpened = false;
+    let overlaid = label.changed, again = false;
     if (this.provider === "codex" && object(request) && typeof method === "string" && ["thread/start", "thread/resume", "turn/start"].includes(method) && request.ephemeral !== true && !(typeof request.threadId === "string" && this.excludedThreads.has(request.threadId))) {
       const state = typeof request.threadId === "string" ? this.threads.get(request.threadId) : undefined;
       if (state && statesUnknownMode(request)) { state.foreign = true; }
@@ -998,7 +999,7 @@ export class EffortProtocol {
         // The first turn that states values in a chat started under a name may restate the mode that ran then; any other
         // value stricter than the panel was picked since. An older "Nexus Manual" and a pick of Ask look the same here.
         const opened = !silent && state.opened ? CODEX_MODE_NAMES[state.opened] : undefined, stated = statedApproval(method, request);
-        asOpened = !!opened && (stated.policy ?? opened.approvalPolicy) === opened.approvalPolicy && (stated.sandbox ?? opened.sandbox) === opened.sandbox && (stated.reviewer ?? opened.reviewer) === opened.reviewer;
+        const asOpened = !!opened && (stated.policy ?? opened.approvalPolicy) === opened.approvalPolicy && (stated.sandbox ?? opened.sandbox) === opened.sandbox && (stated.reviewer ?? opened.reviewer) === opened.reviewer;
         if (opened && !asOpened && !label.run && target && anyStricter(stated, target)) { this.pickedInChat(state); }
         // The first turn after a new panel choice (`null`) may still carry the saved pick the webview applied before it
         // saw the chat's new settings. A real pick also sends its own update, so this one is none; the value stays for
@@ -1007,7 +1008,7 @@ export class EffortProtocol {
         again = !!label.run || !!opened || (before === null && !silent);
         if (!silent) { state.lastClient = label.run ? before || undefined : now; state.opened = undefined; }
       }
-      if (this.overlayApproval(method, request, label.run ? "name" : asOpened ? "restated" : undefined)) { overlaid = true; }
+      if (this.overlayApproval(method, request)) { overlaid = true; }
       if (typeof request.threadId === "string") { this.lower(request.threadId, statedApproval(method, request)); }
       if (this.overlayFast(method, request, state)) { overlaid = true; }
     }

@@ -7029,6 +7029,7 @@ Two answer orders can also leave a wrong record. Neither has been seen with the 
 - A chat that shows "Nexus Manual" keeps that label while the relay's update to a looser mode is unanswered, so for that round trip the label can be stricter than what the server holds.
 - A `thread/settings/update` that carries a mode name still records a pick, and so would the Nexus entry in Codex's own menu if the client sends it as such an update; whether it does was not observed. A pick can today be cleared only by a panel choice.
 - A server that applies an update of the relay's but never answers it can leave a label stricter than what runs until its next report.
+- Under a confirmed "Fully automated" the relay leaves the reviewer a chat states, or holds, as it is, since nothing is asked. "Approve for me" picked there runs as such. A chat that chose Ask with its own settings update keeps the person reviewing.
 - A turn that states nothing keeps what the server holds, so after a grant ends it still runs the old mode.
 - A fork does not inherit the name its source chat shows from an earlier panel mode.
 - A panel choice clears a chat's pick. A chat that already has the new values is then named at once, with a settings message of the relay's own; a chat whose pick is newer than the choice, or whose update from the relay is unanswered, gets no name this way, though a later server report can still name it "Nexus Manual" when its values are Manual's.

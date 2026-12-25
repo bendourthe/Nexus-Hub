@@ -912,6 +912,49 @@ describe("the mode name on an open chat", () => {
     vi.useRealTimers();
   });
 
+  // Measured in the editor on 48ccb10a2: under Fully automated the chip read "Approve for me" and the person reviewed.
+  const APPROVE = { approvalPolicy: "on-request", approvalsReviewer: "guardian_subagent", permissions: ":workspace" };
+  /** A blank chat under a granted Fully automated in which "Approve for me" was picked, after three turns. */
+  const approving = (): ReturnType<typeof live> => {
+    const c = live("Nexus Fully automated");
+    const sent = c.s.send("thread/start", APPROVE);
+    expect(sent.params).toMatchObject(APPROVE);
+    c.s.receive({ id: sent.id, result: { thread: { id: A }, model: "test", ...AUTO, approvalsReviewer: "guardian_subagent", sandbox: { type: "workspaceWrite" }, activePermissionProfile: profile(":workspace") } });
+    for (const _turn of [1, 2, 3]) { expect(c.turn(A, APPROVE)).toMatchObject(APPROVE); c.accept(); }
+    return c;
+  };
+  it("runs \"Approve for me\" picked under Fully automated, records the pick and sends no update", () => {
+    const c = approving();
+    // A turn that states nothing keeps the reviewer the chat holds.
+    expect(c.turn(A)).not.toHaveProperty("approvalsReviewer");
+    expect(c.picks()).toEqual([A]);
+    expect(c.s.native.filter((line) => line.includes("nexus-effort-") && line.includes("approvalsReviewer"))).toEqual([]);
+    vi.useRealTimers();
+  });
+  it.each(["Nexus Manual", "Nexus Auto"] as const)("clears that pick when the panel moves to %s, and names the chat once it holds the new values", (to) => {
+    const c = approving();
+    c.choose(to);
+    expect(c.picks()).toEqual([]);
+    expect(c.lastId(A)).toBe(to);
+    expect(c.turn(A, APPROVE)).toMatchObject({ approvalsReviewer: to === "Nexus Manual" ? "user" : "guardian_subagent" });
+    vi.useRealTimers();
+  });
+  it("hands review to the person when the grant for Fully automated is gone", () => {
+    const c = approving();
+    c.s.panel("Nexus Fully automated", null, "r1");
+    expect(c.turn(A, APPROVE)).toMatchObject({ approvalsReviewer: "user" });
+    vi.useRealTimers();
+  });
+  it("keeps the person reviewing in a chat that chose Ask with its own update", () => {
+    const c = live("Nexus Fully automated");
+    c.open(A);
+    c.tick();
+    const pick = c.s.send("thread/settings/update", { threadId: A, ...ASK });
+    c.s.receive({ id: pick.id, result: {} });
+    expect(c.turn(A, APPROVE)).toMatchObject({ approvalsReviewer: "user" });
+    vi.useRealTimers();
+  });
+
   const RANK = (name: CodexModeName): number => NAMES.indexOf(name);
   const MOVES = [["Nexus Manual", "Nexus Fully automated"], ["Nexus Fully automated", "Nexus Auto"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Auto", "Nexus Fully automated"]] as const;
   /** The settings the server holds for a request's values, by its own names. */
