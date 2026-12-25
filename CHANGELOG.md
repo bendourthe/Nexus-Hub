@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [4.16.14] - 2026-12-24
 
-This release adds no opt-in surface and changes no opt-in capability: it corrects how the git safety guard reads your approval of a blocked command.
+This release adds no opt-in surface and changes no opt-in capability: it corrects how the git safety guard reads your approval of a blocked command, and it makes one completion check faster.
 
 ### Fixed
 
@@ -25,6 +25,7 @@ This release adds no opt-in surface and changes no opt-in capability: it correct
 ### Changed
 
 - The guard's block message now tells the agent how to show the command and how long an approval stays open. One-time approval still works only in Claude Code.
+- The completion check of an archived plan with 16 or more finished tasks is faster: it reads the task history with up to four lookups at a time. The verdicts stay the same.
 
 ## [4.16.13] - 2026-12-23
 
