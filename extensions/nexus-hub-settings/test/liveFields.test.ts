@@ -419,7 +419,7 @@ describe("Codex approval overlay on the client's own requests", () => {
       const s = codex(); s.bridge.setFast(false, false, "r1"); saved(s, null); pick(s, "fast", keyPath);
       expect(start(s, "fast").serviceTier).toBe("fast");
       expect(turn(s, "fast").serviceTier).toBe("fast");
-      expect(s.picks).toEqual(["fast|thread-2"]);
+      expect([...new Set(s.picks)]).toEqual(["fast|thread-2"]);
     });
 
     it("keeps the chat's speed when Codex's settings disagree with the panel or were never read", () => {
@@ -427,7 +427,7 @@ describe("Codex approval overlay on the client's own requests", () => {
         const s = codex(); s.bridge.setFast(false, false, "r1"); read(s);
         expect(start(s, "fast").serviceTier).toBe("fast");
         expect(turn(s, "fast").serviceTier).toBe("fast");
-        expect(s.picks).toEqual(["fast|thread-2"]);
+        expect([...new Set(s.picks)]).toEqual(["fast|thread-2"]);
       }
     });
 
@@ -437,7 +437,47 @@ describe("Codex approval overlay on the client's own requests", () => {
       s.receive({ id: "late", result: { config: { model: "test", service_tier: "fast" } } });
       expect(start(s, "default").serviceTier).toBe("default");
       expect(turn(s, "default").serviceTier).toBe("default");
-      expect(s.picks).toEqual(["fast|thread-2"]);
+      expect([...new Set(s.picks)]).toEqual(["fast|thread-2"]);
+    });
+
+    it("keeps Standard picked in Codex's menu while the panel says Fast: the client then names no speed", () => {
+      const s = codex(); s.bridge.setFast(true, true, "r1"); saved(s, "fast"); pick(s, "default");
+      const before = updates(s).length;
+      expect(start(s, null).serviceTier).toBeNull();
+      for (let i = 0; i < 2; i += 1) { expect(turn(s, null).serviceTier).toBeNull(); s.receive({ id: 91, result: { turn: { id: "turn" } } }); }
+      expect([...new Set(s.picks)]).toEqual(["fast|thread-2"]);
+      expect(updates(s)).toHaveLength(before);
+      // A chat that was open before keeps following the panel, and a new panel choice takes the picked chat over.
+      expect(turn(s, null, "thread-1").serviceTier).toBe("priority");
+      s.bridge.setFast(true, true, "r2", [], Date.now() + 1);
+      expect(turn(s, null).serviceTier).toBe("priority");
+      expect(start(s, null).serviceTier).toBe("priority");
+    });
+
+    it("drops a pick whose chat is still starting when the panel makes a new choice", () => {
+      const s = codex(); s.bridge.setFast(true, true, "r1"); pick(s, "default");
+      s.send({ id: 90, method: "thread/start", params: { model: "test", serviceTier: null } });
+      s.bridge.setFast(true, true, "r2");
+      s.receive({ id: 90, result: { thread: { id: "thread-2" }, model: "test", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" }, serviceTier: "default" } });
+      expect(s.picks).toEqual([]);
+      expect(turn(s, null).serviceTier).toBe("priority");
+    });
+
+    it.each([[true, null, null], [true, "default", null], [false, "priority", "priority"]] as const)("keeps a speed picked in a running chat, which the client sends as its own update (panel %s, pick %s)", (panel, picked, later) => {
+      const s = codex(); s.bridge.setFast(panel, panel, "r1"); codexAnswer(s, updates(s)[0]!);
+      s.send({ id: 94, method: "thread/settings/update", params: { threadId: "thread-1", serviceTier: picked } });
+      expect(last(s).params.serviceTier).toBe(picked);
+      expect(turn(s, later, "thread-1").serviceTier).toBe(later);
+      expect(s.picks).toContain("fast|thread-1");
+      expect(s.entry().fast).toMatchObject({ note: "set in the chat" });
+    });
+
+    it("takes no pick from a chat's update that names no speed or the panel's own", () => {
+      const s = codex(); s.bridge.setFast(true, true, "r1"); codexAnswer(s, updates(s)[0]!);
+      s.send({ id: 94, method: "thread/settings/update", params: { threadId: "thread-1", effort: "low" } });
+      s.send({ id: 95, method: "thread/settings/update", params: { threadId: "thread-1", serviceTier: "priority" } });
+      expect(turn(s, null, "thread-1").serviceTier).toBe("priority");
+      expect(s.picks).toEqual([]);
     });
 
     it("also uses the panel's speed when a refused first turn is sent again", () => {

@@ -351,16 +351,16 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; speedWrites?: number; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; run?: CodexModeName; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
+  private readonly requests = new Map<string | number, { method: string; speedPick?: boolean; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; run?: CodexModeName; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
   private fastGranted = false;
   private fastRevision = "";
-  /** Whether Codex's settings file says Fast, as last read or written by its client; undefined until seen. */
+  /** Whether Codex's settings file says Fast, as last read by its client; undefined until seen. */
   private savedFast: boolean | undefined;
-  /** How often the client wrote a speed; an answer to a read sent before the latest write is out of date. */
-  private speedWrites = 0;
+  /** The speed (true is Fast) a person picked in Codex's own menu since the panel's last choice: Codex saves it at once. */
+  private menuFast: boolean | undefined;
   private approvalDesired: ApprovalDesired | null = null;
   private approvalGranted: { claude?: string; codex?: string } = {};
   /** Chats the signed grants leave out, and when each held choice was made. */
@@ -545,7 +545,7 @@ export class EffortProtocol {
     const same = since === this.since.fast && except.length === this.except.fast.size && except.every((id) => this.except.fast.has(id));
     if (same && this.fastDesired === desired && this.fastGranted === granted && this.fastRevision === revision) { return; }
     this.except.fast = new Set(except); this.since.fast = since;
-    if (this.fastRevision !== revision) { this.claudeFast.manual = false; for (const thread of this.threads.values()) { if (thread.fast) { thread.fast.manual = false; } } }
+    if (this.fastRevision !== revision) { this.menuFast = undefined; for (const waiting of this.requests.values()) { delete waiting.speedPick; } this.claudeFast.manual = false; for (const thread of this.threads.values()) { if (thread.fast) { thread.fast.manual = false; } } }
     this.fastDesired = desired; this.fastGranted = granted; this.fastRevision = revision;
     if (desired === false) { this.hooks.tightened?.("fast"); }
     this.apply();
@@ -859,6 +859,7 @@ export class EffortProtocol {
    * Fast off or unset the client's own value passes unchanged, except the old copy `oldSpeed` names.
    */
   private overlayFast(method: string, request: Packet, state: ThreadState | undefined): boolean {
+    if (method === "thread/start" && this.pickedSpeed(request)) { return false; }
     const old = this.oldSpeed(method, request, state);
     if (old && this.fastDesired === false && !state?.fast?.manual) { request.serviceTier = null; return true; }
     if (this.fastDesired !== true || !this.fastGranted || state?.fast?.manual || this.leftOut("fast", [typeof request.threadId === "string" ? request.threadId : undefined])) { return false; }
@@ -867,13 +868,21 @@ export class EffortProtocol {
     return true;
   }
   /**
-   * A new chat states the speed its view read when it opened, which can be older than the panel's choice. Codex writes a
-   * speed the person picks to its settings file at once. So while that file agrees with the panel, another speed on a
-   * chat's start or first turn is the old copy, not a pick.
+   * A new chat states the speed its view read when it opened, which can be older than the panel's choice. While Codex's
+   * settings file agrees with the panel and nobody picked otherwise since, another speed on a chat's start or first turn
+   * is that old copy, not a pick.
    */
   private oldSpeed(method: string, request: Packet, state: ThreadState | undefined): boolean {
-    if (this.fastDesired === null || this.savedFast !== this.fastDesired || typeof request.serviceTier !== "string" || this.isFastTier(request.serviceTier) === this.fastDesired) { return false; }
+    if (this.fastDesired === null || this.savedFast !== this.fastDesired || this.menuFast === !this.fastDesired || typeof request.serviceTier !== "string" || this.isFastTier(request.serviceTier) === this.fastDesired) { return false; }
     return method === "thread/start" || (method === "turn/start" && !!state && !state.turned);
+  }
+  /** A new chat that states the speed picked in Codex's menu against the panel. For Standard the client names no tier. */
+  private pickedSpeed(request: Packet): boolean {
+    return this.fastDesired !== null && this.menuFast === !this.fastDesired && this.isFastTier(request.serviceTier) === this.menuFast;
+  }
+  private speedInChat(state: ThreadState, chat: string): void {
+    const field = state.fast ??= newField();
+    field.manual = true; field.note = "set in the chat"; this.picked("fast", [chat]); this.codexState();
   }
   /** What a start response or a `thread/settings/updated` read-back says about speed and approvals; the only source of "in effect". */
   private observeCodexSettings(thread: ThreadState, source: Packet): void {
@@ -900,12 +909,17 @@ export class EffortProtocol {
       this.publishClaude();
     }
     if (this.provider === "codex" && (method === "config/batchWrite" || method === "config/value/write")) {
-      for (const edit of Array.isArray(request.edits) ? request.edits : [request]) { if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)service_tier$/.test(edit.keyPath)) { this.savedFast = this.isFastTier(edit.value); this.speedWrites += 1; } }
+      for (const edit of Array.isArray(request.edits) ? request.edits : [request]) { if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)service_tier$/.test(edit.keyPath)) { this.menuFast = this.isFastTier(edit.value); } }
     }
     if (this.provider === "codex" && method === "initialize") { this.experimental = object(request.capabilities) && request.capabilities.experimentalApi === true; }
     if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.serviceTier === "string") {
       const state = this.threads.get(request.threadId);
-      if (state?.fast && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired && !this.oldSpeed(method, request, state)) { state.fast.manual = true; state.fast.note = "set in the chat"; this.picked("fast", [request.threadId]); this.codexState(); }
+      if (state?.fast && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired && !this.oldSpeed(method, request, state)) { this.speedInChat(state, request.threadId); }
+    }
+    // A speed picked in a running chat comes as the client's own update for that chat; null is Standard.
+    if (this.provider === "codex" && method === "thread/settings/update" && typeof request.threadId === "string" && request.serviceTier !== undefined) {
+      const state = this.threads.get(request.threadId);
+      if (state && this.fastDesired !== null && this.isFastTier(request.serviceTier) !== this.fastDesired) { this.speedInChat(state, request.threadId); }
     }
     // The documented source of a Codex thread's effort is the `effort` its client sends on its own `turn/start`, or the
     // reasoning effort of its collaboration mode. The first turn of a thread carries the vendor's own default and a later
@@ -985,7 +999,7 @@ export class EffortProtocol {
     const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : SAME_REQUEST[packet.method as string] ?? packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
-      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedWrites: this.speedWrites }); }
+      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedPick: method === "thread/start" && object(request) && this.pickedSpeed(request) }); }
       // Stricter built-in values on a new chat that carries no mode name are a pick from Codex's menu. Helper chats
       // say so (`ephemeral`, or a thread source other than the composer's) and are left out.
       const target = this.approvalDesired?.codex;
@@ -1257,7 +1271,7 @@ export class EffortProtocol {
           const profile = typeof config.profile === "string" && object(config.profiles) && object(config.profiles[config.profile]) ? config.profiles[config.profile] : undefined;
           const model = object(profile) && typeof profile.model === "string" ? profile.model : typeof config.model === "string" ? config.model : undefined;
           this.fallbackModel = model;
-          if (original.speedWrites === this.speedWrites) { this.savedFast = this.isFastTier((object(profile) ? profile.service_tier : undefined) ?? config.service_tier); }
+          this.savedFast = this.isFastTier((object(profile) ? profile.service_tier : undefined) ?? config.service_tier);
           const mapped = this.wanted ? this.mapped(this.wanted, model) : null;
           if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } }
           if (this.label.config(config, this.shownName()) || mapped) { line = JSON.stringify(packet) + ending(line); }
@@ -1285,6 +1299,7 @@ export class EffortProtocol {
             this.threads.set(result.thread.id, started); this.codexState();
             // Recorded before `apply()` runs, so no update loosens it.
             if (original.menuPick) { this.pickedInChat(started); }
+            if (original.speedPick) { this.speedInChat(started, result.thread.id); }
             this.named(result.thread.id, started, { cwd: result.cwd, model: result.model, modelProvider: result.modelProvider, effort: result.reasoningEffort, serviceTier: result.serviceTier, approvalPolicy: result.approvalPolicy, approvalsReviewer: result.approvalsReviewer, sandboxPolicy: result.sandbox, activePermissionProfile: result.activePermissionProfile ?? null });
             if (started.shown) { result.activePermissionProfile = { id: started.shown, extends: null }; line = JSON.stringify(packet) + ending(line); }
           }
