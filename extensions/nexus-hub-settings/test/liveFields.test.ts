@@ -375,6 +375,70 @@ describe("Codex approval overlay on the client's own requests", () => {
     expect(last(s).params.serviceTier).toBeNull();
   });
 
+  describe("a chat that opens with the speed its view read before the panel changed it", () => {
+    const saved = (s: Session, tier: string | null, profile?: string): void => {
+      s.send({ id: "cfg", method: "config/read", params: {} });
+      s.receive({ id: "cfg", result: { config: { model: "test", service_tier: tier, ...(profile ? { profile: "mine", profiles: { mine: { service_tier: profile } } } : {}) } } });
+    };
+    const start = (s: Session, tier: string | null): Json => {
+      s.send({ id: 90, method: "thread/start", params: { model: "test", serviceTier: tier } });
+      const request = last(s);
+      s.receive({ id: 90, result: { thread: { id: "thread-2" }, model: "test", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" }, serviceTier: request.params.serviceTier ?? "default" } });
+      return request.params;
+    };
+    const turn = (s: Session, tier: string | null, threadId = "thread-2"): Json => { s.send({ id: 91, method: "turn/start", params: { threadId, input: [], serviceTier: tier } }); return s.sent().findLast((packet) => packet.method === "turn/start")!.params; };
+    const pick = (s: Session, tier: string, keyPath = "service_tier"): void => s.send({ id: 92, method: "config/batchWrite", params: { edits: [{ keyPath, value: tier, mergeStrategy: "upsert" }] } });
+
+    it("runs at standard speed when Fast was turned off, and is no pick", () => {
+      const s = codex(); saved(s, "fast"); s.bridge.setFast(false, false, "r2"); saved(s, null);
+      expect(start(s, "fast").serviceTier).toBeNull();
+      expect(turn(s, "fast").serviceTier).toBeNull();
+      expect(s.picks).toEqual([]);
+      s.bridge.setFast(true, true, "r3"); saved(s, "fast");
+      expect(turn(s, null).serviceTier).toBe("priority");
+    });
+
+    it("does so on the first turn of a chat that started before the panel changed", () => {
+      const s = codex(); s.bridge.setFast(true, true, "r1"); saved(s, "fast"); start(s, "fast");
+      s.bridge.setFast(false, false, "r2"); saved(s, null);
+      expect(turn(s, "fast").serviceTier).toBeNull();
+      expect(s.picks).toEqual([]);
+    });
+
+    it("runs Fast when Fast was turned on, only under a grant", () => {
+      const s = codex(); s.bridge.setFast(true, true, "r1"); saved(s, "fast");
+      expect(start(s, "default").serviceTier).toBe("priority");
+      expect(turn(s, "default").serviceTier).toBe("priority");
+      expect(s.picks).toEqual([]);
+      const held = codex(); held.bridge.setFast(true, false, "r1"); saved(held, "fast");
+      expect(start(held, "default").serviceTier).toBe("default");
+      expect(turn(held, "default").serviceTier).toBe("default");
+    });
+
+    it.each(["service_tier", "profiles.mine.service_tier"])("keeps a speed the person picked in Codex's menu, which Codex saves at once (%s)", (keyPath) => {
+      const s = codex(); s.bridge.setFast(false, false, "r1"); saved(s, null); pick(s, "fast", keyPath);
+      expect(start(s, "fast").serviceTier).toBe("fast");
+      expect(turn(s, "fast").serviceTier).toBe("fast");
+      expect(s.picks).toEqual(["fast|thread-2"]);
+    });
+
+    it("keeps the chat's speed when Codex's settings disagree with the panel or were never read", () => {
+      for (const read of [(s: Session) => saved(s, "fast"), (s: Session) => saved(s, null, "fast"), () => undefined]) {
+        const s = codex(); s.bridge.setFast(false, false, "r1"); read(s);
+        expect(start(s, "fast").serviceTier).toBe("fast");
+        expect(turn(s, "fast").serviceTier).toBe("fast");
+        expect(s.picks).toEqual(["fast|thread-2"]);
+      }
+    });
+
+    it("keeps a pick made after the first turn", () => {
+      const s = codex(); s.bridge.setFast(false, false, "r1"); saved(s, null); start(s, null); turn(s, null);
+      expect(turn(s, "fast").serviceTier).toBe("fast");
+      expect(turn(s, "fast").serviceTier).toBe("fast");
+      expect(s.picks).toContain("fast|thread-2");
+    });
+  });
+
   it("leaves a permission the person picks inside the chat alone from then on (review finding)", () => {
     const s = codex(); s.bridge.setApproval(NEXUS_LOOSE, { codex: "never|danger-full-access" });
     // The client's own picker (a preset) stays as the client states it while it does not change.
