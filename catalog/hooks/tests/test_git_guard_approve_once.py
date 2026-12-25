@@ -27,7 +27,8 @@ _FORCE = "git push --force-with-lease origin v4.15.27"
 # The sentence both guards print when a command can be approved. Tests for its absence use it too, so a
 # change of wording can never make them pass.
 _HINT = ("To allow this exact command once: end your closing message with this exact command in a code block and "
-         "ask nothing after it. The user's next message can approve it (for example: Approve).")
+         "put no text after it. The user's next message can approve it (for example: Approve).")
+_REPEAT = "While it waits, end every later closing message the same way."
 _HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 sys.path.insert(0, str(_SCRIPTS))
@@ -398,6 +399,22 @@ def test_a_moved_branch_keeps_a_late_deletion_blocked(guard, say, end_turn, home
     assert _HINT in err and _grants(home) == ["pending"]
 
 
+@pytest.mark.parametrize("lost", ["branch", "repository"])
+def test_an_uncheckable_branch_keeps_a_late_deletion_blocked(flow: _Flow, branches: Path, lost: str) -> None:
+    """A branch that is gone, or a repository git cannot read, is not an unchanged branch."""
+    command = _deletion(branches)
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    flow.reply("Approve", _T0 + _TEN_HOURS)
+    if lost == "branch":
+        _git(branches, "update-ref", "-d", f"refs/heads/{_NAMES[2]}")
+    else:
+        (branches / ".git" / "HEAD").unlink()
+    notes: list[str] = []
+    assert flow.block(command, _T0 + _TEN_HOURS + 1, notes=notes) is False
+    assert any("could not be checked again" in note for note in notes)
+
+
 def test_the_working_directory_identifies_the_repository(guard, say, end_turn, home: Path, branches: Path) -> None:
     """A deletion without `cd` uses the working directory the host reports."""
     command = f"git branch -D {_NAMES[0]}"
@@ -432,7 +449,7 @@ def test_other_commands_expire_after_15_minutes_and_say_so(flow: _Flow, shown: b
     flow.block(command)
     if shown:
         flow.show(_closing(command), _T0 + 5)
-    late = _T0 + git_guard_grant.PENDING_SECONDS + 1
+    late = _T0 + 5 + git_guard_grant.PENDING_SECONDS + 1
     message = flow.reply("Approve", late)
     assert message is not None and "expired" in message and command in message and "next message" in message
     assert flow.reply("Approve", late + 60) is not None
@@ -541,14 +558,16 @@ def test_an_invisible_character_is_never_shown(flow: _Flow) -> None:
     assert "displayed_at" not in (flow.entry() or {})
 
 
-def test_a_later_question_ends_the_display_and_a_report_keeps_it(flow: _Flow, branches: Path) -> None:
+def test_any_later_turn_that_does_not_show_the_command_ends_the_display(flow: _Flow, branches: Path) -> None:
     command = _deletion(branches)
     flow.block(command)
     flow.show(_closing(command), _T0 + 5)
-    flow.show("The background check finished. All green.", _T0 + 6)
-    assert "displayed_at" in (flow.entry() or {})
-    flow.show("Shall I publish the plan?", _T0 + 7)
-    assert "displayed_at" not in (flow.entry() or {})
+    for message in ("The background check finished. All green.", "Shall I publish the plan?", "", None):
+        flow.show(_closing(command), _T0 + 6)
+        assert "displayed_at" in (flow.entry() or {})
+        flow.show(message, _T0 + 7)
+        assert "displayed_at" not in (flow.entry() or {})
+    assert "approved this exact" in (flow.reply("Approve", _T0 + 60) or ""), "the short limit still applies"
 
 
 def test_only_the_next_message_can_use_the_long_window(flow: _Flow, branches: Path) -> None:
@@ -586,8 +605,16 @@ def test_only_the_end_of_a_turn_records_the_display(guard, end_turn, home: Path,
 
 _ACCEPTED = (_COMBINED, "Approve and plan the guard fix", "Approve, and then plan the guard fix",
              "Yes, go ahead and plan the fix", "Yes. Plan the guard fix", "Approve, and commit the docs",
-             "OK, please write the release notes.")
+             "Yes, please write the release notes.", "Approve, and implement the new help page.")
 _REFUSED = (
+    # From the independent review: requests that touch the work being deleted, come first, or change the command.
+    "Approve, and publish the settings host matrix work", "Approve, and publish the matrix fix",
+    "Approve, and commit the setting tests", "Approve, and commit the unsaved tests", "Approve, and fix the list",
+    "Approve, and plan a smaller cleanup", "Approve, and implement the safer plan", "Approve, and implement manually",
+    "Approve, and review whether everything is merged", "Approve, and prepare a snapshot",
+    "Approve, and publish everything ahead of time", "Approve, and plan the removal for january",
+    "Approve, and explain the risk to me", "Approve, and plan differently", "Approve, and review the names",
+    "Go ahead and publish the release", "OK, fix the tests", "Ok thanks, commit the docs",
     "Approve, and delete the two merged ones", "Approve, and use --dry-run", "Approve, and run it tomorrow",
     "Yes, please ask me again tomorrow", "Yes, and make a backup beforehand", "OK, now show me the list",
     "Keep it, and finish the tests", "Approve, and drop the last two from the list",
@@ -597,7 +624,7 @@ _REFUSED = (
     "Approve, and plan the fix, the settings stay", "Approve, and plan the fix; settings untouched",
     "Approve, and commit", "Approve, and fix settings-multiwindow", "Approve, and review the branches",
     "Approve, and plan the fix tomorrow", "Approve, and publish everything except drafts",
-    "Approve, and implement 3 items", "Approve, and explain why", "No, and plan the guard fix",
+    "Approve, and implement 3 items", "Approve, and write a haiku about winter", "Approve, and explain why", "No, and plan the guard fix",
     "Approve, and plan the fix\nbut wait", "Approve, and plan the \u200bfix", "Approve, and fix the rest",
     "Approve, and plan " + "the fix " * 80, "Good, and plan the fix", "Approve, and plan the fix - not the settings")
 
@@ -640,15 +667,357 @@ def test_a_request_that_names_a_command_argument_approves_nothing(flow: _Flow) -
 def test_both_guards_print_the_same_true_hint(guard) -> None:
     """Item 6. `guard` runs both siblings; the text is compared with one shared constant."""
     _code, err = guard(_FORCE)
-    assert _HINT in err and "24 hours" in err and "15 minutes" in err and "in any words" not in err
+    assert _HINT in err and _REPEAT in err and "24 hours" in err and "15 minutes" in err and "in any words" not in err
 
 
 @pytest.mark.parametrize("command", [
     "git branch -D {n} && git push", "git branch -D $(cat x)", "git branch -D *", "git branch -D -r origin/{n}",
     'cd "$HOME" && git branch -D {n}', 'cd "relative/dir" && git branch -D {n}', "git branch -D @{{-1}}",
     "git branch -D", "git branch -f {n} HEAD~1", "git branch -f {n}", "sudo git branch -D {n}", "git branch -D {n}\ngit status",
-    "git branch -D @", "git branch -D {n} missing-branch"])
+    "git branch -D @", "git branch -D {n} missing-branch", 'git -C "sub/dir" branch -D {n}'])
 def test_only_a_plain_named_deletion_gets_the_long_window(flow: _Flow, branches: Path, command: str) -> None:
     command = command.format(n=_NAMES[0])
     flow.block(command, cwd=str(branches))
     assert not (flow.entry() or {}).get("branches")
+
+
+# --------------------------------------------------------------------------- findings of the independent review
+
+
+@pytest.mark.parametrize("first", ["What do they contain?", "Approve"])
+def test_a_refreshed_deletion_is_still_compared_with_its_commits(flow: _Flow, branches: Path, first: str) -> None:
+    """Showing the command again must not switch off the check of the branches."""
+    command = _deletion(branches)
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    _move(branches, _NAMES[3])
+    at = _T0 + (_TEN_HOURS if first != "Approve" else 25 * 3600)
+    flow.reply(first, at)
+    assert "approved this exact" in (flow.reply("Approve", at + 60) or "")
+    notes: list[str] = []
+    assert flow.block(command, at + 61, notes=notes) is False and _NAMES[3] in notes[0]
+
+
+def test_an_approval_never_moves_to_another_repository(flow: _Flow, branches: Path, tmp_path: Path) -> None:
+    command = f"git branch -D {_NAMES[0]}"
+    other = Path(shutil.copytree(branches, tmp_path / "clone"))
+    flow.block(command, cwd=str(branches))
+    flow.reply("Approve", _T0 + 60)
+    notes: list[str] = []
+    assert flow.block(command, _T0 + 61, cwd=str(other), notes=notes) is False and "another repository" in notes[0]
+
+
+@pytest.mark.parametrize("reply", ["start the release v4.17.0", "approve the plan", "keep going", "continue",
+                                   "ship the release", "go on with the run"])
+def test_hours_later_a_yes_about_something_else_approves_nothing(flow: _Flow, branches: Path, reply: str) -> None:
+    command = _deletion(branches)
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    message = flow.reply(reply, _T0 + _TEN_HOURS)
+    assert message is not None and "is waiting" in message
+    assert flow.block(command, _T0 + _TEN_HOURS + 1) is False
+
+
+@pytest.mark.parametrize("reply", ["Approve", "yes, run it", "I approve", "Yes, go ahead", "sure, do it", "oui"])
+def test_hours_later_a_plain_yes_still_approves(flow: _Flow, branches: Path, reply: str) -> None:
+    command = _deletion(branches)
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    flow.reply(reply, _T0 + _TEN_HOURS)
+    assert flow.block(command, _T0 + _TEN_HOURS + 1) is True
+
+
+@pytest.mark.parametrize("after", ["Reply Approve to publish v4.17.0.", "I still need your approval to publish v4.17.0.",
+                                   "Please confirm the release."])
+def test_another_request_after_the_block_is_not_a_display(flow: _Flow, after: str) -> None:
+    flow.block(_FORCE)
+    flow.show(f"```\n{_FORCE}\n```\n\n{after}", _T0 + 5)
+    assert "displayed_at" not in (flow.entry() or {})
+
+
+@pytest.mark.parametrize("message", [
+    "The release v4.17.0 is ready and waits for your approval.", "**Reply** Approve to publish v4.17.0.",
+    "Send `Approve` to publish v4.17.0.", "This publishes the package:\n\n```\nnpm publish\n```"])
+def test_a_later_request_ends_the_display(flow: _Flow, message: str) -> None:
+    flow.block(_FORCE)
+    flow.show(_closing(_FORCE), _T0 + 5)
+    flow.show(message, _T0 + 6)
+    assert "displayed_at" not in (flow.entry() or {})
+
+
+def test_an_approval_of_the_shown_command_never_reaches_a_newer_one(flow: _Flow, branches: Path) -> None:
+    """The user saw the deletion; a background turn was then blocked on a reset that nobody showed."""
+    command = _deletion(branches)
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    flow.block("git reset --hard", _T0 + _TEN_HOURS)
+    flow.show("The background check finished.", _T0 + _TEN_HOURS + 1)
+    message = flow.reply("Approve", _T0 + _TEN_HOURS + 60)
+    assert message is not None and "is waiting" in message and "git reset --hard" in message and _NAMES[0] in message
+    assert flow.block("git reset --hard", _T0 + _TEN_HOURS + 61) is False
+
+
+def test_the_reminder_makes_a_newer_command_approvable(flow: _Flow) -> None:
+    flow.block(_FORCE)
+    flow.show(_closing(_FORCE), _T0 + 5)
+    flow.block("git reset --hard", _T0 + 6)
+    flow.reply("Approve", _T0 + 7)
+    flow.reply("Approve", _T0 + 8)
+    assert flow.block("git reset --hard", _T0 + 9) is True
+
+
+def test_a_decline_cancels_an_unused_approval(guard, say, home: Path) -> None:
+    guard(_FORCE)
+    say("Approve")
+    shown = say("No, cancel")
+    assert shown is not None and "Declined" in shown["systemMessage"] and _FORCE in shown["systemMessage"]
+    assert _grants(home) == [] and guard(_FORCE)[0] == 2
+
+
+def test_an_approval_that_was_not_used_is_explained(guard, say, home: Path, flow: _Flow) -> None:
+    guard(_FORCE)
+    say("Approve")
+    _code, err = guard("git stash drop")
+    assert "was not used" in err and _FORCE in err
+    flow.block(_FORCE)
+    flow.reply("Approve", _T0 + 1)
+    notes: list[str] = []
+    assert flow.block(_FORCE, _T0 + 2 + git_guard_grant.GRANT_SECONDS, notes=notes) is False
+    assert "15 minutes" in notes[0]
+
+
+def test_a_file_error_never_drops_a_waiting_command(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    flow.block(_FORCE)
+    before = flow.entry()
+
+    def refuse(*_args: object, **_kw: object) -> None:
+        raise PermissionError("busy")
+
+    for owner, name in ((git_guard_grant.approval_binding, "_write_private"), (Path, "read_text"), (Path, "unlink")):
+        for reply in ("Approve", "No") if name != "_write_private" else ("Approve",):
+            with monkeypatch.context() as patch:
+                patch.setattr(owner, name, refuse)
+                assert "could not be recorded" in (flow.reply(reply, _T0 + 1) or ""), "the user always gets an answer"
+            assert flow.entry() == before
+
+
+def test_the_git_directory_option_names_the_repository(flow: _Flow, branches: Path) -> None:
+    for command in (f'git -C "{branches.as_posix()}" branch -D {_NAMES[0]}',):
+        flow.block(command)
+        flow.show(_closing(command), _T0 + 5)
+        flow.reply("Approve", _T0 + _TEN_HOURS)
+        assert flow.block(command, _T0 + _TEN_HOURS + 1) is True
+
+
+def test_a_very_long_message_is_read_quickly() -> None:
+    import time
+
+    start = time.perf_counter()
+    assert git_guard_grant._last_block("```\nx\n```\n" * 40_000) == ("x", "")
+    assert time.perf_counter() - start < 5
+
+
+# --------------------------------------------------------------------------- findings of the second review
+
+
+def test_a_yes_to_a_command_shown_by_the_reminder_never_reaches_a_newer_one(flow: _Flow) -> None:
+    flow.block("git stash drop")
+    assert "is waiting" in (flow.reply("what is this?", _T0 + 1) or "")
+    flow.block(_FORCE, _T0 + 2)
+    flow.show("I looked at it.", _T0 + 3)
+    assert "is waiting" in (flow.reply("Approve", _T0 + 4) or "")
+    assert flow.block(_FORCE, _T0 + 5) is False
+
+
+@pytest.mark.parametrize("spent", [True, False])
+def test_a_yes_to_the_shown_command_never_approves_a_hidden_one(flow: _Flow, spent: bool) -> None:
+    """The closing message shows the first command, and the guard stopped another one after it."""
+    shown = "git stash drop"
+    flow.block(shown)
+    if spent:
+        flow.reply("Approve", _T0 + 1)
+    flow.block(_FORCE, _T0 + 2)
+    flow.show(_closing(shown), _T0 + 3)
+    assert "is waiting" in (flow.reply("Approve", _T0 + 4) or "")
+    assert flow.block(_FORCE, _T0 + 5) is False
+
+
+@pytest.mark.parametrize("command", ["git reset --hard", "git clean -fd", "git checkout -- .", "git restore .", "git stash drop"])
+@pytest.mark.parametrize("reply", ["Yes, commit the fix", "Approve, and commit the docs", "Yes, review the tests"])
+def test_a_request_is_only_combined_with_a_branch_deletion(flow: _Flow, command: str, reply: str) -> None:
+    """The guard lets the command run first, so it could discard the work that the request needs."""
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    assert "is waiting" in (flow.reply(reply, _T0 + 60) or "")
+    assert flow.block(command, _T0 + 61) is False
+
+
+@pytest.mark.parametrize("message", [
+    "Just say yes to publish v4.17.0.", "To publish v4.17.0, answer yes.", "Tell me yes and I publish v4.17.0.",
+    "Let me know whether to publish v4.17.0.", "I need your OK to publish v4.17.0.", "Waiting for your decision on the release.",
+    "```\ngh release create v4.17.0\n```\n\nIt runs after you agree.", "```\ngh release create v4.17.0\n```\nNothing else is open.",
+    "```\ngh release create v4.17.0"])
+def test_other_ways_to_ask_end_the_display(flow: _Flow, message: str) -> None:
+    flow.block(_FORCE)
+    flow.show(_closing(_FORCE), _T0 + 5)
+    flow.show(message, _T0 + 6)
+    assert "displayed_at" not in (flow.entry() or {})
+
+
+@pytest.mark.parametrize("reply", ["No, don't delete them", "Stop", "No, wait", "stop, do not run it", "No, keep them", "wait", "undo that",
+                                   "I changed my mind", "forget it", "skip it", "hang on", "wrong branch!", "actually, do nothing",
+                                   "oops, that was a mistake", "revert that", "arr\u00eate", "Thanks, and write the summary"])
+def test_a_second_thought_cancels_an_unused_approval(flow: _Flow, reply: str) -> None:
+    flow.block(_FORCE)
+    flow.reply("Approve", _T0 + 1)
+    assert "cancelled" in (flow.reply(reply, _T0 + 2) or "")
+    assert flow.block(_FORCE, _T0 + 3) is False
+
+
+@pytest.mark.parametrize("prompt", ["Approve", "yes, continue", _NOTIFICATION])
+def test_a_second_yes_keeps_an_unused_approval(flow: _Flow, prompt: str) -> None:
+    flow.block(_FORCE)
+    flow.reply("Approve", _T0 + 1)
+    assert flow.reply(prompt, _T0 + 2) is None
+    assert flow.block(_FORCE, _T0 + 3) is True
+
+
+@pytest.mark.parametrize(("name", "reply"), [
+    ("release/v4.17.0", "Yes, publish the release"), ("docs/setup-page", "Yes, publish the docs"),
+    ("docs/setup-page", "Yes, commit the documentation"), ("feature/login", "Yes, implement the feature"),
+    ("old-fix", "Yes, publish the fixes"), ("old-fix", "Yes, plan the fix"), ("feat/login", "Yes, implement the feature"),
+    ("bugfix/login", "Yes, publish the fix"), ("fix/login", "Yes, commit the fix"), ("fix/ui-layout", "Yes, publish the ui page"),
+    ("summaries-v", "Yes, publish the summary"), ("testing-notes", "Yes, commit the tests"),
+    ("loginFix", "Yes, publish the login fix"), ("planning/x", "Yes, write the plan")])
+def test_a_request_about_the_branch_itself_approves_nothing(flow: _Flow, branches: Path, name: str, reply: str) -> None:
+    _git(branches, "update-ref", f"refs/heads/{name}", _commit(branches, "x"))
+    command = f'cd "{branches.as_posix()}" && git branch -D {name}'
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    assert "is waiting" in (flow.reply(reply, _T0 + 60) or "")
+
+
+def test_the_folder_name_does_not_limit_a_combined_reply(flow: _Flow, branches: Path) -> None:
+    """The words of a request are compared with the branches, not with the folder of the repository."""
+    repo = Path(shutil.copytree(branches, branches.parent / "git-guard-fix"))
+    command = f'cd "{repo.as_posix()}" && git branch -D {_NAMES[0]}'
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    assert "approved this exact" in (flow.reply(_COMBINED, _T0 + 60) or "")
+
+
+@pytest.mark.parametrize("reply", ["approve this run", "I approve this run", "approve my run", "go on", "ok go on", "lance le run", "ok", "Ok, thanks"])
+def test_hours_later_only_a_bare_yes_counts(flow: _Flow, branches: Path, reply: str) -> None:
+    command = _deletion(branches)
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    assert "is waiting" in (flow.reply(reply, _T0 + _TEN_HOURS) or "")
+
+
+@pytest.mark.parametrize("word", ["alternative", "recovery", "archive", "merge", "original", "partial"])
+def test_a_request_for_another_solution_approves_nothing(flow: _Flow, branches: Path, word: str) -> None:
+    command = _deletion(branches)
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    assert "is waiting" in (flow.reply(f"Yes, implement the {word} plan", _T0 + 60) or "")
+
+
+def test_the_short_limit_starts_when_the_command_was_last_shown(flow: _Flow) -> None:
+    flow.block("git stash drop")
+    flow.show(_closing("git stash drop"), _T0 + 1200)
+    assert "approved this exact" in (flow.reply("Approve", _T0 + 1260) or "")
+
+
+def test_two_calls_at_once_never_share_one_approval(flow: _Flow) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    for step in range(100):
+        flow.block(_FORCE, _T0 + step)
+        flow.reply("Approve", _T0 + step)
+
+        def attempt(_number: int, at: float = _T0 + step) -> bool:
+            try:
+                return flow.block(_FORCE, at)
+            except OSError:  # both calls write the waiting entry; the guard then stays closed
+                return False
+
+        with ThreadPoolExecutor(4) as pool:
+            assert sum(pool.map(attempt, range(4))) <= 1
+        git_guard_grant._path(flow.runs, "grant", _SESSION).unlink(missing_ok=True)
+
+
+def test_markers_of_used_approvals_do_not_pile_up(flow: _Flow) -> None:
+    import time
+
+    now = time.time()
+    for at in (now, now + 1, now + 2 * 3600):
+        flow.block(_FORCE, at)
+        flow.reply("Approve", at)
+        assert flow.block(_FORCE, at) is True
+    assert len(list((flow.runs / "git-grants").glob("used-*"))) == 1
+
+
+def test_a_name_outside_the_code_page_is_still_explained(guard, say) -> None:
+    guard("git push --force origin \u4fee\u6b63")
+    say("Approve")
+    code, err = guard("git stash drop")
+    assert code == 2 and "was not used" in err and "\\u4fee" in err
+
+
+@pytest.mark.parametrize("damage", ['{"session": "guard-session", "mac": "\u00e9"}', "[" * 200_000], ids=["seal", "nesting"])
+def test_any_damage_is_removed(flow: _Flow, damage: str) -> None:
+    flow.block(_FORCE)
+    git_guard_grant._path(flow.runs, "pending", _SESSION).write_text(damage, encoding="utf-8")
+    assert flow.reply("Approve", _T0 + 1) is None and flow.entry() is None
+    assert flow.block(_FORCE, _T0 + 2) is False
+
+
+def test_blank_lines_do_not_slow_the_turn_end() -> None:
+    import time
+
+    start = time.perf_counter()
+    assert git_guard_grant._asks("Done." + "\n" * 50_000 + "x") is False
+    assert time.perf_counter() - start < 5
+
+
+@pytest.mark.parametrize("after", [
+    "v4.17.0 is built. I can publish it now if you want.", "v4.17.0 is ready to publish. Your call.",
+    "I would publish v4.17.0 next, unless you object.", "Next step: `gh release create v4.17.0`."])
+def test_an_offer_after_the_block_is_not_a_display(flow: _Flow, after: str) -> None:
+    flow.block(_FORCE)
+    flow.show(f"```\n{_FORCE}\n```\n\n{after}", _T0 + 5)
+    assert "displayed_at" not in (flow.entry() or {})
+
+
+@pytest.mark.parametrize("late", ["Yes, publish the release", "yes"])
+def test_hours_later_a_reply_to_a_newer_report_approves_nothing(flow: _Flow, branches: Path, late: str) -> None:
+    command = _deletion(branches)
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    flow.show("The build of v4.17.0 finished and all checks passed.", _T0 + 6)
+    assert "expired" in (flow.reply(late, _T0 + _TEN_HOURS) or "")
+    assert flow.block(command, _T0 + _TEN_HOURS + 1) is False
+
+
+def test_a_no_counts_even_when_the_approval_file_is_held(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    flow.block(_FORCE)
+    flow.reply("Approve", _T0 + 1)
+
+    def refuse(*_args: object, **_kw: object) -> None:
+        raise PermissionError("busy")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", refuse)
+        assert "Declined" in (flow.reply("No", _T0 + 2) or "")
+    assert flow.block(_FORCE, _T0 + 3) is False
+
+
+@pytest.mark.parametrize("command", ["git stash drop", "git reset --hard"])
+def test_a_late_approval_with_a_request_shows_the_command_again(flow: _Flow, command: str) -> None:
+    """Items 2 and 3: the reply approves too late and says more, so the guard asks for the approval alone."""
+    flow.block(command)
+    flow.show(_closing(command), _T0 + 5)
+    message = flow.reply(_COMBINED, _T0 + _TEN_HOURS)
+    assert message is not None and "came after" in message and "next message" in message
+    assert "approved this exact" in (flow.reply("Approve", _T0 + _TEN_HOURS + 60) or "")
+    assert flow.block(command, _T0 + _TEN_HOURS + 61) is True

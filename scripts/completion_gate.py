@@ -959,8 +959,9 @@ def _observe_git_grant(payload: dict, session: str, prompt: str) -> None:
     goes to the user as a systemMessage, which the agent cannot rewrite, and to the agent as
     context. Claude Code only: elsewhere the guard never records a pending command.
     """
-    pending = _runs_dir() / "git-grants" / f"pending-{hashlib.sha256(session.encode('utf-8')).hexdigest()}.json"
-    if "cursor_version" in payload or not pending.is_file():
+    key, store = hashlib.sha256(session.encode("utf-8")).hexdigest(), _runs_dir() / "git-grants"
+    waiting = any((store / f"{kind}-{key}.json").is_file() for kind in ("pending", "grant"))
+    if "cursor_version" in payload or not waiting:
         return
     try:
         import approval_binding

@@ -468,6 +468,6 @@ $first = if ($blocking.Count -gt 0) { $blocking[0].Message } else { $script:Hits
 Write-NexusMessage $first
 if ($blocking.Count -eq 0 -and $script:GrantNote) { Write-NexusMessage $script:GrantNote }
 if ($blocking.Count -eq 0 -and $script:GrantHint) {
-    Write-NexusMessage "To allow this exact command once: end your closing message with this exact command in a code block and ask nothing after it. The user's next message can approve it (for example: Approve). A plain deletion of named branches (git branch -D <names>) then stays open for 24 hours, any other command for 15 minutes. Once approved, run this same command first. Do not ask for it in other words or for a different command."
+    Write-NexusMessage "To allow this exact command once: end your closing message with this exact command in a code block and put no text after it. The user's next message can approve it (for example: Approve). A plain deletion of named branches (git branch -D <names>) then stays open for 24 hours, any other command for 15 minutes. While it waits, end every later closing message the same way. Once approved, run this same command first. Do not ask for it in other words or for a different command."
 }
 exit 2

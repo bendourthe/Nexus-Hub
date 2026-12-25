@@ -45,6 +45,8 @@ The computer went to sleep during the first run of the two slow files. The tests
 
 Every deviation refuses more or finds the repository more often. None allows a command that the plan refuses.
 
+Two independent reviews in Phase 2 changed several of these rules again. The [Phase 2 record](phase-2.md) describes the final behavior.
+
 ## Plan delta
 
 **No delta.** Both defects were reproduced as the plan describes them, and Phase 2 is unchanged.
