@@ -375,6 +375,15 @@ describe("workspace, busy and focus handling", () => {
     panel.render(model);
     expect(document.activeElement?.getAttribute("data-focus")).toBe("refresh");
   });
+  it("puts focus back without moving the page", () => {
+    panel.render(fresh());
+    button("Refresh").focus();
+    const calls = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      panel.render(fresh({ hubVersion: "9.9.9" }));
+      expect(calls.mock.calls).toEqual([[{ preventScroll: true }]]);
+    } finally { calls.mockRestore(); }
+  });
   it("does not take focus from outside the panel", () => {
     panel.render(fresh());
     (document.body as HTMLElement).focus();
@@ -738,6 +747,19 @@ describe("the Fast confirmation card", () => {
     panel.render(fresh({ approvals }));
     expect(document.activeElement?.getAttribute("data-focus")).toBe("session:fast");
     expect(app.querySelector(".approvals-section")!.hasAttribute("inert")).toBe(false);
+  });
+  it("never takes the keyboard from a chat the person is typing in: not when it opens, is redrawn or closes", () => {
+    panel.render(fresh({ approvals }));
+    app.querySelector<HTMLButtonElement>("[data-focus='session:fast']")!.focus();
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const taken = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      panel.render(fresh({ approvals, confirm: view } as Partial<ViewModel>));
+      panel.render(fresh({ approvals, confirm: view, hubVersion: "9.9.8" } as Partial<ViewModel>));
+      expect(app.querySelector("[role='dialog']")).not.toBeNull();
+      panel.render(fresh({ approvals, hubVersion: "9.9.9" }));
+      expect(taken).not.toHaveBeenCalled();
+    } finally { away.mockRestore(); taken.mockRestore(); }
   });
 });
 it("says in one plain line which running providers Nexus Hub cannot reach, and nothing when all are reached", () => {

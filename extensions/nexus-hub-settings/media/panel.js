@@ -431,6 +431,9 @@
       lastKey = key;
       var focused = doc.activeElement && app.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-focus") : null;
       var hadConfirm = !!(model && model.confirm);
+      // A redraw never takes the keyboard from a chat or a file, and never moves the page.
+      var held = !doc.hasFocus || doc.hasFocus();
+      var refocus = function (node) { if (held && node) { node.focus({ preventScroll: true }); } };
       model = next;
       settleLoading();
       if (model.confirm && shownConfirm !== model.confirm.id) { answeredConfirm = ""; }
@@ -462,16 +465,15 @@
         shownConfirm = model.confirm.id;
         shownOrigin = model.confirm.origin || "approvals";
         var again = !fresh && focused && Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused; });
-        if (again) { again.focus(); }
-        else { dialog.focus({ preventScroll: true }); }
+        refocus(again || dialog);
         if (fresh && typeof dialog.scrollIntoView === "function") { dialog.scrollIntoView({ block: "nearest" }); }
       } else if (hadConfirm || shownConfirm) {
         shownConfirm = "";
         var origin = shownOrigin === "fast" ? app.querySelector("[data-focus='session:fast']") : app.querySelector("[data-focus^='approval:'][aria-checked='true']") || app.querySelector("[data-focus^='approval:']");
-        if (origin) { origin.focus(); }
+        refocus(origin);
       } else if (focused) {
         var target = Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused && !node.disabled; }) || app.querySelector("[data-focus='refresh']");
-        if (target) { target.focus(); }
+        refocus(target);
       }
       announce();
       flush();
