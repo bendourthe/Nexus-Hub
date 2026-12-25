@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.14] - 2026-12-24
+
+This release adds no opt-in surface and changes no opt-in capability: it corrects how the git safety guard reads your approval of a blocked command.
+
 ### Fixed
 
 - The git guard no longer drops a waiting command without telling you. When your approval comes too late, it shows the command again and your next message can approve it. When a newer blocked command replaces an older one, it names the older one.
