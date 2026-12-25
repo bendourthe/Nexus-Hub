@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 333
+**Open items**: 334
 
 ## v4.16.0
 
@@ -7122,3 +7122,16 @@ A profile of the person's own with exactly a Nexus name, defined after that name
 The same comparison without Nexus Hub was run on 2026-12-25 and settled nothing: in four runs, with no message sent, a pick in Codex's menu changed no label, not even in the chat it was made in. Both views showed "Finish Windows setup to continue", which may be the reason. So that Codex alone behaves this way rests on the code reading. Related: DF-225 (choices made before the first message) and DF-229 (another chat's label).
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: finish the comparison without Nexus Hub, and revisit when Codex keeps a choice per chat.
+
+#### DF-240: Two small keyboard-focus leftovers in the settings panel
+
+**Source phase**: security review of the panel focus fix (2026-12-25, pass 26, commit 9648250a3)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: Both only affect where the keyboard is when a person returns to the panel. Neither can approve a card or loosen a mode.
+
+- A card closes while the person is elsewhere: on return, focus is on the page body instead of the control that opened the card.
+- The person returns through another control: an older remembered control stays stored and can get focus on a later return.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: with the next change to `media/panel.js`, remember the opening control when a card closes unseen, and clear the remembered control on every return.
