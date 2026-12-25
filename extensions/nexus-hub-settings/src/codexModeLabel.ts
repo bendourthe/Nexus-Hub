@@ -77,17 +77,19 @@ export class CodexModeLabel {
   }
   /**
    * Replaces the three names in one client request, in place. `allowed` bounds a name by the grants: a name without one
-   * runs as Manual, and no name runs looser than `current`, the panel's mode. `said` is the name the request selected.
+   * runs as Manual, and no name runs looser than `current`, the panel's mode. `said` is the name the request selected
+   * and `run` the mode it was given.
    */
-  request(packet: Packet, allowed: (name: CodexModeName) => boolean, reviewerWire: Record<"user" | "auto_review", string>, current?: CodexModeName): { changed: boolean; said?: string } {
+  request(packet: Packet, allowed: (name: CodexModeName) => boolean, reviewerWire: Record<"user" | "auto_review", string>, current?: CodexModeName): { changed: boolean; said?: string; run?: CodexModeName } {
     const method = packet.method, params = packet.params;
     if (typeof method !== "string" || !object(params)) { return { changed: false }; }
     // The names are listed from strictest to loosest.
     const order = Object.keys(CODEX_MODE_NAMES);
-    // The mode that runs needs its own grant too: an older name's grant does not cover the mode it is capped to.
+    // An older name runs the stricter of its mode and the panel's. The panel mode's grant also covers a mode listed before
+    // it: none is looser in policy or sandbox, and "Approve for me" is no looser than Full, which never asks at all.
     const bounded = (said: CodexModeName): CodexModeName => {
       const capped = current && order.indexOf(current) < order.indexOf(said) ? current : said;
-      return allowed(said) && allowed(capped) ? capped : "Nexus Manual";
+      return allowed(capped) || (current && allowed(current)) ? capped : "Nexus Manual";
     };
     if (method === "config/value/write") {
       const verdict = this.scrubEdit(params);
@@ -132,7 +134,7 @@ export class CodexModeLabel {
     else { params.permissions = theirs ? ":read-only" : chosen.profile; delete params.sandbox; delete params.sandboxPolicy; }
     if (!this.keeps("approvalPolicy", params.approvalPolicy, run)) { params.approvalPolicy = chosen.approvalPolicy; }
     if (!this.keeps("reviewer", params.approvalsReviewer, run)) { params.approvalsReviewer = reviewerWire[chosen.reviewer]; }
-    return { changed: true, said };
+    return { changed: true, said, run };
   }
   /** Replaces a name, under any key that selects a profile, with Codex's read-only one. */
   private closeOff(node: Packet): boolean {

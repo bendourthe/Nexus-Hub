@@ -163,13 +163,32 @@ describe("what reaches the server", () => {
       }
     });
 
-  it.each([["Nexus Auto", "Nexus Manual"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Fully automated", "Nexus Auto"]])(
-    "runs %s as Manual when the panel is on %s", (said, mode) => {
+  // An older name runs the stricter of its mode and the panel's, under the panel mode's grant.
+  it.each([["Nexus Auto", "Nexus Manual", MANUAL], ["Nexus Fully automated", "Nexus Manual", MANUAL], ["Nexus Fully automated", "Nexus Auto", AUTO], ["Nexus Auto", "Nexus Fully automated", AUTO], ["Nexus Manual", "Nexus Fully automated", MANUAL]] as const)(
+    "runs %s with the panel on %s as the stricter of the two", (said, mode, values) => {
       const s = codex();
-      s.panel(mode as CodexModeName);
-      expect(s.send("thread/start", { permissions: said }).params).toEqual({ permissions: ":workspace", ...MANUAL });
+      s.panel(mode);
+      expect(s.send("thread/start", { permissions: said }).params).toEqual({ permissions: ":workspace", ...values });
       expect(s.send("command/exec", { permissionProfile: said }).params).toEqual({ permissionProfile: ":workspace" });
     });
+  it.each([["Nexus Fully automated", "Nexus Auto"], ["Nexus Auto", "Nexus Fully automated"]] as const)("runs %s as Manual when the panel is on %s without its grant", (said, mode) => {
+    const s = codex();
+    s.panel(mode, "Nexus Manual");
+    expect(s.send("thread/start", { permissions: said }).params).toEqual({ permissions: ":workspace", ...MANUAL });
+  });
+  // One mode's grant covers a mode listed before it, so none of those may be looser in any field.
+  it("lists the modes from strictest to loosest", () => {
+    const rank = (values: readonly string[], value: string): number => values.indexOf(value);
+    NAMES.forEach((name, i) => {
+      for (const later of NAMES.slice(i + 1).map((other) => CODEX_MODE_NAMES[other])) {
+        const own = CODEX_MODE_NAMES[name];
+        expect(rank(["on-request", "never"], own.approvalPolicy)).toBeLessThanOrEqual(rank(["on-request", "never"], later.approvalPolicy));
+        expect(rank(["workspace-write", "danger-full-access"], own.sandbox)).toBeLessThanOrEqual(rank(["workspace-write", "danger-full-access"], later.sandbox));
+        // A mode that never asks has nothing to review, so its reviewer bounds no other one.
+        if (later.approvalPolicy !== "never") { expect(rank(["user", "auto_review"], own.reviewer)).toBeLessThanOrEqual(rank(["user", "auto_review"], later.reviewer)); }
+      }
+    });
+  });
 
   it("leaves any other Nexus name, which is the person's own, untouched", () => {
     const s = codex();
@@ -814,6 +833,74 @@ describe("the mode name on an open chat", () => {
     s.config();
     expect(picks()).toEqual([A]);
     expect(lastId(A)).toBe(":workspace");
+  });
+  it("gives no name while an update of the relay's for that chat is unanswered", () => {
+    const c = live("Nexus Fully automated");
+    // A chat holding Manual's values: the relay sends it Full, and the panel is back on Manual before the answer.
+    c.open(A, vendor("Nexus Manual"), "thread/resume");
+    c.tick();
+    c.s.panel("Nexus Manual", null, "r2");
+    expect(c.lastId(A)).not.toBe("Nexus Manual");
+    c.accept();
+    c.accept();
+    expect(c.relayed(A).at(-1)!.params).toMatchObject({ approvalPolicy: "on-request" });
+    vi.useRealTimers();
+  });
+  it("keeps an empty folder list in the workspace policy of its own that it tells the webview", () => {
+    const c = live("Nexus Fully automated");
+    c.open(A);
+    c.s.panel("Nexus Manual", null, "r2");
+    c.s.receive({ id: c.relayed(A).at(-1)!.id, result: {} });
+    expect(c.told(A).at(-1)!.sandboxPolicy).toEqual({ type: "workspaceWrite", writableRoots: [] });
+    vi.useRealTimers();
+  });
+
+  const STRICTER = [["policy", { approvalPolicy: "untrusted" }], ["sandbox", { sandboxPolicy: { type: "readOnly" } }], ["reviewer", { approvalsReviewer: "user" }]] as const;
+  it.each(STRICTER)("records no pick for a stricter %s stated beside a name, and sends the panel's mode after that turn", (_field, stricter) => {
+    for (const name of ["Nexus Auto", "Nexus Fully automated"] as const) {
+      const c = live(name);
+      c.open(A);
+      c.turn(A, { approvalPolicy: CODEX_MODE_NAMES[name].approvalPolicy, permissions: CODEX_MODE_NAMES[name].profile });
+      c.accept();
+      const before = c.relayed(A).length, sent = c.turn(A, { permissions: name, ...stricter });
+      expect(sent).toMatchObject(stricter);
+      expect(c.picks()).toEqual([]);
+      // Under Full the reviewer beside the name is the panel's own, so there is nothing to send back.
+      if (_field !== "reviewer" || name === "Nexus Auto") { expect(c.relayed(A)).toHaveLength(before + 1); }
+      c.accept();
+      expect(c.lastId(A) ?? name).toBe(name);
+      c.s.send("thread/start", { permissions: name, ...stricter });
+      expect(c.picks()).toEqual([]);
+      vi.useRealTimers();
+    }
+  });
+
+  const RANK = (name: CodexModeName): number => NAMES.indexOf(name);
+  const MOVES = [["Nexus Manual", "Nexus Fully automated"], ["Nexus Fully automated", "Nexus Auto"], ["Nexus Fully automated", "Nexus Manual"], ["Nexus Auto", "Nexus Fully automated"]] as const;
+  /** The settings the server holds for a request's values, by its own names. */
+  const applied = (sent: Json): Json => ({ approvalPolicy: sent.approvalPolicy, approvalsReviewer: sent.approvalsReviewer, sandbox: { type: sent.permissions === ":workspace" ? "workspaceWrite" : "dangerFullAccess" }, activePermissionProfile: profile(sent.permissions) });
+  const values = (name: CodexModeName): Json => { const mode = CODEX_MODE_NAMES[name]; return { approvalPolicy: mode.approvalPolicy, approvalsReviewer: mode.reviewer === "user" ? "user" : "guardian_subagent" }; };
+  it.each(MOVES.flatMap(([from, to]) => [[from, to, "the name"], [from, to, "the values"]] as const))("runs the first message of a blank chat opened under %s, with the panel moved to %s, in the stricter mode and follows the panel after it (turn 1 states %s)", (from, to, stated) => {
+    const c = live(from);
+    expect(c.s.config().default_permissions).toBe(from);
+    c.choose(to);
+    const first = RANK(from) < RANK(to) ? from : to, ran = CODEX_MODE_NAMES[first];
+    const start = c.s.send("thread/start", { permissions: from });
+    expect(start.params).toEqual({ permissions: ran.profile, ...values(first) });
+    c.s.receive({ id: start.id, result: { thread: { id: A }, model: "test", ...applied(start.params) } });
+    const answer = c.s.client.map((line) => JSON.parse(line) as Json).find((packet) => packet.id === start.id)!;
+    expect(answer.result.activePermissionProfile).toEqual(profile(first));
+    // The first message was built before the chat's new settings arrived.
+    const turn1 = c.turn(A, stated === "the name" ? { permissions: from } : { permissions: ran.profile, ...values(first) });
+    expect(turn1).toMatchObject({ permissions: ran.profile, ...values(first) });
+    c.accept();
+    expect(c.picks()).toEqual([]);
+    expect(c.lastId(A) ?? first).toBe(to);
+    if (first !== to) { expect(c.relayed(A).at(-1)!.params).toMatchObject({ approvalPolicy: CODEX_MODE_NAMES[to].approvalPolicy }); }
+    expect(c.turn(A, { permissions: to })).toMatchObject({ permissions: CODEX_MODE_NAMES[to].profile, ...values(to) });
+    expect(c.picks()).toEqual([]);
+    expect(c.lastId(A) ?? first).toBe(to);
+    vi.useRealTimers();
   });
   it("lets no name through in a list or in a profile object, and translates one on thread/startAeon", () => {
     const { s } = chats("Nexus Manual");
