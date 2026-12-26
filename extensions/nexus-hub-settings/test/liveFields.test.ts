@@ -1438,6 +1438,22 @@ describe("a new Codex chat that states the speed the relay told its view", () =>
     expect(turn(s, "priority")).toBe("priority");
   });
 
+  it("keeps Standard picked in the menu after the chat started, although the relay told the view Standard before", () => {
+    const s = codex(); s.bridge.setFast(false, false, "r1"); told(s); s.bridge.setFast(true, true, "r2");
+    expect(start(s, null)).toBe("priority");
+    pick(s, "default");
+    expect(turn(s, "default")).toBe("default");
+    expect(turn(s, "default")).toBe("default");
+    expect([...new Set(s.picks)]).toEqual(["fast|thread-2"]);
+  });
+
+  it("corrects only a start and a first turn: a later turn passes as the chat states it", () => {
+    const s = fast(); start(s, "priority"); turn(s, "priority");
+    s.receive({ id: 91, result: { turn: { id: "turn" } } });
+    s.bridge.setFast(true, false, "r1");
+    expect(turn(s, "priority")).toBe("priority");
+  });
+
   it("takes a Standard it told the view earlier for no pick once Fast is confirmed", () => {
     const s = codex(); s.bridge.setFast(false, false, "r1"); expect(told(s)).toEqual({ serviceTier: "default" });
     s.bridge.setFast(true, true, "r2");

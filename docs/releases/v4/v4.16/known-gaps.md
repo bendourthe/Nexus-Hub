@@ -6780,7 +6780,14 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 - The mode label of an open blank view still does not follow the panel. The matching permissions field reached the view and changed nothing, so it is not used.
 - A ChatGPT workspace that sends its own defaults takes precedence in the view (read in the webview code, not measured).
 
-The view can repeat the speed the relay told it earlier. A new chat's start and first turn that state Fast this way run at standard speed once the confirmation ended, the panel turned Fast off or has no choice, or the person picked Standard in Codex's menu. After the panel's choice is removed, a person's own Fast in Codex's settings file therefore counts only after a new pick in Codex's menu or a window reload.
+The view can repeat the speed the relay told it earlier. A new chat's start and first turn that state Fast this way run at standard speed once the confirmation ended, the panel turned Fast off or has no choice, or the person picked Standard in Codex's menu. After that, a person's own Fast in Codex's settings file counts only after a new pick in Codex's menu or a window reload, whenever the panel does not hold a confirmed Fast. Known limits, all low (security review passes 27 and 28):
+
+- Only the start and the first turn are corrected. A chat that began under a real confirmation and keeps stating Fast can run later turns on the fast tier after the confirmation ended, as before this change.
+- A helper chat marked `ephemeral` is not corrected.
+- A relay that starts again does not know what the earlier one told the view.
+- With the panel off, Fast picked inside a started chat without a save to Codex's settings can run its first message at standard speed.
+- A chat that follows a confirmed Fast can run one message at standard speed when it is resumed after Standard was picked in Codex's menu.
+- A new chat that states another tier, such as `flex`, can run Fast when the relay told the view Standard before and Fast is confirmed now.
 
 **Added on 2026-12-26 (effort picked in Codex's menu before the first message)**: the label showed the pick, but every message of that chat ran at the panel's effort. Recorded before the relay on build 26.1218.51550: the view saves the pick to Codex's settings at once and states it on `thread/start` and on each `turn/start`, and the relay replaced it. A new chat of the composer that states an effort saved from the menu since the panel's last choice now keeps it; another chat states the panel's effort and follows the panel. Covered by tests; not yet run in the real editor. Known limits: the save names no chat, so a second blank view that still shows the same old level counts as picked; a save that Codex refused, or one the view makes by itself for a new default model, counts too. In each case the chat runs at the level its label shows until the next panel choice.
 
