@@ -1341,11 +1341,17 @@ describe("an effort picked in Codex's own menu before the first message", () => 
     expect(s.sent().at(-1)!.params.config.model_reasoning_effort).toBe("high");
     s.receive({ id: 7, result: { thread: { id: "thread-r" }, model: "test", reasoningEffort: "high" } });
     expect(turn(s, "medium", "thread-r")).toEqual(high);
-    s.send({ id: 8, method: "thread/start", params: { model: "test", ephemeral: true, config: { model_reasoning_effort: "medium" } } });
-    const states = s.states.length;
-    s.receive({ id: 8, result: { thread: { id: "helper" }, model: "test" } });
-    expect(Object.keys(s.states.at(-1)!.entries ?? {})).not.toContain("helper");
-    expect(states).toBeGreaterThan(0);
+    expect(start(s, "medium", "thread-h", { threadSource: "subagent" })).toBe("high");
+    expect(turn(s, "medium", "thread-h")).toEqual(high);
+    expect(start(s, "medium", "thread-u", { threadSource: "user" })).toBe("medium");
+  });
+
+  it("counts only levels Codex offers", () => {
+    const s = opened(); save(s, "banana"); save(s, "minimal");
+    expect(start(s, "banana")).toBe("high");
+    expect(start(s, "minimal", "thread-m")).toBe("high");
+    s.bridge.setModels("test", new Map([["test", ["minimal", "high"]]])); save(s, "minimal");
+    expect(start(s, "minimal", "thread-o")).toBe("minimal");
   });
 
   it("ends with the next panel choice, also one made while the chat starts, and with the same level applied again", () => {
@@ -1376,5 +1382,67 @@ describe("an effort picked in Codex's own menu before the first message", () => 
     const line = JSON.stringify({ id: 5, method: "thread/start", params: { model: "test", config: { model_reasoning_effort: "medium" } } }) + "\n";
     s.bridge.fromClient(line);
     expect(s.native.at(-1)).toBe(line);
+  });
+});
+
+describe("a new Codex chat that states the speed the relay told its view", () => {
+  const told = (s: Session): Json => { s.send({ id: "req", method: "configRequirements/read" }); s.receive({ id: "req", result: { requirements: null } }); return (JSON.parse(s.client.at(-1)!) as Json).result.requirements?.models?.newThread; };
+  const pick = (s: Session, tier: string): void => s.send({ id: 92, method: "config/batchWrite", params: { edits: [{ keyPath: "service_tier", value: tier, mergeStrategy: "upsert" }] } });
+  const start = (s: Session, tier: string | null, id = "thread-2"): unknown => {
+    s.send({ id: 90, method: "thread/start", params: { model: "test", serviceTier: tier } });
+    const sent = s.sent().findLast((packet) => packet.method === "thread/start")!.params.serviceTier;
+    s.receive({ id: 90, result: { thread: { id }, model: "test", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" }, serviceTier: sent ?? "default" } });
+    return sent;
+  };
+  const turn = (s: Session, tier: string | null, threadId = "thread-2"): unknown => { s.send({ id: 91, method: "turn/start", params: { threadId, input: [], serviceTier: tier } }); return s.sent().findLast((packet) => packet.method === "turn/start")!.params.serviceTier; };
+  const fast = (): Session => { const s = codex(); s.bridge.setFast(true, true, "r1"); expect(told(s)).toEqual({ serviceTier: "priority" }); return s; };
+
+  it("runs Fast while the confirmation is held", () => {
+    const s = fast();
+    expect(start(s, "priority")).toBe("priority");
+    expect(turn(s, "priority")).toBe("priority");
+    expect(s.picks).toEqual([]);
+  });
+
+  it.each([
+    ["the confirmation ended", (s: Session) => s.bridge.setFast(true, false, "r1")],
+    ["the panel turned Fast off", (s: Session) => s.bridge.setFast(false, false, "r2")],
+    ["the panel has no choice any more", (s: Session) => s.bridge.setFast(null, false, "r2")],
+  ])("runs at standard speed once %s, before the view reads again", (_, change) => {
+    const s = fast(); change(s);
+    expect(start(s, "priority")).toBeNull();
+    expect(turn(s, "priority")).toBeNull();
+    expect(s.picks).toEqual([]);
+  });
+
+  it("does so on the first turn of a chat that started just before", () => {
+    const s = fast(); start(s, null); s.bridge.setFast(true, false, "r1");
+    expect(turn(s, "priority")).toBeNull();
+  });
+
+  it("keeps a Standard pick for the next new chats, and tells the view so", () => {
+    const s = fast(); pick(s, "default");
+    expect(start(s, null)).toBeNull();
+    expect(start(s, "priority", "thread-3")).toBeNull();
+    expect(turn(s, "priority", "thread-3")).toBeNull();
+    expect([...new Set(s.picks)]).toEqual(["fast|thread-2", "fast|thread-3"]);
+    expect(told(s)).toEqual({ serviceTier: "default" });
+    s.bridge.setFast(true, true, "r2");
+    expect(told(s)).toEqual({ serviceTier: "priority" });
+    expect(start(s, "priority", "thread-4")).toBe("priority");
+  });
+
+  it("keeps a Fast pick from Codex's menu", () => {
+    const s = fast(); s.bridge.setFast(false, false, "r2"); pick(s, "priority");
+    expect(start(s, "priority")).toBe("priority");
+    expect(turn(s, "priority")).toBe("priority");
+  });
+
+  it("takes a Standard it told the view earlier for no pick once Fast is confirmed", () => {
+    const s = codex(); s.bridge.setFast(false, false, "r1"); expect(told(s)).toEqual({ serviceTier: "default" });
+    s.bridge.setFast(true, true, "r2");
+    expect(start(s, "default")).toBe("priority");
+    expect(turn(s, "default")).toBe("priority");
+    expect(s.picks).toEqual([]);
   });
 });

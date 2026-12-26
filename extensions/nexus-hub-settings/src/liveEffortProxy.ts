@@ -351,7 +351,7 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; speedPick?: boolean; effortPick?: boolean; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; run?: CodexModeName; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
+  private readonly requests = new Map<string | number, { method: string; speedPick?: boolean; effortPick?: boolean; blank?: boolean; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; run?: CodexModeName; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
@@ -361,6 +361,8 @@ export class EffortProtocol {
   private savedFast: boolean | undefined;
   /** The speed (true is Fast) a person picked in Codex's own menu since the panel's last choice: Codex saves it at once. */
   private menuFast: boolean | undefined;
+  /** The speeds (true is Fast) this relay stated as the default of a new chat. An open view can hold the last one for minutes. */
+  private readonly toldFast = new Set<boolean>();
   /** The efforts saved from Codex's own menu since the panel's last choice. The save names no chat; the chat itself states its effort. */
   private readonly menuEfforts = new Set<string>();
   private approvalDesired: ApprovalDesired | null = null;
@@ -862,6 +864,7 @@ export class EffortProtocol {
    * Fast off or unset the client's own value passes unchanged, except the old copy `oldSpeed` names.
    */
   private overlayFast(method: string, request: Packet, state: ThreadState | undefined): boolean {
+    if (this.unheldFast(method, request, state)) { request.serviceTier = null; return true; }
     if (method === "thread/start" && this.pickedSpeed(request)) { return false; }
     const old = this.oldSpeed(method, request, state);
     if (old && this.fastDesired === false && !state?.fast?.manual) { request.serviceTier = null; return true; }
@@ -878,12 +881,23 @@ export class EffortProtocol {
   private oldSpeed(method: string, request: Packet, state: ThreadState | undefined): boolean {
     if (this.fastDesired === null || typeof request.serviceTier !== "string" || this.isFastTier(request.serviceTier) === this.fastDesired) { return false; }
     if (method === "turn/start" && state?.modelFast === !this.fastDesired) { return true; }
+    if (this.opening(method, state) && this.toldFast.has(!this.fastDesired) && this.menuFast !== !this.fastDesired) { return true; }
     if (this.savedFast !== this.fastDesired || this.menuFast === !this.fastDesired) { return false; }
-    return method === "thread/start" || (method === "turn/start" && !!state && !state.turned);
+    return this.opening(method, state);
+  }
+  /** A chat's start or its first turn: what the view then states can be a value it read before. */
+  private opening(method: string, state: ThreadState | undefined): boolean { return method === "thread/start" || (method === "turn/start" && !!state && !state.turned); }
+  /**
+   * Fast on a new chat that only repeats what the relay told the view earlier, while Fast is no longer confirmed or the
+   * person picked Standard in Codex's menu since. Fast picked in that menu is the person's own and stays.
+   */
+  private unheldFast(method: string, request: Packet, state: ThreadState | undefined): boolean {
+    if (!this.toldFast.has(true) || this.menuFast === true || !this.isFastTier(request.serviceTier) || !this.opening(method, state)) { return false; }
+    return this.menuFast === false || !(this.fastDesired === true && this.fastGranted);
   }
   /** A new chat that states the speed picked in Codex's menu against the panel. For Standard the client names no tier. */
   private pickedSpeed(request: Packet): boolean {
-    return this.fastDesired !== null && this.menuFast === !this.fastDesired && this.isFastTier(request.serviceTier) === this.menuFast;
+    return this.fastDesired !== null && this.menuFast === !this.fastDesired && (this.isFastTier(request.serviceTier) === this.menuFast || this.unheldFast("thread/start", request, undefined));
   }
   /**
    * Codex remembers the last speed picked for each model and sends it with a change of model (read in 26.1218.51550). That
@@ -912,15 +926,20 @@ export class EffortProtocol {
     if ((own !== null && !object(own)) || (models !== null && models !== undefined && !object(models))) { return false; }
     if (object(models) && models.newThread !== null && models.newThread !== undefined) { return false; }
     const level = this.wanted ? this.mapped(this.wanted) : null;
-    const tier = this.fastDesired === false ? "default" : this.fastDesired && this.fastGranted ? this.fastTier : null;
+    const tier = this.fastDesired === false || (this.fastDesired && this.menuFast === false) ? "default" : this.fastDesired && this.fastGranted ? this.fastTier : null;
     if (!level && !tier) { return false; }
+    if (tier) { this.toldFast.add(tier === this.fastTier); }
     result.requirements = { ...(own ?? {}), models: { ...(models ?? {}), newThread: { ...(level ? { modelReasoningEffort: level } : {}), ...(tier ? { serviceTier: tier } : {}) } } };
     return true;
   }
-  /** A new chat that states an effort picked in Codex's menu against the panel; another chat's pick states the panel's own. */
+  /** Helper chats name another source than the composer's. */
+  private byPerson(request: Packet): boolean { return (request.threadSource ?? "user") === "user"; }
+  /** An effort Codex can run: one Nexus knows, or one its model list names. */
+  private offered(value: unknown): value is string { return effort(value) || (typeof value === "string" && [...this.models.values()].some((levels) => levels.includes(value))); }
+  /** A new chat of the composer that states an effort picked in Codex's menu against the panel; another chat's pick states the panel's own. */
   private pickedEffort(request: Packet): boolean {
     const own = object(request.config) ? request.config.model_reasoning_effort : undefined;
-    return !!this.wanted && typeof own === "string" && this.menuEfforts.has(own) && own !== this.mapped(this.wanted, typeof request.model === "string" ? request.model : undefined);
+    return !!this.wanted && typeof own === "string" && this.byPerson(request) && this.menuEfforts.has(own) && own !== this.mapped(this.wanted, typeof request.model === "string" ? request.model : undefined);
   }
   private speedInChat(state: ThreadState, chat: string): void {
     const field = state.fast ??= newField();
@@ -952,7 +971,7 @@ export class EffortProtocol {
     }
     if (this.provider === "codex" && (method === "config/batchWrite" || method === "config/value/write")) {
       for (const edit of Array.isArray(request.edits) ? request.edits : [request]) { if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)service_tier$/.test(edit.keyPath)) { this.menuFast = this.isFastTier(edit.value); }
-        else if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)model_reasoning_effort$/.test(edit.keyPath) && typeof edit.value === "string") { this.menuEfforts.add(edit.value); } }
+        else if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)model_reasoning_effort$/.test(edit.keyPath) && this.offered(edit.value)) { this.menuEfforts.add(edit.value); } }
     }
     if (this.provider === "codex" && method === "initialize") { this.experimental = object(request.capabilities) && request.capabilities.experimentalApi === true; }
     if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.serviceTier === "string") {
@@ -1043,11 +1062,11 @@ export class EffortProtocol {
     const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : SAME_REQUEST[packet.method as string] ?? packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
-      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "configRequirements/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedPick: method === "thread/start" && object(request) && this.pickedSpeed(request), effortPick: method === "thread/start" && object(request) && this.pickedEffort(request) }); }
+      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "configRequirements/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedPick: method === "thread/start" && object(request) && this.pickedSpeed(request), effortPick: method === "thread/start" && object(request) && this.pickedEffort(request), blank: method === "thread/start" && object(request) && this.byPerson(request) }); }
       // Stricter built-in values on a new chat that carries no mode name are a pick from Codex's menu. Helper chats
       // say so (`ephemeral`, or a thread source other than the composer's) and are left out.
       const target = this.approvalDesired?.codex;
-      if (method === "thread/start" && !label.run && target && object(request) && (request.threadSource ?? "user") === "user" && anyStricter(statedApproval(method, request), target)) { this.requests.get(id)!.menuPick = true; }
+      if (method === "thread/start" && !label.run && target && object(request) && this.byPerson(request) && anyStricter(statedApproval(method, request), target)) { this.requests.get(id)!.menuPick = true; }
       // A pick made inside the chat counts as the chat's value only once the vendor answered success (a refused request changes nothing).
       if (this.provider === "claude" && method === "set_permission_mode" && object(request) && typeof request.mode === "string") { this.requests.set(id, { method, mode: request.mode }); }
     }
@@ -1345,7 +1364,7 @@ export class EffortProtocol {
             if (original.foreign || (source && this.threads.get(source)?.foreign)) { started.foreign = true; }
             // A fork, or a resume answered with another id, stays as left out as the chat it continues.
             if (source && source !== result.thread.id) { this.inherit([source], result.thread.id); }
-            started.blank = original.method === "thread/start";
+            started.blank = original.blank;
             if (original.effortPick) { this.manual.add(result.thread.id); }
             this.threads.set(result.thread.id, started); this.codexState();
             // Recorded before `apply()` runs, so no update loosens it.
