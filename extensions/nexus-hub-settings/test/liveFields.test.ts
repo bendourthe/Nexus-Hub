@@ -1208,3 +1208,64 @@ describe("second security review: what the relay must not loosen", () => {
     expect(forwarded(s).params).not.toHaveProperty("serviceTier");
   });
 });
+
+describe("the defaults of a new Codex chat in a view that is already open", () => {
+  // The view reads these again when it gets the focus, unlike the settings it read when it opened.
+  const read = (s: Session, requirements: unknown): { line: string; answer: string } => {
+    s.send({ id: "req", method: "configRequirements/read" });
+    const line = JSON.stringify({ id: "req", result: { requirements } }) + "\r\n";
+    s.bridge.fromNative(line);
+    return { line, answer: s.client.at(-1)! };
+  };
+  const newThread = (s: Session, requirements: unknown = null): unknown => JSON.parse(read(s, requirements).answer).result.requirements?.models?.newThread;
+
+  it("states the panel's effort and speed, and no model", () => {
+    const s = session("codex"); s.bridge.setEffort("high"); s.bridge.setFast(true, true, "r1");
+    const { answer } = read(s, null);
+    expect(JSON.parse(answer)).toEqual({ id: "req", result: { requirements: { models: { newThread: { modelReasoningEffort: "high", serviceTier: "priority" } } } } });
+    expect(answer.endsWith("\r\n")).toBe(true);
+    s.bridge.setEffort("low"); s.bridge.setFast(false, false, "r2");
+    expect(newThread(s)).toEqual({ modelReasoningEffort: "low", serviceTier: "default" });
+  });
+
+  it("states only what the panel has a choice for", () => {
+    const effortOnly = session("codex"); effortOnly.bridge.setEffort("xhigh");
+    expect(newThread(effortOnly)).toEqual({ modelReasoningEffort: "xhigh" });
+    const speedOnly = session("codex"); speedOnly.bridge.setFast(false, false, "r1");
+    expect(newThread(speedOnly)).toEqual({ serviceTier: "default" });
+    const none = session("codex"), { line, answer } = read(none, null);
+    expect(answer).toBe(line);
+  });
+
+  it("never states Fast without a person's confirmation", () => {
+    const s = session("codex"); s.bridge.setFast(true, false, "r1");
+    const { line, answer } = read(s, null);
+    expect(answer).toBe(line);
+    s.bridge.setEffort("high");
+    expect(newThread(s)).toEqual({ modelReasoningEffort: "high" });
+  });
+
+  it("keeps every requirement the server states, and never replaces a company's own defaults", () => {
+    const s = session("codex"); s.bridge.setEffort("high"); s.bridge.setFast(false, false, "r1");
+    const own = { allowedSandboxModes: ["read-only"], models: { other: 1, newThread: null } };
+    expect(JSON.parse(read(s, own).answer).result.requirements).toEqual({ allowedSandboxModes: ["read-only"], models: { other: 1, newThread: { modelReasoningEffort: "high", serviceTier: "default" } } });
+    for (const company of [{ models: { newThread: { modelReasoningEffort: "low" } } }, { models: { newThread: {} } }, { models: "unknown" }, "unknown"]) {
+      const { line, answer } = read(s, company);
+      expect(answer).toBe(line);
+    }
+  });
+
+  it("leaves a refused read and an answer without the field alone", () => {
+    const s = session("codex"); s.bridge.setEffort("high");
+    for (const body of [{ error: { code: -32601, message: "unknown method" } }, { result: {} }]) {
+      s.send({ id: "req", method: "configRequirements/read" });
+      const line = JSON.stringify({ id: "req", ...body }) + "\n";
+      s.bridge.fromNative(line);
+      expect(s.client.at(-1)).toBe(line);
+    }
+  });
+
+  it("is listed in the wrapper contract", () => {
+    expect(WRAPPER_CONTRACT.codex.rewrittenResponses["configRequirements/read"]).toEqual(["result.requirements.models.newThread"]);
+  });
+});

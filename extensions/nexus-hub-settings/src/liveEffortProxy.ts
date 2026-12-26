@@ -237,7 +237,7 @@ export const WRAPPER_CONTRACT = {
     /** Client requests whose one named field is set to the shared effort. */
     rewrittenRequests: { "thread/start": "params.config.model_reasoning_effort", "thread/resume": "params.config.model_reasoning_effort", "thread/fork": "params.config.model_reasoning_effort" },
     /** Server responses whose named fields are set, so new conversations start from the shared effort. */
-    rewrittenResponses: { "config/read": ["result.config.model_reasoning_effort", "result.config.profiles.<active>.model_reasoning_effort", "result.config.default_permissions", "result.config.permissions.<name>"], "permissionProfile/list": ["result.data[]"], "thread/start": ["result.activePermissionProfile"], "thread/resume": ["result.activePermissionProfile"], "thread/fork": ["result.activePermissionProfile"] },
+    rewrittenResponses: { "config/read": ["result.config.model_reasoning_effort", "result.config.profiles.<active>.model_reasoning_effort", "result.config.default_permissions", "result.config.permissions.<name>"], "configRequirements/read": ["result.requirements.models.newThread"], "permissionProfile/list": ["result.data[]"], "thread/start": ["result.activePermissionProfile"], "thread/resume": ["result.activePermissionProfile"], "thread/fork": ["result.activePermissionProfile"] },
     /** The same field of a server notification, set to the mode name; the wrapper also sends this notification itself to take a name back. */
     labelledNotifications: { "thread/settings/updated": ["params.threadSettings.activePermissionProfile"] },
     /**
@@ -898,6 +898,22 @@ export class EffortProtocol {
     delete request.serviceTier;
     return true;
   }
+  /**
+   * The panel's effort and speed as the defaults of a new chat. A view that is already open reads its settings once, but it
+   * reads these again whenever it gets the focus (read in 26.1218.51550), so a blank chat there shows the panel's choice.
+   * The field is meant for a company's own defaults: one the server states is never replaced, no model is named, and Fast
+   * is stated only under a held confirmation. Returns true when the answer changed.
+   */
+  private newThreadDefaults(result: Packet): boolean {
+    const own = result.requirements, models = object(own) ? own.models : null;
+    if ((own !== null && !object(own)) || (models !== null && models !== undefined && !object(models))) { return false; }
+    if (object(models) && models.newThread !== null && models.newThread !== undefined) { return false; }
+    const level = this.wanted ? this.mapped(this.wanted) : null;
+    const tier = this.fastDesired === false ? "default" : this.fastDesired && this.fastGranted ? this.fastTier : null;
+    if (!level && !tier) { return false; }
+    result.requirements = { ...(own ?? {}), models: { ...(models ?? {}), newThread: { ...(level ? { modelReasoningEffort: level } : {}), ...(tier ? { serviceTier: tier } : {}) } } };
+    return true;
+  }
   private speedInChat(state: ThreadState, chat: string): void {
     const field = state.fast ??= newField();
     field.manual = true; field.note = "set in the chat"; this.picked("fast", [chat]); this.codexState();
@@ -1017,7 +1033,7 @@ export class EffortProtocol {
     const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : SAME_REQUEST[packet.method as string] ?? packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
-      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedPick: method === "thread/start" && object(request) && this.pickedSpeed(request) }); }
+      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "configRequirements/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedPick: method === "thread/start" && object(request) && this.pickedSpeed(request) }); }
       // Stricter built-in values on a new chat that carries no mode name are a pick from Codex's menu. Helper chats
       // say so (`ephemeral`, or a thread source other than the composer's) and are left out.
       const target = this.approvalDesired?.codex;
@@ -1297,6 +1313,7 @@ export class EffortProtocol {
           if (mapped) { config.model_reasoning_effort = mapped; if (object(profile)) { profile.model_reasoning_effort = mapped; } }
           if (this.label.config(config, this.shownName()) || mapped) { line = JSON.stringify(packet) + ending(line); }
         }
+        if (original.method === "configRequirements/read" && this.newThreadDefaults(result)) { line = JSON.stringify(packet) + ending(line); }
         if (original.method === "permissionProfile/list" && this.label.list(result, this.shownName())) { line = JSON.stringify(packet) + ending(line); }
         // Either may show a profile of the person's own with a mode's name: it then comes off the open chats.
         if (original.method === "config/read" || original.method === "permissionProfile/list") { this.relabel(); }
