@@ -1269,3 +1269,112 @@ describe("the defaults of a new Codex chat in a view that is already open", () =
     expect(WRAPPER_CONTRACT.codex.rewrittenResponses["configRequirements/read"]).toEqual(["result.requirements.models.newThread"]);
   });
 });
+
+describe("an effort picked in Codex's own menu before the first message", () => {
+  // Seen on 26.1218.51550: the view saves the pick at once, and the chat states it on `thread/start` and on every turn.
+  const opened = (level: "high" | "low" = "high"): Session => {
+    const s = session("codex"); s.bridge.setModels("test", new Map([["test", [...EFFORTS]], ["small", ["low", "medium"]]]));
+    s.send({ id: 1, method: "initialize", params: { clientInfo: { name: "codex_vscode" }, capabilities: { experimentalApi: true } } }); s.receive({ id: 1, result: INITIALIZED });
+    s.bridge.setEffort(level); return s;
+  };
+  const save = (s: Session, value: string | null, keyPath = "model_reasoning_effort"): void => s.send({ id: "save", method: "config/batchWrite", params: { edits: [{ keyPath: "model", value: "test" }, { keyPath, value, mergeStrategy: "upsert" }] } });
+  const start = (s: Session, level: string | null, id = "thread-x", over: Json = {}): string => {
+    s.send({ id: `start-${id}`, method: "thread/start", params: { model: "test", ...(level ? { config: { model_reasoning_effort: level } } : {}), ...over } });
+    const ran = s.sent().findLast((packet) => packet.method === "thread/start")!.params.config.model_reasoning_effort;
+    s.receive({ id: `start-${id}`, result: { thread: { id }, model: over.model ?? "test", reasoningEffort: ran } });
+    return ran;
+  };
+  const turn = (s: Session, level: string, threadId = "thread-x", over: Json = {}): Json => {
+    s.send({ id: `turn-${threadId}`, method: "turn/start", params: { threadId, input: [], effort: level, collaborationMode: { mode: "default", settings: { model: "test", reasoning_effort: level } }, ...over } });
+    const sent = s.sent().findLast((packet) => packet.method === "turn/start")!.params;
+    s.receive({ id: `turn-${threadId}`, result: { turn: { id: "turn" } } });
+    return { effort: sent.effort, mode: sent.collaborationMode.settings.reasoning_effort };
+  };
+  const medium = { effort: "medium", mode: "medium" }, high = { effort: "high", mode: "high" };
+
+  it.each(["model_reasoning_effort", "profiles.mine.model_reasoning_effort"])("runs every message of that chat at the pick (%s)", (keyPath) => {
+    const s = opened(); save(s, "medium", keyPath);
+    expect(start(s, "medium")).toBe("medium");
+    expect(turn(s, "medium")).toEqual(medium);
+    expect(turn(s, "medium")).toEqual(medium);
+    expect(updates(s)).toHaveLength(0);
+    expect(s.entry()).toMatchObject({ effective: "medium", manual: true });
+  });
+
+  it("does not reach another blank chat or the next new one", () => {
+    const s = opened(); save(s, "medium");
+    expect(start(s, "high", "thread-y")).toBe("high");
+    expect(turn(s, "high", "thread-y")).toEqual(high);
+    expect(start(s, "medium")).toBe("medium");
+    expect(turn(s, "medium")).toEqual(medium);
+    expect(turn(s, "high", "thread-y")).toEqual(high);
+    expect(start(s, null, "thread-z")).toBe("high");
+    expect(turn(s, "high", "thread-z")).toEqual(high);
+  });
+
+  it("keeps the picks of two blank chats apart", () => {
+    const s = opened(); save(s, "medium"); save(s, "low");
+    expect(start(s, "medium", "thread-a")).toBe("medium");
+    expect(start(s, "low", "thread-b")).toBe("low");
+    expect(turn(s, "medium", "thread-a")).toEqual(medium);
+    expect(turn(s, "low", "thread-b")).toEqual({ effort: "low", mode: "low" });
+  });
+
+  it("counts on the first message of a chat that Codex started before the pick", () => {
+    const s = opened(); start(s, "high"); save(s, "medium");
+    expect(turn(s, "medium")).toEqual(medium);
+    expect(turn(s, "medium")).toEqual(medium);
+  });
+
+  it("is no pick when nobody saved that level, as with a value from before the panel changed", () => {
+    const s = opened();
+    expect(start(s, "medium")).toBe("high");
+    expect(turn(s, "medium")).toEqual(high);
+    const other = opened(); save(other, "low");
+    expect(start(other, "medium")).toBe("high");
+    expect(turn(other, "medium")).toEqual(high);
+  });
+
+  it("is no pick on a chat that was reopened, or on a helper chat", () => {
+    const s = opened(); save(s, "medium");
+    s.send({ id: 7, method: "thread/resume", params: { threadId: "thread-r", config: { model_reasoning_effort: "medium" } } });
+    expect(s.sent().at(-1)!.params.config.model_reasoning_effort).toBe("high");
+    s.receive({ id: 7, result: { thread: { id: "thread-r" }, model: "test", reasoningEffort: "high" } });
+    expect(turn(s, "medium", "thread-r")).toEqual(high);
+    s.send({ id: 8, method: "thread/start", params: { model: "test", ephemeral: true, config: { model_reasoning_effort: "medium" } } });
+    const states = s.states.length;
+    s.receive({ id: 8, result: { thread: { id: "helper" }, model: "test" } });
+    expect(Object.keys(s.states.at(-1)!.entries ?? {})).not.toContain("helper");
+    expect(states).toBeGreaterThan(0);
+  });
+
+  it("ends with the next panel choice, also one made while the chat starts, and with the same level applied again", () => {
+    const s = opened(); save(s, "medium"); start(s, "medium"); turn(s, "medium");
+    s.bridge.setEffort("low", "r2");
+    expect(updates(s).at(-1)).toMatchObject({ params: { threadId: "thread-x", effort: "low" } });
+    expect(turn(s, "medium")).toEqual({ effort: "low", mode: "low" });
+    expect(start(s, "medium", "thread-n")).toBe("low");
+
+    const waiting = opened(); save(waiting, "medium");
+    waiting.send({ id: 9, method: "thread/start", params: { model: "test", config: { model_reasoning_effort: "medium" } } });
+    waiting.bridge.setEffort("low", "r2");
+    waiting.receive({ id: 9, result: { thread: { id: "thread-w" }, model: "test", reasoningEffort: "medium" } });
+    expect(updates(waiting).at(-1)).toMatchObject({ params: { threadId: "thread-w", effort: "low" } });
+
+    const again = opened(); save(again, "medium"); again.bridge.setEffort("high", "r2");
+    expect(start(again, "medium")).toBe("high");
+  });
+
+  it("is judged against the level the panel's choice means for that model", () => {
+    const s = opened(); save(s, "medium");
+    expect(start(s, "medium", "thread-s", { model: "small" })).toBe("medium");
+    expect(s.entry()).toMatchObject({ manual: false });
+  });
+
+  it("changes nothing while the panel has no choice", () => {
+    const s = session("codex"); save(s, "medium");
+    const line = JSON.stringify({ id: 5, method: "thread/start", params: { model: "test", config: { model_reasoning_effort: "medium" } } }) + "\n";
+    s.bridge.fromClient(line);
+    expect(s.native.at(-1)).toBe(line);
+  });
+});

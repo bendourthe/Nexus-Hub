@@ -323,7 +323,7 @@ const reasonText = (response: Packet): string => {
   return text.slice(0, 120);
 };
 /** `readback` is true only while `policy` and `sandbox` come from the vendor's own report, not from a request the relay or the client sent. */
-interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null } | null; view?: Packet; shown?: CodexModeName; opened?: readonly StatedApproval[]; turned?: boolean; chosen?: ChosenApproval; clientEffort?: string; model?: string; asked?: string; modelFast?: boolean; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
+interface ThreadState { lastClient?: { policy: string | null; sandbox: string | null } | null; view?: Packet; shown?: CodexModeName; opened?: readonly StatedApproval[]; turned?: boolean; blank?: boolean; chosen?: ChosenApproval; clientEffort?: string; model?: string; asked?: string; modelFast?: boolean; applied?: string; effective?: string; acked?: string; stale?: boolean; at?: number; fast?: FieldState; approval?: FieldState; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; readback?: boolean; foreign?: boolean }
 interface Pending {
   revision?: string;
   type: "claude-apply" | "claude-read" | "claude-check" | "codex-apply" | "claude-field" | "claude-field-read" | "codex-field";
@@ -351,7 +351,7 @@ export class EffortProtocol {
   private readonly prefix = `nexus-effort-${randomUUID()}-`;
   private readonly pending = new Map<string, Pending>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly requests = new Map<string | number, { method: string; speedPick?: boolean; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; run?: CodexModeName; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
+  private readonly requests = new Map<string | number, { method: string; speedPick?: boolean; effortPick?: boolean; model?: string; ephemeral?: boolean; source?: string; foreign?: boolean; mode?: string; thread?: string; again?: boolean; menuPick?: boolean; run?: CodexModeName; earlier?: string[]; policy?: string; sandbox?: string; reviewer?: "user" | "auto_review"; sent?: Packet; chosen?: StatedApproval }>();
   private readonly threads = new Map<string, ThreadState>();
   /** Fast and approvals (v4.16.8). A looser value is held only while `granted` says a person confirmed it. */
   private fastDesired: boolean | null = null;
@@ -361,6 +361,8 @@ export class EffortProtocol {
   private savedFast: boolean | undefined;
   /** The speed (true is Fast) a person picked in Codex's own menu since the panel's last choice: Codex saves it at once. */
   private menuFast: boolean | undefined;
+  /** The efforts saved from Codex's own menu since the panel's last choice. The save names no chat; the chat itself states its effort. */
+  private readonly menuEfforts = new Set<string>();
   private approvalDesired: ApprovalDesired | null = null;
   private approvalGranted: { claude?: string; codex?: string } = {};
   /** Chats the signed grants leave out, and when each held choice was made. */
@@ -487,7 +489,8 @@ export class EffortProtocol {
     const reapply = this.wanted === value;
     this.revision = revision;
     for (const [id, state] of this.threads) { if (reapply || this.manual.has(id)) { state.applied = undefined; state.acked = undefined; } }
-    this.manual.clear();
+    this.manual.clear(); this.menuEfforts.clear();
+    for (const waiting of this.requests.values()) { delete waiting.effortPick; }
     // A new Nexus choice or an explicit apply-to-all ends the user's own pick in a Claude Code session.
     this.claude.manual = false; this.claude.acked = false; this.claude.applied = false;
     this.wanted = value;
@@ -914,6 +917,11 @@ export class EffortProtocol {
     result.requirements = { ...(own ?? {}), models: { ...(models ?? {}), newThread: { ...(level ? { modelReasoningEffort: level } : {}), ...(tier ? { serviceTier: tier } : {}) } } };
     return true;
   }
+  /** A new chat that states an effort picked in Codex's menu against the panel; another chat's pick states the panel's own. */
+  private pickedEffort(request: Packet): boolean {
+    const own = object(request.config) ? request.config.model_reasoning_effort : undefined;
+    return !!this.wanted && typeof own === "string" && this.menuEfforts.has(own) && own !== this.mapped(this.wanted, typeof request.model === "string" ? request.model : undefined);
+  }
   private speedInChat(state: ThreadState, chat: string): void {
     const field = state.fast ??= newField();
     field.manual = true; field.note = "set in the chat"; this.picked("fast", [chat]); this.codexState();
@@ -943,7 +951,8 @@ export class EffortProtocol {
       this.publishClaude();
     }
     if (this.provider === "codex" && (method === "config/batchWrite" || method === "config/value/write")) {
-      for (const edit of Array.isArray(request.edits) ? request.edits : [request]) { if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)service_tier$/.test(edit.keyPath)) { this.menuFast = this.isFastTier(edit.value); } }
+      for (const edit of Array.isArray(request.edits) ? request.edits : [request]) { if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)service_tier$/.test(edit.keyPath)) { this.menuFast = this.isFastTier(edit.value); }
+        else if (object(edit) && typeof edit.keyPath === "string" && /(^|\.)model_reasoning_effort$/.test(edit.keyPath) && typeof edit.value === "string") { this.menuEfforts.add(edit.value); } }
     }
     if (this.provider === "codex" && method === "initialize") { this.experimental = object(request.capabilities) && request.capabilities.experimentalApi === true; }
     if (this.provider === "codex" && method === "turn/start" && typeof request.threadId === "string" && typeof request.serviceTier === "string") {
@@ -968,7 +977,8 @@ export class EffortProtocol {
         const previous = thread.clientEffort;
         thread.clientEffort = chosen;
         const wanted = this.wanted ? this.mapped(this.wanted, model) : null;
-        const pick = wanted !== null && chosen !== wanted && previous !== undefined && chosen !== previous;
+        // The first turn of a new chat is a pick when it states an effort saved from Codex's menu since the panel's choice.
+        const pick = wanted !== null && chosen !== wanted && (previous !== undefined ? chosen !== previous : !!thread.blank && this.menuEfforts.has(chosen));
         if (pick) { this.manual.add(request.threadId); }
         // A value the relay replaces below is what the turn really uses.
         thread.effective = wanted !== null && chosen !== wanted && !this.manual.has(request.threadId) ? wanted : chosen;
@@ -1033,7 +1043,7 @@ export class EffortProtocol {
     const method = this.provider === "claude" ? object(request) ? request.subtype : undefined : SAME_REQUEST[packet.method as string] ?? packet.method;
     const id = this.provider === "claude" ? packet.request_id : packet.id;
     if ((typeof id === "string" || typeof id === "number") && typeof method === "string") {
-      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "configRequirements/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedPick: method === "thread/start" && object(request) && this.pickedSpeed(request) }); }
+      if (["initialize", "thread/start", "thread/resume", "thread/fork", "config/read", "configRequirements/read", "permissionProfile/list", "model/list"].includes(method)) { this.requests.set(id, { method, model: object(request) && typeof request.model === "string" ? request.model : undefined, ephemeral: object(request) && request.ephemeral === true, source: object(request) && typeof request.threadId === "string" ? request.threadId : undefined, foreign: this.provider === "codex" && object(request) && statesUnknownMode(request), run: label.run, speedPick: method === "thread/start" && object(request) && this.pickedSpeed(request), effortPick: method === "thread/start" && object(request) && this.pickedEffort(request) }); }
       // Stricter built-in values on a new chat that carries no mode name are a pick from Codex's menu. Helper chats
       // say so (`ephemeral`, or a thread source other than the composer's) and are left out.
       const target = this.approvalDesired?.codex;
@@ -1106,7 +1116,8 @@ export class EffortProtocol {
     let changed = overlaid;
     // Native picker changes are session choices. Never rewrite their settings or turns.
     if (this.provider === "codex") {
-      if (method === "thread/start" || method === "thread/resume" || method === "thread/fork") {
+      if (method === "thread/start" && this.pickedEffort(request)) { /* The chat keeps the effort picked for it. */ }
+      else if (method === "thread/start" || method === "thread/resume" || method === "thread/fork") {
         request.config = { ...(object(request.config) ? request.config : {}), model_reasoning_effort: mapped }; changed = true;
       } else if (method === "turn/start" && typeof request.threadId === "string") {
         // The first turn and a repeated value are not picks (see `observeClient`): the turn carries the shared effort.
@@ -1334,6 +1345,8 @@ export class EffortProtocol {
             if (original.foreign || (source && this.threads.get(source)?.foreign)) { started.foreign = true; }
             // A fork, or a resume answered with another id, stays as left out as the chat it continues.
             if (source && source !== result.thread.id) { this.inherit([source], result.thread.id); }
+            started.blank = original.method === "thread/start";
+            if (original.effortPick) { this.manual.add(result.thread.id); }
             this.threads.set(result.thread.id, started); this.codexState();
             // Recorded before `apply()` runs, so no update loosens it.
             if (original.menuPick) { this.pickedInChat(started); }
