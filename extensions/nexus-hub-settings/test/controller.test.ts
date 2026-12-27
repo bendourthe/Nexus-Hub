@@ -720,42 +720,12 @@ describe("opening sources", () => {
 });
 
 
-describe("fresh Codex agent", () => {
-  it("reads configuration again before opening the native composer", async () => {
-    const openCodex = vi.fn(async () => { expect(bridge.calls.filter((c) => c === "show")).toHaveLength(2); });
-    const controller = make({ codexAvailable: () => true, ui: { confirm: confirm as never, openExternal: open as never, openCodex } });
-    await controller.refresh();
-    await controller.handle({ type: "newCodex" });
-    expect(openCodex).toHaveBeenCalledOnce();
-  });
-  it("does not open a composer if fresh configuration cannot be read", async () => {
-    const openCodex = vi.fn(async () => {});
-    const controller = make({ codexAvailable: () => true, ui: { confirm: confirm as never, openExternal: open as never, openCodex } });
-    await controller.refresh();
-    bridge.showError = new Error("read failed");
-    expect((await controller.handle({ type: "newCodex" })).status).toBe("error");
-    expect(openCodex).not.toHaveBeenCalled();
-  });
-  it("reports an explicit native launch failure", async () => {
-    const controller = make({ codexAvailable: () => true, ui: { confirm: confirm as never, openExternal: open as never, openCodex: async () => { throw new Error("missing command"); } } });
-    await controller.refresh();
-    expect((await controller.handle({ type: "newCodex" })).notice).toMatchObject({ level: "error", text: expect.stringContaining("Could not open") });
-  });
-  it("uses the native action only when trusted and installed", async () => {
-    const openCodex = vi.fn(async () => {});
-    let available = true;
-    const controller = make({ codexAvailable: () => available, ui: { confirm: confirm as never, openExternal: open as never, openCodex } });
-    expect((await controller.refresh()).codexAvailable).toBe(true);
-    await controller.handle({ type: "newCodex" });
-    expect(openCodex).toHaveBeenCalledTimes(1);
-    available = false;
-    await controller.handle({ type: "newCodex" });
-    trusted = false;
-    available = true;
-    await controller.handle({ type: "newCodex" });
-    expect(openCodex).toHaveBeenCalledTimes(1);
-    expect(bridge.actions).toHaveLength(0);
-  });
+it("tells the panel whether Codex is installed", async () => {
+  let available = true;
+  const controller = make({ codexAvailable: () => available });
+  expect((await controller.refresh()).codexAvailable).toBe(true);
+  available = false;
+  expect((await controller.refresh()).codexAvailable).toBe(false);
 });
 
 it("does not write Fast mode on an unsupported editor through the action API", async () => {

@@ -98,8 +98,6 @@ export function watchedFiles(env: NodeJS.ProcessEnv, home: string): string[] {
 
 export function vscodeUi(sessionFile: string): UiLike {
   return {
-    // The title button's path: a new tab reads the current effort and Fast, where the vendor command only reveals an open one.
-    async openCodex(): Promise<void> { await openCodexTabPanel(sessionFile); },
     async confirm(request: ConfirmRequest): Promise<boolean> {
       const choice = await vscode.window.showWarningMessage(request.message, { modal: true, detail: request.detail }, request.confirmLabel);
       return choice === request.confirmLabel;
@@ -387,6 +385,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     vscode.commands.registerCommand("nexusHubSettings.refreshCodexTab", refreshCodexTab),
     vscode.commands.registerCommand("nexusHubSettings.openCodex", () => openCodexPanel(sessionFile)),
     vscode.commands.registerCommand(CODEX_TAB_COMMAND, () => openCodexPanel(sessionFile)),
+    // The same direct path as the title button: it never waits for a settings read, so a slow or failed read cannot swallow the command.
+    vscode.commands.registerCommand("nexusHubSettings.newCodexAgent", () => openCodexPanel(sessionFile)),
     vscode.commands.registerCommand(ANTIGRAVITY_TAB_COMMAND, () => moveAntigravityTab()),
     vscode.commands.registerCommand(ANTIGRAVITY_RETURN_COMMAND, () => moveAntigravityTab()),
   );
@@ -483,7 +483,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     vscode.window.registerWebviewViewProvider(SettingsViewProvider.viewType, (settingsView = new SettingsViewProvider(context.extensionUri, controller)), {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.commands.registerCommand("nexusHubSettings.newCodexAgent", () => controller.handle({ type: "newCodex" })),
     vscode.commands.registerCommand("nexusHubSettings.applyAll", () => controller.handle({ type: "applyAll" })),
     vscode.commands.registerCommand(RESOLVE_COMMAND, async () => {
       if (!vscode.workspace.isTrusted) { return; }

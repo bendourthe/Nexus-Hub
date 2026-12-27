@@ -11,7 +11,6 @@ import { APPROVAL_VALUES, type ViewModel } from "./viewModel";
 export type Incoming =
   | { type: "ready" }
   | { type: "refresh" }
-  | { type: "newCodex" }
   | { type: "applyAll" }
   | { type: "upgrade" }
   | { type: "resolve" }
@@ -30,7 +29,6 @@ export type Validated = { ok: true; message: Incoming } | { ok: false; reason: s
 const ALLOWED_KEYS: Record<string, readonly string[]> = {
   ready: ["type"],
   refresh: ["type"],
-  newCodex: ["type"],
   applyAll: ["type"],
   upgrade: ["type"],
   resolve: ["type"],
@@ -101,9 +99,6 @@ export function validateMessage(raw: unknown, model: ViewModel): Validated {
   }
   if (raw.type === "restartExtension") {
     return !model.readOnly && (raw.provider === "claude" || raw.provider === "codex") ? {ok: true, message: {type: "restartExtension", provider: raw.provider}} : fail("invalid restart request");
-  }
-  if (raw.type === "newCodex") {
-    return !model.readOnly && model.codexAvailable ? { ok: true, message: { type: "newCodex" } } : fail("Codex is unavailable or the panel is read-only");
   }
   if (raw.type === "applyAll" || raw.type === "upgrade" || raw.type === "resolve") { return model.readOnly ? fail("the panel is read-only") : { ok: true, message: { type: raw.type } }; }
   if (raw.type === "set" && raw.control === "approvals") {

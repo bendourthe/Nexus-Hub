@@ -79,7 +79,6 @@ export interface ConfirmRequest {
 }
 
 export interface UiLike {
-  openCodex?(): Promise<void>;
   confirm(request: ConfirmRequest): Promise<boolean>;
   openExternal(url: string): Promise<boolean>;
 }
@@ -346,14 +345,6 @@ export class SettingsController {
         case "refresh":
           await this.reload(null, true);
           return this.synchronize(true);
-        case "newCodex":
-          if (this.deps.isTrusted() && this.deps.codexAvailable?.()) {
-            await this.synchronize(true);
-            if (this.model.error || this.report?.records.some((row) => row.control === "effort" && row.tool === "codex" && row.matches_default === false)) { return this.model; }
-            try { await this.deps.ui.openCodex?.(); }
-            catch { this.model = { ...this.model, notice: { level: "error", text: "Could not open a new Codex agent." } }; }
-          }
-          return this.model;
         case "applyAll":
           if (this.deps.isTrusted()) { await this.deps.applyAll?.(); }
           return this.reload({ level: "info", text: "Requested the default effort for all connected sessions." }, false);
