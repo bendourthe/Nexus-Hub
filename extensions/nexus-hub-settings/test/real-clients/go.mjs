@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_DIR, HUB, seed, startFake, launchCode, killPids, killRigProcesses, sleep, RIG, screenshot } from "./lib.mjs";
-import { resetState, codexTurns, codexLeftovers } from "./drive.mjs";
+import { resetState, codexTurns, codexLeftovers, paletteMisses } from "./drive.mjs";
 import { loadNow, check, limit as vendorLimit } from "./lib.mjs";
 
 const which = process.argv[2] || "all";
@@ -83,6 +83,7 @@ for (const name of list) {
     await Promise.race([(async () => (await scenarios[name]())(page, out))(), limit]);
   } catch (error) { out.error = String(error?.stack || error); out.loadAtFailure = loadNow(); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
   finally {
+    out.paletteMisses = paletteMisses.splice(0);
     for (const left of codexLeftovers.splice(0)) { vendorLimit(out, `LEFTOVER COMPOSER TEXT before ${JSON.stringify(left.text)}`, true, JSON.stringify(left.draft)); }
     for (const [index, turn] of codexTurns.splice(0).entries()) {
       check(out, `codexTurn.${index + 1}.chipNotStricterThanRun`, turn.ok, turn);
@@ -110,6 +111,8 @@ console.log(`${limits.filter((item) => item.id.startsWith("KNOWN LIMIT DF-211"))
 console.log(`LEFTOVER COMPOSER TEXT ${limits.filter((item) => item.id.startsWith("LEFTOVER COMPOSER TEXT")).length}`);
 const slow = list.flatMap((name) => { try { return JSON.parse(fs.readFileSync(path.join(RIG, "results", `${name}.json`), "utf8")).slowCommands ?? []; } catch { return []; } });
 console.log(`${slow.length} SLOW FIRST COMMAND lines${slow.map((item) => ` | SLOW FIRST COMMAND ${item.ms} ${item.id}`).join("")}`);
+const misses = list.flatMap((name) => { try { return (JSON.parse(fs.readFileSync(path.join(RIG, "results", `${name}.json`), "utf8")).paletteMisses ?? []).map((item) => ({ name, ...item })); } catch { return []; } });
+console.log(`PALETTE NOT OPENED ${misses.length}${misses.map((item) => ` | ${item.name} ${JSON.stringify(item.command)} recovered by ${item.recoveredBy ?? "nothing"}`).join("")}`);
 for (const item of limits) { console.log(`LIMIT (${item.observed ? "seen" : "not seen"}) ${item.scenario}: ${item.id} ${item.detail}`.slice(0, 400)); }
 for (const item of failed) { console.log(`FAIL ${item.scenario}: ${item.id} ${typeof item.detail === "string" ? item.detail : JSON.stringify(item.detail)}`.slice(0, 400)); }
 process.exit(failed.length ? 1 : 0);

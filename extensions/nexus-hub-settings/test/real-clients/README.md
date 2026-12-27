@@ -75,6 +75,8 @@ Two extra scenarios are evidence, not release checks: `owner-exp` (the vendor tr
 
 The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the Nexus hub all point inside the cache folder. The scripts kill only processes that live in the cache folder. No call waits for ever: a control that cannot be found fails the scenario with `shots/error-<scenario>.png`, and a scenario has a 25 minute limit (75 for the owner scenarios).
 
+An ignored F1 (the command palette did not open) is written to the scenario's `paletteMisses` with the focused element of every frame, a `palette-miss-*.png` screenshot and what brought the palette back, and counted in the summary as `PALETTE NOT OPENED n`. The scenario goes on after a recovery and fails when nothing helps. Look at every counted line before a release.
+
 ## Files
 
 - `setup.mjs`, `run.mjs`, `go.mjs`: download, build and install, and scenario runner with the summary.
