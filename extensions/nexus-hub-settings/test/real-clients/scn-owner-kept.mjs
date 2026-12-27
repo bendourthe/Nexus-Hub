@@ -90,9 +90,13 @@ export async function ownerKeptScenario(out) {
     // A slow window draws the panel late; what is judged is what it shows once it is there.
     let panel = null;
     for (let i = 0; !panel && i < 20; i++) { panel = (await frames(page)).nexus; if (!panel) { await sleep(1500); } }
+    const drawn = Date.now();
+    const selected = () => panel.evaluate(() => document.querySelector('button[data-setting="approvals"][aria-checked="true"]')?.getAttribute("data-value") ?? null).catch(() => null);
+    // Until a mode is drawn as selected the panel has nothing to say, and "no question" would prove nothing.
+    if (panel) { while (Date.now() - drawn < 30000 && !(await selected())) { await sleep(250); } log(`${tag}.panelModeDrawnAfterMs`, Date.now() - drawn); await sleep(1500); }
     const state = panel ? await panel.evaluate(() => ({ card: !!document.querySelector(".confirm-dialog"), buttons: [...document.querySelectorAll("button")].map((b) => b.textContent.trim()).filter((t) => /Confirm|^Apply$/.test(t)), selected: document.querySelector('button[data-setting="approvals"][aria-checked="true"]')?.getAttribute("data-value") ?? null })).catch(() => null) : null;
     const modal = await page.locator(".monaco-dialog-box").count();
-    ck(`${tag}.noSecondConfirmation`, !!state && !state.card && state.buttons.length === 0 && modal === 0, { ...state, editorModals: modal });
+    ck(`${tag}.noSecondConfirmation`, !!state && state.selected !== null && !state.card && state.buttons.length === 0 && modal === 0, { ...state, editorModals: modal });
     ck(`${tag}.panelStillFullAuto`, state?.selected === "full-auto", state?.selected ?? null);
   };
   /** A dialog of the editor would be a question the person has to answer: fail on it, keep its words, then close it. */
@@ -121,10 +125,18 @@ export async function ownerKeptScenario(out) {
       fs.rmSync(file, { force: true }); fs.rmSync(other, { force: true });
       ck(`${tag}.newClaude.fileNotThereBefore`, !fs.existsSync(file) && !fs.existsSync(other), { folder });
       await noDialog(`${tag}.newClaude`);
-      await sendClaude(claude, `RUNTOOL: touch rig-kept-${tag}.txt`); await sleep(10000);
-      const asked = await claude.evaluate(() => /Allow this/i.test(document.body.innerText.slice(-700))), ran = fs.existsSync(file), label = (await claudeUi(claude).catch(() => null))?.mode ?? null;
+      await sendClaude(claude, `RUNTOOL: touch rig-kept-${tag}.txt`);
+      // Up to 30 s for the file; a question at any time fails. A slow command is counted, never hidden.
+      const sent = Date.now(); let asked = false, ranMs = null;
+      while (Date.now() - sent < 10000 || (!asked && ranMs === null && Date.now() - sent < 30000)) {
+        asked ||= await claude.evaluate(() => /Allow this/i.test(document.body.innerText.slice(-700)));
+        if (ranMs === null && fs.existsSync(file)) { ranMs = Date.now() - sent; }
+        await sleep(250);
+      }
+      if (ranMs !== null && ranMs > 9000) { (out.slowCommands ??= []).push({ id: `kept.${tag}.newClaude`, ms: ranMs }); console.log(`SLOW FIRST COMMAND ${ranMs} kept.${tag}.newClaude`); }
+      const ran = ranMs !== null, label = (await claudeUi(claude).catch(() => null))?.mode ?? null;
       const ranElsewhere = fs.existsSync(other);
-      ck(`${tag}.newClaude.runsWithoutAsking`, ran && !ranElsewhere && !asked, { ran, ranElsewhere, folder, asked, label });
+      ck(`${tag}.newClaude.runsWithoutAsking`, ran && !ranElsewhere && !asked, { ran, ranMs, ranElsewhere, folder, asked, label });
     }
     await screenshot(page, `kept-${tag}`);
   };
