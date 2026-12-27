@@ -31,18 +31,42 @@ export async function ownerKeptScenario(out) {
   const onScreen = async (frame) => { for (let f = frame; f.parentFrame(); f = f.parentFrame()) { if (!(await (await f.frameElement()).isVisible().catch(() => false))) { return false; } } return true; };
   /** The webviews drawing a Codex composer. A chat with a conversation carries neither the "ChatGPT" title nor "Ask Codex". */
   const composers = async () => { const found = []; for (const f of page.frames()) { if (/vscode-webview:/.test(f.url()) && await f.evaluate(() => !!document.querySelector('button[aria-label="Change permissions"]')).catch(() => false)) { found.push(f); } } return found; };
+  /** Each chat's first message is its title in Codex's own history list. */
+  const TITLE = { "A1 kept": "codex message C1 kept", "B1 kept": "codex message B1 kept" };
+  const PICKED_TITLE = "codex message B1 kept picked-chat";
+  /** A window reload brings a Codex tab back empty (also without our extension): reopen the chat from Codex's history. */
+  const fromHistory = async (title) => {
+    await palette(page, "Codex: Open Codex Sidebar", 5000);
+    for (const end = Date.now() + 30000; Date.now() < end; await sleep(1500)) {
+      for (const f of await composers()) {
+        if (!(await onScreen(f))) { continue; }
+        const back = f.getByRole("button", { name: "Back", exact: true }).first();
+        if (await back.count().catch(() => 0)) { await back.click({ timeout: 3000 }).catch(() => undefined); await sleep(1500); }
+        const item = f.getByRole("button", { name: title, exact: true }).first();
+        const all = f.getByRole("button", { name: /^View all/ }).first();
+        if (!(await item.count().catch(() => 0)) && await all.count().catch(() => 0)) { await all.click({ timeout: 3000 }).catch(() => undefined); await sleep(1500); }
+        if (!(await f.getByRole("button", { name: "Archive chat" }).count().catch(() => 0)) || !(await item.count().catch(() => 0))) { continue; }
+        await item.click({ timeout: 5000 }).catch(() => undefined); await sleep(5000);
+        if (await f.evaluate((t) => document.body.innerText.includes(t) && /You said/.test(document.body.innerText), title).catch(() => false)) { return f; }
+      }
+    }
+    await screenshot(page, "kept-history-not-found");
+    return null;
+  };
   /** Bring the Codex chat tab whose conversation holds `marker` to the front, as a person clicks through their tabs. */
-  const chatTab = async (marker) => {
+  const chatTab = async (marker, title = TITLE[marker]) => {
     await palette(page, "View: Close Primary Side Bar", 500); await palette(page, "View: Close Secondary Side Bar", 500);
-    const end = Date.now() + 60000;
+    const end = Date.now() + 20000;
     while (Date.now() < end) {
       const tabs = page.locator(".editor-group-container .tabs-container .tab");
       for (let i = 0; i < await tabs.count(); i++) {
         await tabs.nth(i).click({ timeout: 3000 }).catch(() => undefined); await sleep(1500);
-        for (const f of await composers()) { if (await onScreen(f) && await f.evaluate((m) => document.body.innerText.includes(m), marker).catch(() => false)) { return f; } }
+        for (const f of await composers()) { if (await onScreen(f) && await f.evaluate((m) => document.body.innerText.includes(m) && /You said/.test(document.body.innerText), marker).catch(() => false)) { return f; } }
       }
       await sleep(1000);
     }
+    const reopened = await fromHistory(title);
+    if (reopened) { log(`reopenedFromHistory.${Date.now()}`, { title }); return reopened; }
     log(`chatTab.notFound.${marker}`, { tabs: await page.locator(".tabs-container .tab").allInnerTexts().catch(() => []), codexViews: await Promise.all((await composers()).map(async (f) => ({ onScreen: await onScreen(f), text: await f.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 160)).catch(() => null) }))) });
     await screenshot(page, "kept-tab-not-found");
     return null;
@@ -82,7 +106,7 @@ export async function ownerKeptScenario(out) {
     await page.keyboard.press("Escape"); await sleep(1500);
   };
   /** A chat that never saw the click: a new Codex chat and a new Claude chat run without asking. */
-  const freshChatsFollow = async (tag) => {
+  const freshChatsFollow = async (tag, folder = "workspace") => {
     const codex = await newCodex();
     if (!codex) { ck(`${tag}.newCodex.opened`, false, "no new Codex chat"); } else {
       const chip = (await codexUi(codex)).permission;
@@ -92,11 +116,15 @@ export async function ownerKeptScenario(out) {
     }
     const claude = await newClaude();
     if (!claude) { ck(`${tag}.newClaude.opened`, false, "no new Claude chat"); } else {
-      const file = path.join(RIG, "workspace", `rig-kept-${tag}.txt`); fs.rmSync(file, { force: true });
+      // The command runs in the window's own folder: the file must appear there, was not there before, and not in the other one.
+      const file = path.join(RIG, folder, `rig-kept-${tag}.txt`), other = path.join(RIG, folder === "workspace" ? "workspace-b" : "workspace", `rig-kept-${tag}.txt`);
+      fs.rmSync(file, { force: true }); fs.rmSync(other, { force: true });
+      ck(`${tag}.newClaude.fileNotThereBefore`, !fs.existsSync(file) && !fs.existsSync(other), { folder });
       await noDialog(`${tag}.newClaude`);
       await sendClaude(claude, `RUNTOOL: touch rig-kept-${tag}.txt`); await sleep(10000);
       const asked = await claude.evaluate(() => /Allow this/i.test(document.body.innerText.slice(-700))), ran = fs.existsSync(file), label = (await claudeUi(claude).catch(() => null))?.mode ?? null;
-      ck(`${tag}.newClaude.runsWithoutAsking`, ran && !asked, { ran, asked, label });
+      const ranElsewhere = fs.existsSync(other);
+      ck(`${tag}.newClaude.runsWithoutAsking`, ran && !ranElsewhere && !asked, { ran, ranElsewhere, folder, asked, label });
     }
     await screenshot(page, `kept-${tag}`);
   };
@@ -107,6 +135,7 @@ export async function ownerKeptScenario(out) {
    * that; every other one follows the panel. After a reload the vendor may draw another conversation in an earlier tab;
    * a chat that cannot be found again is listed as such, and the new chats below then stand for "follows the panel".
    */
+  const threads = {};
   const openChats = async (tag, { picked = null, mustFind = [] } = {}) => {
     for (const [name, marker] of [["chatB", "B1 kept"], ["chatA", "A1 kept"]]) {
       const chat = await chatTab(marker);
@@ -119,6 +148,7 @@ export async function ownerKeptScenario(out) {
       const seen = await until(() => codexUi(chat), (v) => wantedChip.test(v.permission), 8000, 500);
       ck(`${tag}.${name}.chip`, seen.ok, { shows: seen.value?.permission ?? null, wanted: String(wantedChip) });
       const turn = await turnOf(chat, `codex message ${name} ${tag}`);
+      ck(`${tag}.${name}.sameThread`, !!turn && turn.thread === threads[name], { thread: turn?.thread ?? null, wanted: threads[name] ?? null });
       ck(`${tag}.${name}.turn`, turn?.approvalPolicy === policy, { wanted: policy, turn });
     }
   };
@@ -127,10 +157,10 @@ export async function ownerKeptScenario(out) {
     app = await launchCode(); page = await app.firstWindow(); page.setDefaultTimeout(20000); await sleep(12000);
     const ctx = await ownerSetup(page, out, "kept", { quick: true });
     // Chat A is the one ownerSetup opened; give both chats a text that tells their tabs apart.
-    await turnOf(ctx.codex, "codex message A1 kept");
+    threads.chatA = (await turnOf(ctx.codex, "codex message A1 kept"))?.thread;
     const b = await newCodex();
     if (!b) { ck("chatB.opened", false, "no second Codex chat"); return; }
-    await turnOf(b, "codex message B1 kept");
+    threads.chatB = (await turnOf(b, "codex message B1 kept"))?.thread;
 
     // ---- the one confirmation ----------------------------------------------------------------------------------------
     await palette(page, "Nexus Hub: Open Settings", 2000);
@@ -165,7 +195,7 @@ export async function ownerKeptScenario(out) {
     const first = page;
     page = await openSecondWindow(app); await page.bringToFront(); await clickDialog(page, /Trust/).catch(() => undefined);
     await noSecondAsk("secondWindow");
-    await freshChatsFollow("secondWindow");
+    await freshChatsFollow("secondWindow", "workspace-b");
     await page.close().catch(() => undefined); page = first; await page.bringToFront();
 
     // ---- a chat opened after the grant's lifetime ----------------------------------------------------------------------
@@ -179,7 +209,7 @@ export async function ownerKeptScenario(out) {
     // ---- a stricter pick inside one chat ------------------------------------------------------------------------------
     const b2 = await newCodex();
     if (!b2) { ck("pick.opened", false, "no Codex chat to pick in"); return; }
-    await turnOf(b2, "codex message B1 kept");
+    threads.picked = (await turnOf(b2, PICKED_TITLE))?.thread;
     log("chips.beforePick", await chips());
     await b2.locator('button[aria-label="Change permissions"]').first().click({ timeout: 8000 }); await sleep(900);
     await b2.locator("[role=menuitem]").filter({ hasText: /^Ask for approval/ }).first().click({ timeout: 8000 }); await sleep(3000);
@@ -189,12 +219,13 @@ export async function ownerKeptScenario(out) {
       ck(`${tag}.otherOpenChatsKeepFollowing`, others.length > 0 && others.every((c) => FOLLOWS.test(c.chip ?? "")), others);
     };
     const pickedChat = async (tag) => {
-      const chat = await chatTab("B1 kept");
+      const chat = await chatTab("B1 kept picked-chat", PICKED_TITLE);
       if (!chat) { ck(`${tag}.picked.found`, false, "no chat tab shows B1 kept"); return; }
       const chip = (await codexUi(chat)).permission;
       ck(`${tag}.picked.chip`, PICKED.test(chip ?? ""), chip);
       const turn = await turnOf(chat, `codex message picked ${tag}`);
       ck(`${tag}.picked.turn`, turn?.approvalPolicy === "on-request", { turn });
+      ck(`${tag}.picked.sameThread`, !!turn && turn.thread === threads.picked, { thread: turn?.thread ?? null, wanted: threads.picked ?? null });
     };
     await otherChats("pick");
     await pickedChat("pick");

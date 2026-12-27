@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_DIR, HUB, seed, startFake, launchCode, killPids, killRigProcesses, sleep, RIG, screenshot } from "./lib.mjs";
-import { resetState, codexTurns } from "./drive.mjs";
+import { resetState, codexTurns, codexLeftovers } from "./drive.mjs";
 import { loadNow, check, limit as vendorLimit } from "./lib.mjs";
 
 const which = process.argv[2] || "all";
@@ -34,8 +34,12 @@ const scenarios = {
   "owner-exp2": () => import("./scn-owner-exp2.mjs").then((m) => m.ownerExp2Scenario),
   "owner-exp": () => import("./scn-owner-exp.mjs").then((m) => m.ownerExpScenario),
   "owner-multiwindow": () => import("./scn-owner-multiwindow.mjs").then((m) => (_page, out) => m.ownerMultiWindowScenario(out)),
+  // Uninstall the extension the way a person does, then: do both tools still work, and what is left behind? Opens its own windows.
+  "owner-uninstall": () => import("./scn-uninstall.mjs").then((m) => (_page, out) => m.uninstallScenario(out)),
+  // Focus check b: leave the window with a confirmation card open, come back, press Escape. Opens its own window.
+  "owner-focus-b": () => import("./scn-focus-b.mjs").then((m) => (_page, out) => m.focusScenario(out)),
 };
-const headless = new Set(["pinned-relay", "owner-upgrade", "owner-multiwindow", "owner-kept"]);
+const headless = new Set(["pinned-relay", "owner-upgrade", "owner-multiwindow", "owner-kept", "owner-uninstall", "owner-focus-b"]);
 // The release gate is what the owner checks by eye: what the vendor chat shows in an open chat (clean install and after an
 // upgrade), plus the panel's own behavior. `claude`, `codex` and `pinned-blanked` judge by the model request and stay as secondary evidence.
 const list = which === "all" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-saved", "owner-newtab", "owner-kept", "owner-clicks", "owner-upgrade", "owner-multiwindow", "panel", "pinned-relay"] : which === "owner" ? ["owner-clean", "owner-nomsg", "owner-card", "owner-pin", "owner-saved", "owner-newtab", "owner-kept", "owner-clicks", "owner-upgrade", "owner-multiwindow"] : which === "legacy" ? ["claude", "codex", "pinned-blanked"] : [which];
@@ -79,6 +83,7 @@ for (const name of list) {
     await Promise.race([(async () => (await scenarios[name]())(page, out))(), limit]);
   } catch (error) { out.error = String(error?.stack || error); out.loadAtFailure = loadNow(); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }
   finally {
+    for (const left of codexLeftovers.splice(0)) { vendorLimit(out, `LEFTOVER COMPOSER TEXT before ${JSON.stringify(left.text)}`, true, JSON.stringify(left.draft)); }
     for (const [index, turn] of codexTurns.splice(0).entries()) {
       check(out, `codexTurn.${index + 1}.chipNotStricterThanRun`, turn.ok, turn);
       for (const flash of turn.flashes) { vendorLimit(out, `codexTurn.${index + 1}.chipFlash`, true, `DF-235: the chip read ${flash.chip === null ? "nothing" : `"${flash.chip}"`} for ${flash.ms} ms`); }
@@ -101,6 +106,10 @@ fs.writeFileSync(path.join(RIG, "results", "summary.json"), JSON.stringify(summa
 const failed = summary.filter((item) => !item.ok);
 fs.writeFileSync(path.join(RIG, "results", "limits.json"), JSON.stringify(limits, null, 2));
 console.log(`\n${summary.length - failed.length} of ${summary.length} checks passed`);
+console.log(`${limits.filter((item) => item.id.startsWith("KNOWN LIMIT DF-211")).length} KNOWN LIMIT DF-211 lines (not counted)`);
+console.log(`LEFTOVER COMPOSER TEXT ${limits.filter((item) => item.id.startsWith("LEFTOVER COMPOSER TEXT")).length}`);
+const slow = list.flatMap((name) => { try { return JSON.parse(fs.readFileSync(path.join(RIG, "results", `${name}.json`), "utf8")).slowCommands ?? []; } catch { return []; } });
+console.log(`${slow.length} SLOW FIRST COMMAND lines${slow.map((item) => ` | SLOW FIRST COMMAND ${item.ms} ${item.id}`).join("")}`);
 for (const item of limits) { console.log(`LIMIT (${item.observed ? "seen" : "not seen"}) ${item.scenario}: ${item.id} ${item.detail}`.slice(0, 400)); }
 for (const item of failed) { console.log(`FAIL ${item.scenario}: ${item.id} ${typeof item.detail === "string" ? item.detail : JSON.stringify(item.detail)}`.slice(0, 400)); }
 process.exit(failed.length ? 1 : 0);

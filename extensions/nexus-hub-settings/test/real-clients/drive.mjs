@@ -95,11 +95,16 @@ export async function sendClaude(frame, text) {
 }
 /** Every Codex turn any scenario sent, judged; go.mjs turns them into checks and limit rows. */
 export const codexTurns = [];
+/** Text found in a Codex composer before the script typed into it. */
+export const codexLeftovers = [];
 
 /** Send, wait for the model request of this turn, and judge the chip that stood meanwhile against what the turn ran. */
 export async function sendCodex(frame, text) {
   const box = frame.locator('[role=textbox]').first();
   await box.click();
+  // Codex can put already-sent text back into a later composer. It is recorded, then the box is emptied.
+  const draft = (await box.innerText().catch(() => "")).trim();
+  if (draft) { codexLeftovers.push({ text, draft }); await frame.page().keyboard.press("Control+a"); await frame.page().keyboard.press("Delete"); }
   const known = readRequests().length, at = Date.now();
   await startChipRecord(frame).catch(() => undefined);
   await frame.page().keyboard.type(text); await frame.page().keyboard.press("Enter");
