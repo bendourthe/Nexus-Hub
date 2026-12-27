@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nexus Hub Settings: approval mode for Cursor's own agent (Manual, Fully automated) and Antigravity IDE's own agent (Manual, Auto, Fully automated; Manual also adds an ask rule for every command, which leaving Manual removes). A mode picked in any editor applies to every installed editor. A looser mode needs your confirmation. Activation: pick a mode in the panel. Check: read `approvalMode` in `~/.cursor/permissions.json` or `userSettings` in `~/.gemini/config/config.json`. Roll back with **Nexus-Hub: Undo vendor changes** in the editor; it restores only values Nexus Hub wrote and never looser than Manual. This does not grant control of effort or Fast in these editors, of a chat where you picked a mode in the editor's own menu, or over a team or administrator setting. Neither vendor documents these keys. See [the settings control contract](docs/policy/settings-control-contract.md#editor-agent-approvals-v41615).
 - Nexus Hub Settings: the panel's Codex button now opens a new Codex tab, as the title bar button does, so the new tab shows the current effort and Fast. It opened an already open tab before.
 
-No new opt-in surface and no changed opt-in capability: this fixes Nexus Hub Settings behavior found in the owner's run of v4.16.12 (extension 0.10.5, relay generation 5).
+No new opt-in surface and no changed opt-in capability: this fixes Nexus Hub Settings behavior found in the owner's run of v4.16.12 (extension 0.10.5, relay generation 6).
 
 ### Fixed
 
@@ -32,6 +32,24 @@ No new opt-in surface and no changed opt-in capability: this fixes Nexus Hub Set
 ### Changed
 
 - Nexus Hub Settings keeps a confirmation in VS Code's encrypted secret storage and signs the 15 minute grant again from it (decision record of 2026-12-23).
+
+## [4.16.14] - 2026-12-24
+
+This release adds no opt-in surface and changes no opt-in capability: it corrects how the git safety guard reads your approval of a blocked command, and it makes one completion check faster.
+
+### Fixed
+
+- The git guard no longer drops a waiting command without telling you. When your approval comes too late, it shows the command again and your next message can approve it. When a newer blocked command replaces an older one, it names the older one.
+- You can now approve deleting named branches up to 24 hours after the agent showed the command, as long as its latest closing message still shows it. The guard deletes them only if every branch still points at the same commit. Every other blocked command keeps the 15-minute limit.
+- One message can approve a branch deletion and ask for something else, for example `Approve, and plan the guard fix`. If the added request could change what gets deleted, the guard asks for a separate approval.
+- A yes meant for one command no longer approves another: if a newer command was blocked and the agent did not show it, the guard shows it before it accepts a yes.
+- An approval that was not used yet ends with your next message, unless you approve again. "Wrong branch!" now stops the command.
+- Background-task notifications in Claude Code no longer count as your reply to a blocked command.
+
+### Changed
+
+- The guard's block message now tells the agent how to show the command and how long an approval stays open. One-time approval still works only in Claude Code.
+- The completion check of an archived plan with 16 or more finished tasks is faster: it reads the task history with up to four lookups at a time. The verdicts stay the same.
 
 ## [4.16.13] - 2026-12-23
 

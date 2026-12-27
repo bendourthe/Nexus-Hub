@@ -9,13 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.13 更新内容
+## v4.16.14 更新内容
 
-- Claude Code 现在会在当前的 Claude 模型（Opus 5.6、Sonnet 5.6 和 Fable 5.2）上默认使用 High 强度。此前安装程序只列出了较旧的模型，因此这些模型以 Medium 运行。
-- 升级会保留你自己的强度选择：如果你保存过其他级别，或清除过某个级别，安装程序就不会为新模型添加级别。运行 `/effort` 即可自行选择。
-- 当你自己的 `CLAUDE_CODE_EFFORT_LEVEL` 设置已覆盖某个 Claude 模型时，`nexus-hub settings` 不再显示该模型未被覆盖。
+- 在 Claude Code 中，看到被拦截的分支删除命令后，你可以在 24 小时内批准它，前提是代理的最新消息仍显示该命令，并且这些分支没有变化。其他被拦截的 git 命令仍为 15 分钟。
+- 一条回复可以在批准该删除的同时提出其他请求，例如 `Approve, and plan the guard fix`。
+- 当等待批准的命令过期或被替换时，git 防护现在会告诉你，并再次显示该命令，方便你批准。
 
-[版本详情与早期版本](CHANGELOG.md#41613---2026-12-23)
+[版本详情与早期版本](CHANGELOG.md#41614---2026-12-24)
 
 ## 安装
 

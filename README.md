@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.13 -->
+<!-- nexus-hub-version: 4.16.14 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.13
+## What's New in v4.16.14
 
-- Claude Code now starts at High effort on the current Claude models (Opus 5.6, Sonnet 5.6 and Fable 5.2). They ran at Medium before, because the installer named only older models.
-- An upgrade keeps your own effort choice: if you saved a different level, or cleared one, the installer adds no level for the new models. Run `/effort` to choose one.
-- `nexus-hub settings` no longer says that a Claude model is not covered when your own `CLAUDE_CODE_EFFORT_LEVEL` setting covers it.
+- In Claude Code, you can approve a blocked branch deletion up to 24 hours after you saw the command, as long as the agent's latest message still shows it and the branches have not changed. Other blocked git commands keep a 15-minute limit.
+- One reply can approve that deletion and ask for something else, for example `Approve, and plan the guard fix`.
+- The git guard now tells you when a waiting command expires or is replaced, and shows the command again so that you can approve it.
 
-[Release details and earlier versions](CHANGELOG.md#41613---2026-12-23)
+[Release details and earlier versions](CHANGELOG.md#41614---2026-12-24)
 
 ## Installation
 

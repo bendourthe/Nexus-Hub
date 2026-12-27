@@ -8,6 +8,7 @@ Releases from v4.0.0 onward each carry their own line. Releases v3.0.0 to v3.21.
 
 | Date | Version | Summary | Plan | History | Gaps |
 |---|---|---|---|---|---|
+| 2026-12-24 | v4.16.14 | A blocked branch deletion can be approved for 24 hours and together with a request, and no waiting git command ends without a message. | [Plan](releases/v4/v4.16/plans/v4.16.14-git-guard-late-and-combined-approvals.md) | [History](releases/v4/v4.16/development/v4.16.14/) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-23 | v4.16.13 | Claude Code starts at High effort on the current Claude models, and an upgrade keeps a saved or cleared effort choice. | [Plan](releases/v4/v4.16/plans/v4.16.13-adoption-opus-5-6-guidance.md) | [History](releases/v4/v4.16/development/v4.16.13/) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-23 | v4.16.12 | Control hub: effort and Fast in open Claude Code chats, card at the click under the clicked option, no vendor version checks. | [Plan](releases/v4/v4.16/plans/v4.16.12-control-hub-robust-live-settings.md) | [History](releases/v4/v4.16/development/history/v4.16.12/) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-21 | v4.16.11 | Control hub owner acceptance fixes: card at the click, spinner, one confirmation in every window, one reload after an upgrade, Codex Approve for me; tested in VS Code, Cursor and Antigravity. | [Plan](releases/v4/v4.16/plans/v4.16.11-control-hub-owner-acceptance-fixes.md) | [History](releases/v4/v4.16/development/history/v4.16.11/) | [Gaps](releases/v4/v4.16/known-gaps.md) |

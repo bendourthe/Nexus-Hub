@@ -692,6 +692,7 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
     _observe_permission(payload)
     global _ROUND_SHOWN
     _ROUND_SHOWN = _observe_shown_round(payload, session)
+    _observe_git_display(payload, session)
     session = _session(payload)
     found = find_record(session)
     if found is None:
@@ -958,8 +959,9 @@ def _observe_git_grant(payload: dict, session: str, prompt: str) -> None:
     goes to the user as a systemMessage, which the agent cannot rewrite, and to the agent as
     context. Claude Code only: elsewhere the guard never records a pending command.
     """
-    pending = _runs_dir() / "git-grants" / f"pending-{hashlib.sha256(session.encode('utf-8')).hexdigest()}.json"
-    if "cursor_version" in payload or not pending.is_file():
+    key, store = hashlib.sha256(session.encode("utf-8")).hexdigest(), _runs_dir() / "git-grants"
+    waiting = any((store / f"{kind}-{key}.json").is_file() for kind in ("pending", "grant"))
+    if "cursor_version" in payload or not waiting:
         return
     try:
         import approval_binding
@@ -973,6 +975,27 @@ def _observe_git_grant(payload: dict, session: str, prompt: str) -> None:
     if message:
         sys.stdout.write(json.dumps({"systemMessage": message, "hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit", "additionalContext": message}}) + "\n")
+
+
+def _observe_git_display(payload: dict, session: str) -> None:
+    """Record that this turn ended on a message that shows the blocked git command (v4.16.14).
+
+    Evidence only (git_guard_grant.observe_display): it grants nothing, prints nothing and never
+    changes how the turn ends. Without it the 15-minute limit applies.
+    """
+    pending = _runs_dir() / "git-grants" / f"pending-{hashlib.sha256(session.encode('utf-8')).hexdigest()}.json"
+    try:
+        if payload.get("hook_event_name") != "Stop" or "cursor_version" in payload or not pending.is_file():
+            return
+        import approval_binding
+        import git_guard_grant
+        if approval_binding.detect_host() != "claude" or approval_binding.runner_launched():
+            return
+        secret = approval_binding.run_secret(_runs_dir(), create=False)
+        if secret:
+            git_guard_grant.observe_display(_runs_dir(), secret, session, payload.get("last_assistant_message"))
+    except Exception:  # noqa: BLE001 - missing evidence only keeps the short limit; it must never block a turn
+        return
 
 
 def main(argv: list[str] | None = None) -> int:

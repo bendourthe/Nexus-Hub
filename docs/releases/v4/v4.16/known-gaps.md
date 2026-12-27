@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 336
+**Open items**: 345
 
 ## v4.16.0
 
@@ -11,11 +11,11 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 175 | 5 |
-| Bugs / regressions (BG) | 7 | 15 |
+| Deferred (DF) | 185 | 5 |
+| Bugs / regressions (BG) | 9 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 28 | 0 |
-| Quality-gate gaps (QG) | 21 | 0 |
+| Quality-gate gaps (QG) | 22 | 0 |
 
 ### Open Items
 
@@ -6915,21 +6915,111 @@ The view can repeat the speed the relay told it earlier. A new chat's start and 
 
 **Owner**: model-routing maintainer. **Severity**: low. **Status**: open. **Suggested next step**: refresh all four vendors together and confirm the Cursor IDs.
 
-#### DF-224: The stored confirmation is no barrier against a process of the same user
+#### DF-224: A reply that approves a branch deletion and adds a request can still be misread
 
-**Source phase**: v4.16.14 security review
+**Source phase**: v4.16.14 Phase 2
 
-**Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.2
+
+**Reason**: the rule accepts a listed verb, up to three describing words, and a listed noun, and it refuses words that could speak about the branches. A short phrase outside those lists could still mean the deletion. The owner accepted this risk on 2026-12-24. The guard compares the commit of every branch before it deletes, so no newer work is lost.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: add the exact reply to the refused cases in `catalog/hooks/tests/test_git_guard_approve_once.py` when a misreading is reported.
+
+#### DF-225: One-time approval of a blocked git command works only in Claude Code
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.2
+
+**Reason**: the guard blocks on every host, but only Claude Code is verified to show the block message and to deliver the reply and the closing message to a hook. A process of the same user outside a guarded tool call can still forge an entry, which is the boundary recorded as DF-19 in v4.15.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: verify the same three facts on one more host before enabling it there.
+
+#### DF-226: A yes within 15 minutes can approve a blocked command that the closing message did not mention
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 1.2
+
+**Reason**: when only one command is waiting and the agent asks about something else, a plain yes in the first 15 minutes still approves the command. This is the behavior since v4.15.28, and the plan kept it, because closing it would refuse approvals that work today. The confirmation names the command, and a new message cancels the approval until it is used.
+
+**Owner**: hooks maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether a closing message that asks another question should first show the command again.
+
+#### DF-227: A user who always answers after 15 minutes is asked again each time
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 1.2
+
+**Reason**: for commands other than a branch deletion, a late yes approves nothing and shows the command again. A second late yes does the same. The guard says so every time, but it does not learn that this user answers slowly.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the second approval of the same shown command may have a longer limit.
+
+#### DF-228: Two git commands blocked at the same moment can hide the approval hint of one
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.6
+
+**Reason**: `_write_private` in `scripts/approval_binding.py` uses one fixed temporary file name for each entry. When several calls write the same entry at the same moment, one can fail with a missing file. The guard then keeps that command blocked, but it does not say how to approve it. The next attempt works. The file belongs to approval rounds and was outside this plan.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: use a unique temporary file name for every write.
+
+#### DF-229: The approval note says "valid 15 minutes" without saying what the time covers
+
+**Source phase**: v4.16.14, found in use after the release on 2026-12-25
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), Definition of Done items 1 and 5
+
+**Reason**: after an approval, `_reply` in `scripts/git_guard_grant.py` answers "You approved this exact git command once (valid 15 minutes)". That is the time the agent has to run the command. The block message in both guard scripts gives a different time: a branch deletion that was shown can be approved for 24 hours. Both statements are correct, but side by side they read as a contradiction, and the first real branch deletion approved with v4.16.14 was reported as a possible fault. The limits themselves work: the installed file equals the release, and 16 timing tests passed on 2026-12-25.
+
+**Owner**: hooks maintainer. **Severity**: low. **Status**: open. **Suggested next step**: with the next guard change, replace "valid 15 minutes" with words that name the limit, such as "the agent must run it within 15 minutes", and check the new words in `catalog/hooks/tests/test_git_guard_approve_once.py`.
+
+#### BG-31: The Windows installer stops when more than one Python is on the PATH
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.9
+
+**Reason**: `scripts/installer.ps1` keeps every match of `Get-Command` when it chooses the launcher for the `psutil` check. With no `py` launcher and two or more `python.exe` files on the PATH, for example in an active virtual environment, the paths become one string, and the installer ends with `is not recognized as the name of a cmdlet`. The code has shipped since v4.15.16. The full gate found it on 2026-12-24 in five installer tests, which pass with one Python on the PATH. QG-30 lists four of these tests as a limit of the maintainer PC; this entry names the cause. This plan did not change the installer, so the repair was left out.
+
+**Owner**: installer maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: keep only the first match (`Select-Object -First 1`) and add a test with two Python folders on the PATH.
+
+#### BG-32: The local gate runner can stop while it prints a failure on Windows
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.9
+
+**Reason**: `scripts/ci/run.py` prints the output of a failed step with the console encoding. When its own output goes to a file, Windows uses cp1252, and one character outside that set raises `UnicodeEncodeError`. The remaining steps do not run, and the name of the failed test is lost. The hosted jobs are not known to be affected.
+
+**Owner**: CI maintainer. **Severity**: low. **Status**: open. **Suggested next step**: print with `errors="backslashreplace"` and add a test with a cp1252 output file.
+
+#### QG-31: One Windows test needs Python 3.12, while CI and the local gate use 3.11
+
+**Source phase**: v4.16.14 Phase 2
+
+**Plan reference**: [v4.16.14 plan](plans/v4.16.14-git-guard-late-and-combined-approvals.md), sub-task 2.9
+
+**Reason**: `test_source_and_windows_junction_resolve_source_native_helpers[junction]` in `tests/test_reporting_runtime_delivery.py` calls `Path.is_junction`, which exists only since Python 3.12. With Python 3.11 on Windows it ends with an `AttributeError` before it checks anything. All 13 tests of the file pass with Python 3.12. This plan did not change the file.
+
+**Owner**: CI maintainer. **Severity**: low. **Status**: open. **Suggested next step**: detect the junction with a helper that also works on Python 3.11, such as `_is_junction` used by `tests/integrations/test_copilot_hermes_native.py`.
+
+#### DF-243: The stored confirmation is no barrier against a process of the same user
+
+**Source phase**: v4.16.15 security review
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-codex-follows-panel.md)
 
 **Reason**: a process running as the same Windows user can read and write the editor's secret storage and so add a confirmation of Fast or a looser approval mode, which the next window signs. The guard hooks do not block that access. Decision record: [one confirmation kept](../../../decisions/proposed/policy/2026-12-23-one-confirmation-kept-until-the-value-changes.md).
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).
 
-#### DF-225: A mode chosen in Codex's menu before a chat's first turn is recorded only in part
+#### DF-244: A mode chosen in Codex's menu before a chat's first turn is recorded only in part
 
 **Source phase**: v4.16.14 second security review (item E); changed by the blank-chat pick rule (2026-12-24)
 
-**Plan reference**: [v4.16.14 plan](plans/v4.16.14-settings-codex-follows-panel.md)
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-codex-follows-panel.md)
 
 **Reason**: a `thread/start` without a mode name that states built-in values stricter than the panel is recorded as that chat's pick, with or without a name shown (rig runs on bec3edd2f and 0583c1149, build 26.1215.41732, and a stand-in; the recording itself was not run in the editor, and build 26.1218.51550 is not measured). The webview's own request was not seen directly: that it states the name when the menu is not used is inferred. What is left:
 
@@ -6942,7 +7032,7 @@ The view can repeat the speed the relay told it earlier. A new chat's start and 
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the blank-chat pick in the rig on this change, and measure build 26.1218.51550.
 
-#### DF-226: A removed editor whose data folder remains still receives a looser approval mode
+#### DF-245: A removed editor whose data folder remains still receives a looser approval mode
 
 **Source phase**: v4.16.15
 
@@ -6952,7 +7042,7 @@ The view can repeat the speed the relay told it earlier. A new chat's start and 
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether a per-platform program check is worth it for looser values only.
 
-#### DF-227: A rule the person deletes and adds again is still treated as Nexus Hub's
+#### DF-246: A rule the person deletes and adds again is still treated as Nexus Hub's
 
 **Source phase**: v4.16.15 security review
 
@@ -6962,7 +7052,7 @@ The view can repeat the speed the relay told it earlier. A new chat's start and 
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: none unless Antigravity adds an owner field to rules.
 
-#### DF-228: On a managed machine a saved read-only pick can lose to the "Nexus Manual" label
+#### DF-247: On a managed machine a saved read-only pick can lose to the "Nexus Manual" label
 
 **Source phase**: Codex mode name and pick review (2026-12-24)
 
@@ -6976,7 +7066,7 @@ The view can repeat the speed the relay told it earlier. A new chat's start and 
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: check on a managed machine that offers read-only, then decide whether the label should read the managed requirements.
 
-#### DF-229: Another chat's mode chip can read looser than what that chat runs
+#### DF-248: Another chat's mode chip can read looser than what that chat runs
 
 **Source phase**: Codex mode name and pick review (2026-12-24)
 
@@ -7136,7 +7226,7 @@ A profile of the person's own with exactly a Nexus name, defined after that name
 - Ask chosen in chat A and a message sent, then "Approve for me" chosen in chat B: A still asks the person on its next message, also after a window reload, but its label says "Approve for me".
 - Ask chosen in a single unsent chat holds for both messages sent, with the right label.
 
-The same comparison without Nexus Hub was run on 2026-12-25 and settled nothing: in four runs, with no message sent, a pick in Codex's menu changed no label, not even in the chat it was made in. Both views showed "Finish Windows setup to continue", which may be the reason. So that Codex alone behaves this way rests on the code reading. Related: DF-225 (choices made before the first message) and DF-229 (another chat's label).
+The same comparison without Nexus Hub was run on 2026-12-25 and settled nothing: in four runs, with no message sent, a pick in Codex's menu changed no label, not even in the chat it was made in. Both views showed "Finish Windows setup to continue", which may be the reason. So that Codex alone behaves this way rests on the code reading. Related: DF-244 (choices made before the first message) and DF-248 (another chat's label).
 
 **Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: finish the comparison without Nexus Hub, and revisit when Codex keeps a choice per chat.
 
