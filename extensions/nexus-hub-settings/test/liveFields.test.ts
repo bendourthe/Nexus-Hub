@@ -167,10 +167,41 @@ describe("Claude Code Fast through the relay", () => {
       s.bridge.setFast(true, true, "r1");
       expect(slash(s)).toEqual([]);
     });
+    it("asks for a stricter approval mode before it asks for the sign", () => {
+      const s = session("claude"); s.bridge.setNewChat(true);
+      s.bridge.setFast(true, true, "r1"); s.bridge.setApproval({ revision: "a1", claude: "default" }, {});
+      s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
+      s.receive({ type: "control_response", response: { request_id: "init", subtype: "success", response: { current_permission_mode: "bypassPermissions", fast_mode_state: "on" } } });
+      expect(s.sent().at(-1)).toMatchObject({ request: { subtype: "set_permission_mode", mode: "default" } });
+      expect(slash(s)).toEqual([]);
+      claudeAnswer(s, { mode: "default" });
+      expect(slash(s)).toEqual(["/fast on"]);
+    });
+    it("keeps the person's turn open when they wrote while /fast ran, so nothing is sent into it", () => {
+      const s = newChat(); s.bridge.setFast(true, true, "r1");
+      s.send({ type: "user", message: { role: "user", content: "hello" } });
+      slashAnswer(s, "Fast mode ON", "on"); claudeAnswer(s, { effective: { fastMode: true }, applied: {} });
+      s.bridge.setFast(false, false, "r2");
+      expect(slash(s)).toEqual(["/fast on", "hello"]);
+      s.receive({ type: "result", subtype: "success", num_turns: 1, fast_mode_state: "on" });
+      expect(slash(s)).toEqual(["/fast on", "hello", "/fast off"]);
+    });
+    it.each([
+      ["a pick in the chat", (s: Session) => s.send({ type: "control_request", request_id: "chat-1", request: { subtype: "apply_flag_settings", settings: { fastMode: false } } })],
+      ["a panel choice of Fast off", (s: Session) => s.bridge.setFast(false, false, "r2")],
+      ["the end of the confirmation", (s: Session) => s.bridge.setFast(true, false, "r1")],
+      ["a message of the person", (s: Session) => s.send({ type: "user", message: { role: "user", content: "hello" } })],
+    ])("does not repeat /fast on after %s", (_name, act) => {
+      const s = newChat(); s.bridge.setFast(true, true, "r1");
+      slashAnswer(s, "Fast mode ON", "off");
+      const read = s.sent().at(-1)!; act(s);
+      s.receive({ type: "control_response", response: { request_id: read.request_id, subtype: "success", response: { effective: { fastMode: true }, applied: {} } } });
+      expect(slash(s).filter((text) => text === "/fast on")).toHaveLength(1);
+    });
     it("counts only a started, visible, new chat as new", () => {
       const args = ["--input-format", "stream-json"], id = "0f8fad5b-d9cb-469f-a165-70867728950e";
       expect(startsNewChat(args, {})).toBe(true);
-      for (const old of [["--resume", id], ["--resume=" + id], ["-r", id], ["--resume", "not-an-id"], ["--continue"], ["-c"]]) { expect(startsNewChat([...args, ...old], {})).toBe(false); }
+      for (const old of [["--resume", id], ["--resume=" + id], ["-r", id], ["--resume", "not-an-id"], ["--continue"], ["-c"], ["--no-session-persistence"]]) { expect(startsNewChat([...args, ...old], {})).toBe(false); }
       for (const name of ["CLAUDE_CODE_CONFIG_PROBE", "CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN", "CLAUDE_CODE_HOST_STARTED_AHEAD"]) { expect(startsNewChat(args, { [name]: "1" })).toBe(false); }
     });
   });

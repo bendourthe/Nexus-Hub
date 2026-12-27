@@ -388,6 +388,8 @@ export class EffortProtocol {
   private claudeSessionId: string | null = null;
   /** True from a user message until the result that answers it: no line is injected to the client while a turn runs. */
   private claudeTurnOpen = false;
+  /** True when the person wrote while `/fast` ran: their turn is still open after the result that ends `/fast`. */
+  private turnBehindFast = false;
   /**
    * True in a new chat until `/fast` or the person's first message is sent. The vendor's view draws a new chat's Fast sign
    * from settings it read once per window (seen on 2.1.358), so a chat that starts with Fast shows none until a result says so.
@@ -526,7 +528,7 @@ export class EffortProtocol {
       if (this.superseded(request)) { this.apply(); } else if (request.thread) { this.applyFields(); }
     }, slash ? 9000 : 5000);
     timer.unref?.(); this.timers.set(id, timer);
-    if (slash) { this.slashFast = id; this.slashSaid = ""; }
+    if (slash) { this.slashFast = id; this.slashSaid = ""; this.turnBehindFast = false; }
     const packet = slash ? { type: "user", message: { role: "user", content: request.fast ? "/fast on" : "/fast off" } }
       : this.provider === "claude"
       ? { type: "control_request", request_id: id, request: this.claudeRequest(request) }
@@ -660,7 +662,8 @@ export class EffortProtocol {
   private applyFields(): void {
     if (this.provider === "claude") {
       if (this.claudeBusy) { this.applyDeferred = true; return; }
-      const next = this.claudeFastNext() ?? this.claudeApprovalNext();
+      // The approval mode goes first: `/fast` can take seconds, and a stricter mode must not wait for it.
+      const next = this.claudeApprovalNext() ?? this.claudeFastNext();
       if (next) { this.applyDeferred = false; this.claudeBusy = true; this.send(next); }
     } else {
       for (const [thread, state] of this.threads) {
@@ -1064,7 +1067,7 @@ export class EffortProtocol {
     let packet: unknown;
     try { packet = JSON.parse(line); } catch { this.native(line); return; }
     if (!object(packet)) { this.native(line); return; }
-    if (this.provider === "claude" && packet.type === "user") { this.claudeTurnOpen = true; this.signDue = false; }
+    if (this.provider === "claude" && packet.type === "user") { this.claudeTurnOpen = true; this.signDue = false; this.turnBehindFast = !!this.slashFast; }
     // Before anything else reads the request: a Nexus mode name becomes Codex's own values, so none reaches the server.
     const label: { changed: boolean; run?: CodexModeName } = this.provider === "codex" ? this.label.request(packet, (name) => this.nameAllowed(name, object(packet.params) && typeof packet.params.threadId === "string" ? packet.params.threadId : undefined), REVIEWER_WIRE, this.panelName()) : { changed: false };
     const request = this.provider === "claude" ? packet.request : packet.params;
@@ -1174,6 +1177,7 @@ export class EffortProtocol {
       const own = this.slashFast ? this.pending.get(this.slashFast) : undefined;
       if (own && this.slashFast) {
         // The process answered `/fast`: the read-back (`get_settings`) decides what is in effect, never this line alone.
+        this.claudeTurnOpen = this.turnBehindFast; this.turnBehindFast = false;
         const id = this.slashFast; this.slashFast = null; this.pending.delete(id); clearTimeout(this.timers.get(id)); this.timers.delete(id);
         this.client(line);
         this.send({ ...own, type: "claude-field-read", said: this.slashSaid, state: typeof packet.fast_mode_state === "string" ? packet.fast_mode_state : undefined });
@@ -1224,7 +1228,9 @@ export class EffortProtocol {
         const effective = object(response.response) && object(response.response.effective) ? response.response.effective.fastMode : undefined;
         // Seen on 2.1.354: the first `/fast on` that also switches the model ends with a result that still says "off" while the
         // read-back says "on", so the chat's mark stays off. The vendor's own answer to the same command, once, settles it.
-        if (own.said !== undefined && !own.repeated && typeof effective === "boolean" && effective === own.fast && own.state !== undefined && own.state !== fastWord(effective)) {
+        // Only while the same choice still stands: a pick, a new panel choice, a lost confirmation or a turn since then ends it.
+        const stands = !this.claudeFast.manual && !this.claudeTurnOpen && this.fastDesired === own.fast && (!own.fast || (this.fastGranted && !this.leftOut("fast", this.claudeChats())));
+        if (own.said !== undefined && !own.repeated && stands && typeof effective === "boolean" && effective === own.fast && own.state !== undefined && own.state !== fastWord(effective)) {
           this.send({ ...own, type: "claude-field", repeated: true }); return;
         }
         this.claudeBusy = false;
@@ -1555,7 +1561,7 @@ export function resumedChat(args: readonly string[]): string | null {
 const NOT_AN_OPENED_CHAT = ["CLAUDE_CODE_CONFIG_PROBE", "CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN", "CLAUDE_CODE_HOST_STARTED_AHEAD"];
 /** True when a Claude Code launch is a new chat a person opened: `/fast` prints a line and saves the chat, so nothing else may get it. */
 export function startsNewChat(args: readonly string[], env: NodeJS.ProcessEnv): boolean {
-  return !args.some((arg) => ["--resume", "-r", "--continue", "-c"].includes(arg) || arg.startsWith("--resume=")) && !NOT_AN_OPENED_CHAT.some((name) => env[name]);
+  return !args.some((arg) => ["--resume", "-r", "--continue", "-c", "--no-session-persistence"].includes(arg) || arg.startsWith("--resume=")) && !NOT_AN_OPENED_CHAT.some((name) => env[name]);
 }
 
 /** With `passThrough`, the native client receives its original arguments and both streams are piped unchanged. */
