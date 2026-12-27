@@ -130,6 +130,47 @@ export async function ownerKeptScenario(out) {
   };
   /** Every open Codex composer with the conversation it draws and what its chip says. */
   const chips = async () => Promise.all((await composers()).map(async (f) => ({ shows: (await f.evaluate(() => (/(A1|B1) kept/.exec(document.body.innerText)?.[0]) ?? null).catch(() => null)), chip: (await codexUi(f).catch(() => null))?.permission ?? null })));
+  /** The Codex composer drawn inside `rect` (or, without one, outside every editor group), and whether a Codex page is there at all. */
+  const codexAt = async (rect, groups) => {
+    const inside = (b, r) => { const x = b.x + b.width / 2, y = b.y + b.height / 2; return x > r.x && x < r.x + r.width && y > r.y && y < r.y + r.height; };
+    let there = false;
+    for (const f of page.frames()) {
+      if (!/vscode-webview:/.test(f.url()) || !/extensionId=openai\.chatgpt/i.test(f.url()) && !/extensionId=openai\.chatgpt/i.test(f.parentFrame()?.url() ?? "")) { continue; }
+      if (!(await onScreen(f).catch(() => false))) { continue; }
+      const box = await (await f.frameElement()).boundingBox().catch(() => null);
+      if (!box || !(rect ? inside(box, rect) : !groups.some((g) => inside(box, g)))) { continue; }
+      there = true;
+      if (await f.evaluate(() => !!document.querySelector('button[aria-label="Change permissions"]')).catch(() => false)) { return { page: true, frame: f }; }
+    }
+    return { page: there, frame: null };
+  };
+  /**
+   * Every open Codex chat as a person sees it: each tab is brought to the front and given time to draw its label. After a
+   * window reload a Codex page needs about 6 s on screen, and it stops drawing while its tab is hidden, so a page that was
+   * only passed by has no label yet. A Codex tab that never draws one is listed with a null chip.
+   */
+  const chipsOnScreen = async () => {
+    const seen = [], containers = page.locator(".editor-group-container");
+    const read = async (where, at) => seen.push({ where, picked: at.frame ? await at.frame.evaluate((t) => document.body.innerText.includes(t) && /You said/.test(document.body.innerText), PICKED_TITLE).catch(() => false) : false, chip: at.frame ? (await codexUi(at.frame).catch(() => null))?.permission ?? null : null });
+    const groups = [];
+    for (let g = 0; g < await containers.count(); g++) { const box = await containers.nth(g).boundingBox(); if (box) { groups.push(box); } }
+    const side = await codexAt(null, groups);
+    if (side.page) { await read("side bar", side); }
+    for (let g = 0; g < await containers.count(); g++) {
+      const tabs = containers.nth(g).locator(".tabs-container .tab");
+      for (let i = 0; i < await tabs.count(); i++) {
+        // The left end of the tab: its close button is never under the mouse.
+        await tabs.nth(i).click({ timeout: 5000, position: { x: 18, y: 12 } }); await sleep(1500);
+        const rect = await containers.nth(g).boundingBox();
+        let at = await codexAt(rect, groups);
+        if (!at.page) { continue; }
+        for (const end = Date.now() + 20000; !at.frame && Date.now() < end;) { await sleep(500); at = await codexAt(rect, groups); }
+        await sleep(1000);
+        await read(`group ${g + 1} tab ${i + 1}`, at);
+      }
+    }
+    return seen;
+  };
   /**
    * The two chats opened before. `picked` names the chat where the person chose "Ask for approval", if any: it must keep
    * that; every other one follows the panel. After a reload the vendor may draw another conversation in an earlier tab;
@@ -215,7 +256,9 @@ export async function ownerKeptScenario(out) {
     await b2.locator("[role=menuitem]").filter({ hasText: /^Ask for approval/ }).first().click({ timeout: 8000 }); await sleep(3000);
     log("chips.afterPick", await chips());
     const otherChats = async (tag) => {
-      const others = (await chips()).filter((c) => c.shows !== "B1 kept");
+      const seen = await chipsOnScreen();
+      log(`${tag}.openCodexChats`, seen);
+      const others = seen.filter((c) => !c.picked);
       ck(`${tag}.otherOpenChatsKeepFollowing`, others.length > 0 && others.every((c) => FOLLOWS.test(c.chip ?? "")), others);
     };
     const pickedChat = async (tag) => {
