@@ -7165,7 +7165,7 @@ The same comparison without Nexus Hub was run on 2026-12-25 and settled nothing:
 - After an uninstall with Fast on, a new chat still sent its message at Fast speed 4 minutes later and more than 15 minutes later, which is past the lifetime of a confirmation.
 - A Claude Code process started without the relay also runs Fast when the file says so.
 
-Codex keeps Fast as well. Measured on 2026-12-26 in the test profile with the build of f8b60bcca and a stand-in model server, one run: after an uninstall with Fast on, `config.toml` still held `service_tier = "fast"`, and the next message was sent on the `priority` tier.
+Codex keeps Fast as well. Measured on 2026-12-26 in the test profile with the build of f8b60bcca and a stand-in model server, one run: after an uninstall with Fast on, `config.toml` still held `service_tier = "fast"`, and the next message was sent on the `priority` tier. Each tool can still turn it off: clearing Fast in the model menu of a Codex chat removed the entry and the next message ran at standard speed, and so did the message after `/fast off` in Claude Code.
 
 The same run found the other choices still in the files after the uninstall: the effort values in Claude Code's `settings.json`, and `model_reasoning_effort` and `approvals_reviewer` in Codex's `config.toml`. Whether "Nexus-Hub: Undo vendor changes" resets any of the three was not checked.
 
