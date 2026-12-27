@@ -21,7 +21,7 @@ const CLAUDE_STAND_IN = `
 const fs = require("fs");
 const log = (m) => fs.appendFileSync(process.env.STAND_IN_LOG, JSON.stringify(m) + "\\n");
 const out = (p) => process.stdout.write(JSON.stringify(p) + "\\n");
-let mode = process.env.STAND_IN_MODE || "default", fast = false, effort = "medium", rest = "";
+let mode = process.env.STAND_IN_MODE || "default", fast = process.env.STAND_IN_FAST === "1", effort = "medium", rest = "";
 process.stdin.on("data", (chunk) => {
   rest += chunk;
   for (let end = rest.indexOf("\\n"); end >= 0; end = rest.indexOf("\\n")) {
@@ -87,13 +87,13 @@ async function until<T>(read: () => T | undefined, what: string, ms = 15000): Pr
 }
 const quiet = (ms = 1500): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-function start(provider: "claude" | "codex", env: Record<string, string> = {}) {
+function start(provider: "claude" | "codex", env: Record<string, string> = {}, more: string[] = []) {
   // Node runs the file named `app-server` in its working directory for the Codex stand-in.
   const script = path.join(scratch, provider === "claude" ? "claude-stand-in.js" : "app-server");
   fs.writeFileSync(script, provider === "claude" ? CLAUDE_STAND_IN : CODEX_STAND_IN);
   const config = path.join(hub, `bridge-${provider}.json`);
   fs.writeFileSync(config, JSON.stringify({ provider, target: process.execPath, preferences: path.join(hub, "preferences.json"), statusDirectory: path.join(hub, "live-effort", "sessions") }));
-  const args = provider === "claude" ? [config, process.execPath, script, "--input-format", "stream-json"] : [config, "app-server"];
+  const args = provider === "claude" ? [config, process.execPath, script, "--input-format", "stream-json", ...more] : [config, "app-server"];
   const child = spawn(process.execPath, [proxy, ...args], { cwd: scratch, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, STAND_IN_LOG: log, NEXUS_EFFORT_CLIENT_PID: String(CLIENT_PID), ...env } });
   children.push(child);
   let stdout = "";
@@ -116,6 +116,19 @@ afterEach(async () => {
 });
 
 describe("Claude Code through the compiled relay", () => {
+  it.each([
+    ["a new chat", {}, [], ["/fast on"]],
+    ["a reopened chat", {}, ["--resume", "0f8fad5b-d9cb-469f-a165-70867728950e"], []],
+    ["a background settings read", { CLAUDE_CODE_CONFIG_PROBE: "1" }, [], []],
+  ])("starts %s with Fast on and sends /fast on only in a new chat", async (_name, env, more, expected) => {
+    writeJson("session-defaults.json", { fastMode: true, fastRevision: "r1", codexTabs: true });
+    authority!.issue("fast", "all", "on");
+    const session = start("claude", { STAND_IN_FAST: "1", ...env }, more);
+    session.send({ type: "control_request", request_id: "init-1", request: { subtype: "initialize" } });
+    await until(() => entry()?.fast?.effective === "on" && entry()?.fast?.acknowledged ? true : undefined, "Fast in effect");
+    await quiet();
+    expect(logged().filter((m) => m.type === "user").map((m) => m.message.content)).toEqual(expected);
+  }, 30000);
   it("holds a looser Fast and approval back until a signed grant, applies both after it, and reports in effect only after the read-back", async () => {
     writeJson("session-defaults.json", { fastMode: true, fastRevision: "r1", codexTabs: true });
     writeJson("live-approvals.json", { revision: "a1", claude: "bypassPermissions" });

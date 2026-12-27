@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CLAUDE_MODE_RANK, CODEX_POLICY_RANK, CODEX_SANDBOX_RANK, EFFORTS, EffortProtocol, WRAPPER_CONTRACT, looser, type LiveState, type SessionEntry } from "../src/liveEffortProxy";
+import { CLAUDE_MODE_RANK, CODEX_POLICY_RANK, CODEX_SANDBOX_RANK, EFFORTS, EffortProtocol, WRAPPER_CONTRACT, looser, startsNewChat, type LiveState, type SessionEntry } from "../src/liveEffortProxy";
 import { waitingForConfirmation } from "../src/viewModel";
 
 // Stand-in vendor processes: the relay is driven line by line, no model request exists anywhere in this file.
@@ -17,8 +17,8 @@ function session(provider: "claude" | "codex") {
 }
 type Session = ReturnType<typeof session>;
 
-function claude(mode = "default", fast = "off"): Session {
-  const s = session("claude");
+function claude(mode = "default", fast = "off", newChat = false): Session {
+  const s = session("claude"); s.bridge.setNewChat(newChat);
   s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
   s.receive({ type: "control_response", response: { request_id: "init", subtype: "success", response: { current_permission_mode: mode, fast_mode_state: fast } } });
   return s;
@@ -121,6 +121,58 @@ describe("Claude Code Fast through the relay", () => {
     slashAnswer(s, "Fast mode ON", "off"); claudeAnswer(s, { effective: { fastMode: true }, applied: {} });
     expect(slash(s)).toHaveLength(2);
     expect(s.entry().fast).toMatchObject({ acknowledged: true, effective: "on", note: null });
+  });
+  // The vendor's view draws the Fast sign of a new chat from settings it read once per window (seen on 2.1.358), so a
+  // chat that starts with Fast shows no sign until a result line says so. `/fast on` ends with such a line.
+  describe("the Fast sign of a new chat that already starts with Fast", () => {
+    const newChat = (fast = "on"): Session => claude("default", fast, true);
+    it("sends /fast on once, reads it back, and never sends it again for the same choice", () => {
+      const s = newChat(); s.bridge.setFast(true, true, "r1");
+      expect(slash(s)).toEqual(["/fast on"]);
+      slashAnswer(s, "Fast mode ON", "on"); claudeAnswer(s, { effective: { fastMode: true }, applied: {} });
+      expect(s.entry().fast).toEqual({ requested: "on", acknowledged: true, effective: "on", note: null });
+      s.bridge.setFast(true, false, "r1"); s.bridge.setFast(true, true, "r1"); s.bridge.setFast(true, true, "r2");
+      expect(slash(s)).toHaveLength(1);
+    });
+    it("sends it when the choice and its confirmation were known before the chat was ready", () => {
+      const s = session("claude"); s.bridge.setNewChat(true); s.bridge.setFast(true, true, "r1");
+      s.send({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
+      expect(slash(s)).toEqual([]);
+      s.receive({ type: "control_response", response: { request_id: "init", subtype: "success", response: { current_permission_mode: "default", fast_mode_state: "on" } } });
+      expect(slash(s)).toEqual(["/fast on"]);
+    });
+    it("sends nothing without a held confirmation, also when one arrives later", () => {
+      const s = newChat(); s.bridge.setFast(true, false, "r1");
+      expect(slash(s)).toEqual([]);
+      s.bridge.setFast(true, true, "r1");
+      expect(slash(s)).toEqual([]);
+    });
+    it("sends nothing in a chat that is not new", () => {
+      const s = fastClaude(); s.bridge.setFast(true, true, "r1");
+      expect(slash(s)).toEqual([]); expect(s.entry().fast).toMatchObject({ acknowledged: true, effective: "on" });
+    });
+    it("sends nothing once the person wrote a message: its own result brings the sign", () => {
+      const s = newChat(); s.send({ type: "user", message: { role: "user", content: "hello" } });
+      s.bridge.setFast(true, true, "r1");
+      s.receive({ type: "result", subtype: "success", num_turns: 1, fast_mode_state: "on" });
+      expect(slash(s)).toEqual(["hello"]);
+    });
+    it("sends nothing for Fast off, and nothing when the panel follows no speed", () => {
+      const off = newChat("off"); off.bridge.setFast(false, false, "r1"); expect(slash(off)).toEqual([]);
+      const none = newChat(); none.bridge.setFast(null, false, ""); expect(slash(none)).toEqual([]);
+    });
+    it("sends nothing for Fast on after a person picked a speed in the chat", () => {
+      const s = newChat(); s.bridge.setFast(true, false, "r1");
+      s.send({ type: "control_request", request_id: "chat-1", request: { subtype: "apply_flag_settings", settings: { fastMode: false } } });
+      s.bridge.setFast(true, true, "r1");
+      expect(slash(s)).toEqual([]);
+    });
+    it("counts only a started, visible, new chat as new", () => {
+      const args = ["--input-format", "stream-json"], id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+      expect(startsNewChat(args, {})).toBe(true);
+      for (const old of [["--resume", id], ["--resume=" + id], ["-r", id], ["--resume", "not-an-id"], ["--continue"], ["-c"]]) { expect(startsNewChat([...args, ...old], {})).toBe(false); }
+      for (const name of ["CLAUDE_CODE_CONFIG_PROBE", "CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN", "CLAUDE_CODE_HOST_STARTED_AHEAD"]) { expect(startsNewChat(args, { [name]: "1" })).toBe(false); }
+    });
   });
   it("reports a vendor that never answers /fast instead of claiming success", () => {
     vi.useFakeTimers();

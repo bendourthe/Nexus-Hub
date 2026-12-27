@@ -388,6 +388,11 @@ export class EffortProtocol {
   private claudeSessionId: string | null = null;
   /** True from a user message until the result that answers it: no line is injected to the client while a turn runs. */
   private claudeTurnOpen = false;
+  /**
+   * True in a new chat until `/fast` or the person's first message is sent. The vendor's view draws a new chat's Fast sign
+   * from settings it read once per window (seen on 2.1.358), so a chat that starts with Fast shows none until a result says so.
+   */
+  private signDue = false;
   /** The one Claude Code session behind this process. */
   private claude = { key: "session", effective: null as string | null, acked: false, manual: false, stale: false, at: 0, applied: false };
   /** An apply that arrived while a read-only check held the busy flag; it runs when the check ends. */
@@ -411,6 +416,8 @@ export class EffortProtocol {
   /** Adds the per-session entries to every state the relay publishes. */
   private report(state: LiveState): void { this.emitState({ ...state, ...this.snapshot() }); }
   setResumed(chat: string | null): void { this.resumed = chat && CHAT_ID.test(chat) ? chat : null; }
+  /** Whether this Claude Code process is a new chat the person opened (see `startsNewChat`); only such a chat is asked to show its Fast sign. */
+  setNewChat(isNew: boolean): void { this.signDue = isNew; }
   private claudeChats(): string[] { return [this.resumed, this.claudeSessionId].filter((id): id is string => !!id); }
   /**
    * True when the held looser value must not reach this chat: the signed grant names it, or a person picked something
@@ -581,12 +588,14 @@ export class EffortProtocol {
     // Fast is already on according to the vendor (the `initialize` answer or a read-back): no confirmation is needed.
     const granted = this.fastGranted && !this.leftOut("fast", this.claudeChats());
     if (this.fastDesired && !granted && field.effective === "on") { field.acked = true; field.note = null; field.attempted = key; return null; }
-    // Already what the panel wants, by the vendor's own read-back: nothing to send.
-    if (field.effective === fastWord(this.fastDesired) && field.attempted !== key) { field.acked = true; field.note = null; field.attempted = key; return null; }
+    // Already what the panel wants, by the vendor's own read-back: nothing to send, except once in a new chat with Fast on,
+    // where `/fast on` changes no speed and ends with the result that makes the chat show its Fast sign (the owner's choice).
+    if (field.effective === fastWord(this.fastDesired) && field.attempted !== key && !(this.fastDesired && this.signDue)) { field.acked = true; field.note = null; field.attempted = key; return null; }
     if (this.fastDesired && !granted) { field.note = this.fastGranted ? "set in the chat" : "waiting for confirmation"; field.acked = false; return null; }
     if (field.attempted === key) { return null; }
     // `/fast` is a user message: it waits while a turn runs, and runs when that turn's result arrives.
     if (this.claudeTurnOpen) { return null; }
+    this.signDue = false;
     field.attempted = key; field.note = null; field.acked = false; field.effective = null;
     return { type: "claude-field", fields: ["fast"], fast: this.fastDesired, wanted: this.wanted, mapped: null };
   }
@@ -1055,7 +1064,7 @@ export class EffortProtocol {
     let packet: unknown;
     try { packet = JSON.parse(line); } catch { this.native(line); return; }
     if (!object(packet)) { this.native(line); return; }
-    if (this.provider === "claude" && packet.type === "user") { this.claudeTurnOpen = true; }
+    if (this.provider === "claude" && packet.type === "user") { this.claudeTurnOpen = true; this.signDue = false; }
     // Before anything else reads the request: a Nexus mode name becomes Codex's own values, so none reaches the server.
     const label: { changed: boolean; run?: CodexModeName } = this.provider === "codex" ? this.label.request(packet, (name) => this.nameAllowed(name, object(packet.params) && typeof packet.params.threadId === "string" ? packet.params.threadId : undefined), REVIEWER_WIRE, this.panelName()) : { changed: false };
     const request = this.provider === "claude" ? packet.request : packet.params;
@@ -1542,6 +1551,13 @@ export function resumedChat(args: readonly string[]): string | null {
   return id && CHAT_ID.test(id) ? id : null;
 }
 
+/** What Claude Code (2.1.358) sets on a process that is no chat (a settings read, a sign-in) or that it starts before anyone opened the chat. */
+const NOT_AN_OPENED_CHAT = ["CLAUDE_CODE_CONFIG_PROBE", "CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN", "CLAUDE_CODE_HOST_STARTED_AHEAD"];
+/** True when a Claude Code launch is a new chat a person opened: `/fast` prints a line and saves the chat, so nothing else may get it. */
+export function startsNewChat(args: readonly string[], env: NodeJS.ProcessEnv): boolean {
+  return !args.some((arg) => ["--resume", "-r", "--continue", "-c"].includes(arg) || arg.startsWith("--resume=")) && !NOT_AN_OPENED_CHAT.some((name) => env[name]);
+}
+
 /** With `passThrough`, the native client receives its original arguments and both streams are piped unchanged. */
 export function runProxy(config: ProxyConfig, originalArgs: string[], passThrough = false): void {
   let args = [...originalArgs];
@@ -1612,6 +1628,7 @@ export function runProxy(config: ProxyConfig, originalArgs: string[], passThroug
     });
     protocol.setClaudePin(claudePin);
     protocol.setResumed(resumed);
+    protocol.setNewChat(config.provider === "claude" && startsNewChat(args, env));
     try {
       if (config.modelsCache) {
         const data: unknown = JSON.parse(readRegularFileSync(config.modelsCache, { maxBytes: 4_000_000, refusal: "The model metadata is unavailable or too large." })); const models = new Map<string, string[]>();
