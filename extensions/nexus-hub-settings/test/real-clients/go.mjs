@@ -77,8 +77,8 @@ for (const name of list) {
     // No call may wait for ever: a missing control must fail the scenario with a screenshot, not hang the gate.
     if (page) { page.setDefaultTimeout(20000); await sleep(Number(process.env.NEXUS_REAL_CLIENTS_START_MS || 12000)); }
     activePage = page;
-    // The owner scenarios open many chats and, for the upgrade, reload the window twice: they get 45 minutes.
-    const minutes = name.startsWith("owner-") ? 45 : 25;
+    // The owner scenarios open many chats and, for the upgrade, reload the window twice: they get 75 minutes (the upgrade run took 45 on 2026-12-27).
+    const minutes = name.startsWith("owner-") ? 75 : 25;
     const limit = new Promise((_, reject) => { setTimeout(() => reject(new Error(`scenario ${name} exceeded ${minutes} minutes`)), minutes * 60 * 1000).unref(); });
     await Promise.race([(async () => (await scenarios[name]())(page, out))(), limit]);
   } catch (error) { out.error = String(error?.stack || error); out.loadAtFailure = loadNow(); console.error(out.error); try { if (activePage) { await screenshot(activePage, `error-${name}`); } } catch { /* the window is gone */ } }

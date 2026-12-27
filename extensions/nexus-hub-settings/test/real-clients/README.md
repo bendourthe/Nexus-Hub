@@ -73,7 +73,7 @@ Two extra scenarios are evidence, not release checks: `owner-exp` (the vendor tr
 
 ## Isolation
 
-The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the Nexus hub all point inside the cache folder. The scripts kill only processes that live in the cache folder. No call waits for ever: a control that cannot be found fails the scenario with `shots/error-<scenario>.png`, and a scenario has a 25 minute limit (45 for the owner scenarios).
+The portable VS Code runs with an allow-list environment: `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the Nexus hub all point inside the cache folder. The scripts kill only processes that live in the cache folder. No call waits for ever: a control that cannot be found fails the scenario with `shots/error-<scenario>.png`, and a scenario has a 25 minute limit (75 for the owner scenarios).
 
 ## Files
 
