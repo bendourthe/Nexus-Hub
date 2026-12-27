@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 335
+**Open items**: 336
 
 ## v4.16.0
 
@@ -7168,3 +7168,18 @@ The same comparison without Nexus Hub was run on 2026-12-25 and settled nothing:
 That effort and approval mode stay as well was read in the settings engine and the uninstall script, not measured. Whether "Nexus-Hub: Undo vendor changes" resets any of the three was not checked.
 
 **Owner**: settings maintainer. **Severity**: medium - Fast mode costs more, and a looser approval mode stays in force. The values are the person's own choices, and the README names them. **Status**: open. **Suggested next step**: let the planned "Remove Nexus changes" action put back the values from before Nexus Hub, and offer it before an uninstall.
+
+#### DF-242: Rare timing cases around `/fast on` in a new Claude Code chat
+
+**Source phase**: security review passes 29 and 30 (2026-12-26, commits a84f67d62 and 771161440)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: since v4.16.15 a new chat opened with Fast on gets `/fast on` once, so that it shows its Fast sign. The review found four cases by reading the code. None was reproduced.
+
+- **Fast off during `/fast on`:** when the person turns Fast off while the command runs and closes that chat before the relay sends `/fast off`, Claude Code's settings file can keep Fast on. Chats through the relay normally still start at standard speed; terminal sessions, and chats that run without the relay, would run Fast.
+- **A message written while `/fast` runs:** if Claude Code never ends that message with a result of its own, a later Fast off waits for the next result, so one more turn can run at Fast speed.
+- **An answer later than 9 seconds:** a late `/fast` answer can end the relay's record of a running turn, so `/fast off` can be sent into that turn.
+- **Fast off outside the panel:** when the panel says on and the person runs `/fast off` in a terminal, the next new chat in VS Code saves Fast on again.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: a few seconds after Fast off, let the extension read Claude Code's settings file again and write off if it still says on; measure whether Claude Code can answer `/fast` and a message together.
