@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 334
+**Open items**: 335
 
 ## v4.16.0
 
@@ -7152,3 +7152,19 @@ The same comparison without Nexus Hub was run on 2026-12-25 and settled nothing:
 - The person returns through another control: an older remembered control stays stored and can get focus on a later return.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: with the next change to `media/panel.js`, remember the opening control when a card closes unseen, and clear the remembered control on every return.
+
+#### DF-241: Uninstalling the settings extension leaves Fast mode, effort and approval mode in the tools' settings
+
+**Source phase**: security review pass 29 and the measurement that followed (2026-12-26)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the panel saves each choice in the tool's own settings so that new sessions follow it, and the uninstall script does not undo them. Fast mode was measured with Claude Code 2.1.358 in the test profile with a stand-in model server, one run each:
+
+- Fast on in the panel writes `fastMode: true` to Claude Code's `settings.json` about 0.7 seconds after the click. `/fast on` writes it too, and `/fast off` removes it.
+- After an uninstall with Fast on, a new chat still sent its message at Fast speed 4 minutes later and more than 15 minutes later, which is past the lifetime of a confirmation.
+- A Claude Code process started without the relay also runs Fast when the file says so.
+
+That effort and approval mode stay as well was read in the settings engine and the uninstall script, not measured. Whether "Nexus-Hub: Undo vendor changes" resets any of the three was not checked.
+
+**Owner**: settings maintainer. **Severity**: medium - Fast mode costs more, and a looser approval mode stays in force. The values are the person's own choices, and the README names them. **Status**: open. **Suggested next step**: let the planned "Remove Nexus changes" action put back the values from before Nexus Hub, and offer it before an uninstall.
