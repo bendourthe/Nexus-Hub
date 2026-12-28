@@ -1326,5 +1326,130 @@ def test_installer_core_settings_ask_the_helper_and_skip_listed_keys_in_both_ins
     assert "core settings were not seeded" in sh and "core settings were not seeded" in ps
 
 
+# --- Git pre-push size guard (v4.17.0) ---------------------------------------
+
+PRE_PUSH_HOOK = REPO_ROOT / "catalog" / "hooks" / "pre-push"
+
+_PRE_PUSH_SH_HARNESS = r"""
+set -euo pipefail
+installer="$1"; repo_root="$2"; export HOME="$3"
+GRAY=""; GREEN=""; YELLOW=""
+write_item() { printf '%s\n' "$1"; }
+eval "$(sed -n '/^install_git_pre_push_hook() {/,/^}/p' "$installer")"
+install_git_pre_push_hook "$repo_root"
+"""
+
+_PRE_PUSH_PS_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$installer = $args[0]; $repoRoot = $args[1]; $env:USERPROFILE = $args[2]
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($installer, [ref]$null, [ref]$null)
+$fn = $ast.FindAll({
+    $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $args[0].Name -eq 'Install-GitPrePushHook'
+}, $true) | Select-Object -First 1
+if (-not $fn) { Write-Error 'Install-GitPrePushHook not found'; exit 3 }
+Invoke-Expression $fn.Extent.Text
+function Write-Item { param($Message, $Color) Write-Host $Message }
+Install-GitPrePushHook -RepoRoot $repoRoot
+"""
+
+
+def _pre_push_runners():
+    runners = ["bash"] if shutil.which("bash") else []
+    if _powershell_for_core():
+        runners.append("powershell")
+    return runners
+
+
+def _install_pre_push(kind, work, home):
+    """Run one installer's pre-push routine against a scratch home; return its output."""
+    if kind == "bash":
+        harness = work / "pre-push-harness.sh"
+        harness.write_text(_PRE_PUSH_SH_HARNESS, encoding="utf-8", newline="\n")
+        argv = [shutil.which("bash"), harness.as_posix(), INSTALLER_SH.as_posix(), REPO_ROOT.as_posix(), home.as_posix()]
+    else:
+        harness = work / "pre-push-harness.ps1"
+        harness.write_text(_PRE_PUSH_PS_HARNESS, encoding="utf-8")
+        argv = [_powershell_for_core(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness),
+                str(INSTALLER_PS1), str(REPO_ROOT), str(home)]
+    done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          stdin=subprocess.DEVNULL, timeout=180, check=False, creationflags=_NOWIN)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def test_installers_put_the_pre_push_guard_in_the_git_template(tmp_path):
+    """LF content, repeatable, and a hook the user wrote is never overwritten."""
+    runners = _pre_push_runners()
+    assert runners, "needs bash or PowerShell to run the installer functions"
+    expected = PRE_PUSH_HOOK.read_bytes().replace(b"\r\n", b"\n")
+    for kind in runners:
+        work = tmp_path / kind
+        home = work / "home"
+        home.mkdir(parents=True)
+        hook = home / ".git-templates" / "hooks" / "pre-push"
+
+        _install_pre_push(kind, work, home)
+        assert hook.read_bytes() == expected, f"{kind}: installed hook differs from the catalog file"
+        _install_pre_push(kind, work, home)
+        assert hook.read_bytes() == expected, f"{kind}: reinstall changed the hook"
+
+        own = b"#!/bin/sh\nexit 0\n"
+        hook.write_bytes(own)
+        output = _install_pre_push(kind, work, home)
+        assert hook.read_bytes() == own, f"{kind}: overwrote the user's own pre-push hook"
+        assert "left unchanged" in output, output
+
+
+def test_a_clone_made_after_installation_gets_the_pre_push_guard(tmp_path):
+    """init.templateDir carries the guard into new clones; `git init` adds it to an older one."""
+    import os
+
+    for kind in _pre_push_runners():
+        work = tmp_path / kind
+        home = work / "home"
+        home.mkdir(parents=True)
+        config = home / "gitconfig"
+        template = (home / ".git-templates").as_posix()
+        config.write_text(
+            "[user]\n\tname = Test User\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n",
+            encoding="utf-8",
+        )
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NEXUS_PUSH_"))}
+        env.update(HOME=str(home), USERPROFILE=str(home), GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_NOSYSTEM="1")
+
+        def git(cwd, *argv, ok=True):
+            done = subprocess.run(["git", *argv], cwd=str(cwd), env=env, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=180, check=False,
+                                  creationflags=_NOWIN)
+            assert not ok or done.returncode == 0, f"git {' '.join(argv)}: {done.stderr}"
+            return done
+
+        git(work, "init", "-q", "--bare", "origin.git")
+        git(work, "clone", "-q", "origin.git", "older")
+        _install_pre_push(kind, work, home)
+        git(work, "config", "--global", "init.templateDir", template)
+        assert not (work / "older" / ".git" / "hooks" / "pre-push").exists()
+
+        git(work, "clone", "-q", "origin.git", "newer")
+        clone = work / "newer"
+        assert (clone / ".git" / "hooks" / "pre-push").is_file(), f"{kind}: new clone has no pre-push hook"
+        (clone / "big.bin").write_bytes(b"\0" * (10 * 1024 * 1024 + 1))
+        git(clone, "add", "big.bin")
+        git(clone, "commit", "-q", "-m", "big")
+        refused = git(clone, "push", "origin", "main", ok=False)
+        assert refused.returncode != 0 and "[Nexus-Hub: pre-push] Push refused" in refused.stderr, refused.stderr
+
+        git(work / "older", "init", "-q")
+        assert (work / "older" / ".git" / "hooks" / "pre-push").is_file(), f"{kind}: git init did not add the hook"
+
+
+def test_installers_call_the_pre_push_routine_beside_the_commit_msg_routine():
+    sh = INSTALLER_SH.read_text(encoding="utf-8")
+    ps = INSTALLER_PS1.read_text(encoding="utf-8")
+    assert 'install_git_commit_msg_hook "$repo_root"\n    install_git_pre_push_hook "$repo_root"\n' in sh
+    assert "Install-GitCommitMsgHook -RepoRoot $RepoRoot\n    Install-GitPrePushHook -RepoRoot $RepoRoot\n" in ps
+
+
 if __name__ == "__main__":
     _run_all()
