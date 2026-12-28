@@ -1,8 +1,8 @@
 # Known Gaps - v4.16
 
 **Project**: Nexus-Hub
-**Status**: in-progress
-**Open items**: 252
+**Status**: retired 2026-12-28 by the owner; v4.16.0 to v4.16.15 are released. Not archived: the close tool refuses a minor whose two plans share a version (DF-253). The open items below pass to v4.17 as its starting backlog. The summary table leaves out AR entries (34).
+**Open items**: 368
 
 ## v4.16.0
 
@@ -11,9 +11,9 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 188 | 6 |
+| Deferred (DF) | 199 | 6 |
 | Bugs / regressions (BG) | 9 | 15 |
-| Warnings (WN) | 67 | 0 |
+| Warnings (WN) | 75 | 0 |
 | Missing tests / coverage gaps (MT) | 29 | 1 |
 | Quality-gate gaps (QG) | 22 | 0 |
 
@@ -5707,6 +5707,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
 
+#### DF-254: Effort and Fast for the agents built into Cursor and Antigravity IDE
+
+**Source phase**: owner check of v4.16.15 (2026-12-28)
+
+**Reason**: the owner asked whether effort and Fast are really impossible in Cursor and Antigravity IDE. A research round repeated the tests in isolated copies of the owner's versions, Cursor 3.33.23 and Antigravity IDE 1.107.0, with no message to a model.
+
+- **Cursor:** its documented `sessionStart` hook reports a new chat's model, effort and Fast, and setting them through the model command was right 10 of 10, but only while Cursor's Default Model setting is "Last Used". With the factory setting, "Grok Build Default", a new chat switches to Grok 4.7 High while the hook and Cursor's records keep the old model (wrong 8 of 8). No command changes that setting, and keyboard focus can jump back to the chat in its first 0.4 seconds. No new path was found for open chats. Cursor's documentation says the Plus plan fixes effort at medium with Fast off.
+- **Antigravity IDE:** a list of valid model ids can be read from a short-lived private backend, but the level Antigravity draws cannot be read back, and two code paths can override a stored default. A started chat keeps its own model. Personal accounts have no Fast setting; "Fast" is a tag on Flash models. The private backend signed in with the person's Google account by itself, so such a probe needs the owner's go-ahead first.
+- **Resolved in**: v4.16 retirement (2026-12-28). The owner chose to keep both controls hidden. [Decision record](../../../decisions/implemented/policy/2026-12-28-editor-effort-and-fast-stay-hidden.md).
+
 #### MT-37: A held command in a new Antigravity chat on Manual is not proven
 
 **Source phase**: v4.16.15 editor agent approvals (2026-12-23)
@@ -6013,6 +6023,22 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Proving command**: `python -B -m pytest tests/validators/test_gap_migration_and_archive.py -q`
 
 **Resolution**: `plan_migration_met` in `scripts/completion_minor.py` falls back to the minor form when the patch form is missing and exactly one migrated item in the source ledger carries the id; two migrated items with one id still need the patch form. Test: `test_plan_check_accepts_minor_close_label_only_for_one_migrated_id`. Checked against the Nexus-AI v2.16 ledger: 248 of 248 migrated items met, `gaps.carried met`.
+
+#### DF-209: Whether the real Codex client replays its own old effort or tier on `turn/start` is unproven
+
+**Source phase**: v4.16.9 Phase 1
+
+**Plan reference**: [v4.16.9 plan](plans/v4.16.9-control-hub-live-fixes-after-owner-test.md), sub-task 1.1
+
+**Reason**: the owner's v4.16.8 test showed Codex approval mode and Fast doing nothing. The cause found was relays still running v4.16.7 code, fixed by the relay generation field. A worker run with the real Codex 0.179 app-server and a client that follows the relay's changes showed the new values reaching the next model request. Whether the real VS Code Codex client replays its own older effort or service tier on `turn/start` was not observed, because no real Codex turn has run on the owner's machine since the upgrade.
+
+**Owner**: maintainer, with a recorded spend decision for any billed prompt (MT-36). **Suggested next step**: after installing 0.10.1 and reloading every window twice, change effort and Fast in the panel, send one Codex message, and record the request fields with `hub-probe.js`; if the client replays its own values, overlay them in the relay like the approval fields. **Status**: resolved.
+
+**Resolved in v4.16.10 (2026-12-20)**: the real-client gate (`npm run test:real-clients`) ran the real Codex extension in a portable VS Code against a local fake model server. The vendor client sends `serviceTier: null` on every `thread/start`, `thread/resume` and `turn/start`, so Fast never applied. The relay now overlays `serviceTier` on those requests under the existing grant rule; after Fast on, an open chat and a new chat send `serviceTier: "priority"` and the model request carries `service_tier: "priority"`. The first Codex request follows the panel effort and later panel changes reach the same chat. Evidence: `development/v4.16.10-last-phase-evidence.md`.
+
+### Open Items (continued)
+
+Entries added after the resolved list above. They are open unless they say otherwise.
 
 #### DF-53: Historical ledgers incompatible with fail-closed parsing
 
@@ -6725,6 +6751,21 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: let `recordPick` try again for a short time, as the status writer does.
 
+#### DF-253: The minor close tool cannot close v4.16
+
+**Source phase**: v4.16 close (2026-12-28)
+
+**Plan reference**: none; this is the minor close.
+
+**Reason**: the close stopped on four limits of the close tooling.
+
+- `minor_close.py` and the minor run record refuse v4.16 with "duplicate version v4.16.15": `scan_plans` in `scripts/completion_minor.py` allows one plan per version, and the two v4.16.15 plans share one.
+- The archive's reference check took 57 to 116 seconds on this computer, inside a 180-second budget for the whole command, so the archive can stop with "archive reference inventory unavailable".
+- Three live files point into the v4.16 folder, one of them `docs/handbooks/_sources/distribution/evidence.json`.
+- The v4.15 run record was never retired, so a close skips the v4.15 list, and the v4.15 folder is still active.
+
+**Owner**: completion tooling maintainer. **Severity**: low. **Status**: open. **Suggested next step**: let the scanner accept sibling plans that link each other, give the reference check its own budget, retire the v4.15 record, then archive v4.15 and v4.16 with the close tool.
+
 #### MT-38: Antigravity and Cursor approval modes are proven for terminal commands only
 
 **Source phase**: v4.16.15 editor agent approvals (2026-12-27)
@@ -6787,18 +6828,6 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings extension maintainer. **Suggested next step**: forget the grant when the published target becomes stricter than the granted pair, or on a pick in the chat, not per thread; set "in effect" only when both the policy and the sandbox come from a vendor answer.
 
-#### DF-209: Whether the real Codex client replays its own old effort or tier on `turn/start` is unproven
-
-**Source phase**: v4.16.9 Phase 1
-
-**Plan reference**: [v4.16.9 plan](plans/v4.16.9-control-hub-live-fixes-after-owner-test.md), sub-task 1.1
-
-**Reason**: the owner's v4.16.8 test showed Codex approval mode and Fast doing nothing. The cause found was relays still running v4.16.7 code, fixed by the relay generation field. A worker run with the real Codex 0.179 app-server and a client that follows the relay's changes showed the new values reaching the next model request. Whether the real VS Code Codex client replays its own older effort or service tier on `turn/start` was not observed, because no real Codex turn has run on the owner's machine since the upgrade.
-
-**Owner**: maintainer, with a recorded spend decision for any billed prompt (MT-36). **Suggested next step**: after installing 0.10.1 and reloading every window twice, change effort and Fast in the panel, send one Codex message, and record the request fields with `hub-probe.js`; if the client replays its own values, overlay them in the relay like the approval fields. **Status**: resolved.
-
-**Resolved in v4.16.10 (2026-12-20)**: the real-client gate (`npm run test:real-clients`) ran the real Codex extension in a portable VS Code against a local fake model server. The vendor client sends `serviceTier: null` on every `thread/start`, `thread/resume` and `turn/start`, so Fast never applied. The relay now overlays `serviceTier` on those requests under the existing grant rule; after Fast on, an open chat and a new chat send `serviceTier: "priority"` and the model request carries `service_tier: "priority"`. The first Codex request follows the panel effort and later panel changes reach the same chat. Evidence: `development/v4.16.10-last-phase-evidence.md`.
-
 #### DF-210: Limits of the real-client gate after v4.16.10
 
 **Source phase**: v4.16.10 Phase 1
@@ -6851,6 +6880,15 @@ The view can repeat the speed the relay told it earlier. A new chat's start and 
 - **Claude Code:** in `owner-clean` a new chat opened with Fast on, in the open view and in a new tab, showed its Fast sign 0.7 to 2.9 seconds later, before any message. The relay sends `/fast on` once for this.
 - **Codex in a new editor tab:** effort, Fast and mode followed the panel in `owner-newtab`, and the mode did in `owner-kept`.
 - **Codex side bar chat with no message:** without a click it kept its old effort and Fast (4 of 4 changes in `owner-saved`). Its mode label stayed old also with Manual in the panel, where it still read "Full access" in `owner-clean`, `owner-saved` and `owner-upgrade`. The relay decides the mode a message runs with, not this label.
+
+**Checked again on 2026-12-28 (owner's request, Codex 26.1218.51550)**: a research round read the webview and host code for four paths not tried before. None works.
+
+- **Cache broadcast:** only Codex's own views send it; the relay cannot cause one.
+- **Server notifications:** none invalidates the configuration the composer reads. An earlier round sent all 57 once and none changed the label.
+- **Initialization signal:** the host ignores a second one unless the server process ends, which shows "ChatGPT hit a snag" in every Codex view.
+- **Contributed commands:** they move keyboard focus or wipe saved choices.
+
+No new editor run was made: the approval-mode guard blocks reading the rig's relay files, and the round stopped there. The owner chose to keep this a known limit.
 
 #### DF-212: A person's saved Codex mode is not changed by the panel
 
