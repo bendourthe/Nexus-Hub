@@ -9,13 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.14 更新内容
+## v4.16.15 更新内容
 
-- 在 Claude Code 中，看到被拦截的分支删除命令后，你可以在 24 小时内批准它，前提是代理的最新消息仍显示该命令，并且这些分支没有变化。其他被拦截的 git 命令仍为 15 分钟。
-- 一条回复可以在批准该删除的同时提出其他请求，例如 `Approve, and plan the guard fix`。
-- 当等待批准的命令过期或被替换时，git 防护现在会告诉你，并再次显示该命令，方便你批准。
+- 在 VS Code 中，在编辑器标签页中打开的新 Codex 对话会采用你在 Nexus Hub Settings 面板中设置的强度、Fast 模式和审批模式。侧边栏中尚未发送消息的 Codex 对话可能会暂时保留旧标签。
+- 该面板现在还可以设置 Cursor（Manual、Fully automated）和 Antigravity IDE（Manual、Auto、Fully automated）内置代理的审批模式。
+- Fast 模式或更宽松的审批模式只需确认一次：在你更改该值之前，它对已打开的对话、新对话和其他窗口都有效。
 
-[版本详情与早期版本](CHANGELOG.md#41614---2026-12-24)
+[版本详情与早期版本](CHANGELOG.md#41615---2026-12-28)
 
 ## 安装
 

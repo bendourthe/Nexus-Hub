@@ -13,4 +13,4 @@ Summary: how Nexus Hub Settings 0.10.5 was built between 2026-12-23 and 2026-12-
 
 - **Added:** approval modes for Cursor's and Antigravity IDE's own agents, in a second plan with the same version.
 - **Added:** the Fast sign in a new Claude Code chat, effort and Fast labels in an open Codex side bar chat after a click, and a direct path for `Nexus Hub: New Codex Agent`.
-- **Not reached:** the mode label of an open Codex side bar chat with no message (DF-211), and proof of a held command in a new Antigravity chat (MT-37).
+- **Not reached:** the mode label of an open Codex side bar chat with no message (DF-211). Proof of a held command in a new Antigravity chat followed later the same day (MT-37).

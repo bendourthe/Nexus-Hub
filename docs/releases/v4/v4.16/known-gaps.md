@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 347
+**Open items**: 349
 
 ## v4.16.0
 
@@ -11,10 +11,10 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 186 | 6 |
+| Deferred (DF) | 188 | 6 |
 | Bugs / regressions (BG) | 9 | 15 |
 | Warnings (WN) | 67 | 0 |
-| Missing tests / coverage gaps (MT) | 29 | 0 |
+| Missing tests / coverage gaps (MT) | 29 | 1 |
 | Quality-gate gaps (QG) | 22 | 0 |
 
 ### Open Items
@@ -5707,6 +5707,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
 
+#### MT-37: A held command in a new Antigravity chat on Manual is not proven
+
+**Source phase**: v4.16.15 editor agent approvals (2026-12-23)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md), "Open Before Release"
+
+**Reason**: Antigravity Manual held a terminal command in an open chat, but in a new chat only the label "Request Review" had been checked.
+
+- **Resolved in**: v4.16.15 (2026-12-27). In an isolated copy of Antigravity IDE, Manual was chosen by a click in the panel and one real message in a new chat asked for a harmless command. Antigravity showed "Waiting for user input.." and still waited 75 seconds later, and the command's file was not created. The remaining cases are MT-38.
+
 #### DF-249: Two settings record files are checked and then read in separate steps
 
 **Source phase**: v4.16.15 integration, CodeQL on pull request #974 (2026-12-27)
@@ -6690,15 +6700,40 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Extended in v4.16.12 (2026-12-22)**: after installing 0.10.4 and reloading each VS Code window once, check by hand what the gate checked on a fake model server: a Claude Code tab with no message follows an effort change in the panel; Fast on and off in Claude Code run `/fast on` and `/fast off` and print the vendor line. The `/fast` check on the owner's own subscription needs usage credits and the switch to Opus 5.5 and was run only in the rig with the documented `CLAUDE_CODE_SKIP_FAST_MODE_*` variables; if the account refuses it, the row shows the vendor sentence.
 
-#### MT-37: A held command in a new Antigravity chat on Manual is not proven
+#### DF-251: The stored model map and prompting profiles are behind the vendors' current models
 
-**Source phase**: v4.16.15 editor agent approvals (2026-12-23)
+**Source phase**: v4.16.15 release review (2026-12-27)
 
-**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md), "Open Before Release"
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
 
-**Reason**: with real messages, Antigravity Manual with the ask rule held a terminal command in a chat that was already open. In a new chat only the label "Request Review" was checked, in the rig and again in the gate of 2026-12-27. The ten real messages the owner approved are used, and the stand-in model server does not drive the Antigravity agent. File edits, MCP tools, project-level rules and team settings are not proven either. Edits to files inside the project are not asked about on Manual, in Cursor or in Antigravity.
+**Reason**: the vendors' model pages were read on 2026-12-27. The map in `catalog/skills/ai-development/model-routing/references/last-known-model-map.json` dates from 2026-10-29.
 
-**Owner**: settings maintainer. **Severity**: medium - a command that runs without asking on Manual would be a safety defect. **Status**: open. **Suggested next step**: one real message in a new Antigravity chat on Manual that asks for a harmless terminal command.
+- **OpenAI:** the page lists `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-terra` and `gpt-6-luna`. The map still names `gpt-6-astra`, `gpt-6.1-sol` and `gpt-5.6-sol`.
+- **Google:** `gemini-4-argon`, the map's frontier entry, is deprecated in favor of `gemini-4-carbon`.
+- **Anthropic:** the map is current, but `claude-opus-5-6` and `claude-sonnet-5-6` have no prompting profile.
+- **Cursor:** its model page now redirects to docs.grok.com and was not read.
+
+**Owner**: catalog maintainer. **Severity**: low. **Status**: open. **Suggested next step**: run `/tune-prompting` and refresh the map, with a stated reason for each tier placement.
+
+#### DF-252: A pick can be lost when its record is replaced while the extension reads it on Windows
+
+**Source phase**: security review pass 32 (2026-12-27, commit 2d950b38e)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: Windows refuses to rename a file over one that is open. `recordPick` in `extensions/nexus-hub-settings/src/liveEffortProxy.ts` ignores that error and does not try again, so an older record can stay when the person picks a mode twice in the same chat. The older record normally still keeps the chat out of a looser grant, and the running relay remembers the pick itself. The case is older than v4.16.15's file check fix.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: let `recordPick` try again for a short time, as the status writer does.
+
+#### MT-38: Antigravity and Cursor approval modes are proven for terminal commands only
+
+**Source phase**: v4.16.15 editor agent approvals (2026-12-27)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: Antigravity Manual held a terminal command in a chat that was already open and in a new chat, one command each. MCP tools, project-level rules, team settings and a chat after an editor restart were not tested with real messages. Edits to files inside the project are not asked about on Manual, in Cursor or in Antigravity.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: when the owner next approves real messages, ask for one MCP tool call on Manual in each editor.
 
 #### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
 
@@ -7196,6 +7231,8 @@ A profile of the person's own with exactly a Nexus name, defined after that name
 - "Custom" for at least 212 ms in the first chat after an editor start.
 
 Measured again on 2026-12-27 (c1198cf8b) in five of the 16 gate groups: "Ask for approval" for 32 to 77 ms in four chats where nobody picked it, "Full access" for 34 to 224 ms, and an empty chip for 25 to 237 ms. The turns behind the four "Ask for approval" redraws ran in the mode the panel had set.
+
+Measured once more on 2026-12-27 (2d950b38e): "Ask for approval" for 33 to 181 ms in four chats where nobody picked it. The 181 ms redraw was in a new chat that ran with full access, the mode set in the panel. One run does not show whether the change or the computer's load made it longer.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: record the messages the webview gets during a first send and match them to the redraws.
 
