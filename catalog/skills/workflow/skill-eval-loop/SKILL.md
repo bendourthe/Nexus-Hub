@@ -340,6 +340,40 @@ Record the rejected candidates too. A loop that keeps only its accepted records 
 
 Every gate in this file continues to apply inside that chain: the user approves, the immutable base is not edited, and the verifier stays independent of the candidate. **If an owner in the chain is unavailable, record the coverage as incomplete and stop.** Do not reconstruct the missing owner's rules from memory, and do not mint a promoted learning on partial coverage; an unavailable verifier makes the result unproven, not approved.
 
+## Prevented-incident metric
+
+Measure a gate (a review, a security scan, a required check, a hook) by how often it changed what shipped. A qualifying event is all four of: the gate flagged something, a later commit addressed that flag, a re-run of the gate cleared it, and the work then merged.
+
+Do not use findings volume. A gate that emits many findings nobody acts on scores the same as a useful one under a volume count, and is worse than no gate, because it trains the reader to skim.
+
+**Default tier: Git only, offline.** [scripts/prevented-incidents.py](scripts/prevented-incidents.py) reads the log, the `refs/notes/gates` notes, and merge ancestry, and runs no network command:
+
+```bash
+python <this-skill>/scripts/prevented-incidents.py --repo . --branch <integration-branch> --days 90
+```
+
+The flag is recorded on the commit that addressed it, after the gate re-ran and passed, as a message line or a note:
+
+```bash
+git notes --ref=gates add -m "Gate-Cleared: review <flag-id>" <fix-commit>
+```
+
+The counted unit is one distinct (gate, flag id) pair on a non-merge commit reachable from the branch, committed within the window that ends at the branch tip. Excluded, and counted as excluded: a record on a commit the branch cannot reach (unmerged, or rewritten away by a force-push), a record on a merge commit, a repeat of the same pair, a record outside the window, and a line that does not name both a gate and a flag id (a fix that cannot be attributed to a flag is not counted). Commits a force-push removed from every ref cannot be seen at all; say so when history was rewritten.
+
+The script reports `MEASURED` with a count, which may be 0, or `UNMEASURED` when the history holds no record or is shallow. Never turn an `UNMEASURED` result into an estimate or a partial count. A review run record from [[multi-agent-code-review]] shows what was flagged, but the next run replaces it, so it cannot prove a clear on its own; write the note at the moment the re-run passes.
+
+**Enriched tier: opt in, one network destination.** Only when the user asks for it, read the project's own forge through the `gh` CLI they already signed in to. This calls `api.github.com`, so it is not local. A qualifying pull request is a merged one where a required check failed on an earlier head commit, a later commit in the same pull request followed, and that check passed on the head that merged.
+
+```bash
+gh auth status
+gh pr list --state merged --base <integration-branch> --limit 100 --json number,mergedAt,commits
+gh api repos/{owner}/{repo}/commits/<sha>/check-runs
+```
+
+Set `GH_PROMPT_DISABLED=1` and never start a sign-in flow. When `gh` is absent, not signed in, lacks read scope, or is rate-limited, report `UNMEASURED` with the reason; never report the pull requests read so far as a total.
+
+State the window, the tier, and the exclusions next to any number.
+
 ## Common Rationalizations
 
 | Rationalization | Reality |
@@ -386,6 +420,7 @@ Binary checklist - each item must describe an observable artifact or state.
 - [ ] Every named slice has a floor, and a seeded one-slice miss fails the gate while the aggregate still looks healthy.
 - [ ] No threshold was lowered in the same change that would have failed the previous floor.
 - [ ] Rubric weights sum to 100, every included label has all five 0-100 scores, and every blocker carries a concrete reason.
+- [ ] A reported gate effectiveness number names its tier and window, and an `UNMEASURED` result was not replaced by an estimate.
 - [ ] The release receipt records all five conjunction clauses, the 2-point tolerance, and the same cases, model, trial count, and grader-visible rubric for candidate and baseline.
 - [ ] Recomputing blind labels from the persisted group key reproduces the existing map; incomplete groups are reported and excluded before judging.
 

@@ -27,6 +27,8 @@ This schema is the local, service-free structure for reusable loop definitions. 
 | `audit_evidence` | Optional. The artifacts every run MUST leave behind: trace, tool-call log, test results, citations, diffs, and the final verification record. Declaring it is what turns "every run ends with an exit reason and an audit record" from an aspiration into a field a checker can confirm. | `trace jsonl, gh pr checks output, final diff` |
 | `evidence_freshness` | Optional. How long a piece of evidence stays authoritative, and what re-validates it once the window expires. Applies only to long-horizon loops, where a check that passed twenty iterations ago may no longer be true. See "Evidence Freshness" below. | `gh pr checks result: 30 min, revalidate with check_command` |
 
+The consumed share of `iteration_cap`, `per_iteration_budget`, and `budgets` is reported into each iteration's prompt; the rule is owned by the skill body (Step 4). It adds no field to a definition.
+
 The first nine fields are required for every loop definition. Any field whose Purpose begins with "Optional" (`per_iteration_budget`, `trace_log`, `progress_check`, `handoff`, `gates`, `scope`, `permissions`, `budgets`, `state_contract`, `audit_evidence`, or `evidence_freshness`) is additive: existing loop definitions stay valid without it, and a definition that omits every one of them is still a valid definition.
 
 Aggregation rule for `score`: aggregate it against the `duration` and `tokens` of the same trace line to read quality per second and quality per token across a run, and compare those ratios between runs rather than comparing raw scores, because a higher score bought with ten times the compute is not an improvement.
