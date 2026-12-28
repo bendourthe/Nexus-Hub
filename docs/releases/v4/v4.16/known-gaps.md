@@ -6791,6 +6791,12 @@ The view can repeat the speed the relay told it earlier. A new chat's start and 
 
 **Added on 2026-12-26 (effort picked in Codex's menu before the first message)**: the label showed the pick, but every message of that chat ran at the panel's effort. Recorded before the relay on build 26.1218.51550: the view saves the pick to Codex's settings at once and states it on `thread/start` and on each `turn/start`, and the relay replaced it. A new chat of the composer that states an effort saved from the menu since the panel's last choice now keeps it; another chat states the panel's effort and follows the panel. Covered by tests, and run in the real editor on 2026-12-26 with the build of f8b60bcca and a stand-in model server: Medium picked in a blank tab and in a blank side bar chat ran both messages at Medium, while a tab opened before the pick and new chats opened after it ran at the panel's level. Not run there: another model picked in a blank chat. Known limits: the save names no chat, so a second blank view that still shows the same old level counts as picked; a save that Codex refused, or one the view makes by itself for a new default model, counts too. In each case the chat runs at the level its label shows until the next panel choice.
 
+**Measured on 2026-12-27 (whole gate on c1198cf8b, Claude Code 2.1.358, Codex 26.1218.51550, stand-in model server)**:
+
+- **Claude Code:** in `owner-clean` a new chat opened with Fast on, in the open view and in a new tab, showed its Fast sign 0.7 to 2.9 seconds later, before any message. The relay sends `/fast on` once for this.
+- **Codex in a new editor tab:** effort, Fast and mode followed the panel in `owner-newtab`, and the mode did in `owner-kept`.
+- **Codex side bar chat with no message:** without a click it kept its old effort and Fast (4 of 4 changes in `owner-saved`). Its mode label stayed old also with Manual in the panel, where it still read "Full access" in `owner-clean`, `owner-saved` and `owner-upgrade`. The relay decides the mode a message runs with, not this label.
+
 #### DF-212: A person's saved Codex mode is not changed by the panel
 
 **Source phase**: v4.16.11 Phase 1
@@ -6804,6 +6810,8 @@ The view can repeat the speed the relay told it earlier. A new chat's start and 
 **Updated in v4.16.14 (2026-12-23)**: the gate's earlier view of this item was too narrow. Open chats do follow the panel with a saved "Full access" pick (`owner-saved`); a view with no message shows the saved pick. A restricted `configRequirements/read` answer overrides the pick after a reload (sometimes after a new chat), but Codex's menu then shows the mode as "Disabled by requirements.toml", lifting the restriction brings the saved pick back, and it cannot force a looser mode, so it is not used without the owner's decision. The relay now never replaces a mode the client states with a looser one, so a turn is never looser than its chip. The two `owner-pin` checks still fail.
 
 **Updated in v4.16.15 (2026-12-23)**: in a new tab the mode chip still shows Codex's own saved pick when there is one. A named default permissions profile in `config.toml` replaced it in the rig and deleted nothing saved; it is the candidate for the next patch. The real Manual, Auto and Fully automated profiles are not yet tested.
+
+**Measured on 2026-12-27 (c1198cf8b)**: one `owner-pin` check still fails, 7 of 8 pass. With Manual in the panel, a chat where the person picked "Ask for approval" shows "Nexus Manual". Both ask before they act.
 
 #### DF-213: Cursor's own agent on 3.33.23 and the Antigravity agent are not controlled by the panel
 
@@ -7167,6 +7175,8 @@ A profile of the person's own with exactly a Nexus name, defined after that name
 - "Full access" for 27 to 63 ms in new chats during the first send (60 to 188 ms in an earlier batch).
 - "Custom" for at least 212 ms in the first chat after an editor start.
 
+Measured again on 2026-12-27 (c1198cf8b) in five of the 16 gate groups: "Ask for approval" for 32 to 77 ms in four chats where nobody picked it, "Full access" for 34 to 224 ms, and an empty chip for 25 to 237 ms. The turns behind the four "Ask for approval" redraws ran in the mode the panel had set.
+
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: record the messages the webview gets during a first send and match them to the redraws.
 
 #### DF-236: Two later simplifications of the Codex relay's chat record
@@ -7197,6 +7207,8 @@ A profile of the person's own with exactly a Nexus name, defined after that name
 - No automated test proves the 150 ms watch in a running relay: a safety hook refused the test that writes the published target. The real-editor gate measures the effect.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: log five points in the real-editor gate (preview finished, confirmation, engine exit, choice published, chat updated), then decide from the measurements.
+
+**Added on 2026-12-27 (security review pass 31, commit 2774c170c)**: `Nexus Hub: New Codex Agent` no longer waits for a settings read, like the title bar button. A chat opened right after a stricter choice can start before the relay has that choice, and a message sent in that gap runs in the mode confirmed before, never in a looser one. The relay then applies the stricter mode to the open chat. Found by reading the code; the length of the gap was not measured.
 
 #### DF-238: A failed publish of a stricter approval mode leaves open chats on the looser one
 

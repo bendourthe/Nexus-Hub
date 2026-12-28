@@ -27,7 +27,7 @@ No new opt-in surface and no changed opt-in capability: this fixes Nexus Hub Set
 
 ### Known limits
 
-- A Codex view with no message yet can keep its old effort and approval mode labels after a panel change. Its first message uses the panel's effort and Fast, and never a looser mode than the chip shows (DF-211, DF-212).
+- A Codex side bar chat with no message yet can keep its old labels after a panel change: effort and Fast until you click into it, or for up to five minutes, and the approval mode until a window reload. Its first message uses the panel's effort and Fast, and never a looser mode than the chip shows (DF-211, DF-212). A Codex chat opened in a new editor tab shows the current values.
 
 ### Changed
 
