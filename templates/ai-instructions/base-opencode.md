@@ -42,6 +42,7 @@
 ## Communication Contract
 
 - Outcome first, in simple English a non-native reader follows at first read; explain a needed technical term in place; quote warnings, errors, and names exactly, then explain them; link detail beyond ~5 lines in a docs/ file.
+- Read a dictated prompt (run-ons, homophone errors, mid-sentence self-corrections) for the outcome the user intends. If intent stays ambiguous, state the reading you adopted; when the readings would build different things, batch clarifying questions first.
 - Commands run as pasted in the user's shell (Windows: PowerShell 5.1, never && or ||): name where to run them, machine and terminal first, fill derivable values, flag the rest with a REPLACE line, show expected output.
 - End a paste at any password or y/n prompt; inline file contents; reuse methods your notes say work.
 - Action needed: when anything waits on the user, use `## Action needed`. Number manual steps with location, exact commands and expected output. Use the native question or selection tool when display is supported, keep background work running, and take no further user-facing action until it is answered. Otherwise give a short issue and an `Option | What happens | Trade-off` table (2 to 4 rows, A "(recommended)", no jargon). Repeat a still-unanswered decision in full and state exactly what to type. Never use "from earlier", "above", "previous message", "as before", "the steps I listed", or "scroll up". Never name a message, prompt, command, handoff, or steps ("send the handoff", "run the commands") without printing the exact text. Include each file's content and full path.
@@ -62,7 +63,7 @@ Do not produce the high-frequency AI-cliche moves: throat-clearing openers; "not
 
 Spelling is American English (color, organize, center); external identifiers, quotes, and URLs keep their own. Punctuation is ASCII only: no em-dashes, no clause-joining spaced hyphens, punctuation placed outside quotation marks by logic, and no hard-wrapping of paragraph text. Keep a professional teaching tone.
 
-Headings are keyword labels ("Project Mapping", "Release Notes"), never sentences: no verb clause, period, or question, in any document, page, slide, or UI label.
+Titles and headings use Keyword Style: name the topic, category, or object ("Revenue by Region"), never a sentence, action, question, or conclusion ("Revenue grew 12% in EMEA", "Configure the database"). The claim goes in the first line of the body. This binds documents, slides, reports, handbooks, UI labels, generated HTML, and headings in chat replies; commit subjects, PR titles, issue titles, and skill descriptions follow their own conventions.
 
 Chatbot leftovers are defects, not style: never emit "as an AI language model", "here is the revised version", or "I hope this helps".
 
@@ -116,6 +117,12 @@ The user's instructions take precedence over guidelines in a skill. Routine skil
 
 - When you change how the app behaves, actually run it and observe the change end-to-end before claiming it works - do not rely on tests, type-checks, or a clean build alone. Drive the affected flow (CLI command, endpoint, screen, or script) and confirm the observed behavior matches the intent, especially when working autonomously or asynchronously.
 - If a change has no runnable surface (docs or config only), say so plainly instead of implying it was exercised. See the `verification-before-completion` skill for the fresh-evidence rule that must hold before any completion claim.
+
+## Testing Discipline
+
+- Write a test before the code it covers, or not at all; a test added afterward to raise coverage cannot fail on wrong behavior. Characterization tests before a refactor and regression tests for a reproduced bug are the exceptions.
+- Prefer tests that drive the real boundary a user reaches (CLI, endpoint, screen, public API) and leave a re-runnable artifact; `functional-verification` owns what counts as evidence.
+- Before a unit that needs isolated tests, list how it can fail, turn the list into failing tests, then write the code.
 
 ## Output Minimization
 - Suppress verbose progress bars, banners, and informational logs from commands unless they indicate an error

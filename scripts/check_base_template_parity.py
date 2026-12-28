@@ -142,6 +142,7 @@ REQUIRED_HEADINGS = [
     "Communication Contract",
     "Documentation Layout",
     "Run and Verify",
+    "Testing Discipline",
     "Output Minimization",
     "End-of-Task Summary",
     "Session Handoff",
@@ -234,6 +235,10 @@ INVARIANT_SECTIONS = [
     "Autonomous Operation",
     "Consequential Decisions",
     "Run and Verify",
+    # v4.17.2: when a test is written and at what boundary is platform-agnostic.
+    # The guardrails-only templates carry a variant without the skill name;
+    # tests/validators/test_testing_discipline_rule.py covers all substantive files.
+    "Testing Discipline",
     "MCP Registry Policy",
 ]
 

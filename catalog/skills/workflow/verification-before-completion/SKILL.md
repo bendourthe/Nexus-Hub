@@ -44,6 +44,36 @@ If step 5 fails, you do not have a completion. Return to the work, fix the cause
 
 Completion criteria are MULTI-DIMENSIONAL: a single passing dimension is where premature convergence comes from, so name every dimension the claim spans (tests AND lint AND the behavior a user would observe) and require evidence for each, because an iterating agent will otherwise stop at the first green signal it can produce.
 
+## Repair and Request Checks
+
+Two checks bracket the gate above. The behavioral post-condition is written before a repair. Request reconciliation runs after the edits, before the completion claim.
+
+### Behavioral Post-Condition
+
+Before repairing a flagged finding (from a linter, type checker, scanner, failing test, or review comment), write what the program must KNOW or DO afterward, in behavioral terms. The repair is done when that holds, and the evidence you quote shows that behavior.
+
+None of these is a behavioral post-condition, because a suppression, a comment, or a respelled check satisfies each one without establishing any guarantee:
+
+- "The warning is gone."
+- "The check passes."
+- "The type error is resolved."
+
+**Worked example:** a handler validates a request value and then widens its type to `Any`, and the type checker flags the call that follows. The behavioral post-condition is "malformed input cannot reach the handler". A test can check it by sending malformed input and observing the rejection. "The warning is gone" cannot be checked that way, and a `# type: ignore` satisfies it.
+
+Three cases need care:
+
+- **The correct behavior is not knowable from the flagged line:** read the callers and the tests, then write the post-condition. Do not skip it.
+- **The tool's message already states a behavior:** restate it for this program and this call site. Copying the message restates the tool's state.
+- **Two findings in one file imply conflicting post-conditions:** write both and report the conflict. Do not choose one silently.
+
+This is the pre-repair half of the pair; Request Reconciliation below is the post-edit half.
+
+### Request Reconciliation
+
+Before a completion claim, re-read the original request AND every later correction, and confirm the result satisfies all of them together, not only the most recent one. Where a later correction superseded an earlier requirement, say so ("the second correction replaced the CSV export with JSON") rather than letting the earlier one lapse.
+
+This is the post-edit half of the pair; Behavioral Post-Condition above is the pre-repair half.
+
 ## Claim-to-Evidence Table
 
 Every completion claim maps to a specific proving artifact. Never make the claim in the left column without the artifact in the right column gathered this turn.
@@ -149,6 +179,8 @@ Each row is an excuse that precedes a false completion claim, with the concrete 
 | "the screenshots looked fine" | Eyeballing is not evidence; it is the exact mechanism by which every defect in this project reached the maintainer. Invoke `[[functional-verification]]` and require its fresh rendered evidence before claiming the output is correct. |
 | "Great, that's done!" / "Perfect!" | Expressions of satisfaction are completion claims in disguise and often arrive before any verification. Catch yourself: before the celebratory sentence, run the gate. |
 | "The user is in a hurry, I'll skip the check." | A fast wrong answer costs more than a slightly slower correct one, because the user now has to discover the error and ask again. Speed that ships regressions is not speed. |
+| "The warning is gone, so it is fixed." | A `# noqa`, a cast, or a reworded check silences the finding while malformed input still reaches the handler. The repair is done when the behavioral post-condition holds, not when the tool stops reporting. |
+| "I applied every correction, so the request is met." | Each correction was honored when it arrived, the third conflicted with the original ask, and the delivered work satisfies correction three while the original ask goes unmet. Nobody notices until the user does. |
 
 ## Loop Anti-Patterns
 
@@ -171,6 +203,8 @@ The rule is "no completion claim without fresh proving evidence", not "run a com
 - [ ] The observed evidence matches the specific claim (passing summary line, zero exit, correct observed behavior).
 - [ ] Every behavioral or rendered-output claim has fresh evidence produced through `[[functional-verification]]`, not an eyeballed screenshot.
 - [ ] The completion statement quotes the proving artifact so the user can see why it is true.
+- [ ] Each repaired finding had a behavioral post-condition written before the repair, and the evidence shows that behavior rather than a silent tool.
+- [ ] The original request and every later correction were re-read together, and each is satisfied or stated as superseded.
 - [ ] Every applicable anti-costume-rigor row was checked through its concrete artifact comparison, with no subjective tell accepted.
 - [ ] No celebratory or satisfaction phrase ("done", "perfect", "great") was emitted before the gate completed.
 
