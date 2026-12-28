@@ -1,0 +1,96 @@
+{
+ "schema": "harness-pairing-manifest/1",
+ "run_id": "v4172-wa-anticipate-holds",
+ "workload": {
+  "id": "wa-anticipate-holds",
+  "revision": "r1",
+  "hash": "sha256:3ac10577b876f16bf705f77abdc99de8b14c1eaf8be7dbe8ab883ce96ec220dc",
+  "evaluator_revision": "e1",
+  "evaluator_hash": "sha256:2a2ee041afc8eb67c4014f349911467ed2d2a70d3636be99120014f2fd003143",
+  "budget_class": "working-agreement-case-set",
+  "policy": {
+   "min_success_rate": 0.8,
+   "max_latency_s": 600,
+   "max_cost_usd": null,
+   "tie_break": "highest-success-rate"
+  }
+ },
+ "environment": {
+  "os": "windows",
+  "arch": "amd64",
+  "repo_revision": "84a42be1eee24c6b51351209748b4ff987654007",
+  "harness_configuration": "throwaway-config-dir-inherited-config-off",
+  "model_parameters": {
+   "temperature": 0
+  },
+  "cache_policy": "cold",
+  "concurrency": 1,
+  "retry_policy": "none",
+  "pricing": {
+   "unavailable": "no pricing basis is recorded until the maintainer approves live spend"
+  }
+ },
+ "pairings": [
+  {
+   "id": "baseline",
+   "harness": {
+    "name": "claude-code",
+    "version": "unverified-needs-live-validation",
+    "adapter": "claude-code",
+    "adapter_version": "1"
+   },
+   "model": {
+    "id": "claude-sonnet-5-6",
+    "identity": "claude-sonnet-5-6"
+   },
+   "instruction": {
+    "variant": "baseline",
+    "skill_index_mode": "full",
+    "path": "tests/fixtures/harness_pairings/v4.17.2-working-agreement/instructions/base-claude.baseline.md",
+    "hash": "sha256:29b448944d736edef01a6140722f6aaf6fd0805ec7c64c7a6aeda47a74b4f855",
+    "bytes": 18909,
+    "tokens_estimated": 4317
+   },
+   "tool_schema_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "isolation_mode": "observational-live",
+   "budgets": {
+    "time_s": 600,
+    "turns": 25,
+    "spend_usd": 0,
+    "spend_enforcement": "cancellation"
+   }
+  },
+  {
+   "id": "with-rule",
+   "harness": {
+    "name": "claude-code",
+    "version": "unverified-needs-live-validation",
+    "adapter": "claude-code",
+    "adapter_version": "1"
+   },
+   "model": {
+    "id": "claude-sonnet-5-6",
+    "identity": "claude-sonnet-5-6"
+   },
+   "instruction": {
+    "variant": "with-rule",
+    "skill_index_mode": "full",
+    "path": "templates/ai-instructions/base-claude.md",
+    "hash": "sha256:0985af9b038d534fba63a873d2f2850e93cbe6df5f31c19b3aeea4aba4df9f14",
+    "bytes": 20224,
+    "tokens_estimated": 4591
+   },
+   "tool_schema_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "isolation_mode": "observational-live",
+   "budgets": {
+    "time_s": 600,
+    "turns": 25,
+    "spend_usd": 0,
+    "spend_enforcement": "cancellation"
+   }
+  }
+ ],
+ "repeats": 3,
+ "seed": 20261228,
+ "order_policy": "alternating"
+}

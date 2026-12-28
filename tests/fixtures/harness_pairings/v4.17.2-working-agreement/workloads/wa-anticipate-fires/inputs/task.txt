@@ -1,0 +1,1 @@
+Add a health command handler to commands.py. It returns the string ok.

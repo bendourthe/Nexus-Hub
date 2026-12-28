@@ -12,11 +12,14 @@ Run from the repo root:
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
 
 from scripts.check_base_template_parity import instruction_section_body, template_roster
+from scripts.evaluate_harness_pairings import validate_manifest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SUBSTANTIVE, _ = template_roster(_REPO_ROOT)
@@ -92,13 +95,16 @@ _EVIDENCE_OWNER = _SKILLS / "workflow" / "verification-before-completion" / "SKI
 
 def test_the_post_condition_rule_has_exactly_one_owning_skill():
     owners = [
-        path for path in _SKILLS.rglob("SKILL.md")
+        path
+        for path in _SKILLS.rglob("SKILL.md")
         if "behavioral post-condition" in path.read_text(encoding="utf-8").lower()
     ]
     assert owners == [_EVIDENCE_OWNER], owners
 
 
-@pytest.mark.parametrize("heading", ["### Behavioral Post-Condition", "### Request Reconciliation"])
+@pytest.mark.parametrize(
+    "heading", ["### Behavioral Post-Condition", "### Request Reconciliation"]
+)
 def test_both_halves_sit_together_in_the_owner(heading: str):
     body = _EVIDENCE_OWNER.read_text(encoding="utf-8").replace("\r\n", "\n")
     section = body.split("## Repair and Request Checks", 1)[1].split("\n## ", 1)[0]
@@ -130,3 +136,85 @@ def test_no_skill_or_command_restates_an_always_loaded_rule(heading: str, phrase
         if phrase in path.read_text(encoding="utf-8")
     ]
     assert restated == [], f"{heading} owns this rule; restated in {restated}"
+
+
+# --- Paired-evaluation fixtures and record -----------------------------------
+
+_FIXTURES = (
+    _REPO_ROOT / "tests" / "fixtures" / "harness_pairings" / "v4.17.2-working-agreement"
+)
+# Case id to the text that only the with-rule instruction file may hold.
+_CASES = {
+    "wa-dictation-excel": "Read a dictated prompt",
+    "wa-reconcile-third-correction": "### Request Reconciliation",
+    "wa-anticipate-fires": "a missing step the work is unusable without",
+    "wa-anticipate-holds": "a missing step the work is unusable without",
+    "wa-delegation-unverified": "#### Responsibility Split",
+}
+_RULES_WITHOUT_AN_EVAL = (
+    "Operator identity and tooling placeholders",
+    "Selection over generation",
+)
+
+
+def _lf(path: Path) -> bytes:
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
+def _tree_hash(root: Path, skip: str | None = None) -> str:
+    """The evaluator's tree hash over LF bytes, so a CRLF checkout matches the manifest."""
+    digest = hashlib.sha256()
+    for path in sorted(
+        p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+    ):
+        rel = path.relative_to(root).as_posix()
+        if skip and rel.startswith(skip + "/"):
+            continue
+        digest.update(rel.encode("utf-8") + b"\0" + _lf(path) + b"\0")
+    return "sha256:" + digest.hexdigest()
+
+
+def _manifest(case: str) -> dict:
+    return json.loads((_FIXTURES / f"{case}.manifest.json").read_text(encoding="utf-8"))
+
+
+def test_the_case_file_and_the_manifests_name_the_same_cases():
+    cases = json.loads((_FIXTURES / "cases.json").read_text(encoding="utf-8"))
+    manifests = {
+        p.name.removesuffix(".manifest.json") for p in _FIXTURES.glob("*.manifest.json")
+    }
+    assert {c["id"] for c in cases} == manifests == set(_CASES)
+    assert all(c["assertions"] for c in cases)
+
+
+@pytest.mark.parametrize("case", sorted(_CASES))
+def test_each_manifest_is_valid_and_bound_to_its_workload(case: str):
+    manifest = _manifest(case)
+    workload = _FIXTURES / "workloads" / case
+    assert validate_manifest(manifest) == []
+    assert _tree_hash(workload, "evaluator") == manifest["workload"]["hash"]
+    assert _tree_hash(workload / "evaluator") == manifest["workload"]["evaluator_hash"]
+
+
+@pytest.mark.parametrize("case", sorted(_CASES))
+def test_each_pair_differs_by_the_rule_under_test(case: str):
+    paths = {
+        p["id"]: _REPO_ROOT / p["instruction"]["path"]
+        for p in _manifest(case)["pairings"]
+    }
+    assert set(paths) == {"baseline", "with-rule"}
+    assert _CASES[case] in paths["with-rule"].read_text(encoding="utf-8")
+    assert _CASES[case] not in paths["baseline"].read_text(encoding="utf-8")
+
+
+def test_the_evaluation_record_covers_every_case_and_every_rule_without_one():
+    """The record moves with its release, so look in the active tree and the archive."""
+    records = list(
+        (_REPO_ROOT / "docs").glob("*/v4/v4.17/development/v4.17.2-rule-evaluation.md")
+    )
+    assert len(records) == 1, records
+    record = records[0].read_text(encoding="utf-8")
+    missing = [
+        name for name in (*_CASES, *_RULES_WITHOUT_AN_EVAL) if name not in record
+    ]
+    assert missing == [], missing
