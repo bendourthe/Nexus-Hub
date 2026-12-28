@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 345
+**Open items**: 346
 
 ## v4.16.0
 
@@ -14,7 +14,7 @@
 | Deferred (DF) | 185 | 5 |
 | Bugs / regressions (BG) | 9 | 15 |
 | Warnings (WN) | 67 | 0 |
-| Missing tests / coverage gaps (MT) | 28 | 0 |
+| Missing tests / coverage gaps (MT) | 29 | 0 |
 | Quality-gate gaps (QG) | 22 | 0 |
 
 ### Open Items
@@ -6679,6 +6679,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Extended in v4.16.11 (2026-12-21)**: after installing 0.10.3 and reloading each VS Code window once, check by hand what the owner acceptance gate checked on a fake model server: the warning card opens at the click and nothing says "Applying" before you approve; a spinner shows at the click; Cancel puts the radio back; one confirmation applies in a second open window; Codex Auto shows "Approve for me" and Claude Code shows Fast in a chat that is already open. The checks that need your own logins and one billed Codex message (effort, `service_tier` and approval mode on a real `turn/start`) stay as in v4.16.10.
 
 **Extended in v4.16.12 (2026-12-22)**: after installing 0.10.4 and reloading each VS Code window once, check by hand what the gate checked on a fake model server: a Claude Code tab with no message follows an effort change in the panel; Fast on and off in Claude Code run `/fast on` and `/fast off` and print the vendor line. The `/fast` check on the owner's own subscription needs usage credits and the switch to Opus 5.5 and was run only in the rig with the documented `CLAUDE_CODE_SKIP_FAST_MODE_*` variables; if the account refuses it, the row shows the vendor sentence.
+
+#### MT-37: A held command in a new Antigravity chat on Manual is not proven
+
+**Source phase**: v4.16.15 editor agent approvals (2026-12-23)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md), "Open Before Release"
+
+**Reason**: with real messages, Antigravity Manual with the ask rule held a terminal command in a chat that was already open. In a new chat only the label "Request Review" was checked, in the rig and again in the gate of 2026-12-27. The ten real messages the owner approved are used, and the stand-in model server does not drive the Antigravity agent. File edits, MCP tools, project-level rules and team settings are not proven either. Edits to files inside the project are not asked about on Manual, in Cursor or in Antigravity.
+
+**Owner**: settings maintainer. **Severity**: medium - a command that runs without asking on Manual would be a safety defect. **Status**: open. **Suggested next step**: one real message in a new Antigravity chat on Manual that asks for a harmless terminal command.
 
 #### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
 
