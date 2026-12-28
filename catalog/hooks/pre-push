@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# pre-push hook: refuse a push that would add an oversized file to the remote.
+# Part of Nexus-Hub. The installers copy it to ~/.git-templates/hooks/pre-push.
+#
+# Only objects the push would ADD are checked: what the pushed refs reach and
+# neither the remote ref nor any remote-tracking ref already has.
+#
+#   NEXUS_PUSH_MAX_BLOB_BYTES  per-file limit in bytes (default 10485760, 10 MiB)
+#   NEXUS_PUSH_ALLOW_LARGE=1   push anyway; the large files are still listed
+#
+# Exit 1 refuses the push. Every internal error warns and exits 0 (fails open).
+# pre-push.ps1 implements the same contract with the same messages.
+# Not a security boundary: git push --no-verify skips it.
+
+set -euo pipefail
+
+readonly _DEFAULT_MAX_BYTES=10485760
+export GIT_NO_REPLACE_OBJECTS=1
+_REFUSED=0
+
+# Nexus-Hub source label; echoed values cannot forge a new tagged line.
+readonly _NEXUS_TAG="[Nexus-Hub: pre-push]"
+_nexus_esc() {
+  local s=$1 ctrl i c r
+  ctrl=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
+  for ((i = 0; i < ${#ctrl}; i++)); do
+    c=${ctrl:i:1}
+    case $c in
+      $'\t') r='\t' ;; $'\n') r='\n' ;; $'\r') r='\r' ;; $'\x1b') r='\x1b' ;; $'\x7f') r='\x7f' ;;
+      *) printf -v r '%s%02x' '\x' $((i + 1)) ;;
+    esac
+    s=${s//"$c"/"$r"}
+  done
+  printf '%s' "$s"
+}
+_nexus_msg() {
+  printf '%s %s\n' "$_NEXUS_TAG" "$1" >&2
+}
+
+# A hook defect must never block a push: only the deliberate refusal exits non-zero.
+_on_exit() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ "$_REFUSED" -ne 1 ]; then
+    _nexus_msg "WARNING: size check skipped after an internal error (exit $rc); push allowed."
+    exit 0
+  fi
+}
+trap _on_exit EXIT
+
+_human_size() {
+  local bytes=$1 tenths
+  if [ "$bytes" -ge 1048576 ]; then
+    tenths=$((bytes * 10 / 1048576))
+    printf '%d.%d MiB' $((tenths / 10)) $((tenths % 10))
+  elif [ "$bytes" -ge 1024 ]; then
+    tenths=$((bytes * 10 / 1024))
+    printf '%d.%d KiB' $((tenths / 10)) $((tenths % 10))
+  else
+    printf '%d bytes' "$bytes"
+  fi
+}
+
+_is_object_id() {
+  [[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+}
+
+# Print "<size><TAB><path>" for every oversized object one ref update would add.
+_oversized() {
+  local new=$1 old=$2 listing big ids paths
+  local -a revs
+  revs=("$new" --not)
+  # A remote sha we do not have locally (the remote moved) is left out, not fatal.
+  if [ -n "${old//0/}" ] && git cat-file -e "$old" 2>/dev/null; then revs+=("$old"); fi
+  revs+=(--remotes)
+
+  listing=$(git rev-list --objects "${revs[@]}" -- |
+    git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)') || return 1
+  big=$(printf '%s\n' "$listing" | LC_ALL=C awk -v max="$_MAX_BYTES" '$1 == "blob" && $3 + 0 > max + 0') || return 1
+  [ -n "$big" ] || return 0
+
+  # rev-list names one path per object; the raw log names every path it is added at.
+  ids=$(printf '%s\n' "$big" | LC_ALL=C awk '{ printf "%s ", $2 }') || return 1
+  paths=$(git -c core.quotePath=false log --root -m -r --raw --no-abbrev --no-renames \
+    --no-show-signature --format= "${revs[@]}" --) || paths=""
+  printf '%s\n%s\n' "$big" "$paths" | LC_ALL=C awk -v ids="$ids" '
+    BEGIN { n = split(ids, order, " "); for (i = 1; i <= n; i++) wanted[order[i]] = 1 }
+    $1 == "blob" {
+      size[$2] = $3
+      name = $0
+      sub(/^[^ ]+ [^ ]+ [^ ]+ ?/, "", name)
+      fallback[$2] = name
+      next
+    }
+    /^:/ {
+      tab = index($0, "\t")
+      if (!tab) next
+      split(substr($0, 1, tab - 1), field, " ")
+      id = field[4]
+      if (id in wanted) { print size[id] "\t" substr($0, tab + 1); found[id] = 1 }
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        id = order[i]
+        if (!(id in found)) print size[id] "\t" (fallback[id] == "" ? "(object " id ")" : fallback[id])
+      }
+    }'
+}
+
+main() {
+  local line local_sha remote_ref remote_sha extra found offenders="" limit
+  local configured="${NEXUS_PUSH_MAX_BLOB_BYTES:-}"
+
+  _MAX_BYTES=$_DEFAULT_MAX_BYTES
+  if [ -n "$configured" ]; then
+    if [[ $configured =~ ^[0-9]{1,15}$ ]] && [ $((10#$configured)) -gt 0 ]; then
+      _MAX_BYTES=$((10#$configured))
+    else
+      _nexus_msg "WARNING: NEXUS_PUSH_MAX_BLOB_BYTES is not a positive whole number of bytes; using $_DEFAULT_MAX_BYTES."
+    fi
+  fi
+
+  if ! command -v git >/dev/null 2>&1; then
+    _nexus_msg "WARNING: size check skipped because git was not found; push allowed."
+    return 0
+  fi
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    local_sha="" remote_ref="" remote_sha="" extra=""
+    read -r _ local_sha remote_ref remote_sha extra <<<"$line"
+    if [ -n "$extra" ] || ! _is_object_id "$local_sha" || ! _is_object_id "$remote_sha"; then
+      _nexus_msg "WARNING: size check skipped for an unreadable ref update; push allowed for it."
+      continue
+    fi
+    [ -n "${local_sha//0/}" ] || continue # a deletion adds nothing
+    if ! found=$(_oversized "$local_sha" "$remote_sha"); then
+      _nexus_msg "WARNING: size check skipped for $(_nexus_esc "$remote_ref") because git could not list its objects; push allowed for it."
+      continue
+    fi
+    if [ -n "$found" ]; then offenders+="$found"$'\n'; fi
+  done
+
+  [ -n "$offenders" ] || return 0
+  offenders=$(printf '%s' "$offenders" | LC_ALL=C awk '!seen[$0]++')
+  limit="$(_human_size "$_MAX_BYTES") ($_MAX_BYTES bytes)"
+
+  if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" = "1" ]; then
+    _nexus_msg "NEXUS_PUSH_ALLOW_LARGE=1: allowing files larger than the $limit per-file limit:"
+  else
+    _nexus_msg "Push refused: files larger than the $limit per-file limit:"
+  fi
+  local size path
+  while IFS=$'\t' read -r size path; do
+    _nexus_msg "  $(_nexus_esc "$path")  $(_human_size "$size") ($size bytes)"
+  done <<<"$offenders"
+  if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" = "1" ]; then return 0; fi
+
+  _nexus_msg "Nothing was pushed. Remove each file from every commit in the push; deleting it in a later commit still pushes it."
+  _nexus_msg "If the file belongs in the repository, set NEXUS_PUSH_ALLOW_LARGE=1 for one push, or raise the limit with NEXUS_PUSH_MAX_BLOB_BYTES=<bytes>."
+  _REFUSED=1
+  exit 1
+}
+
+main
