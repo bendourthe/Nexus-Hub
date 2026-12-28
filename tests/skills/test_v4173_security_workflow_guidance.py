@@ -42,6 +42,8 @@ ISOLATION_FIELD = (
     / "execution-isolation-field.md"
 )
 
+DEEP_AUDIT = SKILLS / "code-review" / "security-review" / "references" / "deep-audit.md"
+
 #: (file that must link, reference it must reach)
 LINKS = [
     (SKILLS / "workflow" / "pr-description-writer" / "SKILL.md", RUBRIC),
@@ -49,6 +51,8 @@ LINKS = [
     (RUNBOOK, RUBRIC),
     (SKILLS / "workflow" / "implementation-plan" / "SKILL.md", ISOLATION_FIELD),
     (RUNBOOK, ISOLATION_FIELD),
+    (SKILLS / "code-review" / "security-review" / "SKILL.md", DEEP_AUDIT),
+    (RUNBOOK, DEEP_AUDIT),
 ]
 
 #: (file, skill it must delegate to instead of restating that skill's rules)
@@ -66,6 +70,10 @@ DELEGATIONS = [
         "skill-security-scan",
     ),
     (RUNBOOK, "skill-security-scan"),
+    (DEEP_AUDIT, "adversarial-verifier"),
+    (DEEP_AUDIT, "pentest-reporting"),
+    (DEEP_AUDIT, "bug-reproduction-test-generator"),
+    (DEEP_AUDIT, "security-patch-advisor"),
 ]
 
 LINK = re.compile(r"\]\(([^)#\s]+)")

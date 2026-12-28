@@ -315,6 +315,10 @@ Keep every correctness gate and verify action authority through the completion c
 
 Re-read `<version_dir>/known-gaps.md` `## Open Items`. Grep the codebase for `TODO`/`FIXME`/`XXX`/`HACK`/`# DEVIATION:` introduced this version; add unrecorded ones via `[[known-gaps-tracker]]`. Per-item triage: obsolete -> Resolved (superseded); small and in-scope -> fix inline under the Phase 3-7 gates, then Resolved; out of scope but real -> keep, with accurate Reason + Suggested next step for the next `/plan` ingest. Remove stale TODOs whose context is gone. If a release-blocker remains, follow the active instruction template's `Consequential Decisions` rule, then ask, as a numbered list with one plain-language consequence each: 1. Resolve before continuing (the release waits until the blocker is fixed); 2. Downgrade and continue (the release ships with the issue recorded as a known gap, so users meet it); 3. Cancel the workflow (nothing further runs; the phase work stays committed but unreleased).
 
+### 9A3. Deep audit (before the full local gate)
+
+If the plan's diff modifies executable code in a security area, run `[[security-review]]`'s [deep audit profile](../../../code-review/security-review/references/deep-audit.md). Fix each confirmed finding with its proof test as the regression check, and have a separate read-only verifier confirm the result before and after. Record the outcome in the last-phase evidence under `## Deep audit`, including `not triggered` with the reason. Prose-only and catalog-content diffs do not trigger it.
+
 ### 9A4. Merge-risk rating (before the full local gate)
 
 Rate the plan's complete diff against the integration branch with `pr-description-writer`'s [merge-risk rubric](../../pr-description-writer/references/merge-risk-rubric.md), and run its mitigation pass when the rating is high. Record the initial and final ratings with their verdicts in the last-phase evidence under `## Merge risk`. The rating is advice: the run continues whatever it says. Rate again only when a later correction changes the changed paths or the cited evidence.
