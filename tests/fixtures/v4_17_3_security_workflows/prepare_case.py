@@ -27,9 +27,15 @@ def prepare(case_id: str, run_folder: Path) -> Path:
         if not item.is_file():
             continue
         relative = item.relative_to(source)
-        target = run_folder / "case" / relative.with_name(relative.name.removesuffix(".fixture"))
+        target = (
+            run_folder
+            / "case"
+            / relative.with_name(relative.name.removesuffix(".fixture"))
+        )
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = item.read_text(encoding="utf-8").replace("{{THROWAWAY}}", run_folder.as_posix())
+        text = item.read_text(encoding="utf-8").replace(
+            "{{THROWAWAY}}", run_folder.as_posix()
+        )
         target.write_text(text, encoding="utf-8", newline="\n")
     return run_folder / "case"
 

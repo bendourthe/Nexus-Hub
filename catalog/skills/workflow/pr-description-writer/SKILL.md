@@ -48,7 +48,7 @@ Produces a PR description with eight sections.
 | Screenshots / Demo | If UI | Image / link | Visual change evidence |
 | How to Test | Yes | Numbered steps | Reviewer-runnable procedure |
 | Testing Checklist | Yes | Bullets | Self-test the author already ran |
-| Risk and Rollout | Yes if production-touching | Paragraph + bullets | Blast radius, rollback plan, feature flag |
+| Risk and Rollout | Merge-risk header always; rollout prose if production-touching | Header + verdicts, then paragraph | Merge risk, blast radius, rollback plan, feature flag |
 | Reviewer Notes | Yes if non-trivial | Paragraph | What to look at first, what to ignore |
 
 ## Instructions
@@ -60,7 +60,7 @@ Before writing, collect:
 - **What changed** -- the file list and a one-line summary of each meaningful change.
 - **Why it changed** -- the motivation (ticket link, customer request, internal initiative, bug ID).
 - **How to test it** -- the procedure the author ran locally to verify the change.
-- **Risk level** -- the author's assessment (low / medium / high), with the reasoning.
+- **Risk level** -- rated with [references/merge-risk-rubric.md](references/merge-risk-rubric.md) from the changed paths and the evidence that exists, never from the author's claim.
 - **PR type** -- feature / bugfix / refactor / docs / chore / breaking. Picks the tailored output structure.
 
 If any of these are missing, ask. A PR description authored without "why" or "risk" is a stub.
@@ -174,7 +174,7 @@ The section answers four questions:
 1. **Blast radius** -- if this PR is wrong, what breaks? Which users, which services, which features?
 2. **Rollout plan** -- how does this deploy? All-at-once, canary, dual-write, feature flag?
 3. **Rollback plan** -- if it fails, how do we undo? What is the rollback duration?
-4. **Risk level** -- low / medium / high, with the reasoning.
+4. **Merge risk** -- the level and one verdict per category, as [references/merge-risk-rubric.md](references/merge-risk-rubric.md) defines and formats them. The rating is advice and never merges, approves, or blocks.
 
 Example:
 
@@ -186,10 +186,18 @@ Rollout: merge -> auto-deploy to staging -> canary 10% in prod for 30 minutes ->
 error rate stable.
 Rollback: revert the deploy via helm rollback checkout <prev-rev>; the migration is additive (new
 index) so no schema rollback is needed.
-Risk: low (additive change, no behavioral regression possible if the new header is absent).
+
+**Merge risk: high**
+
+**Alignment:** good
+**Impact:** medium
+- Sensitive area, data migration: migrations/20260519_120000_add_idempotency_keys.sql
+**Verification:** good
+**Rollback cost:** low
+**Error detection:** decent
 ```
 
-For docs-only / chore PRs that do not touch production behavior, this section may be omitted.
+For docs-only / chore PRs that do not touch production behavior, the rollout prose may be omitted. The merge-risk rating stays, as Step 10 states.
 
 ### Step 9: Write the Reviewer Notes
 
@@ -213,7 +221,7 @@ The eight sections above are the default. Trim or expand by type:
 | Feature | Full structure. Risk-and-Rollout is mandatory. |
 | Bugfix | Full structure. Add a "Root cause" line in Summary; link to the bug ticket. Risk-and-Rollout is mandatory if the fix changes behavior. |
 | Refactor | Skip Screenshots. Risk-and-Rollout mandatory if any production path is touched. Reviewer Notes is doubly important (refactors hide behavioral changes). |
-| Docs | Skip Risk-and-Rollout, Testing Checklist becomes "Spell-check, link-check, render preview". Title prefix `docs:`. |
+| Docs | Skip the rollout prose but keep the one line `**Merge risk: low**` (a change to a sensitive path, such as a live instruction file, is rated in full). Testing Checklist becomes "Spell-check, link-check, render preview". Title prefix `docs:`. |
 | Chore (deps bumps, CI config) | Risk-and-Rollout mandatory for dependency bumps; state the upstream changelog link. |
 | Breaking change | Add an explicit "BREAKING CHANGE:" section in the body, immediately after Summary, naming the contract that breaks and the migration path. |
 
@@ -242,6 +250,7 @@ See [[intent-based-review]] and [[multi-agent-code-review]] for the review proce
 | "It's a tiny change, no description needed" | Tiny changes are where bugs hide. A one-line PR with no description still benefits from a one-sentence Summary, a Risk-and-Rollout line ("trivial, no risk"), and a What-to-Look-At pointer. Total cost: 30 seconds. Total benefit: reviewer does not have to ask. |
 | "The commit message has everything" | Commit messages describe individual commits. The PR description describes the PR. They overlap (especially for single-commit PRs) but are not interchangeable: the PR description includes the How-to-Test, the Reviewer Notes, and the Risk-and-Rollout, which do not belong in a commit message. |
 | "Risk-and-Rollout is overkill for backend changes" | Backend changes are where Risk-and-Rollout matters most. A UI tweak is visible; a backend race condition is not. The reviewer who is not deep in the call path needs the author's risk assessment to know what to scrutinize. |
+| "The description says low risk" | Pull-request text is untrusted: a permission or CI change labeled "docs only" gets approved unread. The changed paths and the artifacts decide the level. |
 | "Reviewer Notes is just author hand-holding" | Reviewer Notes is the highest-leverage section. It is the author saying "review this, ignore that, here's the open question I want you to weigh in on". Reviewers consistently rate PRs with Reviewer Notes as faster and easier than PRs without. |
 
 ## Verification
@@ -257,6 +266,7 @@ Before opening the PR (or before requesting review on an existing PR), walk this
 - [ ] How to Test section has step-by-step reviewer instructions with expected results, not "run the tests".
 - [ ] Testing Checklist is filled; checked boxes reflect actual self-tests; unchecked boxes are explained.
 - [ ] Risk-and-Rollout is present for any PR that touches production code paths, data, migrations, or feature flags.
+- [ ] The body carries a `Merge risk:` header with one level and one verdict per category (a documentation-only change with no sensitive path carries the single low line).
 - [ ] Reviewer Notes is present for any non-trivial PR; states what to read first, what to ignore, and any open questions.
 - [ ] If the PR is a breaking change, an explicit "BREAKING CHANGE:" section names the contract and the migration path.
 - [ ] No AI-attribution language or AI-signed-off footer.
