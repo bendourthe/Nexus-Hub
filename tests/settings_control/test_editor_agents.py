@@ -645,3 +645,19 @@ def test_manual_writes_an_absent_value_even_when_manual_is_already_sealed(
     doc = choose(machine, catalog, "manual")
     assert cursor_mode(machine) == "manual"
     assert rows(doc, "cursor")[0]["status"] == "written"
+
+
+def test_the_state_of_installed_editors_validates_against_the_show_schema(
+    machine: Machine, catalog: dict[str, Any]
+) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    document = json.loads(
+        (Path(apply.__file__).parent / "schema" / "show.schema.json").read_text(encoding="utf-8")
+    )
+    install(machine, "cursor", "antigravity")
+    choose(machine, catalog, "manual")
+    state = editor_agents.state(machine.context(catalog))
+    assert all(row["installed"] for row in state.values())
+    jsonschema.validate(
+        state, {**document["properties"]["approvals"]["properties"]["editors"], "$defs": document["$defs"]}
+    )

@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 346
+**Open items**: 348
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 185 | 5 |
+| Deferred (DF) | 187 | 5 |
 | Bugs / regressions (BG) | 9 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 29 | 0 |
@@ -7297,3 +7297,27 @@ The same run found the other choices still in the files after the uninstall: the
 - **Fast off outside the panel:** when the panel says on and the person runs `/fast off` in a terminal, the next new chat in VS Code saves Fast on again.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: a few seconds after Fast off, let the extension read Claude Code's settings file again and write off if it still says on; measure whether Claude Code can answer `/fast` and a message together.
+
+#### DF-249: Two settings record files are checked and then read in separate steps
+
+**Source phase**: v4.16.15 integration, CodeQL on pull request #974 (2026-12-27)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: `readPicks` in `extensions/nexus-hub-settings/src/liveEffort.ts` checks that the pick record is a small regular file, then opens it by name. Another process could swap the file between the two steps. CodeQL reports this as `js/file-system-race`, rated high. The status record in the same file is read the same way. The security review rated the risk low: only a program that already runs as the same user can swap the file, that program can write the record directly, and a pick can only name one of the fixed modes. The code was left as it was tested, because a change in `src` needs the full real-client gate again.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: in the next change to `src`, read both files through `readRegularFileSync` with a size limit and symbolic links refused, and remove the unused import `MAX_EXCEPT` in `liveEffortProxy.ts`.
+
+#### DF-250: The daily vendor canary on main has failed every day since at least 2026-12-13
+
+**Source phase**: v4.16.15 integration, review of the scheduled runs (2026-12-27)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: every one of the 15 newest scheduled runs failed, from 2026-12-13 to 2026-12-27, so a real vendor break would not stand out. In [run 52104653072](https://github.com/bendourthe/Nexus-Hub/actions/runs/52104653072) three causes are visible:
+
+- **README counts:** the `catalog-counts` promise fails on Linux and Windows. The promise registry already lists a count difference between the two READMEs as its known gap.
+- **One settings test on Windows:** `codexHistory.test.ts` builds a relative `CODEX_HOME` with `path.relative`. The runner keeps temporary files on drive C and the checkout on drive D, so the result is an absolute path and the test fails. The product code is not at fault.
+- **Codex command line on Windows:** the protocol check of Codex 0.180.0 fails there and passes on Linux. The cause is not known. The install and platform rows are marked failed as a result, because each needs every tool check to pass.
+
+**Owner**: canary maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: make the test use a fixed relative path, correct the README counts, and record the error text of the Codex check so that its cause can be read.
