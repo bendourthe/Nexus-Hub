@@ -9,12 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.16.15] - 2026-12-28
+
+This release fixes how Nexus Hub Settings applies effort, Fast and approval mode in Codex, and adds approval modes for the agents built into Cursor and Antigravity IDE (extension 0.10.5, relay generation 6).
+
 ### Added
 
-- Nexus Hub Settings: approval mode for Cursor's own agent (Manual, Fully automated) and Antigravity IDE's own agent (Manual, Auto, Fully automated; Manual also adds an ask rule for every command, which leaving Manual removes). A mode picked in any editor applies to every installed editor. A looser mode needs your confirmation. Activation: pick a mode in the panel. Check: read `approvalMode` in `~/.cursor/permissions.json` or `userSettings` in `~/.gemini/config/config.json`. Roll back with **Nexus-Hub: Undo vendor changes** in the editor; it restores only values Nexus Hub wrote and never looser than Manual. This does not grant control of effort or Fast in these editors, of a chat where you picked a mode in the editor's own menu, or over a team or administrator setting. Neither vendor documents these keys. See [the settings control contract](docs/policy/settings-control-contract.md#editor-agent-approvals-v41615).
-- Nexus Hub Settings: the command `Nexus Hub: New Codex Agent` now opens a new Codex tab at once, the same way as the title bar button. Before, it could bring an already open tab to the front, and a slow or failed settings read could stop it without a message.
+- Nexus Hub Settings: approval mode for Cursor's own agent (Manual, Fully automated) and Antigravity IDE's own agent (Manual, Auto, Fully automated). A mode picked in any editor applies to every installed editor, and a looser mode needs your confirmation. In Antigravity, Manual also adds an ask rule for every command, which leaving Manual removes. Neither vendor documents these settings.
 
-No new opt-in surface and no changed opt-in capability: this fixes Nexus Hub Settings behavior found in the owner's run of v4.16.12 (extension 0.10.5, relay generation 6).
+    - Activation: pick a mode under Approvals in the Nexus Hub Settings panel.
+    - Validation: read `approvalMode` in `~/.cursor/permissions.json`, or `userSettings` in `~/.gemini/config/config.json`.
+    - Rollback: run **Nexus-Hub: Undo vendor changes** in the editor. It restores only values Nexus Hub wrote, and never to a mode looser than Manual.
+    - Authority: this does not control effort or Fast in these editors, a chat where you picked a mode in the editor's own menu, or a team or administrator setting. On Manual, neither editor asks before it edits files inside the project.
+    - Docs: [editor agent approvals](docs/policy/settings-control-contract.md#editor-agent-approvals-v41615).
+
+- Nexus Hub Settings: the command `Nexus Hub: New Codex Agent` now opens a new Codex tab at once, the same way as the title bar button. Before, it could bring an already open tab to the front, and a slow or failed settings read could stop it without a message.
 
 ### Fixed
 
