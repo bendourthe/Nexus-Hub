@@ -103,3 +103,30 @@ def test_both_halves_sit_together_in_the_owner(heading: str):
     body = _EVIDENCE_OWNER.read_text(encoding="utf-8").replace("\r\n", "\n")
     section = body.split("## Repair and Request Checks", 1)[1].split("\n## ", 1)[0]
     assert heading in section
+
+
+# --- Single ownership of the boundary and the generation-scrap rule ----------
+
+_ONE_OWNER = [
+    ("## Autonomous Operation", "a missing step the work is unusable without"),
+    ("## Construction Discipline", "your own output that missed the intent"),
+]
+
+
+@pytest.mark.parametrize(("heading", "phrase"), _ONE_OWNER)
+def test_each_rule_is_stated_once_in_its_owning_section(heading: str, phrase: str):
+    for path in _SUBSTANTIVE:
+        assert path.read_text(encoding="utf-8").count(phrase) == 1, path.name
+        assert phrase in "\n".join(_section(path, heading)), path.name
+
+
+@pytest.mark.parametrize(("heading", "phrase"), _ONE_OWNER)
+def test_no_skill_or_command_restates_an_always_loaded_rule(heading: str, phrase: str):
+    catalog = _REPO_ROOT / "catalog"
+    restated = [
+        path.relative_to(_REPO_ROOT).as_posix()
+        for folder in ("skills", "commands")
+        for path in (catalog / folder).rglob("*.md")
+        if phrase in path.read_text(encoding="utf-8")
+    ]
+    assert restated == [], f"{heading} owns this rule; restated in {restated}"
