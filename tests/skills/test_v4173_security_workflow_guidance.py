@@ -34,11 +34,21 @@ RUNBOOK = (
     / "implement-phase-runbook.md"
 )
 
+ISOLATION_FIELD = (
+    SKILLS
+    / "workflow"
+    / "implementation-plan"
+    / "references"
+    / "execution-isolation-field.md"
+)
+
 #: (file that must link, reference it must reach)
 LINKS = [
     (SKILLS / "workflow" / "pr-description-writer" / "SKILL.md", RUBRIC),
     (ROOT / "catalog" / "commands" / "review.md", RUBRIC),
     (RUNBOOK, RUBRIC),
+    (SKILLS / "workflow" / "implementation-plan" / "SKILL.md", ISOLATION_FIELD),
+    (RUNBOOK, ISOLATION_FIELD),
 ]
 
 #: (file, skill it must delegate to instead of restating that skill's rules)

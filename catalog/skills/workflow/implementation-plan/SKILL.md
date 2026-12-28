@@ -218,6 +218,7 @@ Each phase must follow this template exactly:
 **Recommended model tier**: [frontier / strong / standard / fast]
 **Recommended effort level**: [low / medium / high / max]
 **Recommended verification effort**: [same vocabulary; omit when equal to the effort level]
+**Execution isolation**: [only for a phase that meets a trigger in references/execution-isolation-field.md; omit otherwise]
 **Rationale**: [One sentence tying the tier and effort to the phase's complexity signals. Do not name a concrete provider model here.]
 
 ### Sub-tasks
@@ -525,6 +526,7 @@ Create no branch. Commit the plan and its tracker entry on the integration branc
 - [ ] Every sub-task that introduces or changes a component states its failure modes across all three situations (malformed or absent input, unreachable or slow dependency, conflicting operations), and no error-handling, data-model, interface, or schema detail was pushed back into the spec to achieve it
 - [ ] Sub-tasks producing provisional work carry a one-line `scaffolding` build class naming what replaces it and when; `load-bearing` is stated wherever a reader could not otherwise tell
 - [ ] Every phase has a stability gate and exit checklist
+- [ ] Every phase that meets a trigger in [references/execution-isolation-field.md](references/execution-isolation-field.md), and no other, carries the `**Execution isolation**` field
 - [ ] `## Current model map` is present with four tiers, Anthropic / OpenAI / Google / Cursor columns, a dated status, and source URLs (or one exact offline fallback marker)
 - [ ] Every phase carries an allowed generic model tier and effort in both the glance table and its separate per-phase fields; concrete model ids appear only in the Current model map
 - [ ] `## Queued predecessors` section present, with a verdict and named evidence per queued plan, or the explicit "No queued predecessors." line
