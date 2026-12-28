@@ -28,6 +28,7 @@ _SHELL_HOOKS = (
     "large-file-guard",
     "memory-store-guard",
     "old-version-docs-guard",
+    "process-ownership-guard",
     "require-description",
     "require-powershell-description",
     "secret-scan",

@@ -15,7 +15,7 @@ The user's chosen host mode decides how much approval friction a session has. Ne
 
 Prompt-forcing hooks: `format-powershell-description.py`, `rewrite-command.{sh,ps1}` (its `ask` branch only; a `deny` mirrors the host's own deny rules and stays).
 
-Security guards: `git-guardrails`, `secret-scan`, `memory-store-guard`, `user-edit-guard`, and `escalation-trigger` when `ESCALATION_MODE=block`.
+Security guards: `git-guardrails`, `secret-scan`, `memory-store-guard`, `user-edit-guard`, `process-ownership-guard`, and `escalation-trigger` when `ESCALATION_MODE=block`. `process-ownership-guard` warns and allows in `bypassPermissions`; it blocks in every other mode, can be disabled with `NEXUS_DISABLED_HOOKS`, and is inert under `NEXUS_HOOK_PROFILE=minimal`.
 
 Settings-controlled guards: `git-guardrails` general safety, `secret-scan` and `user-edit-guard` are on by default and disabled only by an exact JSON `false` in `~/.nexus-hub/guardrails.json`. The independent Git bypass-flag guard is off by default and blocks in every host mode when explicitly on. Existing per-hook environment disable controls remain available. This exception does not change native permissions, managed policy or plan-approval requirements.
 
