@@ -11,6 +11,7 @@ import { GRANT_TTL_MS, GrantAuthority, GrantMirror, MAX_CLOCK_AHEAD_MS, MAX_EXCE
 import { CONFIRMATIONS_KEY, parseConfirmed, type Confirmed, type SecretStore } from "./confirmations";
 import type { ApprovalTargets } from "./viewModel";
 import { pruneRuntime } from "./runtimeRetention";
+import { readRegularFileSync } from "./safeRead";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
 import { connectionCheckIssue } from "./viewModel";
 
@@ -439,9 +440,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       for (const file of await fs.readdir(statuses).catch(() => [])) {
         if (!/^\d+-[a-f0-9-]+\.json$/.test(file)) { continue; }
         try {
-          const metadata = await fs.stat(path.join(statuses, file));
-          if (!metadata.isFile() || metadata.size > 65536) { continue; }
-          const state = JSON.parse(await fs.readFile(path.join(statuses, file), "utf8")) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string; entries?: unknown; relay?: unknown };
+          const state = JSON.parse(readRegularFileSync(path.join(statuses, file), { maxBytes: 65536, refusal: "The status record is not a small regular file." })) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string; entries?: unknown; relay?: unknown };
           if (state.clientPid !== process.pid || !available.some((item) => item.provider === state.provider)) { continue; }
           if (!Number.isInteger(state.pid) || !Number.isInteger(state.childPid) || state.pid! <= 0 || state.childPid! <= 0) { continue; }
           process.kill(state.pid!, 0); process.kill(state.childPid!, 0);
@@ -519,9 +518,8 @@ function readPicks(directory: string): LeftPick[] {
     const match = PICK_FILE.exec(name);
     if (!match) { continue; }
     try {
-      const file = path.join(directory, name), metadata = fsSync.lstatSync(file);
-      if (!metadata.isFile() || metadata.size > 200) { continue; }
-      const { at } = JSON.parse(fsSync.readFileSync(file, "utf8")) as { at?: unknown };
+      const file = path.join(directory, name);
+      const { at } = JSON.parse(readRegularFileSync(file, { maxBytes: 200, refuseSymlink: true, refusal: "The pick record is not a small regular file." })) as { at?: unknown };
       if (typeof at === "number" && at <= Date.now() + MAX_CLOCK_AHEAD_MS) { picks.push({ provider: match[1] as Provider, kind: match[2] as GrantKind, chat: match[3]!, at, file }); }
     } catch { /* A record that cannot be read is read again on the next pass. */ }
   }

@@ -92,7 +92,7 @@ function fastRecord(marker, whole = false) {
 const watchFastState = (frame) => frame.evaluate(() => {
   if (window.__fastStates) { return; }
   window.__fastStates = [];
-  window.addEventListener("message", (e) => { const s = JSON.stringify(e.data) ?? ""; const state = /"type":"result"/.test(s) && !s.includes('"stream_event"') ? /"fast_mode_state":"(on|off)"/.exec(s) : null; if (state) { window.__fastStates.push(state[1]); } }, true);
+  window.addEventListener("message", (e) => { if (e.origin !== window.origin) { return; } const s = JSON.stringify(e.data) ?? ""; const state = /"type":"result"/.test(s) && !s.includes('"stream_event"') ? /"fast_mode_state":"(on|off)"/.exec(s) : null; if (state) { window.__fastStates.push(state[1]); } }, true);
 }).catch(() => undefined);
 const fastStates = (frame) => frame.evaluate(() => window.__fastStates ?? null).catch(() => null);
 /** One `/fast on` and its line; a second one only when the first changed the model and its result still said "off". Never `/fast off`. */
@@ -234,7 +234,7 @@ async function firstSecondMessage(ctx, turnFastOff, spinning, log) {
   while (!frame && Date.now() - t0 < 15000) { frame = (await frames(ctx.page)).claude.find((x) => !known.includes(x)) ?? null; if (!frame) { await sleep(50); } }
   if (!frame) { log("fast.firstSecond", "no new Claude view"); return; }
   const seenAt = Date.now();
-  await frame.evaluate(() => { window.__first = []; window.addEventListener("message", (e) => { const s = JSON.stringify(e.data) ?? ""; const kind = /"type":"(result|assistant)"/.exec(s); if (kind && !s.includes('"stream_event"')) { window.__first.push({ t: Date.now(), kind: kind[1], text: (/"text":"([^"]{0,60})/.exec(s) ?? /"result":"([^"]{0,60})/.exec(s))?.[1] ?? null }); } }, true); }).catch(() => undefined);
+  await frame.evaluate(() => { window.__first = []; window.addEventListener("message", (e) => { if (e.origin !== window.origin) { return; } const s = JSON.stringify(e.data) ?? ""; const kind = /"type":"(result|assistant)"/.exec(s); if (kind && !s.includes('"stream_event"')) { window.__first.push({ t: Date.now(), kind: kind[1], text: (/"text":"([^"]{0,60})/.exec(s) ?? /"result":"([^"]{0,60})/.exec(s))?.[1] ?? null }); } }, true); }).catch(() => undefined);
   await sendClaude(frame, `first second ${ctx.prefix}`);
   const sentAfterMs = Date.now() - seenAt;
   await sleep(12000);

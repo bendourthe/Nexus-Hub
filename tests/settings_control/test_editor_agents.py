@@ -6,6 +6,7 @@ scratch home and nothing on the real machine is read.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -607,10 +608,9 @@ def test_an_unreadable_record_does_not_let_a_confirmed_looser_value_through_unre
     install(machine, "cursor")
     put(cursor_file(machine), '{"approvalMode":"manual"}')
     put(apply.record_path(machine.home), "{not json")
-    try:
+    # Refusing with an error and writing nothing without one are both correct.
+    with contextlib.suppress(apply.RecordError):
         choose(machine, catalog, "full-auto")
-    except apply.RecordError:
-        pass
     assert cursor_mode(machine) == "manual"
 
 

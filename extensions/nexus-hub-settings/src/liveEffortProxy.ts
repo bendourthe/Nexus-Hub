@@ -1,6 +1,6 @@
 import { readRegularFileSync } from "./safeRead";
 import { startNativeStream } from "./nativeStreamProcess";
-import { CHAT_ID, GrantReader, MAX_EXCEPT, controlDirectory, type Granted } from "./grants";
+import { CHAT_ID, GrantReader, controlDirectory, type Granted } from "./grants";
 import { CODEX_MODE_NAMES, CodexModeLabel, type CodexModeName } from "./codexModeLabel";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";

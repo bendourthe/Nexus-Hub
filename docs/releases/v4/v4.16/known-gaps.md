@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 348
+**Open items**: 347
 
 ## v4.16.0
 
@@ -11,7 +11,7 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 187 | 5 |
+| Deferred (DF) | 186 | 6 |
 | Bugs / regressions (BG) | 9 | 15 |
 | Warnings (WN) | 67 | 0 |
 | Missing tests / coverage gaps (MT) | 29 | 0 |
@@ -5707,6 +5707,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
 
+#### DF-249: Two settings record files are checked and then read in separate steps
+
+**Source phase**: v4.16.15 integration, CodeQL on pull request #974 (2026-12-27)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: `readPicks` and the status reader in `extensions/nexus-hub-settings/src/liveEffort.ts` checked a file by name and then opened it by name. CodeQL reported the first as `js/file-system-race`, rated high. The security review rated the risk low.
+
+- **Resolved in**: v4.16.15 (2026-12-27), by the owner's choice to fix it before the release. Both files are read through `readRegularFileSync`, which opens the file once and checks that open file. The unused import, two test listeners without an origin check and an empty error handler in a test were fixed with it. No new test covers a pick record that is a link or too large; `safeRead.test.ts` covers both for the shared reader.
+
 #### DF-110: v4.15.8 Codex Fast reader assumption is unverified
 
 **Source phase**: v4.15.8 Phase 2
@@ -7297,16 +7307,6 @@ The same run found the other choices still in the files after the uninstall: the
 - **Fast off outside the panel:** when the panel says on and the person runs `/fast off` in a terminal, the next new chat in VS Code saves Fast on again.
 
 **Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: a few seconds after Fast off, let the extension read Claude Code's settings file again and write off if it still says on; measure whether Claude Code can answer `/fast` and a message together.
-
-#### DF-249: Two settings record files are checked and then read in separate steps
-
-**Source phase**: v4.16.15 integration, CodeQL on pull request #974 (2026-12-27)
-
-**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
-
-**Reason**: `readPicks` in `extensions/nexus-hub-settings/src/liveEffort.ts` checks that the pick record is a small regular file, then opens it by name. Another process could swap the file between the two steps. CodeQL reports this as `js/file-system-race`, rated high. The status record in the same file is read the same way. The security review rated the risk low: only a program that already runs as the same user can swap the file, that program can write the record directly, and a pick can only name one of the fixed modes. The code was left as it was tested, because a change in `src` needs the full real-client gate again.
-
-**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: in the next change to `src`, read both files through `readRegularFileSync` with a size limit and symbolic links refused, and remove the unused import `MAX_EXCEPT` in `liveEffortProxy.ts`.
 
 #### DF-250: The daily vendor canary on main has failed every day since at least 2026-12-13
 
