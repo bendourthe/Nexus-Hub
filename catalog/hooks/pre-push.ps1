@@ -12,6 +12,8 @@
     NEXUS_PUSH_ALLOW_LARGE=1   push anyway; the large files are still listed
 
     Exit 1 refuses the push. Every internal error warns and exits 0 (fails open).
+    In a Git LFS repository it then runs `git lfs pre-push`, whose failure also
+    refuses the push.
 
 .NOTES
     Git for Windows runs the extensionless pre-push through its bundled sh and never
@@ -106,10 +108,7 @@ function Get-OversizedObject {
 }
 
 function Invoke-PushSizeGuard {
-    $utf8 = New-Object System.Text.UTF8Encoding($false)
-    # git prints paths as raw UTF-8; Windows PowerShell would otherwise use the console code page.
-    try { [Console]::OutputEncoding = $utf8 } catch { Write-Verbose "console encoding unchanged" }
-    $script:OutputEncoding = $utf8
+    param([string]$Payload)
     $env:GIT_NO_REPLACE_OBJECTS = "1"
 
     $maxBytes = $script:DefaultMaxBytes
@@ -123,9 +122,6 @@ function Invoke-PushSizeGuard {
         Write-NexusMessage "WARNING: size check skipped because git was not found; push allowed."
         return 0
     }
-
-    $reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8)
-    $payload = $reader.ReadToEnd()
 
     $offenders = New-Object System.Collections.Generic.List[string]
     $seen = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::Ordinal)
@@ -164,11 +160,52 @@ function Invoke-PushSizeGuard {
     return 1
 }
 
-# A hook defect must never block a push: only the deliberate refusal exits non-zero.
+# True when Git LFS has worked in this repository or a pushed commit asks for it.
+function Test-NexusUsesLfs {
+    param([string[]]$Lines)
+    $common = & git rev-parse --git-common-dir 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $common) { return $false }
+    if (Test-Path -LiteralPath (Join-Path $common "lfs") -PathType Container) { return $true }
+    foreach ($line in $Lines) {
+        $field = $line.Split([char[]]" `t", [System.StringSplitOptions]::RemoveEmptyEntries)
+        if ($field.Count -lt 2 -or -not $field[1].Trim('0')) { continue }
+        $null = & git grep -q -e 'filter=lfs' $field[1] -- ':(glob)**/.gitattributes' 2>$null
+        if ($LASTEXITCODE -eq 0) { return $true }
+    }
+    return $false
+}
+
+$hookArgs = $args
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+# git prints paths as raw UTF-8; Windows PowerShell would otherwise use the console code page.
+try { [Console]::OutputEncoding = $utf8 } catch { Write-Verbose "console encoding unchanged" }
+$OutputEncoding = $utf8
+
+$payload = ""
 try {
-    $result = Invoke-PushSizeGuard
-    exit [int]$result
+    $reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8)
+    $payload = $reader.ReadToEnd()
 } catch {
     Write-NexusMessage "WARNING: size check skipped after an internal error; push allowed."
+}
+
+# A hook defect must never block a push: only a refusal or a failed LFS upload does.
+try {
+    $result = Invoke-PushSizeGuard -Payload $payload
+} catch {
+    Write-NexusMessage "WARNING: size check skipped after an internal error; push allowed."
+    $result = 0
+}
+if ([int]$result -ne 0) { exit [int]$result }
+
+# A repository has one pre-push hook, so this one also runs Git LFS's: with this hook
+# already present, git-lfs cannot install its own and would upload nothing.
+$lines = @($payload.Split("`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ })
+if ($lines.Count -eq 0 -or -not (Get-Command git -ErrorAction SilentlyContinue)) { exit 0 }
+if (-not (Test-NexusUsesLfs -Lines $lines)) { exit 0 }
+if (-not (Get-Command git-lfs -ErrorAction SilentlyContinue)) {
+    Write-NexusMessage "WARNING: this repository uses Git LFS but git-lfs was not found, so no LFS content was uploaded."
     exit 0
 }
+$lines | & git lfs pre-push @hookArgs | Out-Host
+exit $LASTEXITCODE

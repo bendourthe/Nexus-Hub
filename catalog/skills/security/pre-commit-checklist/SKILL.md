@@ -94,6 +94,63 @@ Full walkthrough: [step-7-complete-multi-language-configuration.md](references/s
 
 Full walkthrough: [step-8-team-adoption-and-ci-cd-integration.md](references/step-8-team-adoption-and-ci-cd-integration.md) (load this step when you reach it).
 
+## Pre-Push Size Guard
+
+A large file is cheap to stop before a push and expensive after it: deleting it in a later commit leaves it in history. The Nexus-Hub installers put a git `pre-push` hook in place for this. The hook file `pre-push` (in `~/.git-templates/hooks/`) owns what it checks; this section covers using it.
+
+**What it refuses:** a push that would add a file larger than 10 MiB to the remote. It names each path and its size, and nothing is pushed. Removing the file in a new commit is not enough, because the earlier commit is still pushed.
+
+**Variables:**
+
+- `NEXUS_PUSH_MAX_BLOB_BYTES`: the per-file limit in bytes (default `10485760`).
+- `NEXUS_PUSH_ALLOW_LARGE=1`: push anyway, for a file that belongs in the repository. The files are still listed.
+
+Bypass one push:
+
+```bash
+NEXUS_PUSH_ALLOW_LARGE=1 git push
+```
+
+```powershell
+$env:NEXUS_PUSH_ALLOW_LARGE = '1'; git push; Remove-Item Env:NEXUS_PUSH_ALLOW_LARGE
+```
+
+**Add it to a repository cloned before installation:** run `git init` inside it. This copies the missing hook and never overwrites one that exists. If the repository already has its own `pre-push` hook, call the guard from that hook. In a Git LFS repository, git-lfs's own hook is usually there already; you can replace it with the guard (`cp ~/.git-templates/hooks/pre-push .git/hooks/pre-push`), because the guard also runs `git lfs pre-push`.
+
+### Limits
+
+- **Per clone.** The hook arrives through the git template directory, so it applies to repositories cloned or initialized after installation. Older clones need the step above.
+- **`git push --no-verify` skips it.** It guards against accidents, not against intent.
+- **Client side only.** A server-side `pre-receive` hook would be authoritative, but Bitbucket Cloud does not offer them and GitHub offers them only on Enterprise Server, so a client hook is the best available on those hosts.
+- **Repository `core.hooksPath`.** A repository that sets its own hooks folder (some hook managers do) does not run it.
+- **Per file.** Many files that are each under the limit still pass.
+- **Git LFS.** Because the guard is already there, git-lfs cannot add its own hooks. The guard uploads LFS content itself; the other git-lfs hooks, used for file locking, are not installed (`git lfs update --manual` prints them).
+
+### CI Backstop
+
+A CI step can catch what a skipped hook let through. It runs after the push, so it stops the merge but cannot keep the object off the remote. It needs full history (not a shallow clone):
+
+```bash
+set -euo pipefail; limit=10485760; base=origin/main   # base: the branch the change merges into
+big=$(git rev-list --objects "$base"..HEAD |
+  git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' |
+  awk -v max="$limit" '$1 == "blob" && $2 + 0 > max')
+[ -z "$big" ] || { printf 'Files over %s bytes:\n%s\n' "$limit" "$big"; exit 1; }
+```
+
+Nexus-Hub does not ship a workflow for this: it cannot enforce CI in your repository, and one file per CI provider would be four things to maintain for five lines you can paste.
+
+### Why There Are Two Size Guards
+
+`large-file-guard` and the pre-push guard answer different questions. Do not merge them; whichever survived would silently lose the other's behavior.
+
+| Property | `large-file-guard` | Pre-push size guard |
+|---|---|---|
+| Trigger | Agent is about to use the `Write` tool | `git push` |
+| Scale | 500 lines or 50 KB | 10 MiB per file |
+| Behavior | Warns, never blocks | Refuses the push |
+| Covers | Files an agent writes | Every push by any person or tool |
+
 ## Common Pitfalls and Solutions
 
 Detailed guidance lives in [common-pitfalls-and-solutions.md](references/common-pitfalls-and-solutions.md) (load on demand).

@@ -268,8 +268,8 @@ def test_file_removed_later_in_the_same_push_is_still_refused(repo: Repo) -> Non
 
 
 def test_git_lfs_pointer_passes(repo: Repo) -> None:
-    # What git-lfs commits, and therefore what a push carries, is this pointer.
-    repo.commit(".gitattributes", b"*.bin filter=lfs diff=lfs merge=lfs -text\n")
+    # What git-lfs commits, and therefore what a push carries, is this pointer. No
+    # .gitattributes here, so this needs no git-lfs; the real round trip is below.
     pointer = (
         b"version https://git-lfs.github.com/spec/v1\n"
         b"oid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\n"
@@ -319,9 +319,9 @@ def test_internal_errors_fail_open_with_a_warning(repo: Repo, payload: str) -> N
     proc = repo.hook(payload)
 
     assert proc.returncode == 0, proc.stderr
-    assert any("WARNING: size check skipped" in line for line in said(proc)), (
-        proc.stderr
-    )
+    assert any(
+        "WARNING: size check skipped" in line for line in said(proc)
+    ), proc.stderr
 
 
 def test_one_bad_line_does_not_hide_an_oversized_ref(repo: Repo) -> None:
@@ -399,6 +399,45 @@ def test_both_implementations_give_the_same_verdict_and_message(
     assert any(
         "two words.bin  3.0 MiB (3145728 bytes)" in line for line in results["bash"][1]
     )
+
+
+def _commit_lfs_file(repo: Repo) -> str:
+    if (
+        shutil.which("git-lfs") is None
+        and "git-lfs/" not in repo.run("lfs", "version").stdout
+    ):
+        pytest.skip("git-lfs is unavailable on this host")
+    repo.git("lfs", "install", "--skip-repo")
+    repo.commit(".gitattributes", b"*.bin filter=lfs diff=lfs merge=lfs -text\n")
+    return repo.commit("asset.bin", os.urandom(2000))
+
+
+def _lfs_objects(git_dir: Path) -> list[Path]:
+    return [path for path in (git_dir / "lfs" / "objects").rglob("*") if path.is_file()]
+
+
+def test_git_lfs_content_is_still_uploaded(repo: Repo) -> None:
+    # git-lfs cannot install its own pre-push hook over ours, so ours must run it.
+    head = _commit_lfs_file(repo)
+
+    proc = repo.run("push", "origin", "main")
+
+    assert proc.returncode == 0, proc.stderr
+    assert said(proc) == []
+    assert repo.remote_head() == head
+    assert len(_lfs_objects(repo.remote)) == 1
+
+
+def test_failed_git_lfs_upload_stops_the_push(repo: Repo) -> None:
+    _commit_lfs_file(repo)
+    before = repo.remote_head()
+    for path in _lfs_objects(repo.work / ".git"):
+        path.unlink()
+
+    proc = repo.run("push", "origin", "main")
+
+    assert proc.returncode != 0, proc.stderr
+    assert repo.remote_head() == before
 
 
 def test_hook_is_committed_with_unix_line_endings() -> None:
