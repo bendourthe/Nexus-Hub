@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { RIG, CLAUDE_DIR, sleep, check, screenshot } from "./lib.mjs";
 import { palette } from "./drive.mjs";
-import { realClick, cardGeometry } from "./panel.mjs";
+import { realClick, cardGeometry, spinnerGeometry } from "./panel.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
 import { ownerCleanPrepare } from "./scn-owner-clean.mjs";
 
@@ -31,6 +31,9 @@ export async function ownerCardScenario(page, out) {
       const json = JSON.parse(original); json["workbench.colorTheme"] = theme[1]; fs.writeFileSync(USER_SETTINGS, JSON.stringify(json, null, 2)); await sleep(3500);
       await palette(page, "Nexus Hub: Open Settings", 1500);
       const cards = [["fast", 'button[data-setting="fast"]'], ["auto", 'button[data-setting="approvals"][data-value="auto"]'], ["full-auto", 'button[data-setting="approvals"][data-value="full-auto"]'], ["manual", 'button[data-setting="approvals"][data-value="manual"]']];
+      const spinners = await spinnerGeometry(nexus);
+      out[`spinner.${theme[0]}.geometry`] = spinners;
+      check(out, `spinner.${theme[0]}.onTitleRowAtTheRight`, spinners.length === 4 && spinners.every((s) => Math.abs(s.offset) <= 3 && s.grew === 0 && s.fromRightEdge >= 0 && s.fromRightEdge <= 56), spinners);
       for (const [name, selector] of cards) {
         await realClick(page, nexus, selector);
         for (let i = 0; i < 20 && !(await nexus.locator(".confirm-dialog").count()); i++) { await sleep(150); }
@@ -44,6 +47,7 @@ export async function ownerCardScenario(page, out) {
         check(out, `card.${theme[0]}.${name}.underClickedControl`, !!geometry && geometry.gapBelowControl >= 0 && geometry.gapBelowControl <= 16, geometry);
         check(out, `card.${theme[0]}.${name}.compact`, !!geometry && geometry.cardHeight <= 150, geometry);
         check(out, `card.${theme[0]}.${name}.ratingsOneRow`, !!geometry && geometry.rows.length >= 2 && geometry.rows.every((r) => r.sameLine && r.noteRightOfDots && r.noteHeight < 22), geometry);
+        check(out, `card.${theme[0]}.${name}.dotsInOneColumn`, !!geometry && geometry.dotsColumnSpread <= 0.5, geometry);
         check(out, `card.${theme[0]}.${name}.dotContrastAtLeast3`, !!ratios && ratios.every((r) => r.ratio >= 3), ratios);
         await nexus.locator(".confirm-dialog button").filter({ hasText: /^Cancel$/ }).first().click(); await sleep(1200);
       }

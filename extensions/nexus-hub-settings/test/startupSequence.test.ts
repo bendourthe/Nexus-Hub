@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activate } from "../src/extension";
+import { activate, undoVendorChangesCommand } from "../src/extension";
 import { installNativeUi } from "../src/vendorUi";
 import * as liveEffort from "../src/liveEffort";
 import { Uri, stub, extensions as stubExtensions } from "./vscode-stub";
@@ -369,6 +369,24 @@ describe("Nexus-Hub: Undo vendor changes", () => {
     stub.warningAnswer = () => undefined;
     await stub.commands.get("nexusHubSettings.undoVendorChanges")!();
     expect(stub.warnings.at(-1)?.buttons).toEqual(["Turn Vendor Changes Back On"]);
+    first.subscriptions.forEach((item) => item.dispose());
+  });
+
+  it("restores the approval files again when a mode was picked after the undo", async () => {
+    vendorsRunning();
+    const first = context();
+    await ((await activate(first as never)).nativeUiReady); await pause(50);
+    const revoke = vi.fn(), restore = vi.fn(async () => ["Restored Cursor approval mode."]), forget = vi.fn(async () => undefined);
+    const host = { ...first, secrets: { delete: forget } };
+    stub.warningAnswer = (buttons) => buttons[0];
+    // Each Undo ends the stored confirmation and puts the editor files back, the first one and a later one.
+    await undoVendorChangesCommand(host as never, () => undefined, undefined, revoke, restore, async () => false);
+    expect([revoke, forget, restore].map((spy) => spy.mock.calls.length)).toEqual([1, 1, 1]);
+    await undoVendorChangesCommand(host as never, () => undefined, undefined, revoke, restore, async () => true);
+    expect(stub.warnings.at(-1)).toMatchObject({ buttons: ["Retry Undo", "Turn Vendor Changes Back On"] });
+    expect((stub.warnings.at(-1)!.options as { detail: string }).detail).toContain("approval mode was picked since");
+    expect([revoke, forget, restore].map((spy) => spy.mock.calls.length)).toEqual([2, 2, 2]);
+    expect(stub.infos.at(-1)).toBe("Nexus Hub put the approval mode back. Vendor changes stay off in this editor.");
     first.subscriptions.forEach((item) => item.dispose());
   });
 

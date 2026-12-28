@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.14 -->
+<!-- nexus-hub-version: 4.16.15 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.14
+## What's New in v4.16.15
 
-- In Claude Code, you can approve a blocked branch deletion up to 24 hours after you saw the command, as long as the agent's latest message still shows it and the branches have not changed. Other blocked git commands keep a 15-minute limit.
-- One reply can approve that deletion and ask for something else, for example `Approve, and plan the guard fix`.
-- The git guard now tells you when a waiting command expires or is replaced, and shows the command again so that you can approve it.
+- In VS Code, a new Codex chat opened in an editor tab follows the effort, Fast mode and approval mode you set in the Nexus Hub Settings panel. A Codex side bar chat with no message yet can keep its old labels for a while.
+- The panel now also sets the approval mode of the agents built into Cursor (Manual, Fully automated) and Antigravity IDE (Manual, Auto, Fully automated).
+- Confirming Fast mode or a looser approval mode once is enough: it covers open chats, new chats and other windows until you change the value.
 
-[Release details and earlier versions](CHANGELOG.md#41614---2026-12-24)
+[Release details and earlier versions](CHANGELOG.md#41615---2026-12-28)
 
 ## Installation
 

@@ -755,3 +755,21 @@ def test_claude_attribution_is_refused_as_not_settable_until_the_commit_probe_is
     assert doc["exit_code"] == 4 and files(machine) == before
     assert {r["status"] for r in doc["results"]} == {"not-settable"}
     assert "USD 0.7662" in next(w for w in catalog["writes"] if w["id"] == "claude.attribution")["not_settable_reason"]
+
+
+@pytest.mark.parametrize("skip", [False, True])
+def test_the_read_back_is_skipped_only_on_request(
+    machine: Machine, catalog: dict[str, Any], skip: bool
+) -> None:
+    calls: list[list[str]] = []
+    if skip:
+        machine.env["NEXUS_SETTINGS_SKIP_READBACK"] = "1"
+    ctx = machine.context(catalog)
+    runner = ctx.version_runner
+    ctx.version_runner = lambda argv: calls.append(argv) or runner(argv)
+
+    doc = apply.set_control(ctx, "effort", "high", None)
+
+    assert doc["exit_code"] == 0 and doc["results"]
+    assert bool(doc["after"]) is not skip
+    assert bool(calls) is not skip

@@ -24,7 +24,7 @@ process.stdin.on("data", (chunk) => {
     const line = rest.slice(0, end); rest = rest.slice(end + 1);
     let message; try { message = JSON.parse(line); } catch { continue; }
     fs.appendFileSync(process.env.STAND_IN_LOG, line + "\\n");
-    if (message.method === "initialize") { out({ id: message.id, result: { userAgent: "codex_vscode/" + process.env.STAND_IN_VERSION, platformFamily: "test", platformOs: "test" } }); }
+    if (message.method === "initialize") { out({ id: message.id, result: process.env.STAND_IN_VERSION === "unknown-shape" ? { serverInfo: {} } : { userAgent: "codex_vscode/" + process.env.STAND_IN_VERSION, platformFamily: "test", platformOs: "test" } }); }
     else if (message.method === "thread/start") { out({ id: message.id, result: { thread: { id: "thread-1" }, model: "gpt-test", reasoningEffort: "medium" } }); }
     else if (message.method === "thread/settings/update") {
       // A vendor that refuses the change keeps its own value and reports that one.
@@ -129,16 +129,16 @@ describe("the wrapper across a vendor update", () => {
     expect(shown).toMatchObject({ requested: "high", applied: false, error: "A native session has not acknowledged the selected effort." });
   }, 60000);
 
-  it("passes everything through and says so when the vendor runs a protocol version it does not know", async () => {
+  it("passes everything through and says so when the vendor runs a protocol shape it does not know", async () => {
     vendorFolder("27.0.0");
-    const session = start({ STAND_IN_VERSION: "3.0.0" });
+    const session = start({ STAND_IN_VERSION: "unknown-shape" });
     session.send({ id: 1, method: "initialize", params: {} });
-    await until(() => session.stdout().includes('"userAgent"') ? true : undefined, "the initialize response");
+    await until(() => session.stdout().includes('"serverInfo"') ? true : undefined, "the initialize response");
     session.send({ id: 2, method: "thread/start", params: { model: "gpt-test" } });
     await until(() => session.stdout().includes('"thread-1"') ? true : undefined, "the thread to start");
     expect(sent().find((message) => message.method === "thread/start")).toEqual({ id: 2, method: "thread/start", params: { model: "gpt-test" } });
     expect(sent().some((message) => message.method === "thread/settings/update")).toBe(false);
-    expect((await until(() => status()?.error ? status() : undefined, "the unavailable state")).error).toBe("Live switching is unavailable: Codex uses a protocol Nexus-Hub does not know (app-server 3.0.0 is newer than the versions Nexus-Hub knows). All traffic passes through unchanged.");
+    expect((await until(() => status()?.error ? status() : undefined, "the unavailable state")).error).toBe("Live switching is unavailable: Codex uses a protocol Nexus-Hub does not know (its initialize response has no userAgent). All traffic passes through unchanged.");
   }, 60000);
 
   it("fails with the expected path when the newest folder has no binary, and never launches the older one", async () => {

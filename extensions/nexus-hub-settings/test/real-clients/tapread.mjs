@@ -6,7 +6,7 @@ import { LOGS } from "./lib.mjs";
 const KEYS = ["threadId", "effort", "serviceTier", "approvalPolicy", "sandbox", "sandboxPolicy", "permissions", "model"];
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
 
-export function tapLines() {
+export function tapLines(since = origin) {
   const dir = path.join(LOGS, "tap"); const out = [];
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => x.endsWith(".log")) : []) {
     for (const line of fs.readFileSync(path.join(dir, f), "utf8").split("\n")) {
@@ -15,7 +15,7 @@ export function tapLines() {
       try { out.push({ t: Date.parse(t), dir: d === "to-codex" ? ">>" : "<<", file: f, m: JSON.parse(raw) }); } catch { /* partial */ }
     }
   }
-  return out.filter((x) => x.t >= origin).sort((a, b) => a.t - b.t);
+  return out.filter((x) => x.t >= since).sort((a, b) => a.t - b.t);
 }
 // The live tap processes hold their logs open, so "clear" only moves the origin; resetState removes old logs between runs.
 let origin = 0;

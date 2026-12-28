@@ -7,7 +7,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { initializeInstallationDefaults, type InitializationResult } from "./installationDefaults";
 import { createLiveControl, installLiveEffort, reconnectProviders, repointLaunchers, resetWrapperSettings, type LiveControl } from "./liveEffort";
-import { CliBridge, installRoot } from "./cliBridge";
+import { BridgeError, CliBridge, installRoot } from "./cliBridge";
 import { ConfirmRequest, SettingsController, UiLike } from "./controller";
 import { profileNameFromStorage } from "./editorWrites";
 import { syncEditorEffort } from "./editorEffort";
@@ -15,7 +15,9 @@ import { SettingsViewProvider } from "./settingsView";
 import { COMPACT_COMMAND, EFFORT_LABELS, RESOLVE_COMMAND, SET_EFFORT_COMMAND, SettingsStatusBar } from "./statusBar";
 import { ViewModel, attentionReport, readVendorMaps, type VendorMaps } from "./viewModel";
 import { openCodexHistory } from "./codexHistory";
+import { agentOptions } from "./agents";
 import { requestEffortApply } from "./liveEffortProxy";
+import { CONFIRMATIONS_KEY } from "./confirmations";
 import { allowVendorChanges, installNativeUi, remainingVendorChanges, retryUndoVendorChanges, undoVendorChanges, vendorChangesOff, type NativeUiHandle } from "./vendorUi";
 import { recoveryConnected, restartNativeProvider } from "./nativeRecovery";
 import { installAgentSplit, vscodeSplitHost } from "./agentSplit";
@@ -94,9 +96,8 @@ export function watchedFiles(env: NodeJS.ProcessEnv, home: string): string[] {
   ];
 }
 
-export function vscodeUi(): UiLike {
+export function vscodeUi(sessionFile: string): UiLike {
   return {
-    async openCodex(): Promise<void> { await vscode.commands.executeCommand("chatgpt.newCodexPanel"); },
     async confirm(request: ConfirmRequest): Promise<boolean> {
       const choice = await vscode.window.showWarningMessage(request.message, { modal: true, detail: request.detail }, request.confirmLabel);
       return choice === request.confirmLabel;
@@ -200,13 +201,13 @@ export async function restartProvider(provider: "claude" | "codex"): Promise<voi
   } catch (error) { await vscode.window.showWarningMessage(error instanceof Error ? error.message : "The selected provider could not restart. Other extensions were not restarted."); }
 }
 
-type UndoContext = Pick<vscode.ExtensionContext, "extensionUri" | "globalState">;
+type UndoContext = Pick<vscode.ExtensionContext, "extensionUri" | "globalState"> & Partial<Pick<vscode.ExtensionContext, "secrets">>;
 /**
  * Nexus-Hub: Undo vendor changes. Restores every vendor file this editor's receipts name and resets the two launch
  * settings to their recorded previous values. Vendor changes then stay off for this editor until the same command
  * turns them back on; otherwise the next window reload would apply them again.
  */
-export async function undoVendorChangesCommand(context: UndoContext, report: (lines: string[], show?: boolean) => void, nativeUi?: () => NativeUiHandle | undefined): Promise<void> {
+export async function undoVendorChangesCommand(context: UndoContext, report: (lines: string[], show?: boolean) => void, nativeUi?: () => NativeUiHandle | undefined, revokeGrants?: () => void, restoreEditors: () => Promise<string[]> = async () => [], editorsPending: () => Promise<boolean> = async () => false): Promise<void> {
   if (!vscode.workspace.isTrusted) { await vscode.window.showWarningMessage("Trust this workspace to undo vendor changes. Nothing was changed."); return; }
   const reload = async (message: string): Promise<void> => {
     const choice = await vscode.window.showInformationMessage(message, "Reload Window", "Show Details");
@@ -218,14 +219,27 @@ export async function undoVendorChangesCommand(context: UndoContext, report: (li
       const label = "Turn Vendor Changes Back On", retry = "Retry Undo";
       // An undo that could not restore every file left receipts behind: the same command finishes it.
       const left = await remainingVendorChanges(context);
-      const detail = left
+      // A mode picked after the undo wrote the editors' approval files again; the same command puts them back.
+      const picked = await editorsPending();
+      const detail = picked && !left
+        ? "Vendor changes are off, but an approval mode was picked since. Retry the undo to put Cursor's and Antigravity's approval mode back."
+        : left
         ? `Vendor changes are off, but ${left} vendor file${left === 1 ? " was" : "s were"} not restored by the last undo. Retry the undo to restore ${left === 1 ? "it" : "them"}, or turn vendor changes back on to let Nexus-Hub apply its qualified adapters and launch settings again at the next window reload.`
         : "Nexus-Hub restored the Codex, Claude Code and Cursor files it had changed and reset its launch settings. Turn vendor changes back on to let Nexus-Hub apply its qualified adapters and launch settings again at the next window reload.";
-      const choice = await vscode.window.showWarningMessage("Vendor changes are off in this editor.", {modal: true, detail}, ...(left ? [retry, label] : [label]));
+      const choice = await vscode.window.showWarningMessage("Vendor changes are off in this editor.", {modal: true, detail}, ...(left || picked ? [retry, label] : [label]));
       if (choice === retry) {
+        if (picked) { revokeGrants?.(); await context.secrets?.delete(CONFIRMATIONS_KEY); }
+        if (!left) {
+          const lines = await restoreEditors();
+          report(lines);
+          const failed = lines.find((line) => line.startsWith("Not "));
+          if (failed) { await vscode.window.showWarningMessage(failed); }
+          else { await vscode.window.showInformationMessage("Nexus Hub put the approval mode back. Vendor changes stay off in this editor."); }
+          return;
+        }
         const result = await retryUndoVendorChanges(context);
         const settings = await resetWrapperSettings(context);
-        const lines = [...result.lines, ...settings];
+        const lines = [...result.lines, ...settings, ...(await restoreEditors())];
         report(lines.length ? lines : ["No vendor file or launch setting needed a change."]);
         nativeUi?.()?.record(result.lines, true);
         const still = result.report.skipped.length;
@@ -241,12 +255,15 @@ export async function undoVendorChangesCommand(context: UndoContext, report: (li
       return;
     }
     const label = "Undo Vendor Changes";
-    const detail = "Restores every Codex, Claude Code and Cursor file Nexus-Hub changed in this editor to the vendor's original, and resets chatgpt.cliExecutable and claudeCode.claudeProcessWrapper to their previous values. Nexus-Hub then changes nothing in these extensions until you run this command again and turn vendor changes back on. Live effort and Fast mode switching stop until then.";
+    const detail = "Restores every Codex, Claude Code and Cursor file Nexus-Hub changed in this editor to the vendor's original, and resets chatgpt.cliExecutable and claudeCode.claudeProcessWrapper to their previous values. Nexus-Hub then changes nothing in these extensions until you run this command again and turn vendor changes back on. Live effort and Fast mode switching stop until then. Cursor's and Antigravity's approval mode go back too where Nexus-Hub set them, never looser than Manual; Antigravity keeps its ask rule for commands.";
     const choice = await vscode.window.showWarningMessage("Undo vendor changes?", {modal: true, detail}, label);
     if (choice !== label) { return; }
+    // The undo ends the confirmation too: a later "on again" must not loosen anything without a new click.
+    revokeGrants?.();
+    await context.secrets?.delete(CONFIRMATIONS_KEY);
     const result = await undoVendorChanges(context);
     const settings = await resetWrapperSettings(context);
-    const lines = [...result.lines, ...settings];
+    const lines = [...result.lines, ...settings, ...(await restoreEditors())];
     report(lines.length ? lines : ["No vendor file or launch setting needed a change."]);
     nativeUi?.()?.record(result.lines, true);
     const failed = lines.filter((line) => line.startsWith("Not "));
@@ -255,6 +272,34 @@ export async function undoVendorChangesCommand(context: UndoContext, report: (li
     if (failed.length) { await vscode.window.showWarningMessage(`${done} ${failed.length} item${failed.length === 1 ? "" : "s"} could not be undone: ${failed[0]}${failed.length > 1 ? " The Nexus Hub output lists the rest." : ""}`); }
     await reload(`${done} Vendor changes are now off in this editor. Reload this window to load the original files.`);
   } catch (error) { await vscode.window.showWarningMessage(`Vendor changes could not be undone: ${error instanceof Error ? error.message : "unknown error"} Run Nexus-Hub: Undo vendor changes again.`); }
+}
+
+/** Puts Cursor's and Antigravity's own approval mode back through the engine, only where the value is still ours. */
+export async function restoreEditorApprovals(bridge: Pick<CliBridge, "action">): Promise<string[]> {
+  try {
+    const out = await bridge.action({ action: "reset", control: "editor_approvals", tool: null });
+    // An engine older than this control never wrote these files.
+    if (!out.doc) { return /unknown control/.test(out.message) ? [] : [`Not restored editor approval modes: ${out.message}`]; }
+    return (out.doc.results ?? []).map((row) => {
+      const name = row.tool === "cursor" ? "Cursor" : "Antigravity";
+      return row.status === "restored" ? `Restored ${name} approval mode.`
+        : row.status === "drifted" ? `Kept ${name} approval mode: it changed since Nexus Hub set it.`
+        : `Not restored ${name} approval mode: ${row.detail}`;
+    });
+  } catch (error) {
+    // Without an installed engine there is no record, so there is nothing of ours to put back.
+    if (error instanceof BridgeError && error.kind === "no-install") { return []; }
+    if (error instanceof BridgeError && error.kind === "no-python") { return ["Not restored editor approval modes: Python was not found."]; }
+    return [`Not restored editor approval modes: ${error instanceof Error ? error.message : String(error)}`];
+  }
+}
+
+/** True when a dry run says the engine still has an approval mode of ours to put back. */
+export async function pendingEditorRestores(bridge: Pick<CliBridge, "action">): Promise<boolean> {
+  try {
+    const out = await bridge.action({ action: "reset", control: "editor_approvals", tool: null, dryRun: true });
+    return (out.doc?.results ?? []).some((row) => row.status === "would-restore");
+  } catch { return false; } // no engine, nothing of ours to offer
 }
 
 /** A provider whose process failed before its launcher was repaired stays disconnected until the window reloads. */
@@ -316,7 +361,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   let liveEffort: Awaited<ReturnType<typeof installLiveEffort>>;
   // The signer for live Fast and approval changes: it exists only while a relay is installed, and its key lives in this window's memory.
   let liveControl: LiveControl | undefined;
-  const ensureLiveControl = (): void => { if (liveEffort && !liveControl) { try { liveControl = createLiveControl(hub); } catch { liveControl = undefined; } } };
+  const ensureLiveControl = (): void => { if (liveEffort && !liveControl) { try { liveControl = createLiveControl(hub, process.pid, context.secrets); } catch { liveControl = undefined; } } };
   context.subscriptions.push({ dispose: () => { liveControl?.dispose(); liveControl = undefined; } });
   const vendorMaps = (): VendorMaps => { try { return readVendorMaps(JSON.parse(fs.readFileSync(path.join(hub, "scripts", "lib", "settings_control", "catalog.json"), "utf8")) as unknown); } catch { return {}; } };
   let nativeUi: Awaited<ReturnType<typeof installNativeUi>>;
@@ -331,7 +376,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
   let refreshPanel = (): void => undefined;
   const announce = (kind: "pending" | "restored", lines: string[]): void => { report(lines); announceVendorState(kind, lines); refreshPanel(); };
   context.subscriptions.push(
-    vscode.commands.registerCommand(UNDO_VENDOR_CHANGES_COMMAND, async () => { await undoVendorChangesCommand(context, report, () => nativeUi); refreshPanel(); }),
+    vscode.commands.registerCommand(UNDO_VENDOR_CHANGES_COMMAND, async () => { await undoVendorChangesCommand(context, report, () => nativeUi, () => { liveControl?.revoke("fast"); liveControl?.revoke("approval"); }, () => restoreEditorApprovals(bridge), () => pendingEditorRestores(bridge)); refreshPanel(); }),
     vscode.commands.registerCommand(OPEN_COMMAND, async () => {
       await vscode.commands.executeCommand("workbench.view.extension.nexusHubSettings");
       await vscode.commands.executeCommand(`${SettingsViewProvider.viewType}.focus`);
@@ -340,6 +385,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     vscode.commands.registerCommand("nexusHubSettings.refreshCodexTab", refreshCodexTab),
     vscode.commands.registerCommand("nexusHubSettings.openCodex", () => openCodexPanel(sessionFile)),
     vscode.commands.registerCommand(CODEX_TAB_COMMAND, () => openCodexPanel(sessionFile)),
+    // The same direct path as the title button: it never waits for a settings read, so a slow or failed read cannot swallow the command.
+    vscode.commands.registerCommand("nexusHubSettings.newCodexAgent", () => openCodexPanel(sessionFile)),
     vscode.commands.registerCommand(ANTIGRAVITY_TAB_COMMAND, () => moveAntigravityTab()),
     vscode.commands.registerCommand(ANTIGRAVITY_RETURN_COMMAND, () => moveAntigravityTab()),
   );
@@ -352,6 +399,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     panelConfirm: () => settingsView?.visible() === true,
     restartExtension: restartProvider,
     editorAppName: () => vscode.env.appName,
+    editorScheme: () => vscode.env.uriScheme,
     usageAlertProviders: () => alertProvidersForEditor(vscode.env.appName),
     usageAlerts: () => readUsageAlerts(path.join(hub, USAGE_ALERTS_FILE)),
     setUsageAlert: async (provider, enabled) => { writeUsageAlert(path.join(hub, USAGE_ALERTS_FILE), provider, enabled, alertProvidersForEditor(vscode.env.appName)); },
@@ -383,12 +431,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
       return states;
     },
     uiEffort: () => nativeUi?.summary(),
-    ui: vscodeUi(),
+    ui: vscodeUi(sessionFile),
     isTrusted: () => vscode.workspace.isTrusted,
     project: firstFolder,
     profile: () => profileNameFromStorage(context.globalStorageUri.fsPath),
     platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
     codexAvailable: () => !!vscode.extensions?.getExtension("openai.chatgpt"),
+    agents: (offers) => agentOptions({ hasExtension: (id) => !!vscode.extensions?.getExtension(id), appName: `${vscode.env.appName} ${vscode.env.uriScheme}`, offers }),
     syncEditorEffort: (records) => syncEditorEffort(records, async (key, previous) => {
       const storageKey = `effort-backup:${key}`;
       if (context.globalState.get(storageKey) === undefined) { await context.globalState.update(storageKey, previous); }
@@ -434,7 +483,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     vscode.window.registerWebviewViewProvider(SettingsViewProvider.viewType, (settingsView = new SettingsViewProvider(context.extensionUri, controller)), {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.commands.registerCommand("nexusHubSettings.newCodexAgent", () => controller.handle({ type: "newCodex" })),
     vscode.commands.registerCommand("nexusHubSettings.applyAll", () => controller.handle({ type: "applyAll" })),
     vscode.commands.registerCommand(RESOLVE_COMMAND, async () => {
       if (!vscode.workspace.isTrusted) { return; }

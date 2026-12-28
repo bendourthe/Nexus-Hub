@@ -116,6 +116,20 @@ describe("activation", () => {
     await stub.commands.get("nexusHubSettings.openCodex")?.();
     expect(stub.executed).toHaveLength(count);
   });
+  it("opens a new Codex chat from the command list at once, without waiting for or depending on a settings read", async () => {
+    const handle = vi.spyOn(SettingsController.prototype, "handle").mockReturnValue(new Promise(() => undefined));
+    declareCodexEditor();
+    try {
+      await activate(context() as never);
+      await stub.commands.get("nexusHubSettings.newCodexAgent")?.();
+      expect(stub.executed.at(-1)).toBe("vscode.openWith");
+      expect(handle).not.toHaveBeenCalled();
+      // Nothing can open: the command fails aloud, so the editor tells the person.
+      stub.vendorExtensions.set("openai.chatgpt", { extensionPath: "", isActive: true, packageJSON: {} });
+      stub.commands.set("chatgpt.openSidebar", () => { throw new Error("gone"); });
+      await expect(stub.commands.get("nexusHubSettings.newCodexAgent")?.()).rejects.toThrow("gone");
+    } finally { handle.mockRestore(); }
+  });
   it("exposes boolean-only Fast and editor preference actions to other extensions", async () => {
     const handle = vi.spyOn(SettingsController.prototype, "handle").mockResolvedValue({} as never);
     try {
@@ -263,7 +277,7 @@ describe("host helpers", () => {
   });
 
   it("opens a modal warning and treats only its confirm button as consent", async () => {
-    const ui = vscodeUi();
+    const ui = vscodeUi("unused");
     stub.warningAnswer = (buttons) => buttons[0];
     expect(await ui.confirm({ message: "m", detail: "d", confirmLabel: "Go" })).toBe(true);
     expect(stub.warnings[0]).toMatchObject({ message: "m", options: { modal: true, detail: "d" }, buttons: ["Go"] });
@@ -312,6 +326,7 @@ it("registers the Codex toolbar before slow native adapter setup completes", asy
   try {
     const loading = activate(ctx as never);
     expect(stub.commands.has("nexusHubSettings.openCodex")).toBe(true);
+    expect(stub.commands.has("nexusHubSettings.newCodexAgent")).toBe(true);
     expect(stub.commands.has("nexusHubSettings.refreshCodexTab")).toBe(true);
     expect(stub.providers.map(item => item.id)).toContain("nexusHubSettings.view");
     await stub.commands.get(OPEN_COMMAND)?.();
@@ -467,6 +482,19 @@ describe("vendor state announcements", () => {
     expect(stub.infos[0]).toContain("restored 1 vendor file to");
     announceVendorState("restored", ["Not restored Codex 26.1201.5: package.json: left alone."]);
     expect(stub.warnings[0]?.message).toBe("Nexus Hub could not restore 1 vendor file. Not restored Codex 26.1201.5: package.json: left alone.");
+  });
+
+  it("deletes the stored confirmation when the person undoes vendor changes, and keeps it when they cancel", async () => {
+    const stored = new Map([["nexusHub.confirmedLive.v1", "[]"]]);
+    const ctx = { ...context(), secrets: { get: async (key: string) => stored.get(key), store: async (key: string, value: string) => { stored.set(key, value); }, delete: async (key: string) => { stored.delete(key); } } };
+    await activate(ctx as never);
+    stub.warningAnswer = () => undefined;
+    await stub.commands.get(UNDO_VENDOR_CHANGES_COMMAND)!();
+    expect(stored.size).toBe(1);
+    stub.warningAnswer = (buttons) => buttons[0];
+    await stub.commands.get(UNDO_VENDOR_CHANGES_COMMAND)!();
+    expect(stored.size).toBe(0);
+    ctx.subscriptions.forEach(item => item.dispose());
   });
 
   it("contributes Nexus-Hub: Undo vendor changes and registers it before slow setup", async () => {

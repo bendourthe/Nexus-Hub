@@ -7,7 +7,7 @@ import { cursorProductManifest } from "./cursorEffort";
 import { Script } from "node:vm";
 import { patchNativeRecovery, RECOVERY_KEY, RECOVERY_RECIPE_ID, type RecoveryProvider } from "./nativeRecovery";
 import { patchNativeEffortView, EFFORT_MARKER, EFFORT_RECIPE_ID } from "./nativeEffort";
-import { execFile } from "node:child_process";
+import { execFileToExit } from "./offThreadExec";
 import { VENDOR_LABELS, describeRestore, discardUnusedReceipt, listReceipts, passLock, recordReceipt, restoreReceipts, restoreReceiptsUnlocked, samePath, withStorageLock, type RestoreHooks, type RestoreReport, type VendorReceipt } from "./vendorReceipts";
 
 /** Test seam and call options shared by every adapter operation. */
@@ -131,7 +131,8 @@ export async function installPortableEffort(vendor: RecoveryProvider, extension:
   const probe = path.join(directory, "syntax-" + randomUUID() + ".mjs");
   try {
     await fs.writeFile(probe, plan.after, {flag: "wx"});
-    await new Promise<void>((resolve, reject) => { execFile(process.execPath, ["--check", probe], {env: {...process.env, ELECTRON_RUN_AS_NODE: "1"}, windowsHide: true, shell: false, timeout: 15000, maxBuffer: 1024 * 1024}, error => error ? reject(new Error("Native effort syntax validation failed; provider files were preserved.")) : resolve()); });
+    await execFileToExit(process.execPath, ["--check", probe], {env: {...process.env, ELECTRON_RUN_AS_NODE: "1"}, timeout: 15000, maxBuffer: 1024 * 1024})
+      .catch(() => { throw new Error("Native effort syntax validation failed; provider files were preserved."); });
   } finally { await fs.unlink(probe).catch(() => undefined); }
   const backup = path.join(directory, uiHash(plan.before) + ".js");
   await immutable(backup, plan.before);

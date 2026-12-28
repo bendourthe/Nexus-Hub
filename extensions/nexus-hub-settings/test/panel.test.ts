@@ -375,6 +375,31 @@ describe("workspace, busy and focus handling", () => {
     panel.render(model);
     expect(document.activeElement?.getAttribute("data-focus")).toBe("refresh");
   });
+  it("puts focus back without moving the page", () => {
+    panel.render(fresh());
+    button("Refresh").focus();
+    const calls = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      panel.render(fresh({ hubVersion: "9.9.9" }));
+      expect(calls.mock.calls).toEqual([[{ preventScroll: true }]]);
+    } finally { calls.mockRestore(); }
+  });
+  it("returns to the same control, or to the open card, when the person comes back after a redraw", () => {
+    const card = { id: "c1", origin: "fast", title: "Turn on Fast mode", summary: "Faster.", confirmLabel: "Turn on", ratings: [] } as unknown as ViewModel["confirm"];
+    panel.render(fresh());
+    app.querySelector<HTMLButtonElement>("[data-focus='session:fast']")!.focus();
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      panel.render(fresh({ hubVersion: "9.9.8" }));
+      panel.render(fresh({ hubVersion: "9.9.9" }));
+      expect(document.activeElement).toBe(document.body);
+      window.dispatchEvent(new Event("focus"));
+      expect(document.activeElement?.getAttribute("data-focus")).toBe("session:fast");
+      panel.render(fresh({ confirm: card }));
+      window.dispatchEvent(new Event("focus"));
+      expect(document.activeElement).toBe(app.querySelector(".confirm-dialog"));
+    } finally { away.mockRestore(); }
+  });
   it("does not take focus from outside the panel", () => {
     panel.render(fresh());
     (document.body as HTMLElement).focus();
@@ -542,7 +567,7 @@ it("disables unsupported Fast mode without changing the shared preference", () =
 
 describe("approvals confirmation dialog", () => {
   const confirmView = {
-    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Never asks. Any command can run.", confirmLabel: "Apply",
+    id: "abcdef0123456789", title: "Switch to Fully automated", summary: "Any command runs unasked, in every editor.", confirmLabel: "Apply",
     ratings: [
       { label: "Speed", level: 5, better: "high", note: "No pauses." },
       { label: "Automation", level: 5, better: "high", note: "Unattended." },
@@ -708,16 +733,12 @@ it("draws no feature states, effort effect lines, tab notes or Fast and approval
   expect(app.querySelector(".feature-state, .effort-effect, .feature-label")).toBeNull();
   expect(app.textContent).not.toMatch(/Codex reads the saved effort|requested High|waiting for confirmation|Antigravity tab/);
 });
-it("offers the host's confirmation for Fast under the Fast switch, only where an open chat waits", () => {
+it("says in one line that an open chat does not follow Fast, with no button", () => {
   panel.render(fresh({ fastPending: true }));
-  const fast = app.querySelector(".effort-section [data-setting='fast']")!;
-  const confirm = button("Confirm Fast for open chats");
-  expect(app.querySelector(".effort-section")!.contains(confirm)).toBe(true);
-  expect(fast.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  confirm.click();
-  expect(posted.at(-1)).toEqual({ type: "applyFast" });
+  expect(app.querySelector(".effort-section .follow-line")?.textContent).toBe("Some open chats keep their current speed.");
+  expect([...app.querySelectorAll("button")].some((node) => /Confirm/.test(node.textContent ?? ""))).toBe(false);
   panel.render(fresh({ fastPending: false }));
-  expect([...app.querySelectorAll("button")].some((node) => node.textContent === "Confirm Fast for open chats")).toBe(false);
+  expect(app.querySelector(".follow-line")).toBeNull();
 });
 describe("the Fast confirmation card", () => {
   const view = { id: "fast0123456789abc", origin: "fast" as const, title: "Turn on Fast mode", summary: "Faster replies from Claude Code and Codex.", footer: "applies to new chats", confirmLabel: "Turn on", pros: ["Replies arrive faster."], cons: ["Costs more."], rows: [], manual: [], why: [], sections: [{ label: "Files and keys", lines: ["a file"] }] };
@@ -743,20 +764,33 @@ describe("the Fast confirmation card", () => {
     expect(document.activeElement?.getAttribute("data-focus")).toBe("session:fast");
     expect(app.querySelector(".approvals-section")!.hasAttribute("inert")).toBe(false);
   });
+  it("never takes the keyboard from a chat the person is typing in: not when it opens, is redrawn or closes", () => {
+    panel.render(fresh({ approvals }));
+    app.querySelector<HTMLButtonElement>("[data-focus='session:fast']")!.focus();
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const taken = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      panel.render(fresh({ approvals, confirm: view } as Partial<ViewModel>));
+      panel.render(fresh({ approvals, confirm: view, hubVersion: "9.9.8" } as Partial<ViewModel>));
+      expect(app.querySelector("[role='dialog']")).not.toBeNull();
+      panel.render(fresh({ approvals, hubVersion: "9.9.9" }));
+      expect(taken).not.toHaveBeenCalled();
+    } finally { away.mockRestore(); taken.mockRestore(); }
+  });
 });
 it("says in one plain line which running providers Nexus Hub cannot reach, and nothing when all are reached", () => {
   panel.render(fresh({ notControlled: ["Claude Code", "Codex"] } as Partial<ViewModel>));
-  expect(app.querySelector(".failure-line")?.textContent).toBe("Claude Code and Codex are not connected to Nexus Hub. Reload the window.");
+  expect(app.querySelector(".failure-line")?.textContent).toBe("Claude Code and Codex are not connected to Nexus Hub.");
   panel.render(fresh({ notControlled: [] } as Partial<ViewModel>));
   expect(app.querySelector(".failure-line")).toBeNull();
 });
-it("offers the approval confirmation for open chats only while one waits, and posts one plain message", () => {
+it("says in one line that an open chat does not follow the mode, with no button", () => {
   const withApprovals = (pending: boolean): ViewModel => { const model = fresh({}); model.approvals = { ...approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, true)!, rows: [], pending }; return model; };
   panel.render(withApprovals(false));
-  expect([...app.querySelectorAll("button")].some((node) => node.textContent === "Confirm for open chats")).toBe(false);
+  expect(app.querySelector(".follow-line")).toBeNull();
   panel.render(withApprovals(true));
-  button("Confirm for open chats").click();
-  expect(posted.at(-1)).toEqual({ type: "applyApprovals" });
+  expect(app.querySelector(".approvals-section .follow-line")?.textContent).toBe("Some open chats keep their current mode.");
+  expect([...app.querySelectorAll("button")].some((node) => /Confirm/.test(node.textContent ?? ""))).toBe(false);
 });
 it("disables Restart with its reason instead of explaining after a click", () => {
   panel.render(fresh({ codexAvailable: true, editorCapabilities: { extensionSettings: true, fastMode: true }, restartReasons: { codex: "This editor does not provide Developer: Restart Extension Host." } }));
@@ -771,4 +805,26 @@ it("shows why Fast mode has no working path next to the disabled switch", () => 
   panel.render(fresh({ editorCapabilities: { extensionSettings: false, fastMode: false }, fastModeReason: "Fast mode in open Codex chats needs a listed build; 26.1212 is not listed yet.", sessionDefaults: { fastMode: true, fastRevision: "saved", codexTabs: true } }));
   expect(app.querySelector<HTMLButtonElement>("[data-setting='fast']")!.disabled).toBe(true);
   expect(app.querySelector("#description-fast")?.textContent).toContain("needs a listed build");
+});
+
+describe("agents in this editor", () => {
+  const line = "No agent here can be controlled.";
+  it("draws effort, Fast and approval with an agent and no connected chat", () => {
+    panel.render(fresh({ approvals: approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false), agentOptions: { effort: true, fast: true, approvals: ["manual", "auto", "full-auto"] }, liveEffort: { connected: 0, applied: 0, reloadRequired: false } as ViewModel["liveEffort"] }));
+    expect(app.querySelector(".effort-section")).not.toBeNull();
+    expect(app.querySelector("[data-setting='fast']")).not.toBeNull();
+    expect(app.querySelectorAll(".approval-choice")).toHaveLength(3);
+    expect(app.textContent).not.toContain(line);
+  });
+  it("shows one line instead of the three controls without an agent", () => {
+    panel.render(fresh({ approvals: approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false), agentOptions: { effort: false, fast: false, approvals: [] } }));
+    expect(app.querySelector(".effort-section, [data-setting='fast'], #approvals")).toBeNull();
+    expect([...app.querySelectorAll("p")].filter((node) => node.textContent === line)).toHaveLength(1);
+  });
+  it("draws only the options the present agents take", () => {
+    panel.render(fresh({ approvals: approvalsView({ ...showReport(), approvals: approvalsReport("auto") }, false), agentOptions: { effort: false, fast: false, approvals: ["manual", "full-auto"] } }));
+    expect(app.querySelector(".effort-section, [data-setting='fast']")).toBeNull();
+    expect([...app.querySelectorAll(".approval-choice")].map((node) => node.getAttribute("data-value"))).toEqual(["manual", "full-auto"]);
+    expect(app.textContent).not.toContain(line);
+  });
 });

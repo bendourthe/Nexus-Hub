@@ -126,7 +126,6 @@ export async function codexScenario(page, out) {
   log("approvals.afterClick", { state: await approvalState(nexus), confirm: await confirmState(nexus) });
   for (let i = 0; i < 3; i++) {
     if (await nexus.locator(".confirm-dialog button.confirm-primary").count()) { log(`approvals.card${i}`, await confirmState(nexus)); await realClick(page, nexus, ".confirm-dialog button.confirm-primary"); await sleep(7000); }
-    else if (await nexus.locator('button[data-setting="applyApprovals"]').count()) { await realClick(page, nexus, 'button[data-setting="applyApprovals"]'); await sleep(5000); }
     else { break; }
     log(`approvals.step${i}`, { state: await approvalState(nexus), files: files() });
   }

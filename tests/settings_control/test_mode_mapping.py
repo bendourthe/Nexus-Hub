@@ -293,9 +293,10 @@ def test_the_cli_accepts_editor_state_only_as_a_small_object_of_booleans_or_text
 
 def test_the_state_validates_against_the_show_schema(machine: Machine, catalog: dict[str, Any]) -> None:
     jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads(
+    document = json.loads(
         (Path(apply.__file__).parent / "schema" / "show.schema.json").read_text(encoding="utf-8")
-    )["properties"]["approvals"]
+    )
+    schema = {**document["properties"]["approvals"], "$defs": document["$defs"]}
     machine.put("claude-user", {})
     state = apply.approvals_state(person(machine.context(catalog)))
     jsonschema.validate(state, schema)

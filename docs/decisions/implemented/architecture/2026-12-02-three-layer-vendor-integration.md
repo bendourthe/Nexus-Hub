@@ -59,3 +59,7 @@ Two choices inside this decision were made by the owner on 2026-12-03:
 - The uninstall script runs only where the editor supports `vscode:uninstall`. No official Cursor document states that it does, so in Cursor the undo command is the supported path.
 - Anyone who adds a vendor feature must first place it in the capability matrix and use the lowest layer that works; a new layer 3 recipe needs a list entry and a receipt like the existing ones.
 - The vendor canary workflow must never produce a required status check, because a scheduled workflow does not run on a pull request.
+
+## Amendment (2026-12-23, v4.16.15)
+
+The Codex relay no longer compares the app-server major version. That gate came with the wrapper contract (v4.15.20) as a guard against a changed protocol. Codex is on major version 0, where any minor release can change the protocol, so the number gave little protection and would have turned the relay off at 1.0 with an unchanged protocol. The relay now asks for the shape it reads: an `initialize` result with a `userAgent`. Later messages are checked one by one, and a field of unknown shape is left as the client sent it. A response without that shape still passes all traffic through unchanged.

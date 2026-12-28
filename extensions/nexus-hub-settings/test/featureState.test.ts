@@ -30,6 +30,10 @@ describe("feature states", () => {
     const states = resolveFeatureStates(inputs());
     expect(states.tab.codex).toMatchObject({ headline: "live" });
   });
+  it("gives a Codex tab path from the vendor editor type alone, which the button uses first", () => {
+    const states = resolveFeatureStates(inputs({ extensions: { claude: claudeFacts, codex: { ...codexFacts, commands: [], editors: ["chatgpt.conversationEditor"] } } }));
+    expect(states.tab.codex).toMatchObject({ headline: "live" });
+  });
   it("reports the Codex tab as unavailable when the manifest does not declare the command", () => {
     const states = resolveFeatureStates(inputs({ extensions: { claude: claudeFacts, codex: { ...codexFacts, commands: [] } } }));
     expect(states.tab.codex).toMatchObject({ headline: "unavailable" });

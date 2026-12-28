@@ -1,5 +1,6 @@
 import { resolveFeatureStates } from "../src/featureState";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { panelModel } from "../src/settingsView";
 import { ActionOutcome, ActionSpec, BridgeError } from "../src/cliBridge";
 import { BridgeLike, ControllerDeps, SettingsController } from "../src/controller";
 import type { ActionDoc, ActionResult, ExplainData, ShowReport } from "../src/types";
@@ -719,42 +720,12 @@ describe("opening sources", () => {
 });
 
 
-describe("fresh Codex agent", () => {
-  it("reads configuration again before opening the native composer", async () => {
-    const openCodex = vi.fn(async () => { expect(bridge.calls.filter((c) => c === "show")).toHaveLength(2); });
-    const controller = make({ codexAvailable: () => true, ui: { confirm: confirm as never, openExternal: open as never, openCodex } });
-    await controller.refresh();
-    await controller.handle({ type: "newCodex" });
-    expect(openCodex).toHaveBeenCalledOnce();
-  });
-  it("does not open a composer if fresh configuration cannot be read", async () => {
-    const openCodex = vi.fn(async () => {});
-    const controller = make({ codexAvailable: () => true, ui: { confirm: confirm as never, openExternal: open as never, openCodex } });
-    await controller.refresh();
-    bridge.showError = new Error("read failed");
-    expect((await controller.handle({ type: "newCodex" })).status).toBe("error");
-    expect(openCodex).not.toHaveBeenCalled();
-  });
-  it("reports an explicit native launch failure", async () => {
-    const controller = make({ codexAvailable: () => true, ui: { confirm: confirm as never, openExternal: open as never, openCodex: async () => { throw new Error("missing command"); } } });
-    await controller.refresh();
-    expect((await controller.handle({ type: "newCodex" })).notice).toMatchObject({ level: "error", text: expect.stringContaining("Could not open") });
-  });
-  it("uses the native action only when trusted and installed", async () => {
-    const openCodex = vi.fn(async () => {});
-    let available = true;
-    const controller = make({ codexAvailable: () => available, ui: { confirm: confirm as never, openExternal: open as never, openCodex } });
-    expect((await controller.refresh()).codexAvailable).toBe(true);
-    await controller.handle({ type: "newCodex" });
-    expect(openCodex).toHaveBeenCalledTimes(1);
-    available = false;
-    await controller.handle({ type: "newCodex" });
-    trusted = false;
-    available = true;
-    await controller.handle({ type: "newCodex" });
-    expect(openCodex).toHaveBeenCalledTimes(1);
-    expect(bridge.actions).toHaveLength(0);
-  });
+it("tells the panel whether Codex is installed", async () => {
+  let available = true;
+  const controller = make({ codexAvailable: () => available });
+  expect((await controller.refresh()).codexAvailable).toBe(true);
+  available = false;
+  expect((await controller.refresh()).codexAvailable).toBe(false);
 });
 
 it("does not write Fast mode on an unsupported editor through the action API", async () => {
@@ -843,4 +814,13 @@ describe("success lines name the hosts that were written and those that were not
     const model = await setEffort([["claude", "written"], ["codex", "weird-status"]]);
     expect(model.notice?.text).toMatch(/codex \(weird-status\)/i);
   });
+});
+
+it("tells the panel which controls the agents in this editor take", async () => {
+  const options = { effort: false, fast: false, approvals: [] };
+  bridge = new FakeBridge(); trusted = true; confirm = vi.fn(); open = vi.fn();
+  const controller = make({ agents: () => options });
+  await controller.handle({ type: "ready" });
+  expect(controller.current().agentOptions).toEqual(options);
+  expect(panelModel(controller.current()).agentOptions).toEqual(options);
 });

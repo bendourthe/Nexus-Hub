@@ -495,3 +495,7 @@ This release changes one seeded default: the effort entries for current Claude m
 ### 2026-12-24 - v4.16.14 advisory release review
 
 This release changes no seeded behavioral default. The [release platform review](../releases/v4/v4.16/development/v4.16.14-platform-verification.md) carries the v4.15.25 hook review.
+
+### 2026-12-28 - v4.16.15 advisory release review
+
+This release changes no seeded behavioral default. The [release platform review](../releases/v4/v4.16/development/v4.16.15-platform-verification.md) names the undocumented Cursor and Antigravity IDE settings that the panel writes.

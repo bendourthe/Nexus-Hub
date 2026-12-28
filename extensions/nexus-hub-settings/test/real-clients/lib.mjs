@@ -41,6 +41,14 @@ export function check(out, id, ok, detail) {
   (out.checks ??= []).push({ id, ok: !!ok, detail, ...(ok ? {} : { load: loadNow() }) });
   console.log(`[check] ${ok ? "PASS" : "FAIL"} ${id}${detail === undefined ? "" : " " + String(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 300)}`);
 }
+/**
+ * A known vendor limit: recorded in its own list, shown in the summary, and never counted as a pass or a fail.
+ * `observed` says whether this run saw the limit.
+ */
+export function limit(out, id, observed, detail) {
+  (out.limits ??= []).push({ id, observed: !!observed, detail });
+  console.log(`[limit] ${observed ? "SEEN" : "not seen"} ${id} ${detail}`.slice(0, 400));
+}
 /** A screenshot of the window, cropped so that neither edge is larger than 1500 px (larger images are rejected by the image pipeline). */
 export async function screenshot(page, name) {
   const file = path.join(RIG, "shots", name + ".png");

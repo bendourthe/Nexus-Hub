@@ -1,0 +1,51 @@
+{
+  "build": "26.1218.51550",
+  "methods": {
+    "thread/start": [
+      "approvalPolicy",
+      "approvalsReviewer",
+      "config",
+      "permissions",
+      "sandbox"
+    ],
+    "thread/resume": [
+      "approvalPolicy",
+      "approvalsReviewer",
+      "config",
+      "permissions",
+      "sandbox"
+    ],
+    "thread/fork": [
+      "approvalPolicy",
+      "approvalsReviewer",
+      "config",
+      "permissions",
+      "sandbox"
+    ],
+    "thread/settings/update": [
+      "approvalPolicy",
+      "approvalsReviewer",
+      "permissions",
+      "sandboxPolicy"
+    ],
+    "turn/start": [
+      "approvalPolicy",
+      "approvalsReviewer",
+      "permissions",
+      "sandboxPolicy"
+    ],
+    "turn/settings/update": [
+      "approvalsReviewer"
+    ],
+    "command/exec": [
+      "permissionProfile",
+      "sandboxPolicy"
+    ],
+    "config/value/write": [
+      "keyPath"
+    ],
+    "config/batchWrite": [
+      "edits"
+    ]
+  }
+}

@@ -44,7 +44,7 @@ import tempfile
 import time
 import uuid
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
@@ -72,6 +72,8 @@ TOKEN_NAME = "settings-panel-token.json"
 TOKEN_SECONDS = 30
 NONCE_ENV = "NEXUS_SETTINGS_PANEL_NONCE"
 NONCE_MIN = 32
+# The panel sets this on `set`: it never shows the state afterwards, and reading it starts both vendor command lines.
+SKIP_READBACK_ENV = "NEXUS_SETTINGS_SKIP_READBACK"
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@\[\]-]{0,127}\Z")
 MODEL_VALUE_LIMIT = 200
 EXIT_OK, EXIT_PARTIAL, EXIT_USAGE, EXIT_REFUSED, EXIT_NOTHING = 0, 1, 2, 3, 4
@@ -943,7 +945,7 @@ def set_control(
     if control_id == "fast" and not dry_run:
         _sync_fast_defaults(ctx)
     code = _exit_code(results, editor)
-    after = [] if dry_run else _safe_after(ctx, control_id, tool)
+    after = [] if dry_run or ctx.env.get(SKIP_READBACK_ENV) == "1" else _safe_after(ctx, control_id, tool)
     return {
         "schema_version": SCHEMA_VERSION, "action": "set", "control": control_id, "value": value, "tool": tool,
         "dry_run": dry_run, "confirmation": confirmation, "results": results, "editor_writes": editor,
@@ -997,6 +999,8 @@ def reset_control(ctx: Context, control_id: str, tool: str | None = None, *, dry
     example `bypassPermissions` that a person had before choosing Ask) needs a person, exactly as a
     `set` to that value would. A reset that restores a safe value or removes a key stays open to an agent.
     """
+    if control_id == "editor_approvals":
+        return _reset_editor_approvals(ctx, dry_run)
     _control(ctx.catalog, control_id)
     _check_tool(ctx.catalog, tool)
     weak = _weak_restores(ctx, load_record(ctx.home), control_id, tool)
@@ -1011,9 +1015,35 @@ def reset_control(ctx: Context, control_id: str, tool: str | None = None, *, dry
         if weak and not dry_run and any(e not in weak for e in _weak_restores(ctx, record, control_id, tool)):
             raise Refusal("refused: the record changed while you were confirming, so nothing was restored; run the command again.")
         doc = _reset_recorded(ctx, control_id, tool, record, dry_run)
+        if control_id == "posture" and tool is None:
+            _add_editor_reset(ctx, doc, dry_run)
         if control_id == "fast" and not dry_run:
             _sync_fast_defaults(ctx)
     doc["confirmation"] = confirmation
+    return doc
+
+
+def _add_editor_reset(ctx: Context, doc: dict[str, Any], dry_run: bool) -> None:
+    """Cursor's and Antigravity's own approval settings. Never looser than what is there, so it needs nobody."""
+    from . import editor_agents
+
+    rows = editor_agents.reset(ctx, dry_run)
+    if not rows:
+        return
+    doc["results"] += rows
+    if any(r["status"] == "refused" for r in rows):
+        doc["exit_code"] = EXIT_PARTIAL
+    elif doc["exit_code"] == EXIT_NOTHING:
+        doc["exit_code"] = EXIT_OK
+
+
+def _reset_editor_approvals(ctx: Context, dry_run: bool) -> dict[str, Any]:
+    doc: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION, "action": "reset", "control": "editor_approvals", "tool": None, "dry_run": dry_run,
+        "results": [], "editor_restores": [], "ignored": [], "exit_code": EXIT_NOTHING, "confirmation": {"required": False, "kind": None},
+    }
+    with nullcontext() if dry_run else record_lock(ctx.home):
+        _add_editor_reset(ctx, doc, dry_run)
     return doc
 
 
@@ -1313,6 +1343,8 @@ def _mode_mismatches(ctx: Context, derived: str) -> tuple[int, list[dict[str, An
 
 def approvals_state(ctx: Context, records: list[dict[str, Any]] | None = None, host: str | None = "claude") -> dict[str, Any]:
     """What `show` reports for approvals: the effective mode, its reason, and whether host tools match."""
+    from . import editor_agents
+
     module = _approval_module()
     mode = module.effective(host, _approval_env(ctx))
     shown = mode.requested if mode.source == "sealed" and mode.requested in APPROVAL_VALUES else mode.value
@@ -1324,6 +1356,7 @@ def approvals_state(ctx: Context, records: list[dict[str, Any]] | None = None, h
         "label": _APPROVAL_LABELS[mode.value], "derived_posture": derived, "host_tools_match": applied,
         "mismatches": [m["text"] for m in mismatches],
         "tools": {name: mode_choices(ctx, APPROVAL_DERIVES[name]) for name in APPROVAL_VALUES},
+        "editors": editor_agents.state(ctx),
         "text": f"{_APPROVAL_LABELS[mode.value]} ({mode.reason})" if mode.source == "fallback" else (
             _APPROVAL_LABELS[mode.value] if applied or shown == "manual" else f"{_APPROVAL_LABELS[mode.value]} (host tools not yet set)"
         ),
@@ -1344,8 +1377,15 @@ def set_approvals(ctx: Context, value: str, *, dry_run: bool = False) -> dict[st
     env = _approval_env(ctx)
     current = module.effective("claude", env)
     stored = current.requested if current.source == "sealed" and current.requested in APPROVAL_VALUES else "manual"
-    weakens = APPROVAL_VALUES.index(value) > APPROVAL_VALUES.index(stored)
+    from . import editor_agents
+
+    mode_weakens = APPROVAL_VALUES.index(value) > APPROVAL_VALUES.index(stored)
+    editors = editor_agents.plan(ctx, value)
+    loosened = [e.editor for e in editors if e.loosens]
+    weakens = mode_weakens or bool(loosened)
     confirmation: dict[str, Any] = {"required": weakens, "kind": None}
+    if loosened and not mode_weakens:
+        confirmation["editor_only"] = True  # the chosen mode is no weaker; only an editor's own file would loosen
     derived = APPROVAL_DERIVES[value]
     if weakens and not dry_run:
         lines = [
@@ -1353,10 +1393,17 @@ def set_approvals(ctx: Context, value: str, *, dry_run: bool = False) -> dict[st
             f"derived host posture: {derived}",
             *[f"{m['tool']} ({m['surface']}): {m['label']}" + (f" instead of {m['preferred_label']} ({m['reason']})" if m["fallback"] else "") for m in mode_choices(ctx, derived)],
         ]
+        lines += [f"{editor_agents.EDITORS[name].label}: its own approval setting becomes looser" for name in loosened]
         if value == "full-auto":
             lines.append("full-auto never asks: it stops at a fixed limit or an unplanned high-risk action; it runs as auto on a host without the guard")
-        require_presence(ctx, action="set", control="approvals", value=value, tool=None, lines=lines, tools=[], weakens=True)
-        confirmation["kind"] = "confirmed"
+        try:
+            require_presence(ctx, action="set", control="approvals", value=value, tool=None, lines=lines, tools=[], weakens=True)
+            confirmation["kind"] = "confirmed"
+        except Refusal:
+            if mode_weakens:
+                raise
+            # A stricter or equal mode still applies everywhere else; the editor it would loosen is left alone.
+            editors = [replace(e, skip="it would become looser, which needs your confirmation") if e.loosens else e for e in editors]
     row = _result("internal", "internal.approval_mode", "~/.nexus-hub/approvals.json", ("mode",), "would-write" if dry_run else "written")
     row.update(previous={"present": current.source == "sealed", "value": stored}, new={"present": True, "value": value}, weakens_safety=weakens)
     if not dry_run:
@@ -1365,9 +1412,12 @@ def set_approvals(ctx: Context, value: str, *, dry_run: bool = False) -> dict[st
                 module.write(value, module.Proof("presence"), env)
         except module.WriteRefused as exc:
             raise Refusal(f"refused: {exc}; nothing was written") from exc
+    # Editors first: a host posture that cannot be applied must not stop a stricter pick from reaching them.
+    editor_rows = editor_agents.write(ctx, editors, dry_run, value)
     posture = set_control(ctx, "posture", derived, None, dry_run=dry_run, _presence_checked=True)
-    results = [row, *posture["results"]]
-    code = posture["exit_code"] if posture["exit_code"] in (EXIT_PARTIAL,) else EXIT_OK
+    results = [row, *posture["results"], *editor_rows]
+    partial = posture["exit_code"] == EXIT_PARTIAL or any(r["status"] == "refused" for r in editor_rows)
+    code = EXIT_PARTIAL if partial else EXIT_OK
     return {
         "schema_version": SCHEMA_VERSION, "action": "set", "control": "approvals", "value": value, "tool": None,
         "dry_run": dry_run, "confirmation": confirmation, "results": results, "editor_writes": posture["editor_writes"],

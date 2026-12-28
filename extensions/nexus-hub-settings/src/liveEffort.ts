@@ -3,18 +3,18 @@ import * as fsSync from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import * as vscode from "vscode";
 import { installRoot } from "./cliBridge";
-import { APPROVAL_TARGETS_FILE, RELAY_GENERATION, effort, resolveVendorBinary, type Provider, type ProxyConfig } from "./liveEffortProxy";
-import { GrantAuthority, GrantMirror, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
+import { execFileToExit } from "./offThreadExec";
+import { APPROVAL_TARGETS_FILE, PICK_FILE, RELAY_GENERATION, effort, resolveVendorBinary, withinMode, type Provider, type ProxyConfig } from "./liveEffortProxy";
+import { GRANT_TTL_MS, GrantAuthority, GrantMirror, MAX_CLOCK_AHEAD_MS, MAX_EXCEPT, controlDirectory, type GrantKind, type GrantProvider } from "./grants";
+import { CONFIRMATIONS_KEY, parseConfirmed, type Confirmed, type SecretStore } from "./confirmations";
 import type { ApprovalTargets } from "./viewModel";
 import { pruneRuntime } from "./runtimeRetention";
+import { readRegularFileSync } from "./safeRead";
 import { readEditorState, updateEditorState, type WrapperSetting } from "./vendorReceipts";
 import { connectionCheckIssue } from "./viewModel";
 
-const execute = promisify(execFile);
 const digest = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
 const owned = (root: string, file: unknown): file is string => typeof file === "string" && path.relative(root, file) !== "" && !path.relative(root, file).startsWith("..") && !path.isAbsolute(path.relative(root, file));
 const exists = async (file: string): Promise<boolean> => { try { return (await fs.stat(file)).isFile(); } catch { return false; } };
@@ -285,7 +285,7 @@ export async function prepareWindowsRuntime(extension: string, directory: string
     if (!command) { throw new Error("The Windows .NET launcher compiler is unavailable."); }
     const temporary = path.join(build, `launcher-${randomUUID()}.exe`);
     try {
-      await execute(command, ["/nologo", "/target:exe", "/optimize+", "/r:System.Web.Extensions.dll", `/out:${temporary}`, sourcePath], { windowsHide: true, timeout: 30000, maxBuffer: 1_000_000 });
+      await execFileToExit(command, ["/nologo", "/target:exe", "/optimize+", "/r:System.Web.Extensions.dll", `/out:${temporary}`, sourcePath], { windowsHide: true, timeout: 30000, maxBuffer: 1_000_000 });
       try { await fs.copyFile(temporary, launcher, fs.constants.COPYFILE_EXCL); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") { throw error; } }
       await immutable(receipt, digest(await fs.readFile(launcher)));
@@ -440,9 +440,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
       for (const file of await fs.readdir(statuses).catch(() => [])) {
         if (!/^\d+-[a-f0-9-]+\.json$/.test(file)) { continue; }
         try {
-          const metadata = await fs.stat(path.join(statuses, file));
-          if (!metadata.isFile() || metadata.size > 65536) { continue; }
-          const state = JSON.parse(await fs.readFile(path.join(statuses, file), "utf8")) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string; entries?: unknown; relay?: unknown };
+          const state = JSON.parse(readRegularFileSync(path.join(statuses, file), { maxBytes: 65536, refusal: "The status record is not a small regular file." })) as { pid?: number; childPid?: number; clientPid?: number; provider?: Provider; requested?: unknown; applied?: boolean; sessions?: number; error?: string; entries?: unknown; relay?: unknown };
           if (state.clientPid !== process.pid || !available.some((item) => item.provider === state.provider)) { continue; }
           if (!Number.isInteger(state.pid) || !Number.isInteger(state.childPid) || state.pid! <= 0 || state.childPid! <= 0) { continue; }
           process.kill(state.pid!, 0); process.kill(state.childPid!, 0);
@@ -461,7 +459,7 @@ export async function installLiveEffort(context: vscode.ExtensionContext): Promi
         inspectedAt = Date.now();
         try {
           const limit = inspections++ === 0 ? INSPECT_FIRST_TIMEOUT_MS : INSPECT_TIMEOUT_MS;
-          const result = await execute(inspector, ["--nexus-editor-connections", String(process.pid)], { windowsHide: true, timeout: limit, maxBuffer: 4096 }).catch((failure: unknown) => { throw new Error(inspectionFailure(failure, limit)); });
+          const result = await execFileToExit(inspector, ["--nexus-editor-connections", String(process.pid)], { windowsHide: true, timeout: limit, maxBuffer: 4096 }).catch((failure: unknown) => { throw new Error(inspectionFailure(failure, limit)); });
           let clients: unknown;
           try { clients = JSON.parse(result.stdout); } catch { clients = undefined; }
           if (!Array.isArray(clients)) { throw new Error("it returned an answer Nexus Hub could not read"); }
@@ -495,35 +493,190 @@ export interface GrantSpec { kind: GrantKind; provider: GrantProvider; value: st
  * object's memory and is never written.
  */
 export interface LiveControl {
-  issue(grants: GrantSpec[]): void;
+  /** `choice` is the panel value the person confirmed (`on`, or an approval mode); it stays confirmed until it changes. */
+  issue(grants: GrantSpec[], choice?: string): void;
   /** End every grant of one kind: a stricter value was chosen. */
   revoke(kind: GrantKind): void;
+  /**
+   * The values a successful engine read holds now (`""`: not set). A kept confirmation is signed only while it matches;
+   * one of any other value is forgotten and `targets` is published so loosened chats tighten. `undefined` means not known.
+   */
+  keep?(current: { fast?: string; approval?: string; readAt?: number; targets?: ApprovalTargets }): void;
   /** Tell the relays which approval values Nexus wants (a plain file; a looser value still needs a grant). */
   publishApprovals(targets: ApprovalTargets | null): void;
   dispose(): void;
 }
 /** How often this window looks for a confirmation another window signed; the relays poll every 500 ms. */
 export const MIRROR_INTERVAL_MS = 500;
-export function createLiveControl(hub: string, pid: number = process.pid): LiveControl {
+interface LeftPick { provider: Provider; chat: string; kind: GrantKind; at: number; file: string }
+/** The picks any relay left, whichever window it served and whether it still runs. A record can only restrict. */
+function readPicks(directory: string): LeftPick[] {
+  const picks: LeftPick[] = [];
+  let names: string[] = [];
+  try { names = fsSync.readdirSync(directory); } catch { return picks; }
+  for (const name of names) {
+    const match = PICK_FILE.exec(name);
+    if (!match) { continue; }
+    try {
+      const file = path.join(directory, name);
+      const { at } = JSON.parse(readRegularFileSync(file, { maxBytes: 200, refuseSymlink: true, refusal: "The pick record is not a small regular file." })) as { at?: unknown };
+      if (typeof at === "number" && at <= Date.now() + MAX_CLOCK_AHEAD_MS) { picks.push({ provider: match[1] as Provider, kind: match[2] as GrantKind, chat: match[3]!, at, file }); }
+    } catch { /* A record that cannot be read is read again on the next pass. */ }
+  }
+  return picks;
+}
+const covers = (item: Confirmed, pick: LeftPick): boolean => item.kind === pick.kind && (item.provider === "all" || item.provider === pick.provider);
+/** The chats a confirmation leaves out: those it already names, and those where a person picked something since. */
+const chatsOf = (item: Confirmed, picks: LeftPick[]): string[] => [...new Set([...item.except ?? [], ...picks.filter((pick) => covers(item, pick) && pick.at >= item.at).map((pick) => pick.chat)])];
+/** An approval value may be signed only if it is no looser than the mode the person clicked. */
+const inMode = (grant: { kind: GrantKind; provider: GrantProvider; value: string }, choice: string): boolean => grant.kind !== "approval" || withinMode(choice, grant.provider as Provider, grant.value);
+/** A kept confirmation is signed again well before the previous grant ends, so a relay that starts late finds one. */
+export const RENEW_AFTER_MS = GRANT_TTL_MS / 3;
+export function createLiveControl(hub: string, pid: number = process.pid, store?: SecretStore): LiveControl {
   const directory = controlDirectory(path.join(hub, "live-effort"));
   const authority = new GrantAuthority(directory, pid);
   authority.start();
   // A looser value another window of this user confirmed also reaches this window's chats (see GrantMirror).
-  const mirror = new GrantMirror(directory, authority, pid);
-  const mirrorTimer = setInterval(() => { try { mirror.sync(); } catch { /* A record that cannot be read is skipped. */ } }, MIRROR_INTERVAL_MS);
+  // What the person confirmed, and when this window last signed it. Writes to the store run one after another.
+  let confirmed: Confirmed[] = [], signedAt = 0, disposed = false, unreadable = false, loaded = !store, queue: Promise<unknown> = Promise.resolve();
+  // The value each kind holds, by this window's latest successful engine read or a click in it, and when that was.
+  const shown: Partial<Record<GrantKind, { choice: string; at: number }>> = {};
+  const signed = new Set<string>();
+  const stamp = (item: Confirmed): string => `${item.kind}|${item.provider}|${item.value}|${item.at}|${item.except?.join(",") ?? ""}`;
+  const later = (step: () => unknown): void => { queue = queue.then(step).catch(() => undefined); };
+  /** Sign only what this window has read as the current choice: a stored item alone is never enough. */
+  const sign = (list: Confirmed[]): void => {
+    for (const item of list) {
+      if (disposed || shown[item.kind]?.choice !== item.choice || !inMode(item, item.choice)) { continue; }
+      signedAt = Date.now();
+      signed.add(stamp(item));
+      // Not the person's click of this moment: an older stricter choice made in another window must still win.
+      mirror.noteLocal(authority.issue(item.kind, item.provider, item.value, "both", undefined, item.at, item.except), false);
+    }
+  };
+  const unsigned = (list: Confirmed[]): Confirmed[] => list.filter((item) => !signed.has(stamp(item)));
+  const picked = path.join(hub, "live-effort", "picks");
+  /** Applied to everything read from the store, so nothing is signed for a chat a person has picked in since. */
+  const absorb = (list: Confirmed[]): Confirmed[] => {
+    const picks = readPicks(picked);
+    return list.flatMap((item) => {
+      const chats = chatsOf(item, picks);
+      if (chats.length === (item.except?.length ?? 0)) { return [item]; }
+      // More chats than a grant can name: the confirmation ends, and the person chooses again.
+      if (chats.length > MAX_EXCEPT) { mirror.noteLocal(authority.revoke(item.kind, undefined, item.at), true); return []; }
+      return [{ ...item, except: chats }];
+    });
+  };
+  /** A pick older than every confirmation it could restrict has been taken over by a later click. */
+  const prune = (list: Confirmed[]): void => {
+    for (const pick of readPicks(picked)) {
+      const over = list.filter((item) => covers(item, pick));
+      if (over.length && over.every((item) => item.at > pick.at)) { fsSync.rmSync(pick.file, { force: true }); }
+    }
+  };
+  const save = (change: (list: Confirmed[]) => Confirmed[]): void => later(async () => {
+    if (!store) { return; }
+    const before = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
+    const changed = change(before);
+    prune(changed);
+    confirmed = absorb(changed);
+    if (JSON.stringify(confirmed) === JSON.stringify(before)) { return; }
+    if (confirmed.length) { await store.store(CONFIRMATIONS_KEY, JSON.stringify(confirmed)); } else { await store.delete(CONFIRMATIONS_KEY); }
+    sign(unsigned(confirmed));
+  });
+  /** `before`: a revoke ends the confirmations made up to its own epoch, never a later one. */
+  const forget = (kind: GrantKind, before = Infinity): void => save((list) => list.filter((item) => item.kind !== kind || item.at > before));
+  const mirror = new GrantMirror(directory, authority, pid, undefined, undefined, forget,
+    // The picks are read here too: a copy leaves them out even when nothing is stored or the store cannot be read.
+    (record) => chatsOf({ kind: record.kind as GrantKind, provider: record.provider, value: record.value, choice: "", at: record.epoch, except: confirmed.find((item) => item.kind === record.kind && item.provider === record.provider && item.value === record.value && item.at === record.epoch)?.except }, readPicks(picked)));
+  /** Read what is stored now and sign it: at start, when another window changed it, and on a timer. */
+  const restore = (renew: boolean): void => {
+    later(async () => {
+      if (!store) { return; }
+      // A failed read signs nothing from the store; other windows' records are still carried, as with nothing stored.
+      let text: string | undefined;
+      try { text = await store.get(CONFIRMATIONS_KEY); }
+      catch (error) { unreadable = true; loaded = true; throw error; }
+      unreadable = false;
+      loaded = true;
+      confirmed = absorb(parseConfirmed(text));
+      sign(renew ? confirmed : unsigned(confirmed));
+    });
+    // Writes the chats left out back into the store.
+    save((list) => list);
+  };
+  /** A new pick is taken into the store, and signed again, without waiting for the next renewal. */
+  const excludePicked = (): void => {
+    if (!confirmed.length) { return; }
+    const picks = readPicks(picked);
+    if (confirmed.some((item) => chatsOf(item, picks).length > (item.except?.length ?? 0))) { save((list) => list); }
+  };
+  restore(true);
+  const watch = store?.onDidChange?.((event) => { if (event.key === CONFIRMATIONS_KEY) { restore(false); } });
+  const renewTimer = setInterval(() => { if (unreadable || (confirmed.length && Date.now() - signedAt >= RENEW_AFTER_MS)) { restore(true); } }, 30_000);
+  renewTimer.unref();
+  const mirrorTimer = setInterval(() => {
+    // The mirror waits for the stored items, so a copy of another window's record leaves out the same chats.
+    try { excludePicked(); if (loaded) { mirror.sync(); } } catch { /* A record that cannot be read is skipped. */ }
+  }, MIRROR_INTERVAL_MS);
   mirrorTimer.unref();
   const file = path.join(hub, APPROVAL_TARGETS_FILE);
+  const publishApprovals = (targets: ApprovalTargets | null): void => {
+    const temporary = `${file}.${randomUUID()}.tmp`;
+    try {
+      if (!targets || (!targets.claude && !targets.codex)) { fsSync.rmSync(file, { force: true }); return; }
+      fsSync.writeFileSync(temporary, JSON.stringify({ revision: randomUUID(), ...(targets.claude ? { claude: targets.claude } : {}), ...(targets.codex ? { codex: targets.codex } : {}) }), { flag: "wx" });
+      // Windows refuses the move while another process has the target open. Waiting here, 100 ms at most, leaves no
+      // retry pending that could later overwrite a newer publish.
+      for (let left = 4; ; left--) {
+        try { fsSync.renameSync(temporary, file); return; }
+        catch (error) { if (!left) { throw error; } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
+      }
+    } finally { try { fsSync.unlinkSync(temporary); } catch { /* The atomic move consumed it. */ } }
+  };
   return {
-    issue(grants): void { for (const grant of grants) { mirror.noteLocal(authority.issue(grant.kind, grant.provider, grant.value), true); } },
-    revoke(kind): void { mirror.noteLocal(authority.revoke(kind), true); },
-    publishApprovals(targets): void {
-      const temporary = `${file}.${randomUUID()}.tmp`;
-      try {
-        if (!targets || (!targets.claude && !targets.codex)) { fsSync.rmSync(file, { force: true }); return; }
-        fsSync.writeFileSync(temporary, JSON.stringify({ revision: randomUUID(), ...(targets.claude ? { claude: targets.claude } : {}), ...(targets.codex ? { codex: targets.codex } : {}) }), { flag: "wx" });
-        fsSync.renameSync(temporary, file);
-      } finally { try { fsSync.unlinkSync(temporary); } catch { /* The atomic move consumed it. */ } }
+    issue(grants, choice): void {
+      // Manual is the strictest mode: it is never granted or stored.
+      if (choice === "manual" && grants.some((grant) => grant.kind === "approval")) { return; }
+      // A value looser than the clicked mode's name is never signed, and the click then ends any older looser one.
+      const allowed = choice === undefined ? grants : grants.filter((grant) => inMode(grant, choice));
+      if (allowed.length < grants.length) { this.revoke("approval"); }
+      const items = allowed.map((grant) => { const payload = authority.issue(grant.kind, grant.provider, grant.value); mirror.noteLocal(payload, true); return { ...grant, choice: choice ?? "", at: payload.epoch }; });
+      if (!choice || !items.length) { return; }
+      signedAt = Date.now();
+      for (const item of items) { shown[item.kind] = { choice, at: signedAt }; signed.add(stamp(item)); }
+      save((list) => [...list.filter((item) => !allowed.some((grant) => grant.kind === item.kind)), ...items]);
     },
-    dispose(): void { clearInterval(mirrorTimer); authority.stop(); },
+    revoke(kind): void { delete shown[kind]; mirror.noteLocal(authority.revoke(kind), true); forget(kind); },
+    keep(current): void {
+      const readAt = current.readAt ?? Date.now();
+      later(async () => {
+        if (!store) { return; }
+        // Noted before the store is read, so a later retry can sign by it. A time left in the future by a clock that was
+        // set back does not block a newer read.
+        for (const kind of ["fast", "approval"] as const) {
+          const now = current[kind], at = shown[kind]?.at ?? 0;
+          if (now !== undefined && (readAt >= at || at > Date.now() + MAX_CLOCK_AHEAD_MS)) { shown[kind] = { choice: now, at: readAt }; }
+        }
+        const stored = parseConfirmed(await store.get(CONFIRMATIONS_KEY));
+        for (const kind of ["fast", "approval"] as const) {
+          const now = current[kind];
+          if (now === undefined) { continue; }
+          // Only a confirmation older than this read, and the revoke carries that confirmation's own time: a window
+          // that has not seen a newer click yet must not cancel it.
+          const stale = stored.filter((item) => item.kind === kind && item.choice !== now && item.at < (current.readAt ?? Infinity));
+          if (!stale.length) { continue; }
+          const upTo = Math.max(...stale.map((item) => item.at));
+          mirror.noteLocal(authority.revoke(kind, undefined, upTo), true); forget(kind, upTo);
+          // A chat that was already loosened is not tightened by a revoke: tell the relays what is wanted now.
+          if (kind === "approval" && current.targets !== undefined) { publishApprovals(current.targets); }
+        }
+        confirmed = absorb(stored);
+        sign(unsigned(confirmed));
+      });
+      save((list) => list);
+    },
+    publishApprovals,
+    dispose(): void { disposed = true; watch?.dispose(); clearInterval(renewTimer); clearInterval(mirrorTimer); authority.stop(); },
   };
 }

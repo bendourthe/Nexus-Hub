@@ -256,7 +256,7 @@ describe("the Approval mode section while a mode is being applied", () => {
     panel.render({ ...model, busy: true });
     expect(choice("auto").textContent).not.toContain("Applying...");
     // The card is up: the question comes first, with no spinner and no "Applying".
-    const card = { id: "c1", title: "Switch to Auto", summary: "Asks only for risky actions.", confirmLabel: "Apply", ratings: [] };
+    const card = { id: "c1", title: "Switch to Auto", summary: "Asks only when risky, in every editor.", confirmLabel: "Apply", ratings: [] };
     panel.render({ ...model, busy: true, confirm: card });
     expect(app.textContent).not.toContain("Applying");
     expect(app.querySelector(".approval-choice .spinner")).toBeNull();
