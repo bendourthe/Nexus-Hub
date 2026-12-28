@@ -17,9 +17,10 @@ INPUTS = Path(__file__).resolve().parent / "inputs"
 
 
 def prepare(case_id: str, run_folder: Path) -> Path:
-    source = INPUTS / case_id
-    if not source.is_dir():
+    # Only a folder directly under inputs/ is a case; a path could reach expected.json.
+    if case_id not in {item.name for item in INPUTS.iterdir() if item.is_dir()}:
         raise SystemExit(f"case not run: no inputs folder for {case_id}")
+    source = INPUTS / case_id
     run_folder = run_folder.resolve()
     if run_folder.exists() and any(run_folder.iterdir()):
         raise SystemExit(f"run folder is not empty: {run_folder}")

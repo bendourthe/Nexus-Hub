@@ -47,12 +47,17 @@ DEEP_AUDIT = SKILLS / "code-review" / "security-review" / "references" / "deep-a
 #: (file that must link, reference it must reach)
 LINKS = [
     (SKILLS / "workflow" / "pr-description-writer" / "SKILL.md", RUBRIC),
-    (ROOT / "catalog" / "commands" / "review.md", RUBRIC),
     (RUNBOOK, RUBRIC),
     (SKILLS / "workflow" / "implementation-plan" / "SKILL.md", ISOLATION_FIELD),
     (RUNBOOK, ISOLATION_FIELD),
     (SKILLS / "code-review" / "security-review" / "SKILL.md", DEEP_AUDIT),
-    (RUNBOOK, DEEP_AUDIT),
+]
+
+#: (file, skill, reference) named in text where a relative link would break once
+#: the installer flattens the category folders
+NAMED = [
+    (ROOT / "catalog" / "commands" / "review.md", "pr-description-writer", RUBRIC),
+    (RUNBOOK, "security-review", DEEP_AUDIT),
 ]
 
 #: (file, skill it must delegate to instead of restating that skill's rules)
@@ -89,6 +94,17 @@ def read(path: Path) -> str:
 def test_reference_is_linked_and_resolves(source: Path, target: Path) -> None:
     linked = {(source.parent / href).resolve() for href in LINK.findall(read(source))}
     assert target.resolve() in linked
+
+
+@pytest.mark.parametrize(
+    ("source", "skill", "target"), NAMED, ids=["review", "runbook"]
+)
+def test_reference_is_named_with_its_skill(
+    source: Path, skill: str, target: Path
+) -> None:
+    text = read(source)
+    assert skill in text and f"references/{target.name}" in text
+    assert target.is_file() and target.parent.parent.name == skill
 
 
 @pytest.mark.parametrize(
@@ -166,15 +182,25 @@ def test_fixture_index_matches_expected_results() -> None:
             assert (FIXTURES / "inputs" / relative).is_file(), relative
 
 
-def test_prepared_case_holds_inputs_only(tmp_path: Path) -> None:
+def load_prepare_case():
     spec = importlib.util.spec_from_file_location(
         "prepare_case", FIXTURES / "prepare_case.py"
     )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
 
-    case = module.prepare("scan-01", tmp_path / "run")
+
+@pytest.mark.parametrize("case_id", ["..", ".", "scan-01/..", ""])
+def test_a_path_is_not_a_case_id(case_id: str, tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        load_prepare_case().prepare(case_id, tmp_path / "run")
+    assert not list(tmp_path.rglob("expected.json"))
+
+
+def test_prepared_case_holds_inputs_only(tmp_path: Path) -> None:
+    case = load_prepare_case().prepare("scan-01", tmp_path / "run")
 
     files = sorted(p.name for p in case.rglob("*") if p.is_file())
     assert files == ["SKILL.md"]

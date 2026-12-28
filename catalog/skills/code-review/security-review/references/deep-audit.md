@@ -43,16 +43,18 @@ A finding is `confirmed` only with a **failing proof test**: an automated test t
 
 Run a proof test only under the safety floor, all four parts:
 
-1. **No credentials:** start the test process with a minimal environment, with credentials and tokens removed.
+1. **No credentials:** start the test process with a minimal environment, with credentials and tokens removed and the home folder pointed at an empty folder inside the throwaway parent.
 2. **Throwaway copy:** the working folder is inside a disposable copy of the project.
 3. **No network:** the test opens no connection; say so when the host cannot enforce it.
 4. **Sentinel targets:** the test creates its own marker files or records inside the throwaway parent and targets those, never a real path, account, or service.
+
+The floor limits accidents; it does not contain hostile code, which can still reach files the account can read. When the code under test comes from outside the team, prefer a container.
 
 Beside each confirmed finding, record the test file, its failing result, and either `host, floor applied` or the container used.
 
 ## End Point
 
-The audit ends at confirmed with a failing proof. It changes no product code. The fix and the rerun belong to the caller (`[[security-patch-advisor]]`, or the final phase of `/implement`), and a separate read-only verifier signs the result before and after the fix.
+The audit ends at confirmed with a failing proof. It changes no product code, and its test files stay in the throwaway copy, so it also fits a read-only `/review`. The fix and the rerun belong to the caller (`[[security-patch-advisor]]`, or the final phase of `/implement`), and a separate read-only verifier signs the result before and after the fix.
 
 ## When Something Is Missing
 

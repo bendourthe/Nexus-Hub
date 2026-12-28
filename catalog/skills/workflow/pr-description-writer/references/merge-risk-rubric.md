@@ -26,8 +26,8 @@ Match these from the changed file paths in the diff, not from the description:
 Three limits keep the list from matching almost everything:
 
 - In a catalog repository, distributed skill and command prose is content, not live configuration.
-- A test file or test fixture does not match on its own, because it cannot change behavior; the product file it tests does. A weakened or removed security test is named under Verification.
-- A file whose changed lines are only version strings, counts, or checksums (a release preparation) does not match. This is read from the changed lines themselves; a description that calls a change a version bump does not qualify it. One other changed line in the file restores the match.
+- A test case or test data file does not match on its own; the product file it tests does. Shared test setup and test runner configuration (such as `conftest.py`) run code and count as scripts, and a secret or personal data added in any file always matches. A weakened or removed security test is named under Verification.
+- A file whose changed lines are only the project's own release version, its own item counts, or checksums of its own files (a release preparation) does not match. A changed dependency version, action or image pin, or checksum of something downloaded is a dependency bump and always matches. This is read from the changed lines themselves; a description that calls a change a version bump does not qualify it. One other changed line in the file restores the match.
 
 **Floor rule:** a change that matches any sensitive area is rated at least high, whatever the score, and the gap bullets name the matched area and file.
 
