@@ -2,10 +2,12 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Last updated**: 2026-09-30
+**Last updated**: 2026-12-28
 **Open items**: 1
 
 Release-scoped gaps for the v4.17 minor. The first entry is a follow-up acceptance measure recorded by the v4.13.6 final phase, not a defect: it names what the first real minor-scope run must show.
+
+v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open items, listed in the [v4.16 known gaps](../v4.16/known-gaps.md), are this minor's starting backlog; they are not copied here.
 
 ## v4.17.0
 

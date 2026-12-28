@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 8
+**Open items**: 9
 
 ## v4.15.0
 
