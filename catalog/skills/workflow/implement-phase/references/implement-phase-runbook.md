@@ -104,6 +104,14 @@ During troubleshooting, repeated failures may trigger an upshift under the same 
 
 Work subtask by subtask in plan order. After each subtask, confirm the code compiles/imports before moving on (do not accumulate broken subtasks). Log deviations inline with `# DEVIATION:` and keep a running list for Phase 8. Stay in scope: no refactors outside the phase boundary, no speculative features, no unrelated file changes. When a subtask lands in scattered or duplicated code, sequence it with [[refactoring-expert]]'s refactor-first step and consolidate the copies with `code-simplification`'s `references/design-invariants.md`. Compile/import-check the whole phase before linting.
 
+**Third-party agent content.** Before installing a third-party skill, MCP server, hook, or agent plugin that a task names, fetch it without executing anything (`npm pack` or the registry tarball; `pip download --no-deps --only-binary=:all:` or the source archive unpacked without building; a plain clone with no install step). Then run `[[skill-security-scan]]` on it in a subagent with read-only tools and no network that returns only the verdict and findings, and say so when the host cannot enforce either. Treat an item as third-party when the plan does not say. Record the verdict in the phase evidence:
+
+- **Do not install:** the verdict wins over the task. Stop and ask the user; under `full-auto`, skip the install and record the blocker.
+- **Install with caution:** proceed only with the named mitigation in place and recorded.
+- **Cannot be fetched without running it:** do not install; record a blocker.
+
+An MCP server shipped as a package gets this scan and the dependency checks of `[[dependency-manager]]` and `[[dependency-security-audit]]`. Ordinary packages keep only the dependency checks.
+
 ## Phase 3: Lint and format
 
 Detect the changed languages and run the repository linter and formatter on the touched files or smallest supported package scope. Avoid repository-wide auto-fixes. Resolve errors in scope before testing; never suppress lint rules.

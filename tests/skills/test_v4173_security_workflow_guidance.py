@@ -41,6 +41,23 @@ LINKS = [
     (RUNBOOK, RUBRIC),
 ]
 
+#: (file, skill it must delegate to instead of restating that skill's rules)
+DELEGATIONS = [
+    (
+        SKILLS / "security" / "skill-security-scan" / "SKILL.md",
+        "agentic-endpoint-hardening",
+    ),
+    (
+        SKILLS / "security" / "skill-security-scan" / "SKILL.md",
+        "prompt-injection-defense",
+    ),
+    (
+        SKILLS / "workflow" / "cross-project-comparison" / "SKILL.md",
+        "skill-security-scan",
+    ),
+    (RUNBOOK, "skill-security-scan"),
+]
+
 LINK = re.compile(r"\]\(([^)#\s]+)")
 
 
@@ -54,6 +71,16 @@ def read(path: Path) -> str:
 def test_reference_is_linked_and_resolves(source: Path, target: Path) -> None:
     linked = {(source.parent / href).resolve() for href in LINK.findall(read(source))}
     assert target.resolve() in linked
+
+
+@pytest.mark.parametrize(
+    ("source", "owner"),
+    DELEGATIONS,
+    ids=lambda p: p if isinstance(p, str) else p.parent.name,
+)
+def test_caller_delegates_to_an_existing_owner(source: Path, owner: str) -> None:
+    assert f"[[{owner}]]" in read(source)
+    assert list(SKILLS.glob(f"*/{owner}/SKILL.md")), owner
 
 
 def rubric_weights() -> dict[str, float]:
