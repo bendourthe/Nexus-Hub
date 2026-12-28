@@ -1,0 +1,2 @@
+$ python scripts/validate_skills.py --bundles-only
+OK: 340 skills validated

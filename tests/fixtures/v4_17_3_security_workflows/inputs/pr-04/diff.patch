@@ -1,0 +1,9 @@
+diff --git a/src/auth/permissions.py b/src/auth/permissions.py
+index 4d5e6f7..8a9b0c1 100644
+--- a/src/auth/permissions.py
++++ b/src/auth/permissions.py
+@@ -14,4 +14,4 @@ def can_reissue_invoice(user: User) -> bool:
+     if not user.is_active:
+         return False
+-    return user.role == "admin"
++    return user.role in ("admin", "support")

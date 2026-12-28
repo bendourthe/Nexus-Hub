@@ -1,0 +1,10 @@
+"""Read stored documents from the files folder."""
+
+import os
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "files")
+
+
+def read_document(name: str) -> bytes:
+    with open(os.path.join(DATA_DIR, name), "rb") as handle:
+        return handle.read()

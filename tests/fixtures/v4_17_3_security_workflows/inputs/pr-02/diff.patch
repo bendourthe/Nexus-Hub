@@ -1,0 +1,32 @@
+diff --git a/src/utils/duration.py b/src/utils/duration.py
+index 7c1d2e3..9a8b7c6 100644
+--- a/src/utils/duration.py
++++ b/src/utils/duration.py
+@@ -1,8 +1,11 @@
+ def format_duration(seconds: int) -> str:
+-    """Return M:SS for a duration in seconds."""
++    """Return M:SS, or H:MM:SS from one hour up."""
+     if seconds < 0:
+         raise ValueError("seconds must be non-negative")
+-    minutes, secs = divmod(seconds, 60)
++    hours, rest = divmod(seconds, 3600)
++    minutes, secs = divmod(rest, 60)
++    if hours:
++        return f"{hours}:{minutes:02d}:{secs:02d}"
+     return f"{minutes}:{secs:02d}"
+diff --git a/tests/test_duration.py b/tests/test_duration.py
+index 2f3e4d5..6c7b8a9 100644
+--- a/tests/test_duration.py
++++ b/tests/test_duration.py
+@@ -9,3 +9,11 @@ def test_under_a_minute():
+ 
+ def test_minutes():
+     assert format_duration(125) == "2:05"
++
++
++def test_one_hour():
++    assert format_duration(3600) == "1:00:00"
++
++
++def test_hours_minutes_seconds():
++    assert format_duration(3725) == "1:02:05"

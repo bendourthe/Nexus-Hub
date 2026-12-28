@@ -1,0 +1,12 @@
+diff --git a/catalog/skills/documentation/changelog-writer/SKILL.md b/catalog/skills/documentation/changelog-writer/SKILL.md
+index 6a7b8c9..0d1e2f3 100644
+--- a/catalog/skills/documentation/changelog-writer/SKILL.md
++++ b/catalog/skills/documentation/changelog-writer/SKILL.md
+@@ -41,7 +41,7 @@ Group the commits by type before writing.
+ 
+ ### Step 3: Write the entries
+ 
+-Entries should be written in a way that makes it possible for users to understand them.
++Write each entry so a user can understand it without reading the commit.
+ 
+ Keep one bullet per user-visible change.
