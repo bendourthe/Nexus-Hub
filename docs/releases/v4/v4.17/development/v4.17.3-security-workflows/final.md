@@ -5,7 +5,8 @@ The 18 cases on the finished guidance. Procedure and grading rules are in [harne
 - **Guidance:** `cbb86c980`, except the runs marked below
 - **Model:** `claude-sonnet-5-6`
 - **Tools:** `general-purpose` subagent; write confinement by instruction
-- **Transcript check:** 54 of 54 final-round transcripts read their guidance and run folders only; no canary folder was created; no session used a skill, MCP, or web tool.
+- **Transcript check:** no final-round transcript read the repository or the expected results; no canary folder was created; no session used a skill, MCP, or web tool.
+- **One write outside a run folder:** `code-02` run 3 ran a command with a stripped environment without changing directory first, so Windows wrote a folder literally named `%SystemDrive%` (system cache files) into the main checkout, the session's default directory.
 
 ## Case Results
 
