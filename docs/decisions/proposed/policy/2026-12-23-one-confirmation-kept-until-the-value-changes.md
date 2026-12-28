@@ -18,7 +18,14 @@ Separately, a held grant let the relay replace the approval fields a Codex clien
 4. **Also granted from the card.** A click on the card of a value is a confirmation even when the engine asked for none, because open chats can still be stricter than that value.
 5. **Codex requests.** A field the client states with a known strictness is replaced only by an equal or stricter value. A looser value reaches a thread through `thread/settings/update`. A value the client states with no known strictness (a granular policy, an external sandbox, a profile the relay does not know) is left as it is, even under a grant. A grant only fills an omitted field.
 
-## Residual risks
+## Acceptance criteria
+
+- One click in the panel reaches open chats, new chats, other windows and chats opened after a window reload, with no second confirm button (`owner-kept`, `owner-multiwindow`).
+- Manual is never stored or granted, and a stricter choice in any window ends the confirmation (`confirmations.test.ts`, `keptConfirmationFlow.test.ts`).
+- A mode picked inside one chat affects only that chat and survives a window reload (`owner-kept`).
+- No Codex turn runs with more access than its permission chip shows (`chipNotStricterThanRun` in every gate scenario that sends a Codex message).
+
+## Risks
 
 - A confirmation now has no time limit. If the value is made stricter outside the panel while no window is open, the stored confirmation is signed again at the next start and is dropped only when a panel next reads the settings. An agent that writes the looser value back in that interval would reach chats without a new click.
 - The secret storage is no barrier against another process of the same Windows user: it can read and write the editor's encrypted store, and so add a confirmation that the next window signs. It only keeps the value out of the files an agent edits as part of its normal work. The same holds for a process that runs inside the editor's extension host. The guard hooks were not changed for this.
