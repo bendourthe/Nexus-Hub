@@ -51,7 +51,7 @@ def env(tmp_path: Path, home: Path) -> dict[str, str]:
         script.write_text("#!/bin/sh\necho '2.1.283 (Claude Code)'\n", encoding="utf-8")
         script.chmod(0o755)
     kept = {k: v for k, v in os.environ.items() if not k.upper().startswith(CLEAN_PREFIXES)}
-    return {**kept, "HOME": str(home), "USERPROFILE": str(home), "PATH": str(stub)}
+    return {**kept, "HOME": str(home), "USERPROFILE": str(home), "PATH": str(stub), "APPDATA": str(home / "AppData" / "Roaming"), "XDG_CONFIG_HOME": str(home / ".config")}
 
 
 def run(install: Path, env: dict[str, str], *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:

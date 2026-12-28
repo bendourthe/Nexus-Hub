@@ -39,7 +39,7 @@ describe("approvals view model", () => {
     expect(view.options[2]!.outcome).toContain("only Claude Code has it today");
     const claude = view.options[1]!.toolLines.find((line) => line.startsWith("Claude Code"));
     expect(claude).toBeTruthy();
-    expect(view.options.some((o) => o.toolLines.some((line) => line.includes("cannot be set")))).toBe(true);
+    expect(view.options.some((o) => o.toolLines.some((line) => line.includes("not set by Nexus Hub")))).toBe(true);
   });
 
   it("reads a sealed Auto whose host tools were never set", () => {
@@ -64,7 +64,8 @@ describe("approvals view model", () => {
     const text = approvalsConfirmText(view, "full-auto");
     expect(text.startsWith("Fully automated: ")).toBe(true);
     expect(text).toContain("Still stops: the re-push limit (3), the deletion rule");
-    expect(text).toContain("Set it yourself: ");
+    expect(text).toContain("Not set by Nexus Hub: ");
+    expect(text).not.toContain("yourself");
     // The owner found the long list unreadable: a handful of lines, no nested lists.
     expect(text.split("\n").length).toBeLessThanOrEqual(6);
     expect(text).not.toContain("  - ");
@@ -572,7 +573,8 @@ describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () =>
 
   it("shows Codex in VS Code as not settable with the plain reason", () => {
     const lines = approvalsView(withCodexVsCode())!.options[0]!.toolLines;
-    expect(lines).toContain(`Codex in VS Code: cannot be set (${CODEX_REASON})`);
+    expect(lines).toContain("Codex in VS Code: not set by Nexus Hub");
+    expect(lines.join(" ")).not.toContain(CODEX_REASON);
   });
 
   it("says in plain words that Fully automated needs the user's own toggle, unless it is already on", () => {
@@ -581,7 +583,7 @@ describe("approvals per-surface tool lines and the bypass toggle (DF-27)", () =>
     const on = approvalsView(report("auto"), true)!;
     for (const view of [off, unknown]) {
       const note = view.options[2]!.toolLines.find((line) => line.startsWith("Note: "));
-      expect(note).toContain('"Allow dangerously skip permissions" yourself');
+      expect(note).toContain('needs "Allow dangerously skip permissions"');
       expect(note).toContain("never sets that toggle");
     }
     expect(on.options[2]!.toolLines.some((line) => line.startsWith("Note: "))).toBe(false);

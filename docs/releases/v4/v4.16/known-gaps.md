@@ -2,7 +2,7 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Open items**: 326
+**Open items**: 347
 
 ## v4.16.0
 
@@ -11,10 +11,10 @@
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
-| Deferred (DF) | 166 | 5 |
+| Deferred (DF) | 186 | 6 |
 | Bugs / regressions (BG) | 9 | 15 |
 | Warnings (WN) | 67 | 0 |
-| Missing tests / coverage gaps (MT) | 28 | 0 |
+| Missing tests / coverage gaps (MT) | 29 | 0 |
 | Quality-gate gaps (QG) | 22 | 0 |
 
 ### Open Items
@@ -5707,6 +5707,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
 
+#### DF-249: Two settings record files are checked and then read in separate steps
+
+**Source phase**: v4.16.15 integration, CodeQL on pull request #974 (2026-12-27)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: `readPicks` and the status reader in `extensions/nexus-hub-settings/src/liveEffort.ts` checked a file by name and then opened it by name. CodeQL reported the first as `js/file-system-race`, rated high. The security review rated the risk low.
+
+- **Resolved in**: v4.16.15 (2026-12-27), by the owner's choice to fix it before the release. Both files are read through `readRegularFileSync`, which opens the file once and checks that open file. The unused import, two test listeners without an origin check and an empty error handler in a test were fixed with it. No new test covers a pick record that is a link or too large; `safeRead.test.ts` covers both for the shared reader.
+
 #### DF-110: v4.15.8 Codex Fast reader assumption is unverified
 
 **Source phase**: v4.15.8 Phase 2
@@ -6680,6 +6690,16 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Extended in v4.16.12 (2026-12-22)**: after installing 0.10.4 and reloading each VS Code window once, check by hand what the gate checked on a fake model server: a Claude Code tab with no message follows an effort change in the panel; Fast on and off in Claude Code run `/fast on` and `/fast off` and print the vendor line. The `/fast` check on the owner's own subscription needs usage credits and the switch to Opus 5.5 and was run only in the rig with the documented `CLAUDE_CODE_SKIP_FAST_MODE_*` variables; if the account refuses it, the row shows the vendor sentence.
 
+#### MT-37: A held command in a new Antigravity chat on Manual is not proven
+
+**Source phase**: v4.16.15 editor agent approvals (2026-12-23)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md), "Open Before Release"
+
+**Reason**: with real messages, Antigravity Manual with the ask rule held a terminal command in a chat that was already open. In a new chat only the label "Request Review" was checked, in the rig and again in the gate of 2026-12-27. The ten real messages the owner approved are used, and the stand-in model server does not drive the Antigravity agent. File edits, MCP tools, project-level rules and team settings are not proven either. Edits to files inside the project are not asked about on Manual, in Cursor or in Antigravity.
+
+**Owner**: settings maintainer. **Severity**: medium - a command that runs without asking on Manual would be a safety defect. **Status**: open. **Suggested next step**: one real message in a new Antigravity chat on Manual that asks for a harmless terminal command.
+
 #### QG-30: Four full-installer PowerShell tests and one CI test cannot run on the maintainer host
 
 **Source phase**: v4.16.7 Phase 2
@@ -6766,6 +6786,37 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 
 **Owner**: settings extension maintainer. **Severity**: low - the label is wrong for up to five minutes or until a new tab, and the chat itself uses the right values. **Status**: open. **Suggested next step**: (1) a person-triggered "Refresh chat views" button with a plain warning, or (2) a vendor-patch recipe for Codex 26.1215.41732 (qualification plus the recovery hook), which gives one app-server restart at window start and a provider-only Restart path.
 
+**Updated in v4.16.14 (2026-12-23)**: reproduced with Codex 26.1218.51550 (`owner-saved`). The side-bar view with no message keeps its effort and mode labels after a panel change, also after its own New chat button and after more than five minutes; a window reload draws the current values. Its first message sends the panel's effort and Fast, and the panel's mode when that is equal to or stricter than the label. No notification the client handles was found that refetches `config/read`, so the item stays open.
+
+**Updated in v4.16.15 (2026-12-23)**: the limit holds only for a view that was already open. A new Codex tab opened with a unique address shows the current effort and Fast before the first message (rig, Codex 26.1218.51550: 11 of 11 and 9 of 9), and the command `Nexus Hub: New Codex Agent` now opens one. The already-open blank view stays old because it draws a cached config read, which only its own write, another webview's cache broadcast or `codex-app-server-initialized` (sent once) clears.
+
+**Corrected on 2026-12-25**: the statement above that the first message sends the panel's Fast was wrong for Fast off. Measured on build 26.1215.41732 with the relay of 152b63b9f: a blank view opened while Fast was on stated `fast` on its start and first turn after the panel turned Fast off, the relay took it for a pick, and both messages ran on the fast tier. The relay now sends the panel's speed on a new chat's start, and on the first accepted turn after a start, resume or fork, while the last speed it saw in Codex's settings agrees with the panel and nobody picked otherwise since. Codex writes a pick from its own menu to its settings at once (measured on build 26.1215.41732). In the real editor with b74e09691, a blank chat ran three messages at the panel's speed after Fast off (twice) and after Fast on. The same run found that Standard picked in Codex's menu was overridden while the panel had Fast on, because the client then names no speed. The relay now takes that write, and the client's own speed update in a running chat (read in the webview code of build 26.1218.51550, not yet observed), as the person's pick. Covered by tests; the repeat in the real editor is still to run. Known limits: a chat in which the person chose another speed can run its messages at the panel's speed after a resume or fork until the first one is accepted; the last value seen counts for all folders of a window, so a project with its own speed can start at the panel's; after a pick in Codex's menu, new chats in that window use it until the next panel choice, while other windows and a reloaded window use the panel's speed for a new chat that names none; a client update that only repeats a speed other than the panel's would count as a pick; a speed the client writes for a profile not in use counts as a pick until the next panel choice; a pick made in the half second before the relay reads a new panel choice is dropped; more than 64 chats with their own pick end the Fast confirmation; a view that still states the old speed on its second turn is taken for a pick; and so is one that states it after a resume when the answer to a turn sent before the resume arrives late. What stays: such a view can still show the old speed, so choosing the speed it already shows writes nothing and the chat runs the panel's speed. The effort label also stayed old until after the first message, while both messages ran the panel's effort.
+
+**Added on 2026-12-25 (change of model)**: Codex remembers the last speed picked for each model (`composer-speed-by-model-v1`, in the webview code of builds 26.1215.41732 and 26.1218.51550) and sends it with a change of model in a running chat. The relay counted that as the person's pick, so a chat could run on the fast tier with Fast off in the panel. The relay now always takes out the speed sent with a change of model once the panel has a choice, so the chat keeps the speed it has, from the panel or from a pick in the chat. Covered by tests; not yet run in the real editor. Known limits: a speed picked within about a third of a second after another model, or while Codex still checks the speed, is sent as one update with the model, is not kept and must be picked again (with Fast on in the panel, a Standard pick lost this way costs Fast usage until then); an effort picked before Codex confirms a new model can repeat the remembered speed, which then counts as a pick until the next panel choice; after a window reload, a speed picked in a chat earlier can go back to the panel's with a change of model; a chat that stayed fast because Codex refused the panel's Fast off is no longer set to standard by a change of model; a message that itself repeats the remembered Fast in a chat set to Standard, which was not seen, would run fast while the panel has Fast on; the answer of Codex to a chat that keeps Fast on a model without it is not checked; and a change of model sent only on a message, which was not found in the client, would still carry its speed.
+
+**Narrowed on 2026-12-26 (open Codex view: effort and Fast)**: the view reads `configRequirements/read` again whenever it gets the focus and every five minutes, unlike its settings. The relay now states the panel's effort and speed there as `requirements.models.newThread`. That field is meant for a company's own defaults: a value the server states is never replaced, no model is named, and Fast is stated only under a held confirmation. Measured on build 26.1218.51550 with a prototype and a stand-in model server: the labels were right 139 to 257 ms after a click into the view and after New Chat, for six combinations of effort and Fast. The build of f8b60bcca repeated this in the real editor on 2026-12-26 with a stand-in model server: for three panel settings the labels matched, and both messages ran at that effort and speed. A blank view that nobody clicked into still showed Fast after the panel turned Fast off, and its message ran at standard speed. What stays:
+
+- A view that nobody clicks into can show the old effort and Fast for up to five minutes.
+- The mode label of an open blank view still does not follow the panel. The matching permissions field reached the view and changed nothing, so it is not used.
+- A ChatGPT workspace that sends its own defaults takes precedence in the view (read in the webview code, not measured).
+
+The view can repeat the speed the relay told it earlier. A new chat's start and first turn that state Fast this way run at standard speed once the confirmation ended, the panel turned Fast off or has no choice, or the person picked Standard in Codex's menu. After that, a person's own Fast in Codex's settings file counts only after a new pick in Codex's menu or a window reload, whenever the panel does not hold a confirmed Fast. Known limits, all low (security review passes 27 and 28):
+
+- Only the start and the first turn are corrected. A chat that began under a real confirmation and keeps stating Fast can run later turns on the fast tier after the confirmation ended, as before this change.
+- A helper chat marked `ephemeral` is not corrected.
+- A relay that starts again does not know what the earlier one told the view.
+- With the panel off, Fast picked inside a started chat without a save to Codex's settings can run its first message at standard speed.
+- A chat that follows a confirmed Fast can run one message at standard speed when it is resumed after Standard was picked in Codex's menu.
+- A new chat that states another tier, such as `flex`, can run Fast when the relay told the view Standard before and Fast is confirmed now.
+
+**Added on 2026-12-26 (effort picked in Codex's menu before the first message)**: the label showed the pick, but every message of that chat ran at the panel's effort. Recorded before the relay on build 26.1218.51550: the view saves the pick to Codex's settings at once and states it on `thread/start` and on each `turn/start`, and the relay replaced it. A new chat of the composer that states an effort saved from the menu since the panel's last choice now keeps it; another chat states the panel's effort and follows the panel. Covered by tests, and run in the real editor on 2026-12-26 with the build of f8b60bcca and a stand-in model server: Medium picked in a blank tab and in a blank side bar chat ran both messages at Medium, while a tab opened before the pick and new chats opened after it ran at the panel's level. Not run there: another model picked in a blank chat. Known limits: the save names no chat, so a second blank view that still shows the same old level counts as picked; a save that Codex refused, or one the view makes by itself for a new default model, counts too. In each case the chat runs at the level its label shows until the next panel choice.
+
+**Measured on 2026-12-27 (whole gate on c1198cf8b, Claude Code 2.1.358, Codex 26.1218.51550, stand-in model server)**:
+
+- **Claude Code:** in `owner-clean` a new chat opened with Fast on, in the open view and in a new tab, showed its Fast sign 0.7 to 2.9 seconds later, before any message. The relay sends `/fast on` once for this.
+- **Codex in a new editor tab:** effort, Fast and mode followed the panel in `owner-newtab`, and the mode did in `owner-kept`.
+- **Codex side bar chat with no message:** without a click it kept its old effort and Fast (4 of 4 changes in `owner-saved`). Its mode label stayed old also with Manual in the panel, where it still read "Full access" in `owner-clean`, `owner-saved` and `owner-upgrade`. The relay decides the mode a message runs with, not this label.
+
 #### DF-212: A person's saved Codex mode is not changed by the panel
 
 **Source phase**: v4.16.11 Phase 1
@@ -6775,6 +6826,12 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: a person who once picked a mode in the Codex chat's own permission dropdown has it saved in the vendor's `globalState` entry `persisted-atom-state` (key `agent-mode-by-host-id`, `extension.js` offset 3543844), written only by the webview message `persisted-atom-update`. A memento belongs to one extension id, and no command or setting edits it. Two `owner-pin` checks fail for this reason; the other three pass. Overwriting it would also undo a choice the person made on purpose.
 
 **Owner**: settings extension maintainer. **Severity**: low - the person's own pick wins, which is the vendor's design. **Status**: open. **Suggested next step**: none unless the owner wants a vendor-patch recipe; it is not recommended.
+
+**Updated in v4.16.14 (2026-12-23)**: the gate's earlier view of this item was too narrow. Open chats do follow the panel with a saved "Full access" pick (`owner-saved`); a view with no message shows the saved pick. A restricted `configRequirements/read` answer overrides the pick after a reload (sometimes after a new chat), but Codex's menu then shows the mode as "Disabled by requirements.toml", lifting the restriction brings the saved pick back, and it cannot force a looser mode, so it is not used without the owner's decision. The relay now never replaces a mode the client states with a looser one, so a turn is never looser than its chip. The two `owner-pin` checks still fail.
+
+**Updated in v4.16.15 (2026-12-23)**: in a new tab the mode chip still shows Codex's own saved pick when there is one. A named default permissions profile in `config.toml` replaced it in the rig and deleted nothing saved; it is the candidate for the next patch. The real Manual, Auto and Fully automated profiles are not yet tested.
+
+**Measured on 2026-12-27 (c1198cf8b)**: one `owner-pin` check still fails, 7 of 8 pass. With Manual in the panel, a chat where the person picked "Ask for approval" shows "Nexus Manual". Both ask before they act.
 
 #### DF-213: Cursor's own agent on 3.33.23 and the Antigravity agent are not controlled by the panel
 
@@ -6975,3 +7032,292 @@ The Phase 2 Verification Expectation (canary through the evaluator, then the CLI
 **Reason**: `test_source_and_windows_junction_resolve_source_native_helpers[junction]` in `tests/test_reporting_runtime_delivery.py` calls `Path.is_junction`, which exists only since Python 3.12. With Python 3.11 on Windows it ends with an `AttributeError` before it checks anything. All 13 tests of the file pass with Python 3.12. This plan did not change the file.
 
 **Owner**: CI maintainer. **Severity**: low. **Status**: open. **Suggested next step**: detect the junction with a helper that also works on Python 3.11, such as `_is_junction` used by `tests/integrations/test_copilot_hermes_native.py`.
+
+#### DF-243: The stored confirmation is no barrier against a process of the same user
+
+**Source phase**: v4.16.15 security review
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-codex-follows-panel.md)
+
+**Reason**: a process running as the same Windows user can read and write the editor's secret storage and so add a confirmation of Fast or a looser approval mode, which the next window signs. The guard hooks do not block that access. Decision record: [one confirmation kept](../../../decisions/proposed/policy/2026-12-23-one-confirmation-kept-until-the-value-changes.md).
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: decide whether to accept this, or to keep the confirmation in extension host memory only (a second confirmation after an editor restart).
+
+#### DF-244: A mode chosen in Codex's menu before a chat's first turn is recorded only in part
+
+**Source phase**: v4.16.14 second security review (item E); changed by the blank-chat pick rule (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-codex-follows-panel.md)
+
+**Reason**: a `thread/start` without a mode name that states built-in values stricter than the panel is recorded as that chat's pick, with or without a name shown (rig runs on bec3edd2f and 0583c1149, build 26.1215.41732, and a stand-in; the recording itself was not run in the editor, and build 26.1218.51550 is not measured). The webview's own request was not seen directly: that it states the name when the menu is not used is inferred. What is left:
+
+- A pick looser than the panel on `thread/start` is held to the panel, because internal threads and a composer without a loaded default can state values too. A looser pick takes effect only when made after the first message.
+- If the composer sends an older saved Ask, or a stricter value from `config.toml`, without a name, that new chat stays on it until the next panel choice, although the person did not use the menu. The chip says what runs. The rig saw this only with a stricter value in `config.toml`; after a window reload or editor restart, 0 of 11 new chats stated a saved Ask.
+- A window that keeps an old config answer, read during a change to a stricter mode, can later start chats on the stricter values until the next panel choice. This errs only on the strict side, and the chip shows it.
+- A chat started under an older "Nexus Manual" runs its first message as Manual. A pick of Ask made before that message states the same values and cannot be told apart, so it is not recorded and the chat follows the panel. The same holds for an older "Nexus Auto" that started as Ask, for a pick made between the start and the first turn.
+- When the panel changes while a `thread/start` is unanswered, a stricter saved value stated on that chat's first turn is stored as a pick.
+- A helper thread is left out when it is `ephemeral` or states a thread source other than `user` (read from build 26.1215.41732, not run). A helper with neither mark that states stricter values would store a pick for a chat nobody opens. A menu pick made in a composer that sends another thread source is not recorded.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the blank-chat pick in the rig on this change, and measure build 26.1218.51550.
+
+#### DF-245: A removed editor whose data folder remains still receives a looser approval mode
+
+**Source phase**: v4.16.15
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the engine treats Cursor or Antigravity IDE as installed when its user-data folder exists, and an uninstall usually keeps that folder. A looser mode written then waits for a reinstall. No cheap sign of the program itself holds everywhere: it can be installed per user, per machine, to a chosen folder, from a portable archive or AppImage, so a path check would miss real installs and skip a stricter or confirmed change. A stricter write there is harmless, and a looser one still needs the card click.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether a per-platform program check is worth it for looser values only.
+
+#### DF-246: A rule the person deletes and adds again is still treated as Nexus Hub's
+
+**Source phase**: v4.16.15 security review
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the record says Nexus Hub added `command(*)` to Antigravity's ask list. If the person removes it and later adds the same text, nothing in the file tells the two apart, so leaving Manual removes it. A file time or hash would also change for unrelated edits. A pick that writes after the removal ends the claim.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: none unless Antigravity adds an owner field to rules.
+
+#### DF-247: On a managed machine a saved read-only pick can lose to the "Nexus Manual" label
+
+**Source phase**: Codex mode name and pick review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the Codex menu (webview builds 26.1215.41732 and 26.1218.51550, read from the code) drops read-only whenever an automatic mode is allowed. Where managed requirements rule those modes out, read-only stays in the menu and can be picked. In a new tab, a pick held in the older per-host map is ignored when the default permissions profile is a custom one such as "Nexus Manual", so the label can win over it. The managed limits themselves still apply.
+
+**Narrowed**: the label is no longer added once the server's profile list reports its base profile as not allowed. What remains: a config read answered before the first profile list still names the label until the next read, and a requirement that limits only the approval policy or the reviewer, not the profile, is not seen, because the label code does not read managed requirements.
+
+**Unverified**: no managed machine was run; that such a machine reports the profile with `allowed: false` in the list was not observed; which of the two stored keys the current menu writes was not traced.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: check on a managed machine that offers read-only, then decide whether the label should read the managed requirements.
+
+#### DF-248: Another chat's mode chip can read looser than what that chat runs
+
+**Source phase**: Codex mode name and pick review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the Codex webview applies a pick made in one chat to the next turn of every open chat. The relay holds each other chat to the value it chose itself, or else to the panel's, so that chat runs the stricter value while its chip can still show the looser one. The relay changes requests only and does not rewrite the chip.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: revisit if the client keeps a pick per chat; confirm the chip's behavior in the real-client rig.
+
+#### DF-230: A spread pick takes the place of a chat's own custom permissions profile
+
+**Source phase**: Codex mode name and pick security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: chat B picks the person's own custom profile from Codex's menu, then a Full access pick made in chat A reaches B's next turn. B loses its profile. Under a Manual panel the turn is sent with `:workspace` only if the server does not report B as `readOnly`; if it does, B is held to read-only. Under a Fully automated panel B can run with full access unless the server reports a stricter value. The relay holds a chat only to values of known strictness, and a custom profile has none. Released versions let the spread value through as well (read from the v4.16.13 relay code, which leaves a chat alone once its turn value changes).
+
+**Not built**: putting the raw profile name back would overwrite a stated value with one of unknown strictness, so a stricter spread value such as `:read-only` could be loosened. Guarding that needs its own exception to the rule, plus clearing and lowering for the stored name.
+
+**Narrowed**: a profile selection in the webview states only `permissions`, no approval policy. B's own settings update with a custom profile therefore ends only B's sandbox pick: at once where that pick is looser than the panel's, also when the answers arrive in reverse order, and otherwise once the server accepts the update. A policy pick stays. After Full access and then a custom profile in B, a Full access pick spread from A to a Manual panel runs B with `never` and `:workspace`, or with read-only where the server reports that. A turn alone that states a custom profile changes no recorded pick.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: confirm the sequence in the real-client rig, then decide how a chat on a custom profile should be held.
+
+#### DF-231: A fork of a read-only chat becomes Manual
+
+**Source phase**: Codex mode name and pick security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: a fork gets a new chat id, and the values the source chat chose are not carried to it, so the fork itself starts as Manual: the client states no permissions on the fork request and the relay does not adjust forks. Carrying the chosen values over would fix only later turns. Recorded as reported by the review; the client's fork request was not observed here. If the client does state a reviewer on a fork, the relay does not correct it, so a fork that states "Approve for me" under a confirmed "Fully automated" panel would keep that reviewer; under Manual the person reviews (security review of 152b63b9f, low).
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the relay should set the permissions of the fork request itself; carrying the chosen values over with the pick record covers later turns only.
+
+#### DF-232: A refused retry can leave a chat's server setting looser than the panel
+
+**Source phase**: Codex approval security review (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: when a chat is reported looser than the panel, the relay retries once per chat and panel choice; the limit starts again when the chat is resumed or the relay reconnects. If that retry is refused, the chat's server setting can stay looser than the panel, and the panel does not count the chat as set. The same result follows when the retry is accepted and the server then reports the looser value again. A turn is still tightened, whether it states its values or omits them, where the chat's value is on record. It is not tightened for a chat the relay has no record of, for a custom (granular or external) value, or for a value a person picked in the chat. A turn that states nothing and carries a mode field the relay does not know is not tightened either.
+
+Two answer orders can also leave a wrong record. Neither has been seen with the real client.
+
+- A client turn that states Ask is sent, then the relay's update to Full; Full is answered first and the turn second. The record says Ask while the server holds Full, so after a move to Manual a turn that states nothing is not tightened until the server next reports the chat.
+- A turn that states only one of policy and sandbox lets a relay answer that arrives later overwrite both. With a relay update to Manual and a menu pick that states only a looser policy, the record says Manual while the server is looser. A turn that states no reviewer also drops the relay's reviewer from the record.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: observe in the real-client rig whether the server ever refuses such an update. For the two orders, the smallest fixes: when the relay's update is accepted, delete the fields it states from the client requests still unanswered; and when a turn is accepted, remove from an earlier relay update only the fields that turn stated.
+
+#### DF-233: A Nexus mode name can stay in Codex's stored automation permissions
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the webview's `heartbeat-thread-permissions-by-id` store copies a chat's `activePermissionProfile`, so it can hold "Nexus Manual", "Nexus Auto" or "Nexus Fully automated" (read from build 26.1215.41732, not run). With the relay running, a replayed name is turned into Codex's own values and never runs looser than the panel. After Nexus is removed, the server would receive a profile name it does not know; the automation is expected to fail, which was not observed. The relay goes on translating a name it has shown, also when a profile of that name is then written to config.toml: until the relay restarts, the person's profile of that name is not used, a request that selects it runs read-only (it may allow less than the panel), and a config write through the relay that defines it is dropped.
+
+A profile of the person's own with exactly a Nexus name, defined after that name was shown, starts a new chat read-only, but the relay then treats the chat as following the panel and sends the panel's mode, never more than the panel and its grant (security review of d666f6792, low).
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: in the real-client rig, store an automation from a named chat and replay it with and without the relay.
+
+#### DF-234: What the mode name on an open chat does not cover
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: read from the webview code and a stand-in, none of it run in the editor.
+
+- A chat whose settings do not equal the panel's mode keeps Codex's own label and stays subject to the saved pick.
+- A name is taken off a chat opened by a start, resume or fork answer with a settings message that carries no collaboration mode. That the webview accepts such a message was not observed.
+- A second turn that still states the saved pick after a new panel choice is not sent the panel's value again.
+- A name stays on a chat while the chat runs that mode, also after the panel moved to another mode or the grant ended; with no panel mode it is taken off. A turn that carries it runs the stricter of that mode and the panel's, under the panel mode's grant, and Manual without one, so until the server reports the new values the chip can read looser than that turn. A saved pick stated on a later turn counts as a pick in that chat only where it differs from the values the chat last stated.
+- An empty chat that was open during a change to a looser mode runs its first message in the stricter of the two modes and follows the panel from then on. After a change from Auto to "Fully automated" that first message can run as "Ask for approval", because the client reads the new reviewer on send but keeps the old name (measured on build 26.1215.41732). Its label is the old one until that first message is sent.
+- A chat that shows "Nexus Manual" keeps that label while the relay's update to a looser mode is unanswered, so for that round trip the label can be stricter than what the server holds.
+- A `thread/settings/update` that carries a mode name still records a pick, and so does the Nexus entry in Codex's own menu, which the client sends as such an update (measured on build 26.1215.41732). The chat then runs the right mode, but its label says "Approve for me" under Auto and "Full access" under "Fully automated" until the next panel choice. After a change to Manual the old label stayed for 0.78 seconds, with no message running in that time. A pick can today be cleared only by a panel choice.
+- A server that applies an update of the relay's but never answers it can leave a label stricter than what runs until its next report.
+- Under a confirmed "Fully automated" the relay leaves the reviewer a chat states, or holds, as it is, since nothing is asked. "Approve for me" picked there runs as such. A chat where Ask was picked keeps the person reviewing. The cost is on the strict side: a resume after a reload that states "Approve for me" before the relay has a record of the chat gets the person as reviewer.
+- A turn that states nothing keeps what the server holds, so after a grant ends it still runs the old mode.
+- A fork does not inherit the name its source chat shows from an earlier panel mode.
+- A panel choice clears a chat's pick. A chat that already has the new values is then named at once, with a settings message of the relay's own; a chat whose pick is newer than the choice, or whose update from the relay is unanswered, gets no name this way, though a later server report can still name it "Nexus Manual" when its values are Manual's.
+- A turn or a resume of a chat the relay has no record of is filled with nothing, so it runs what the server holds, also when the panel is stricter.
+- A client without the experimental API gets no update from the relay, so its open chats are never loosened.
+- `thread/startAeon` is read as `thread/start` and `turn/addUserMessage` as `turn/start` (request shapes read from builds 26.1215.41732 and 26.1218.51550, neither run). A user message answered `steered` or `duplicate` records nothing.
+- A name states the approval policy, the reviewer and the kind of sandbox, not the folders that can be written. A chat with further writable folders (a window with two or more folders, or the person's configuration) is named like any other, as Codex's own label "Ask for approval" does not mention them either. A named chat no longer keeps extra writable roots from its saved permissions at resume when the server reports no profile, and a turn does not refresh its workspace roots from the editor's environment unless an additional root is missing.
+- Network access from the person's configuration is not compared: the name says nothing about it.
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: run the saved-pick cases, a window reload and an added workspace folder in the real-client rig.
+
+#### DF-235: Short redraws of the permission chip in a new chat
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: seen in the real-client rig on bec3edd2f, before the change that keeps a name while the chat runs its mode (52ac1aedb); the cause was not established.
+
+- "Ask for approval" for 31 to 75 ms in new chats during the first send.
+- "Full access" for 27 to 63 ms in new chats during the first send (60 to 188 ms in an earlier batch).
+- "Custom" for at least 212 ms in the first chat after an editor start.
+
+Measured again on 2026-12-27 (c1198cf8b) in five of the 16 gate groups: "Ask for approval" for 32 to 77 ms in four chats where nobody picked it, "Full access" for 34 to 224 ms, and an empty chip for 25 to 237 ms. The turns behind the four "Ask for approval" redraws ran in the mode the panel had set.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: record the messages the webview gets during a first send and match them to the redraws.
+
+#### DF-236: Two later simplifications of the Codex relay's chat record
+
+**Source phase**: Codex mode name on open chats (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: left for later to keep the release change small. Keeping the two records apart can leave one of them wrong: see the answer orders in DF-232.
+
+- A chat's values are recorded twice (policy, sandbox and reviewer, and the settings view), and each path that changes one must change the other. They could become one record.
+- The `again` flag, which sends the panel's value once more after a turn that carried a saved pick, is its own path beside the other ways an update is retried. It could be folded into them.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: simplify after this release, with the current tests unchanged.
+
+#### DF-237: Further time cuts between a panel choice and the open chats
+
+**Source phase**: timing of a panel approval choice (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: two small cuts ship now (the panel skips the version read-back, and the relay watches the published choice). The larger ones change reviewed behavior and need their own review. All sizes are estimates; no time was measured.
+
+- A stricter choice is already published to open chats before the settings are written. If that write then fails, open chats stay on the strict side while the panel shows the saved value.
+- Publishing Manual at the confirmation of a looser choice: about 15 to 25 product lines, security-sensitive. It has a queue risk: a publish made outside the job queue can be overwritten by an earlier, slower, looser job until the Manual job runs, so it needs a guard. A failed write would also need the error text to add "Open chats were set to Manual; the saved setting was not changed", which does not exist today.
+- A signal from the engine once the choice is sealed, so the panel need not wait for the process to end: about 30 to 40 product lines. It changes the reviewed rule that a grant is signed only after the write succeeded.
+- An engine process that stays running, to avoid starting Python for each call: a large change.
+- No automated test proves the 150 ms watch in a running relay: a safety hook refused the test that writes the published target. The real-editor gate measures the effect.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: log five points in the real-editor gate (preview finished, confirmation, engine exit, choice published, chat updated), then decide from the measurements.
+
+**Added on 2026-12-27 (security review pass 31, commit 2774c170c)**: `Nexus Hub: New Codex Agent` no longer waits for a settings read, like the title bar button. A chat opened right after a stricter choice can start before the relay has that choice, and a message sent in that gap runs in the mode confirmed before, never in a looser one. The relay then applies the stricter mode to the open chat. Found by reading the code; the length of the gap was not measured.
+
+#### DF-238: A failed publish of a stricter approval mode leaves open chats on the looser one
+
+**Source phase**: review of the timing change (2026-12-24)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: on Windows the rename over the published target can fail while another process has the file open. Partly fixed in v4.16.14; the behavior is older (v4.16.12 and v4.16.13 publish the same way). It was found by reading the code and has not been observed.
+
+- Fixed: the rename is tried five times over 100 ms, on the spot, so no retry is left pending. If all five fail, the revoke of a stricter choice still runs, the settings are still written, and the panel says "Open chats could not be updated and keep their earlier mode." A looser choice that cannot be published loosens nothing.
+- Still open: a revoke does not make an open chat stricter. The published target still names the looser mode, the chat matches it, and the relay sends nothing, so a chat on full access stays there, through its next message too, with no time limit. Choosing the stricter mode again publishes again.
+- Still open: if the settings write also fails after the publish failed, the panel shows only the write error. The grant was already revoked by then, so new chats no longer get the looser mode, while open chats keep it.
+- Still open: a publish that fails in the background check of confirmations (`src/liveEffort.ts`) is not reported and not tried again.
+- Not tried: the on-the-spot wait (`Atomics.wait`) in a real editor's extension host.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: decide whether the relay should tighten a chat when its grant is revoked.
+
+#### DF-239: Codex keeps one approval choice for all chats on a computer
+
+**Source phase**: real-editor check of the final code (2026-12-24, build 26.1215.41732, 152b63b9f)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: Codex saves the choice made in its own menu once per host, not once per chat (key `agent-mode-by-host-id`, read from the webview code). The latest choice made in any chat therefore reaches the others. Measured with the panel on "Fully automated":
+
+- Ask chosen in unsent chat A, then "Approve for me" chosen in unsent chat B: A shows and runs "Approve for me". The first choice in A is lost before its first message, so the relay has nothing to keep.
+- Ask chosen in chat A and a message sent, then "Approve for me" chosen in chat B: A still asks the person on its next message, also after a window reload, but its label says "Approve for me".
+- Ask chosen in a single unsent chat holds for both messages sent, with the right label.
+
+The same comparison without Nexus Hub was run on 2026-12-25 and settled nothing: in four runs, with no message sent, a pick in Codex's menu changed no label, not even in the chat it was made in. Both views showed "Finish Windows setup to continue", which may be the reason. So that Codex alone behaves this way rests on the code reading. Related: DF-244 (choices made before the first message) and DF-248 (another chat's label).
+
+**Owner**: settings maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: finish the comparison without Nexus Hub, and revisit when Codex keeps a choice per chat.
+
+#### DF-240: Two small keyboard-focus leftovers in the settings panel
+
+**Source phase**: security review of the panel focus fix (2026-12-25, pass 26, commit 9648250a3)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: Both only affect where the keyboard is when a person returns to the panel. Neither can approve a card or loosen a mode.
+
+- A card closes while the person is elsewhere: on return, focus is on the page body instead of the control that opened the card.
+- The person returns through another control: an older remembered control stays stored and can get focus on a later return.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: with the next change to `media/panel.js`, remember the opening control when a card closes unseen, and clear the remembered control on every return.
+
+#### DF-241: Uninstalling the settings extension leaves Fast mode, effort and approval mode in the tools' settings
+
+**Source phase**: security review pass 29 and the measurement that followed (2026-12-26)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: the panel saves each choice in the tool's own settings so that new sessions follow it, and the uninstall script does not undo them. Fast mode was measured with Claude Code 2.1.358 in the test profile with a stand-in model server, one run each:
+
+- Fast on in the panel writes `fastMode: true` to Claude Code's `settings.json` about 0.7 seconds after the click. `/fast on` writes it too, and `/fast off` removes it.
+- After an uninstall with Fast on, a new chat still sent its message at Fast speed 4 minutes later and more than 15 minutes later, which is past the lifetime of a confirmation.
+- A Claude Code process started without the relay also runs Fast when the file says so.
+
+Codex keeps Fast as well. Measured on 2026-12-26 in the test profile with the build of f8b60bcca and a stand-in model server, one run: after an uninstall with Fast on, `config.toml` still held `service_tier = "fast"`, and the next message was sent on the `priority` tier. Each tool can still turn it off: clearing Fast in the model menu of a Codex chat removed the entry and the next message ran at standard speed, and so did the message after `/fast off` in Claude Code.
+
+The same run found the other choices still in the files after the uninstall: the effort values in Claude Code's `settings.json`, and `model_reasoning_effort` and `approvals_reviewer` in Codex's `config.toml`. Whether "Nexus-Hub: Undo vendor changes" resets any of the three was not checked.
+
+**Owner**: settings maintainer. **Severity**: medium - Fast mode costs more, and a looser approval mode stays in force. The values are the person's own choices, and the README names them. **Status**: open. **Suggested next step**: let the planned "Remove Nexus changes" action put back the values from before Nexus Hub, and offer it before an uninstall.
+
+#### DF-242: Rare timing cases around `/fast on` in a new Claude Code chat
+
+**Source phase**: security review passes 29 and 30 (2026-12-26, commits a84f67d62 and 771161440)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: since v4.16.15 a new chat opened with Fast on gets `/fast on` once, so that it shows its Fast sign. The review found four cases by reading the code. None was reproduced.
+
+- **Fast off during `/fast on`:** when the person turns Fast off while the command runs and closes that chat before the relay sends `/fast off`, Claude Code's settings file can keep Fast on. Chats through the relay normally still start at standard speed; terminal sessions, and chats that run without the relay, would run Fast.
+- **A message written while `/fast` runs:** if Claude Code never ends that message with a result of its own, a later Fast off waits for the next result, so one more turn can run at Fast speed.
+- **An answer later than 9 seconds:** a late `/fast` answer can end the relay's record of a running turn, so `/fast off` can be sent into that turn.
+- **Fast off outside the panel:** when the panel says on and the person runs `/fast off` in a terminal, the next new chat in VS Code saves Fast on again.
+
+**Owner**: settings maintainer. **Severity**: low. **Status**: open. **Suggested next step**: a few seconds after Fast off, let the extension read Claude Code's settings file again and write off if it still says on; measure whether Claude Code can answer `/fast` and a message together.
+
+#### DF-250: The daily vendor canary on main has failed every day since at least 2026-12-13
+
+**Source phase**: v4.16.15 integration, review of the scheduled runs (2026-12-27)
+
+**Plan reference**: [v4.16.15 plan](plans/v4.16.15-settings-editor-agent-approvals.md)
+
+**Reason**: every one of the 15 newest scheduled runs failed, from 2026-12-13 to 2026-12-27, so a real vendor break would not stand out. In [run 52104653072](https://github.com/bendourthe/Nexus-Hub/actions/runs/52104653072) three causes are visible:
+
+- **README counts:** the `catalog-counts` promise fails on Linux and Windows. The promise registry already lists a count difference between the two READMEs as its known gap.
+- **One settings test on Windows:** `codexHistory.test.ts` builds a relative `CODEX_HOME` with `path.relative`. The runner keeps temporary files on drive C and the checkout on drive D, so the result is an absolute path and the test fails. The product code is not at fault.
+- **Codex command line on Windows:** the protocol check of Codex 0.180.0 fails there and passes on Linux. The cause is not known. The install and platform rows are marked failed as a result, because each needs every tool check to pass.
+
+**Owner**: canary maintainer. **Severity**: medium. **Status**: open. **Suggested next step**: make the test use a fixed relative path, correct the README counts, and record the error text of the Codex check so that its cause can be read.

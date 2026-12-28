@@ -7,6 +7,7 @@ import { RIG, sleep, readRequests, check, screenshot } from "./lib.mjs";
 import { palette, frames, sendClaude, sendCodex, clickDialog } from "./drive.mjs";
 import { effortState, approvalState, confirmState, realClick } from "./panel.mjs";
 import { settingsTraffic, tapClear } from "./tapread.mjs";
+import { NEXUS_CHIP } from "./chips.mjs";
 import { claudeUi, codexUi, until, openCodexModelMenu, codexFastMenu } from "./owner-lib.mjs";
 import { ownerSetup } from "./scn-owner.mjs";
 import { ownerCleanPrepare } from "./scn-owner-clean.mjs";
@@ -41,7 +42,7 @@ export async function ownerExpScenario(page, out) {
   // (d) Codex Auto: the chip in the open chat.
   await showPanel(); tapClear();
   await click('button[data-setting="approvals"][data-value="auto"]'); await accept();
-  const auto = await until(() => codexUi(ctx.codex), (v) => /Approve for me/.test(v.permission ?? ""), 8000, 250);
+  const auto = await until(() => codexUi(ctx.codex), (v) => NEXUS_CHIP.auto.test(v.permission ?? ""), 8000, 250);
   log("d.autoChip", { ok: auto.ok, ms: auto.ms, shows: auto.value?.permission });
   log("d.rpc", settingsTraffic(0).slice(-8));
   await shot("d-auto");

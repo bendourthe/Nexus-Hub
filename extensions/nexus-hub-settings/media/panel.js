@@ -24,6 +24,7 @@
     var drafts = {};
     var draftMeta = {};
     var lastKey = "";
+    var parked = null;
     var pointerDown = 0;
     var deferred = null;
     var announced = "";
@@ -88,7 +89,9 @@
         // A choice that equals what the engine already holds needs no request.
         if (key === "effort" && message.value === preferences().effort) { delete drafts.effort; continue; }
         if (message.type === "setFastMode" && model.sessionDefaults && model.sessionDefaults.fastMode === message.value) { continue; }
-        if (key === "approvals" && model.approvals && message.value === model.approvals.value && model.approvals.hostToolsMatch !== false) { delete drafts.approvals; continue; }
+        var own = key === "approvals" && model.approvals && model.approvals.own;
+        // Where the editor's own file says otherwise, the same value is still worth sending.
+        if (key === "approvals" && model.approvals && message.value === model.approvals.value && model.approvals.hostToolsMatch !== false && !(own && own.selected !== undefined && own.selected !== message.value)) { delete drafts.approvals; continue; }
         dispatch(message);
         // The draft now waits for this request's own busy cycle, not one of the request before it.
         if (draftMeta[key]) { draftMeta[key].seenBusy = false; draftMeta[key].at = Date.now(); }
@@ -129,9 +132,15 @@
     function header() {
       return el("header", {}, [el("div", { class: "brand" }, [el("img", { src: app.getAttribute("data-logo"), alt: "", width: "32", height: "32" }), text("h1", "Nexus Hub")])]);
     }
+    // Only what an agent in this editor takes is drawn; a model without the list draws everything.
+    function takes(name) { return !model.agentOptions || !!model.agentOptions[name]; }
+    function noAgent() {
+      var o = model.agentOptions;
+      return o && !o.effort && !o.fast && !o.approvals.length ? text("p", "No agent here can be controlled.", "notice no-agent") : null;
+    }
     function effortSection(summary) {
       var c = control("effort");
-      if (!c) { return null; }
+      if (!c || !takes("effort")) { return null; }
       var current = drafts.effort !== undefined ? drafts.effort : summary.effort;
       var labels = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra" };
       var choices = c.choices.filter(function (value) { return Object.prototype.hasOwnProperty.call(labels, value); });
@@ -164,15 +173,14 @@
       return el("section", { class: "settings-section effort-section", "aria-labelledby": "effort-title" }, [
         el("div", { class: "section-heading" }, [el("h2", { id: "effort-title", text: "Global effort level" }), button("Apply to all", "applyAll", function () { send({ type: "applyAll" }); }, { class: "action-button", "data-setting": "applyAll", "aria-disabled": blocked() || !current ? "true" : null })]),
         group,
-        sessionToggle("fast", "Fast mode", model.sessionDefaults && model.sessionDefaults.fastMode, "setFastMode", "May increase usage or cost.", !model.editorCapabilities || model.editorCapabilities.fastMode),
-      ].concat(fastExtras()));
+      ].concat(takes("fast") ? [sessionToggle("fast", "Fast mode", model.sessionDefaults && model.sessionDefaults.fastMode, "setFastMode", "May increase usage or cost.", !model.editorCapabilities || model.editorCapabilities.fastMode)].concat(fastExtras()) : []));
     }
-    // The Fast card (when Fast asked) and the button that confirms Fast for open chats sit right under the Fast switch.
+    // The Fast card (when Fast asked), or one line when an open chat does not follow, sits right under the Fast switch.
     function fastExtras() {
       var extras = [];
       var card = model.confirm && model.confirm.origin === "fast" ? confirmDialog() : null;
       if (card) { extras.push(card); }
-      if (model.fastPending && !card) { extras.push(el("div", { class: "fast-confirm" }, [button("Confirm Fast for open chats", "fast-confirm", function () { send({ type: "applyFast" }); }, { class: "action-button", "data-setting": "confirmFast", disabled: model.readOnly })])); }
+      if (model.fastPending && !card) { extras.push(text("p", "Some open chats keep their current speed.", "hint follow-line")); }
       return extras;
     }
     // Shows a chosen radio at once, in place, so the control under the pointer is never replaced.
@@ -190,32 +198,42 @@
     function approvalsSection() {
       var a = model.approvals;
       if (!a) { return null; }
+      var offered = a.options.filter(function (option) { return !model.agentOptions || model.agentOptions.approvals.indexOf(option.value) >= 0; });
+      if (!offered.length) { return null; }
       var selected = a.fallback ? "" : a.guardMissing ? a.requested : a.value;
+      var own = a.own, ownOnly = !!(own && own.only);
+      if (own && own.selected !== undefined) { selected = own.selected; }
       if (drafts.approvals !== undefined) { selected = drafts.approvals; }
       // While an approvals card is open, the card itself says which option it is about; local click memory may be gone by then.
       if (model.confirm && model.confirm.origin !== "fast" && model.confirm.value) { selected = model.confirm.value; }
       var busy = busyNow(), applying = busy && approvedChoice && !model.confirm;
       var group = el("div", { id: "approvals", role: "radiogroup", class: "approvals-choices", "aria-labelledby": "approvals-title" });
       var dialog = model.confirm && model.confirm.origin !== "fast" ? confirmDialog() : null;
-      a.options.forEach(function (option, index) {
+      offered.forEach(function (option, index) {
         var checked = option.value === selected;
-        var label = option.value === "full-auto" && a.guardMissing ? option.label + " (runs as Auto here: no guard)" : option.label;
+        // The guard fallback is Claude Code's and Codex's. Beside an editor's own agent, which has none, it moves off the
+        // button (shared with that agent) to the line that describes their runs.
+        var fallback = option.value === "full-auto" && a.guardMissing && !ownOnly ? " (runs as Auto here: no guard)" : "";
+        var label = own ? option.label : option.label + fallback;
         var choice = button("", "approval:" + option.value, function () {
           if (blocked()) { return; }
           setDraft("approvals", option.value);
           paintChoice(group, "approvals", option.value);
           startLoading("approvals", group.querySelector("button[data-value='" + option.value + "']"));
           send({ type: "set", control: "approvals", value: option.value, tool: null }, "approvals");
-        }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (!selected && index === 0) ? "0" : "-1", "aria-describedby": "approval-outcome-" + option.value });
+        }, { role: "radio", class: "approval-choice", "data-setting": "approvals", "data-value": option.value, "aria-checked": checked ? "true" : "false", tabindex: checked || (index === 0 && !offered.some(function (item) { return item.value === selected; })) ? "0" : "-1", "aria-describedby": ownOnly ? null : "approval-outcome-" + option.value });
         var applyingThis = applying && drafts.approvals === option.value;
         choice.appendChild(text("span", applyingThis ? label + " - Applying..." : label, "approval-label"));
         if (applyingThis) { choice.setAttribute("data-applying", "true"); }
         if (loadingNow("approvals") && drafts.approvals === option.value) { showSpinner(choice); }
-        choice.appendChild(text("span", option.outcome, "hint approval-outcome"));
-        choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
+        // The outcome texts describe Claude Code and Codex runs, which an editor's own agent does not have.
+        if (!ownOnly) {
+          choice.appendChild(text("span", own ? option.outcome + fallback : option.outcome, "hint approval-outcome"));
+          choice.lastChild.setAttribute("id", "approval-outcome-" + option.value);
+        }
         choice.addEventListener("keydown", function (event) {
           if (blocked()) { return; }
-          var count = a.options.length;
+          var count = offered.length;
           var next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index + 1) % count : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index + count - 1) % count : -1;
           if (next < 0) { return; }
           event.preventDefault();
@@ -227,18 +245,19 @@
         // The card opens directly under the option that was clicked.
         if (dialog && option.value === selected) { group.appendChild(dialog); }
       });
-      var tools = (a.options.find(function (option) { return option.value === (selected || a.value); }) || a.options[0]).toolLines || [];
+      var tools = (offered.find(function (option) { return option.value === (selected || a.value); }) || offered[0]).toolLines || [];
       var children = [el("h2", { id: "approvals-title", text: "Approval mode" })];
       if (dialog && !group.contains(dialog)) { group.appendChild(dialog); }
       if (dialog) { Array.from(group.querySelectorAll("button.approval-choice")).forEach(function (node) { node.setAttribute("inert", ""); }); }
       children.push(group);
+      if (own && own.line) { children.push(text("p", own.line, "hint follow-line own-line")); }
       if (!busy && a.pending) {
-        children.push(button("Confirm for open chats", "approvals-confirm-open", function () { send({ type: "applyApprovals" }); }, { class: "action-button", "data-setting": "applyApprovals", disabled: model.readOnly }));
+        children.push(text("p", "Some open chats keep their current mode.", "hint follow-line"));
       }
       if (!busy && !a.fallback && !a.hostToolsMatch) {
         children.push(button("Apply to host tools", "approvals-apply", function () { send({ type: "set", control: "approvals", value: a.value, tool: null }, "approvals"); }, { class: "action-button" }));
       }
-      if (tools.length) {
+      if (tools.length && !ownOnly) {
         children.push(el("details", { class: "settings-details" }, [text("summary", "What this changes per tool"), el("ul", {}, tools.map(function (line) { return text("li", line); }))]));
       }
       if (dialog) { children.forEach(function (node) { if (node !== group && node.setAttribute) { node.setAttribute("inert", ""); } }); }
@@ -391,7 +410,7 @@
     function notControlled() {
       var names = model.notControlled;
       if (!names || !names.length) { return null; }
-      return text("p", names.join(" and ") + (names.length > 1 ? " are" : " is") + " not connected to Nexus Hub. Reload the window.", "notice failure-line");
+      return text("p", names.join(" and ") + (names.length > 1 ? " are" : " is") + " not connected to Nexus Hub.", "notice failure-line");
     }
     function announce() {
       var missing = model.controls.length && !model.error && GUARDS.some(function (spec) { return !control(spec[0]); });
@@ -413,6 +432,10 @@
       lastKey = key;
       var focused = doc.activeElement && app.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-focus") : null;
       var hadConfirm = !!(model && model.confirm);
+      // A redraw never takes the keyboard from a chat or a file, and moves the page only to show a new card.
+      var held = !doc.hasFocus || doc.hasFocus();
+      if (held) { parked = null; } else if (focused) { parked = focused; }
+      var refocus = function (node) { if (held && node) { node.focus({ preventScroll: true }); } };
       model = next;
       settleLoading();
       if (model.confirm && shownConfirm !== model.confirm.id) { answeredConfirm = ""; }
@@ -426,7 +449,7 @@
       } else {
         if (model.readOnly) { children.push(text("p", "Trust this workspace to change settings.", "read-only")); }
         if (GUARDS.some(function (spec) { return !control(spec[0]); })) { children.push(el("p", { class: "notice engine-update", "data-level": "warn", text: ENGINE_UPDATE })); }
-        children.push(notice(), attentionBanner(), notControlled(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null }), refreshButton()])]));
+        children.push(notice(), attentionBanner(), notControlled(), noAgent(), effortSection(preferences()), approvalsSection(), guardSection(), editorSection(), usageAlertsSection(), el("section", { class: "settings-section version-section", "aria-labelledby": "version-title" }, [el("h2", { id: "version-title", text: "Version" }), el("div", { class: "version-row" }, [el("p", { class: "installed-version" }, [text("span", "Installed version: ", "version-label"), text("span", model.hubVersion || "Unknown", "version-number")]), button("Check for upgrades", "upgrade", function () { send({ type: "upgrade" }); }, { class: "action-button", "aria-disabled": blocked() ? "true" : null }), refreshButton()])]));
       }
       var dialog = null;
       if (model.confirm) {
@@ -444,20 +467,27 @@
         shownConfirm = model.confirm.id;
         shownOrigin = model.confirm.origin || "approvals";
         var again = !fresh && focused && Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused; });
-        if (again) { again.focus(); }
-        else { dialog.focus({ preventScroll: true }); }
+        refocus(again || dialog);
         if (fresh && typeof dialog.scrollIntoView === "function") { dialog.scrollIntoView({ block: "nearest" }); }
       } else if (hadConfirm || shownConfirm) {
         shownConfirm = "";
         var origin = shownOrigin === "fast" ? app.querySelector("[data-focus='session:fast']") : app.querySelector("[data-focus^='approval:'][aria-checked='true']") || app.querySelector("[data-focus^='approval:']");
-        if (origin) { origin.focus(); }
+        refocus(origin);
       } else if (focused) {
         var target = Array.from(app.querySelectorAll("[data-focus]")).find(function (node) { return node.getAttribute("data-focus") === focused && !node.disabled; }) || app.querySelector("[data-focus='refresh']");
-        if (target) { target.focus(); }
+        refocus(target);
       }
       announce();
       flush();
     }
+    // Back in the panel after a redraw replaced the control in use: the open card, or that same control.
+    function comeBack() {
+      if (doc.activeElement && doc.activeElement !== doc.body) { return; }
+      var node = app.querySelector(".confirm-dialog") || Array.from(app.querySelectorAll("[data-focus]")).find(function (item) { return item.getAttribute("data-focus") === parked; });
+      parked = null;
+      if (node) { node.focus({ preventScroll: true }); }
+    }
+    if (doc.defaultView) { doc.defaultView.addEventListener("focus", comeBack); }
     if (doc.addEventListener) {
       doc.addEventListener("pointerdown", function () { pointerDown = Date.now(); }, true);
       var released = function () {

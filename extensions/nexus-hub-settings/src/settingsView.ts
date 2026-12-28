@@ -61,7 +61,7 @@ export function buildHtml(parts: HtmlParts): string {
 }
 
 /** The fields `media/panel.js` reads. Anything else (relay status, feature lines, session rows) never reaches the page, so a status write that changes nothing the page shows sends the same model again. */
-const PANEL_FIELDS = ["readOnly", "busy", "error", "controls", "notice", "attention", "approvals", "confirm", "preferences", "sessionDefaults", "editorCapabilities", "fastModeReason", "fastPending", "codexAvailable", "restartReasons", "usageAlerts", "usageAlertProviders", "hubVersion"] as const;
+const PANEL_FIELDS = ["readOnly", "busy", "error", "controls", "notice", "attention", "approvals", "confirm", "preferences", "sessionDefaults", "editorCapabilities", "fastModeReason", "fastPending", "codexAvailable", "agentOptions", "restartReasons", "usageAlerts", "usageAlertProviders", "hubVersion"] as const;
 const APPROVAL_FIELDS_UNSHOWN = ["rows", "text", "applied", "mismatches", "reason"] as const;
 export function panelModel(model: ViewModel): Record<string, unknown> {
   const source: Record<string, unknown> = { ...model, attention: attentionReport(model) };

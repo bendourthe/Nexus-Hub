@@ -92,6 +92,30 @@ Observed in a scratch home against Claude Code 2.1.283 and Codex 0.136.0, record
 - A later direct `settings set posture` is allowed: `show` reports the mismatch and the mode is not rewritten. The checker follows the mode table, so a host in full access does not make `manual` automatic.
 - Not covered here: the Windows owner check on the panel token file (the token still fits one nonce, one exact change and 30 seconds; the guard hook blocks an agent write to it) and a vendor-style Proof Record. The fresh-session proof is task T035 of the plan and needs a person on a live host.
 
+## Editor agent approvals (v4.16.15)
+
+The approval mode also writes the agents built into Cursor and Antigravity IDE, when that editor's own user-data folder exists. The mapping is one table at the top of `scripts/lib/settings_control/editor_agents.py`. Neither vendor documents these keys; they were observed on Cursor 3.33.23 and Antigravity IDE 1.107.0,
+
+| Mode | `~/.cursor/permissions.json` `approvalMode` | `~/.gemini/config/config.json` `userSettings` (preset, execution, sandbox, outside files) |
+|---|---|---|
+| Manual | `manual` | DEFAULT, PROCEED_IN_SANDBOX, true, ASK, plus `command(*)` in `globalPermissionGrants.ask` |
+| Auto | `manual` (Cursor has no Auto) | AUTO, AUTO, true, ASK |
+| Fully automated | `unrestricted` | TURBO, EAGER, false, ALLOW |
+
+- Antigravity Manual needs the ask rule: without it the same four values ran a command without asking. The rule overrides Auto and Fully automated, so leaving Manual removes it, in the same file write. Only a rule Nexus Hub added is removed. A rule you already had stays, so Auto and Fully automated then read as Custom and the click says that Antigravity still asks because of your own rule. Other rules, keys and comments are not touched.
+- While Manual is on, the rule also suspends your own command allow rules in Antigravity.
+- Edits to files inside the project are not asked about in Cursor or Antigravity Manual.
+- Proven with real messages on 2026-12-23: Cursor Manual held a terminal command and Fully automated ran it; Antigravity Manual with the rule held a command in an already open chat; Antigravity Auto ran a command outside the sandbox without asking; Fully automated ran it. Not proven: a command in a new Antigravity chat under the rule (only its label was checked), file edits, MCP tools, project-level rules, other windows, and team or administrator settings.
+- In Antigravity the panel says that a chat where you picked a mode keeps it.
+- When an editor's own value is absent or its file cannot be read, the panel selects nothing and says that editor's own mode is not known; a click writes it, or reports why it could not.
+- The control acts on file shape, not editor version. A file that does not parse, or holds an unknown value, is reported as not changed and left alone. Antigravity's file is never created.
+- A value looser than the file's current one needs a person, even when the stored mode does not change. Without a person, that editor is skipped and the others still change.
+- A reset of `posture` or of `editor_approvals` changes a file only while it holds what Nexus Hub wrote, and never removes a rule. For Cursor it writes Manual where the previous value was looser or absent. For Antigravity it writes Manual with the rule, unless your own rule was there with values no looser than Manual, which then come back.
+- A damaged ownership record never stops a stricter pick: the editors are still tightened, nothing is treated as ours, and a looser value is not written.
+- **Undo vendor changes** can be run again after a new pick; it puts these two files back again.
+- An editor counts as installed while its user-data folder exists, which can outlast the program.
+- Team or administrator overrides are not visible in local files, so none is reported.
+
 ## Fast mode (v4.16.7)
 
 `fast` (`on`, `off`) is a catalog control with three rows: `internal.fast` (the Nexus value, `default_fast` in `~/.nexus-hub/preferences.json`, the owner per [`fast-decisions.md`](../releases/v4/v4.16/development/v4.16.7/fast-decisions.md)), `claude.fast_mode` (`fastMode`, a boolean in `~/.claude/settings.json`) and `codex.service_tier` (`service_tier` in `~/.codex/config.toml`; `on` writes `fast`, `off` removes the key). Both vendor rows are admitted on the vendor documentation alone (`admission_basis: "vendor-documented"`) and read "Next session, documented, not yet observed" until a person records an observation.

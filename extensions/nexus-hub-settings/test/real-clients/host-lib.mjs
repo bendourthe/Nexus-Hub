@@ -110,8 +110,10 @@ export async function launchHost(extraArgs = []) {
   const { WORKSPACE, HOST_EXE, pids, sleep } = await import("./lib.mjs");
   const port = Number(process.env.NEXUS_REAL_CLIENTS_CDP_PORT || (HOST_EXE.includes("Cursor") ? 9340 : 9341));
   const data = path.join(RIG, "vscode", "data");
+  // A scenario may name its own extensions folder (an editor with no other agent).
+  const extensions = process.env.NEXUS_REAL_CLIENTS_EXT_DIR || path.join(data, "extensions");
   // nexus: console-window-ok the host is a GUI application the rig drives; it opens no console.
-  const child = spawn(HOST_EXE, [`--remote-debugging-port=${port}`, `--user-data-dir=${path.join(data, "user-data")}`, `--extensions-dir=${path.join(data, "extensions")}`, "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates", "--disable-gpu", "--new-window", ...extraArgs, WORKSPACE], { env: rigEnv(), cwd: WORKSPACE, windowsHide: false, stdio: "ignore" }); // nexus: console-window-ok the host is a GUI application the rig drives; it opens no console.
+  const child = spawn(HOST_EXE, [`--remote-debugging-port=${port}`, `--user-data-dir=${path.join(data, "user-data")}`, `--extensions-dir=${extensions}`, "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates", "--disable-gpu", "--new-window", ...extraArgs, WORKSPACE], { env: rigEnv(), cwd: WORKSPACE, windowsHide: false, stdio: "ignore" }); // nexus: console-window-ok the host is a GUI application the rig drives; it opens no console.
   pids.push(child.pid); fs.appendFileSync(path.join(RIG, "pids.txt"), `${child.pid} ${path.basename(HOST_EXE)}\n`);
   let browser = null; const end = Date.now() + 90000;
   while (!browser && Date.now() < end) { try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`); } catch { await sleep(1000); } }

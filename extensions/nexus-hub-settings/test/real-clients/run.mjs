@@ -8,6 +8,16 @@ import { HERE, RIG, HUB, HOME, REPO, rigEnv, installHub } from "./lib.mjs";
 
 const extension = path.resolve(HERE, "..", "..");
 const scenario = process.argv[2] || "all";
+// Editors with only their own agent: no Claude Code and no Codex extension, as on the owner's machine (scn-editors.mjs).
+if (scenario === "owner-editors") {
+  let status = 0;
+  for (const host of process.argv[3] ? [process.argv[3]] : ["cursor", "antigravity"]) {
+    const cache = path.join(path.dirname(RIG), `rig-${host}`);
+    const child = spawnSync(process.execPath, [path.join(HERE, "scn-editors.mjs"), host], { windowsHide: true, stdio: "inherit", env: { ...process.env, NEXUS_REAL_CLIENTS_CACHE: cache, RIG_REPO: REPO } });
+    status ||= child.status ?? 1;
+  }
+  process.exit(status);
+}
 // Cursor and Antigravity: the owner checks in an installed editor, each in its own cache folder next to the main one (host-lib.mjs).
 if (/^owner-(cursor|antigravity|hosts)$/.test(scenario)) {
   const hosts = scenario === "owner-hosts" ? ["cursor", "antigravity"] : [scenario.slice("owner-".length)];

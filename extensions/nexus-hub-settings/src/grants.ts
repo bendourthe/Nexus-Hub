@@ -20,6 +20,12 @@ export type GrantScope = "open" | "new" | "both";
 export const GRANT_TTL_MS = 15 * 60_000;
 export const REVOKE_TTL_MS = 24 * 60 * 60_000;
 export const CONTROL_FOLDER = "control";
+/** A record dated further ahead than this is refused: it would otherwise outrank every later choice and revoke. */
+export const MAX_CLOCK_AHEAD_MS = 60_000;
+/** A chat id as the vendors write it (a UUID); at most this many chats can be left out of one confirmation. */
+export const CHAT_ID = /^[A-Za-z0-9-]{1,40}$/;
+export const MAX_EXCEPT = 64;
+export const isChatList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= MAX_EXCEPT && value.every((id) => typeof id === "string" && CHAT_ID.test(id));
 const MAX_FILE_BYTES = 4096;
 const MAX_FILES = 64;
 
@@ -29,7 +35,7 @@ export interface GrantPayload {
   kind: GrantKind | "revoke";
   provider: GrantProvider;
   scope: GrantScope;
-  /** `on` for Fast; a Claude permission mode; or `<approvalPolicy>|<sandbox>` for Codex. Empty for a revoke. */
+  /** `on` for Fast; a Claude permission mode; or `<approvalPolicy>|<sandbox>|<reviewer>` for Codex. Empty for a revoke. */
   value: string;
   direction: "looser" | "revoke";
   /** Rises with every record the host signs; a revoke ends every grant with a lower or equal epoch. */
@@ -38,11 +44,13 @@ export interface GrantPayload {
   issuedAt: number;
   expiry: number;
   keyId: string;
+  /** Chats this grant does not reach: a person picked something in them after confirming. Signed, so it cannot be edited out. */
+  except?: string[];
 }
 export interface GrantRecord { payload: GrantPayload; signature: string }
 interface KeyFile { v: 1; pid: number; keyId: string; publicKey: string; startedAt: number }
 
-const canonical = (p: GrantPayload): string => JSON.stringify([p.v, p.kind, p.provider, p.scope, p.value, p.direction, p.epoch, p.nonce, p.issuedAt, p.expiry, p.keyId]);
+const canonical = (p: GrantPayload): string => JSON.stringify([p.v, p.kind, p.provider, p.scope, p.value, p.direction, p.epoch, p.nonce, p.issuedAt, p.expiry, p.keyId, ...(p.except?.length ? [p.except] : [])]);
 const idOf = (publicPem: string): string => createHash("sha256").update(publicPem).digest("hex").slice(0, 24);
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const keyFileName = (pid: number): string => `key-${pid}.json`;
@@ -81,7 +89,16 @@ export class GrantAuthority {
   private readonly privateKey: KeyObject;
   private readonly publicPem: string;
   private readonly keyId: string;
-  private epoch = Date.now();
+  private epoch = 0;
+  /**
+   * The epoch of a new record: the time of the choice it carries, and later than this window's last one. A last one that
+   * now lies in the future (the clock was set back) is forgotten, or every later record would be refused.
+   */
+  private nextEpoch(): number {
+    if (this.epoch > this.now() + MAX_CLOCK_AHEAD_MS) { this.epoch = 0; }
+    this.epoch = Math.max(this.epoch + 1, this.now());
+    return this.epoch;
+  }
 
   constructor(private readonly directory: string, private readonly pid: number = process.pid, private readonly now: () => number = Date.now) {
     const pair = generateKeyPairSync("ed25519");
@@ -97,9 +114,9 @@ export class GrantAuthority {
     const body: KeyFile = { v: 1, pid: this.pid, keyId: this.keyId, publicKey: this.publicPem, startedAt: this.now() };
     writeAtomic(path.join(this.directory, keyFileName(this.pid)), JSON.stringify(body));
   }
-  private record(kind: GrantPayload["kind"], provider: GrantProvider, value: string, scope: GrantScope, ttl: number, expiry?: number): GrantRecord {
+  private record(kind: GrantPayload["kind"], provider: GrantProvider, value: string, scope: GrantScope, ttl: number, expiry?: number, chosenAt?: number, except: readonly string[] = []): GrantRecord {
     const issuedAt = this.now();
-    const payload: GrantPayload = { v: 1, kind, provider, scope, value, direction: kind === "revoke" ? "revoke" : "looser", epoch: ++this.epoch, nonce: randomUUID(), issuedAt, expiry: expiry ?? issuedAt + ttl, keyId: this.keyId };
+    const payload: GrantPayload = { v: 1, kind, provider, scope, value, direction: kind === "revoke" ? "revoke" : "looser", epoch: chosenAt ?? this.nextEpoch(), nonce: randomUUID(), issuedAt, expiry: expiry ?? issuedAt + ttl, keyId: this.keyId, ...(except.length ? { except: [...except] } : {}) };
     const signature = signBytes(null, Buffer.from(canonical(payload)), this.privateKey).toString("base64");
     return { payload, signature };
   }
@@ -107,25 +124,41 @@ export class GrantAuthority {
    * Sign one grant after a person confirmed it. Never call this from a path that has not shown the confirmation.
    * `expiry` is for a grant another window of this user already signed after its own confirmation (see `GrantMirror`):
    * it can only shorten the grant, never extend it past the original.
+   * `chosenAt` is for signing a choice made earlier again (a kept confirmation, a mirrored copy): the record keeps the
+   * epoch of that choice, so a revoke or a pick made after it still wins.
    */
-  issue(kind: GrantKind, provider: GrantProvider, value: string, scope: GrantScope = "both", expiry?: number): GrantPayload {
+  issue(kind: GrantKind, provider: GrantProvider, value: string, scope: GrantScope = "both", expiry?: number, chosenAt?: number, except: readonly string[] = []): GrantPayload {
     this.purge();
-    const record = this.record(kind, provider, value, scope, GRANT_TTL_MS, expiry === undefined ? undefined : Math.min(expiry, this.now() + GRANT_TTL_MS));
-    writeAtomic(path.join(this.directory, "grants", `${this.pid}-${record.payload.nonce}.json`), JSON.stringify(record));
+    const record = this.record(kind, provider, value, scope, GRANT_TTL_MS, expiry === undefined ? undefined : Math.min(expiry, this.now() + GRANT_TTL_MS), chosenAt, except);
+    const name = `${this.pid}-${record.payload.nonce}.json`;
+    writeAtomic(path.join(this.directory, "grants", name), JSON.stringify(record));
+    // Signing an earlier choice again replaces its older copies, which may leave out fewer chats.
+    if (chosenAt !== undefined) { this.dropCopies(name, record.payload); }
     return record.payload;
   }
+  private dropCopies(keep: string, latest: GrantPayload): void {
+    const folder = path.join(this.directory, "grants");
+    let names: string[] = [];
+    try { names = fs.readdirSync(folder); } catch { return; }
+    for (const name of names) {
+      if (name === keep || !name.startsWith(`${this.pid}-`)) { continue; }
+      const data = readSmall(path.join(folder, name));
+      const payload = object(data) && object(data.payload) ? data.payload : undefined;
+      if (payload?.kind === latest.kind && payload.provider === latest.provider && payload.value === latest.value && payload.epoch === latest.epoch) { try { fs.unlinkSync(path.join(folder, name)); } catch { /* Already removed. */ } }
+    }
+  }
   /** End every grant of one kind signed so far (the `value` of the record). Written when a stricter value is chosen. */
-  revoke(kind: GrantKind, expiry?: number): GrantPayload {
-    const record = this.record("revoke", "all", kind, "both", REVOKE_TTL_MS, expiry === undefined ? undefined : Math.min(expiry, this.now() + REVOKE_TTL_MS));
+  revoke(kind: GrantKind, expiry?: number, chosenAt?: number): GrantPayload {
+    const record = this.record("revoke", "all", kind, "both", REVOKE_TTL_MS, expiry === undefined ? undefined : Math.min(expiry, this.now() + REVOKE_TTL_MS), chosenAt);
     writeAtomic(path.join(this.directory, "grants", `${this.pid}-revoke-${record.payload.nonce}.json`), JSON.stringify(record));
-    this.purge(kind);
+    this.purge(kind, record.payload.epoch);
     return record.payload;
   }
   /**
    * Remove this window's expired records. After a revoke, also remove the grants of that kind (the revoke ends them)
    * and older revokes of that kind, so the newest revoke of each kind stays for a relay that starts late.
    */
-  private purge(afterRevoke?: GrantKind): void {
+  private purge(afterRevoke?: GrantKind, before = Infinity): void {
     const folder = path.join(this.directory, "grants");
     let names: string[] = [];
     try { names = fs.readdirSync(folder); } catch { return; }
@@ -137,8 +170,10 @@ export class GrantAuthority {
       const data = readSmall(path.join(folder, name));
       const payload = object(data) && object(data.payload) ? data.payload : undefined;
       const expired = typeof payload?.expiry !== "number" || payload.expiry <= this.now();
-      if (payload?.kind === "revoke" && !expired) { if (payload.value === afterRevoke) { revokes.push({ name, epoch: typeof payload.epoch === "number" ? payload.epoch : 0 }); } continue; }
-      if (expired || (afterRevoke !== undefined && payload?.kind === afterRevoke)) { try { fs.unlinkSync(path.join(folder, name)); } catch { /* Already removed. */ } }
+      // A record dated in the future comes from before the clock was set back: a revoke ends it, and it ranks last.
+      const future = typeof payload?.epoch === "number" && payload.epoch > this.now() + MAX_CLOCK_AHEAD_MS;
+      if (payload?.kind === "revoke" && !expired) { if (payload.value === afterRevoke) { revokes.push({ name, epoch: typeof payload.epoch === "number" && !future ? payload.epoch : 0 }); } continue; }
+      if (expired || (afterRevoke !== undefined && payload?.kind === afterRevoke && (future || !(typeof payload.epoch === "number" && payload.epoch > before)))) { try { fs.unlinkSync(path.join(folder, name)); } catch { /* Already removed. */ } }
     }
     revokes.sort((a, b) => b.epoch - a.epoch);
     for (const old of revokes.slice(1)) { try { fs.unlinkSync(path.join(folder, old.name)); } catch { /* Already removed. */ } }
@@ -151,7 +186,12 @@ export class GrantAuthority {
 }
 
 /** What the relay may rely on right now. Held in memory only. */
-export interface Granted { fast: boolean; claude?: string; codex?: string; epoch: number }
+export interface Granted { fast: boolean; claude?: string; codex?: string; epoch: number; except: GrantedExcept; since: GrantedSince }
+/** When the person made each held choice: a pick in a chat made before it is taken over by it. */
+export interface GrantedSince { fast?: number; claude?: number; codex?: number }
+/** The chats each granted value does not reach. */
+export interface GrantedExcept { fast: string[]; claude: string[]; codex: string[] }
+interface Held { epoch: number; except: Set<string> }
 
 /** Why the last read refused something; shown in the panel so a refusal is never silent. */
 export interface GrantRefusal { reason: string }
@@ -164,8 +204,8 @@ export interface GrantRefusal { reason: string }
 export class GrantReader {
   private readonly used = new Set<string>();
   private readonly revokedUpTo: Record<GrantKind, number> = { fast: 0, approval: 0 };
-  private fast: { epoch: number } | undefined;
-  private readonly approvals = new Map<"claude" | "codex", { value: string; epoch: number }>();
+  private fast: Held | undefined;
+  private readonly approvals = new Map<"claude" | "codex", Held & { value: string }>();
   private lastRefusal: string | undefined;
   constructor(private readonly directory: string, private readonly clientPid: number, private readonly now: () => number = Date.now) {}
 
@@ -187,6 +227,12 @@ export class GrantReader {
     const payload: Partial<GrantPayload> = { v: p.v as 1, kind: text("kind") as GrantPayload["kind"], provider: text("provider") as GrantProvider, scope: text("scope") as GrantScope, value: text("value"), direction: text("direction") as GrantPayload["direction"], epoch: number("epoch"), nonce: text("nonce", 64), issuedAt: number("issuedAt"), expiry: number("expiry"), keyId: text("keyId", 64) };
     if (payload.v !== 1 || !["fast", "approval", "revoke"].includes(payload.kind ?? "") || !["claude", "codex", "all"].includes(payload.provider ?? "") || !["open", "new", "both"].includes(payload.scope ?? "") || payload.value === undefined || !["looser", "revoke"].includes(payload.direction ?? "") || payload.epoch === undefined || !payload.nonce || payload.issuedAt === undefined || payload.expiry === undefined || !payload.keyId) { this.lastRefusal = "a record has the wrong shape"; return undefined; }
     const full = payload as GrantPayload;
+    if (p.except !== undefined) {
+      if (!isChatList(p.except)) { this.lastRefusal = "a record has the wrong shape"; return undefined; }
+      full.except = p.except;
+    }
+    // A revoke only restricts, so a validly signed one is taken whatever its date.
+    if (full.kind !== "revoke" && full.epoch > this.now() + MAX_CLOCK_AHEAD_MS) { this.lastRefusal = "a record is dated in the future"; return undefined; }
     if (full.keyId !== key.id) { this.lastRefusal = "a record was signed with another key"; return undefined; }
     let valid = false;
     try { valid = verifyBytes(null, Buffer.from(canonical(full)), key.key, Buffer.from(data.signature, "base64")); } catch { valid = false; }
@@ -226,15 +272,31 @@ export class GrantReader {
     if (!key) { this.clear(); return this.granted(); }
     const records = this.readRecords(key);
     records.sort((a, b) => a.epoch - b.epoch);
+    // After the clock is set back, what is dated in the future no longer stands: a held value is dropped, and an earlier
+    // revoke stops refusing new clicks (the records it ended are remembered by their nonce).
+    const limit = this.now() + MAX_CLOCK_AHEAD_MS;
+    if ((this.fast?.epoch ?? 0) > limit) { this.fast = undefined; }
+    for (const [provider, held] of this.approvals) { if (held.epoch > limit) { this.approvals.delete(provider); } }
+    for (const kind of ["fast", "approval"] as const) { if (this.revokedUpTo[kind] > limit) { this.revokedUpTo[kind] = 0; } }
     for (const payload of records) {
-      if (payload.kind === "revoke" && (payload.value === "fast" || payload.value === "approval")) { this.revokedUpTo[payload.value] = Math.max(this.revokedUpTo[payload.value], payload.epoch); }
+      if (payload.kind !== "revoke" || (payload.value !== "fast" && payload.value !== "approval")) { continue; }
+      let upTo = payload.epoch;
+      if (upTo > limit) {
+        if (this.used.has(payload.nonce)) { continue; }
+        this.used.add(payload.nonce);
+        if (payload.value === "fast") { this.fast = undefined; } else { this.approvals.clear(); }
+        upTo = this.now() - MAX_CLOCK_AHEAD_MS;
+      }
+      this.revokedUpTo[payload.value] = Math.max(this.revokedUpTo[payload.value], upTo);
     }
     for (const payload of records) {
       if (payload.kind === "revoke" || this.used.has(payload.nonce)) { continue; }
       this.used.add(payload.nonce);
       if (payload.epoch <= this.revokedUpTo[payload.kind]) { this.lastRefusal = "a record was revoked"; continue; }
-      if (payload.kind === "fast" && payload.value === "on") { this.fast = { epoch: payload.epoch }; }
-      if (payload.kind === "approval" && (payload.provider === "claude" || payload.provider === "codex")) { this.approvals.set(payload.provider, { value: payload.value, epoch: payload.epoch }); }
+      // Two records of one choice (a window's own and a copy of another window's) leave out every chat either names.
+      const except = (held: Held | undefined): Set<string> => new Set([...(held?.epoch === payload.epoch ? held.except : []), ...(payload.except ?? [])]);
+      if (payload.kind === "fast" && payload.value === "on" && payload.epoch >= (this.fast?.epoch ?? 0)) { this.fast = { epoch: payload.epoch, except: except(this.fast) }; }
+      if (payload.kind === "approval" && (payload.provider === "claude" || payload.provider === "codex") && payload.epoch >= (this.approvals.get(payload.provider)?.epoch ?? 0)) { this.approvals.set(payload.provider, { value: payload.value, epoch: payload.epoch, except: except(this.approvals.get(payload.provider)) }); }
     }
     this.dropRevoked();
     return this.granted();
@@ -244,15 +306,22 @@ export class GrantReader {
     for (const [provider, held] of this.approvals) { if (held.epoch <= this.revokedUpTo.approval) { this.approvals.delete(provider); } }
   }
   private clear(): void { this.fast = undefined; this.approvals.clear(); }
-  granted(): Granted { return { fast: !!this.fast, claude: this.approvals.get("claude")?.value, codex: this.approvals.get("codex")?.value, epoch: Math.max(this.revokedUpTo.fast, this.revokedUpTo.approval) }; }
-  /** The relay applied a stricter value itself, so a held looser value no longer applies. */
+  granted(): Granted {
+    const except = { fast: [...this.fast?.except ?? []], claude: [...this.approvals.get("claude")?.except ?? []], codex: [...this.approvals.get("codex")?.except ?? []] };
+    const since = { fast: this.fast?.epoch, claude: this.approvals.get("claude")?.epoch, codex: this.approvals.get("codex")?.epoch };
+    return { fast: !!this.fast, claude: this.approvals.get("claude")?.value, codex: this.approvals.get("codex")?.value, epoch: Math.max(this.revokedUpTo.fast, this.revokedUpTo.approval), except, since };
+  }
+  /**
+   * The relay applied a stricter panel value to everything it serves (Fast off, or its one Claude Code chat), so the
+   * held looser value no longer applies. A pick inside one chat never comes here: the relay leaves only that chat out.
+   */
   forgetFast(): void { this.fast = undefined; }
   forgetApproval(provider: "claude" | "codex"): void { this.approvals.delete(provider); }
   refusal(): string | undefined { return this.lastRefusal; }
 }
 
 
-const recordKey = (p: GrantPayload): string => `${p.kind}|${p.provider}|${p.value}|${p.expiry}`;
+const recordKey = (p: GrantPayload): string => `${p.kind}|${p.provider}|${p.value}|${p.expiry}|${p.except?.join(",") ?? ""}`;
 const alivePid = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
 
 /**
@@ -278,11 +347,15 @@ export class GrantMirror {
     private readonly ownPid: number = process.pid,
     private readonly now: () => number = Date.now,
     private readonly alive: (pid: number) => boolean = alivePid,
+    /** Another window chose a stricter value: a confirmation kept for this kind no longer stands. */
+    private readonly onRevoke: (kind: GrantKind, chosenAt: number) => void = () => undefined,
+    /** Chats this window knows to be left out of a choice another window's record carries without them. */
+    private readonly exceptFor: (record: GrantPayload) => readonly string[] = () => [],
   ) {}
   /** A record this window signed after its own person's click (or a mirrored copy): never mirrored back. */
   noteLocal(payload: GrantPayload, byPerson: boolean): void {
     this.held.add(recordKey(payload));
-    if (byPerson) { const kind: GrantKind | undefined = payload.kind === "revoke" ? (payload.value === "fast" || payload.value === "approval" ? payload.value : undefined) : payload.kind; if (kind) { this.lastLocal[kind] = Math.max(this.lastLocal[kind], payload.issuedAt); } }
+    if (byPerson) { const kind: GrantKind | undefined = payload.kind === "revoke" ? (payload.value === "fast" || payload.value === "approval" ? payload.value : undefined) : payload.kind; if (kind) { this.lastLocal[kind] = Math.max(this.lastLocal[kind], payload.epoch); } }
   }
   /** Copy every new, valid record of the other live windows. Returns how many were signed here. */
   sync(): number {
@@ -295,7 +368,8 @@ export class GrantMirror {
       if (!pid || pid === this.ownPid || !this.alive(pid)) { continue; }
       const all = new GrantReader(this.directory, pid, this.now).verified();
       const revoked: Record<GrantKind, number> = { fast: 0, approval: 0 };
-      for (const record of all) { if (record.kind === "revoke" && (record.value === "fast" || record.value === "approval")) { revoked[record.value] = Math.max(revoked[record.value], record.epoch); } }
+      const limit = this.now() + MAX_CLOCK_AHEAD_MS;
+      for (const record of all) { if (record.kind === "revoke" && (record.value === "fast" || record.value === "approval")) { revoked[record.value] = Math.max(revoked[record.value], record.epoch > limit ? this.now() - MAX_CLOCK_AHEAD_MS : record.epoch); } }
       for (const record of all) { if (record.kind === "revoke" || record.epoch > revoked[record.kind]) { records.push(record); } }
     }
     records.sort((a, b) => a.issuedAt - b.issuedAt || a.epoch - b.epoch);
@@ -307,9 +381,15 @@ export class GrantMirror {
       const kind = (record.kind === "revoke" ? record.value : record.kind) as GrantKind;
       if (kind !== "fast" && kind !== "approval") { continue; }
       // A choice made later in this window wins over an older record from another one.
-      if (record.issuedAt < this.lastLocal[kind]) { continue; }
-      const copy = record.kind === "revoke" ? this.authority.revoke(kind, record.expiry) : this.authority.issue(record.kind, record.provider, record.value, record.scope, record.expiry);
+      const limit = this.now() + MAX_CLOCK_AHEAD_MS;
+      if (this.lastLocal[kind] > limit) { this.lastLocal[kind] = 0; }
+      if (record.epoch < this.lastLocal[kind]) { continue; }
+      const except = record.kind === "revoke" ? [] : [...new Set([...record.except ?? [], ...this.exceptFor(record)])];
+      // F: a list cut to fit would loosen the chats cut off, so such a record is not copied.
+      if (except.length > MAX_EXCEPT) { continue; }
+      const copy = record.kind === "revoke" ? this.authority.revoke(kind, record.expiry, record.epoch > limit ? undefined : record.epoch) : this.authority.issue(record.kind, record.provider, record.value, record.scope, record.expiry, record.epoch, except);
       this.held.add(recordKey(copy));
+      if (record.kind === "revoke") { this.onRevoke(kind, record.epoch); }
       signed++;
     }
     return signed;

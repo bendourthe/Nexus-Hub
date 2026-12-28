@@ -1,12 +1,13 @@
 import type { AlertProvider, UsageAlerts } from "./usageAlerts";
 import type { LiveEffortSummary } from "./liveEffort";
 import type { UiEffortSummary } from "./vendorUi";
-import { CONTROLS, TIMING_WORDS, hostLabel, isWorking, type FeatureStates, type Host, type Timing } from "./featureState";
+import { CONTROLS, COULD_NOT_CHECK, TIMING_WORDS, hostLabel, isWorking, type FeatureStates, type Host, type Timing } from "./featureState";
 import type { SessionDefaults } from "./sessionDefaults";
 import { isDeepStrictEqual } from "node:util";
 import type { EditorLayers } from "./editorWrites";
-import { ExplainData, ExplainWrite, ModeChoice, ShowRecord, ShowReport, State, Surface } from "./types";
+import { EditorAgentReport, ExplainData, ExplainWrite, ModeChoice, ShowRecord, ShowReport, State, Surface } from "./types";
 import { INSTALL_COMMAND } from "./cliBridge";
+import type { AgentOptions, OwnAgent } from "./agents";
 
 /**
  * Pure mapping from the engine's JSON to what the webview draws. Nothing here talks
@@ -172,6 +173,8 @@ export interface ViewModel {
   busy: boolean;
   preferences?: PreferencesSummary;
   codexAvailable?: boolean;
+  /** The controls an agent in this editor takes; absent draws all of them. */
+  agentOptions?: AgentOptions;
   liveEffort?: LiveEffortSummary;
   uiEffort?: UiEffortSummary;
   hubVersion?: string;
@@ -305,11 +308,47 @@ export interface ApprovalsView {
   mismatches: string[];
   /** One short line per installed host that has a step left for the user. */
   rows: ApprovalRowView[];
+  /** The editors' own agents, as the engine read their files. */
+  editors?: Record<string, EditorAgentReport>;
+  /** Set inside Cursor or Antigravity when that editor's own agent can be controlled. */
+  own?: OwnAgentView;
   /** True when an open chat waits for a person to confirm a looser mode; the panel then offers the confirmation. */
   pending?: boolean;
   /** A short success line after a mode was applied; the panel removes it after a few seconds. */
   applied: string | null;
   options: ApprovalOption[];
+}
+
+export interface OwnAgentView {
+  /** Replaces the shared selection; "" selects nothing. Absent keeps the shared value. */
+  selected?: ApprovalValue | "";
+  /** True when no other agent is in this editor, so the choices describe only its own. */
+  only: boolean;
+  line: string | null;
+}
+
+/** What Cursor's or Antigravity's panel shows: the state comes from that editor's file, never from memory. */
+export function ownAgentView(view: ApprovalsView, editor: OwnAgent, only: boolean): OwnAgentView | undefined {
+  const state = view.editors?.[editor];
+  if (!state) { return undefined; }
+  // We run inside this editor, so a data folder the engine did not find means its mode is not known, never that it is absent.
+  if (!state.installed) { return { only, line: `${state.label}'s own mode is not known.`, selected: "" }; }
+  if (!state.offers.length) { return undefined; }
+  const shared = view.fallback ? null : view.guardMissing ? view.requested : view.value;
+  const autoInCursor = editor === "cursor" && shared === "auto" && state.selected === "manual";
+  // Beside another agent the panel shows the shared value, so a file that says something else is named instead.
+  const differs = only || autoInCursor || !shared ? null
+    : state.selected ? (state.selected === shared ? null : `${state.label} is on ${APPROVAL_LABELS[state.selected]}.`)
+    : state.custom ? `Custom (set in ${state.label}).` : null;
+  // A chat the person set to Turbo stays there whatever the panel says, so Antigravity says so; the file wins.
+  // No value in the editor's file, or a file that cannot be read: the editor follows a pick the panel cannot see.
+  const unknown = !state.selected && !state.custom;
+  const line = autoInCursor ? "Auto is on. Cursor uses Manual."
+    : unknown ? `${state.label}'s own mode is not known.`
+    : differs ?? (editor !== "antigravity" ? null
+      : state.custom ? "Custom (set in Antigravity)." : "A chat where you picked a mode keeps it.");
+  const selected = autoInCursor || unknown || differs || (editor === "antigravity" && state.custom) ? "" : only ? state.selected ?? "" : undefined;
+  return { only, line, ...(selected === undefined ? {} : { selected }) };
 }
 
 const APPROVAL_LABELS: Record<ApprovalValue, string> = { manual: "Manual", auto: "Auto", "full-auto": "Fully automated" };
@@ -321,11 +360,12 @@ export function appliedLine(value: ApprovalValue, outcome?: HostOutcome, relayed
   return outcome ? `${outcomeText(outcome)} ${tail}` : `Applied. ${tail}`;
 }
 /** Which hosts a set wrote and which it did not, each with its reason. */
-export interface HostOutcome { saved: string[]; notChanged: string[] }
+export interface HostOutcome { saved: string[]; notChanged: string[]; notes?: string[] }
 /** "Saved for:" names only hosts that were written; "Not changed:" names every other host and why. A set that wrote nothing says so. */
 export function outcomeText(outcome: HostOutcome): string {
   const saved = outcome.saved.length ? `Saved for: ${outcome.saved.join(", ")}.` : "Nothing was written.";
-  return outcome.notChanged.length ? `${saved} Not changed: ${outcome.notChanged.join("; ")}.` : saved;
+  const line = outcome.notChanged.length ? `${saved} Not changed: ${outcome.notChanged.join("; ")}.` : saved;
+  return [line, ...(outcome.notes ?? [])].join(" ");
 }
 
 const APPROVAL_OUTCOMES: Record<ApprovalValue, string> = {
@@ -345,7 +385,7 @@ const GUARD_NOTE = "Runs as Auto in a tool without the guard hook (only Claude C
 const BYPASS_TOGGLE_KEY = "claudeCode.allowDangerouslySkipPermissions";
 const INITIAL_MODE_KEY = "claudeCode.initialPermissionMode";
 const BYPASS_TOGGLE_NOTE =
-  'Note: in VS Code and Cursor, Fully automated starts new Claude Code conversations in bypass mode only after you turn on "Allow dangerously skip permissions" yourself. Nexus-Hub never sets that toggle.';
+  'Note: in Claude Code, bypass in new chats needs "Allow dangerously skip permissions". Nexus-Hub never sets that toggle.';
 
 /** True when the user turned the bypass toggle on, false when it is off or unset, null when it cannot be read. */
 export function bypassToggleState(inspect: (key: string) => EditorLayers): boolean | null {
@@ -383,11 +423,11 @@ export function capabilitiesFor(appName: string, features: FeatureStates | undef
   const fastHosts = Object.values(features.fast);
   return { extensionSettings: !standalone && (!!features.restart.claude || !!features.restart.codex), fastMode: fastHosts.some((value) => isWorking(value)) };
 }
-/** The reason a switch has no working path, in the first path's own words. */
+/** One short line when Fast has no working path; the longer reasons stay in the feature states. */
 export function fastModeReason(features: FeatureStates | undefined): string | null {
   if (!features || Object.values(features.fast).some((value) => isWorking(value))) { return null; }
   const paths = Object.values(features.fast).flatMap((value) => value.paths);
-  return paths.length ? paths.map((path) => path.reason).filter((reason, at, all) => all.indexOf(reason) === at).slice(0, 2).join(" ") : "No installed host offers Fast mode here.";
+  return paths.length && paths.every((path) => path.reason === COULD_NOT_CHECK) ? COULD_NOT_CHECK : "Not available here.";
 }
 
 /** A provider whose Restart has no path at all, with the reason; the panel disables the button and states it. */
@@ -532,7 +572,8 @@ export function appliedHosts(live: LiveEffortSummary | undefined, targets: Appro
 }
 /** True when a connected chat holds a looser value that only a person's confirmation can apply. */
 export function waitingForConfirmation(model: Pick<ViewModel, "liveEffort">, field: "fast" | "approval"): boolean {
-  return (model.liveEffort?.sessions ?? []).some((row) => row[field]?.note === "waiting for confirmation");
+  const held = ["waiting for confirmation", "what this chat is set to is not known"];
+  return (model.liveEffort?.sessions ?? []).some((row) => held.includes(row[field]?.note ?? ""));
 }
 
 /** The two sentences that go with the Nexus tab buttons; empty when no Nexus button shows. */
@@ -636,7 +677,7 @@ function bypassNoteApplies(report: ShowReport, value: ApprovalValue, toggle: boo
 
 function toolLine(row: PostureToolRow, choice: ModeChoice | undefined, value: ApprovalValue): string {
   if (!row.settable) {
-    return `${row.label}: cannot be set (${row.detail || "not settable"})`;
+    return `${row.label}: not set by Nexus Hub`;
   }
   return choice ? `${row.label}: ${modeText(choice)}` : `${row.label}: posture becomes ${POSTURE_FOR[value]}`;
 }
@@ -682,6 +723,7 @@ export function approvalsView(report: ShowReport, toggle: boolean | null = null)
     guardMissing: found.requested === "full-auto" && found.value === "auto" && found.reason === "no-guard",
     mismatches: found.mismatches ?? [],
     rows: [],
+    editors: found.editors ?? {},
     applied: null,
     options,
   };
@@ -692,20 +734,26 @@ export function approvalsConfirmText(view: ApprovalsView, value: ApprovalValue):
   // A few labeled lines only: the owner found the full list unreadable. The panel card keeps the detail behind "Why".
   const option = view.options.find((item) => item.value === value);
   const manual = (option?.toolRows ?? []).filter((row) => !row.settable).map((row) => row.label);
-  const parts = [`${APPROVAL_LABELS[value]}: ${APPROVAL_OUTCOMES[value]}`, "", `Still stops: ${STOPS_SHORT}`];
-  if (manual.length > 0) { parts.push(`Set it yourself: ${manual.join(", ")}.`); }
+  const parts = [`${APPROVAL_LABELS[value]}: ${APPROVAL_OUTCOMES[value]}`, ...(value === "manual" ? [] : [cardLine(value, view.editors)]), "", `Still stops: ${STOPS_SHORT}`];
+  if (manual.length > 0) { parts.push(`Not set by Nexus Hub: ${manual.join(", ")}.`); }
   if ((option?.toolLines ?? []).includes(BYPASS_TOGGLE_NOTE)) { parts.push(BYPASS_TOGGLE_SHORT); }
   return parts.join("\n");
 }
 const STOPS_SHORT = "the re-push limit (3), the deletion rule, and any change to the repository, branch, tag or version.";
-const BYPASS_TOGGLE_SHORT = 'Claude Code in VS Code: bypass needs "Allow dangerously skip permissions", which you turn on yourself; Nexus-Hub never sets that toggle.';
+const BYPASS_TOGGLE_SHORT = 'Claude Code: bypass needs "Allow dangerously skip permissions". Nexus-Hub never sets that toggle.';
 
 /** The one line a confirmation card shows under its title; the longer outcome text stays on the choice itself. */
 const CARD_LINES: Record<ApprovalValue, string> = {
-  manual: "Asks before every action.",
-  auto: "Asks only for risky actions.",
-  "full-auto": "Never asks. Any command can run.",
+  manual: "Strictest mode: asks you most often.",
+  auto: "Asks only when risky, in every editor.",
+  "full-auto": "Any command runs unasked, in every editor.",
 };
+/** The one sentence on a card. It names what differs for an installed editor, and nothing more. */
+function cardLine(value: ApprovalValue, editors: ApprovalsView["editors"]): string {
+  if (value === "auto" && editors?.cursor?.offers.length) { return "Every editor; Cursor has no Auto."; }
+  if (value === "full-auto" && editors?.antigravity?.offers.includes("full-auto")) { return "Every editor and Antigravity app; no sandbox."; }
+  return CARD_LINES[value];
+}
 const CARD_RATINGS: Record<ApprovalValue, ConfirmRating[]> = {
   manual: [
     { label: "Speed", level: 2, better: "high", note: "Waits for you." },
@@ -729,8 +777,8 @@ export const FAST_RATINGS: ConfirmRating[] = [
 ];
 
 /** The in-panel confirmation: a title, one line and rated rows. Nothing else is drawn. */
-export function approvalsConfirmView(value: ApprovalValue): Omit<ConfirmView, "id"> {
-  return { value, title: `Switch to ${APPROVAL_LABELS[value]}`, summary: CARD_LINES[value], confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
+export function approvalsConfirmView(value: ApprovalValue, editors?: ApprovalsView["editors"]): Omit<ConfirmView, "id"> {
+  return { value, title: `Switch to ${APPROVAL_LABELS[value]}`, summary: cardLine(value, editors), confirmLabel: "Apply", ratings: CARD_RATINGS[value] };
 }
 
 export interface PreferencesSummary {

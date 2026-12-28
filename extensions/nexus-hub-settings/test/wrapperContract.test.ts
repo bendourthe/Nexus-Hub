@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EffortProtocol, INITIALIZE_HOLD_CAP_MS, KNOWN_CODEX_MAJORS, WRAPPER_CONTRACT, relayLines, resolveVendorBinary, unknownProtocol, vendorBinaryPath, type LiveState, type Provider } from "../src/liveEffortProxy";
+import { EffortProtocol, INITIALIZE_HOLD_CAP_MS, WRAPPER_CONTRACT, relayLines, resolveVendorBinary, unknownProtocol, vendorBinaryPath, type LiveState, type Provider } from "../src/liveEffortProxy";
 
 // The wrapper sits between each vendor's extension and its native process. It may change exactly what
 // WRAPPER_CONTRACT lists; every other line must come out byte-identical, in both directions.
@@ -142,16 +142,17 @@ describe("protocol version check", () => {
     expect(unknownProtocol("codex", { id: 1, result: { userAgent: "codex_vscode/0.173.0-alpha.4.1 (Windows 11; x86_64)" } })).toBeNull();
     expect(unknownProtocol("codex", { id: 1, error: { code: -1 } })).toBeNull();
     expect(unknownProtocol("codex", { id: 1, result: {} })).toBe("its initialize response has no userAgent");
-    expect(unknownProtocol("codex", { id: 1, result: { userAgent: "codex" } })).toContain("states no version");
-    expect(unknownProtocol("codex", { id: 1, result: { userAgent: "codex_vscode/1.0.0" } })).toBe("app-server 1.0.0 is newer than the versions Nexus-Hub knows");
-    expect(KNOWN_CODEX_MAJORS).toEqual([0]);
+    // The shape decides, not the version number: a newer major that answers the same way stays controlled.
+    expect(unknownProtocol("codex", { id: 1, result: { userAgent: "codex_vscode/1.0.0" } })).toBeNull();
+    expect(unknownProtocol("codex", { id: 1, result: { userAgent: "codex" } })).toBeNull();
+    expect(unknownProtocol("codex", { id: 1, result: "ready" })).toBe("its initialize response has no userAgent");
     expect(unknownProtocol("claude", { type: "control_response", response: { request_id: "i", subtype: "success" } })).toBeNull();
     expect(unknownProtocol("claude", { type: "control_response", response: { request_id: "i", subtype: "error" } })).toBeNull();
     expect(unknownProtocol("claude", { type: "result", response: { request_id: "i" } })).toBe("its initialize response is not a control_response");
   });
 
   it.each([
-    ["codex", { id: 1, method: "initialize", params: {} }, { id: 1, result: { userAgent: "codex_vscode/2.4.0" } }, { id: 2, method: "thread/start", params: { model: "m" } }, "Codex"],
+    ["codex", { id: 1, method: "initialize", params: {} }, { id: 1, result: { serverInfo: { version: "2.4.0" } } }, { id: 2, method: "thread/start", params: { model: "m" } }, "Codex"],
     ["claude", { type: "control_request", request_id: "i", request: { subtype: "initialize" } }, { type: "control_response", response: { request_id: "i" } }, { type: "control_request", request_id: "x", request: { subtype: "interrupt" } }, "Claude Code"],
   ] as const)("passes all %s traffic through unchanged on an unknown version and says live switching is unavailable", (provider, initialize, reply, next, label) => {
     vi.useFakeTimers();

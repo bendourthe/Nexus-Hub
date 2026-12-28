@@ -50,7 +50,18 @@ export interface ShowRecord {
 }
 
 /** The sealed approval mode `settings show --json` reports (engine 4.15.10 and later). */
+/** What one editor's own approval file says now (engine 4.16.15 and later). */
+export interface EditorAgentReport {
+  label: string;
+  installed: boolean;
+  /** Empty when the control must be hidden: not installed, or a file the engine does not know. */
+  offers: ("manual" | "auto" | "full-auto")[];
+  selected: "manual" | "auto" | "full-auto" | null;
+  custom: boolean;
+}
+
 export interface ApprovalsReport {
+  editors?: Record<string, EditorAgentReport>;
   value: "manual" | "auto" | "full-auto";
   requested: "manual" | "auto" | "full-auto" | null;
   source: "sealed" | "fallback";
@@ -173,6 +184,8 @@ export interface ActionResult {
   key_path: string[] | null;
   status: string;
   detail: string;
+  /** One extra line for the person about a row that was written. */
+  note?: string;
   previous?: PriorState;
   new?: PriorState;
 }
@@ -185,7 +198,7 @@ export interface ActionDoc {
   tool?: string | null;
   dry_run?: boolean;
   /** `cost` is set when the person confirms a cost increase (Fast mode on) and no safety barrier is lowered. */
-  confirmation?: { required: boolean; kind: string | null; cost?: boolean };
+  confirmation?: { editor_only?: boolean; required: boolean; kind: string | null; cost?: boolean };
   results?: ActionResult[];
   editor_writes?: EditorWrite[];
   modes?: ModeChoice[];

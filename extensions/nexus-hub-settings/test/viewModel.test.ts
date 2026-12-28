@@ -308,7 +308,7 @@ describe("feature lines and capabilities", () => {
     expect(capabilitiesFor("Visual Studio Code", states)).toEqual({ extensionSettings: true, fastMode: false });
     expect(capabilitiesFor("Visual Studio Code", undefined)).toBeUndefined();
     expect(capabilitiesFor("Cursor", states)?.extensionSettings).toBe(false);
-    expect(fastModeReason(states)).toContain("Fast mode");
+    expect(fastModeReason(states)).toBe("Not available here.");
   });
   it("gives a Restart reason only for a provider whose Restart has no path", () => {
     const none = resolveFeatureStates({ editor: "Visual Studio Code", commands: [], extensions: { codex: { id: "openai.chatgpt", version: "1", keys: [], commands: [] } }, show: [{ control: "effort", tool: "codex", state: "in-effect" }] });

@@ -25,6 +25,16 @@
         "host_tools_match": {"type": "boolean"},
         "text": {"type": "string"},
         "mismatches": {"type": "array", "items": {"type": "string"}},
+        "editors": {
+          "type": "object",
+          "description": "The agents built into other editors (v4.16.15): what each editor's own file says now.",
+          "additionalProperties": false,
+          "required": ["cursor", "antigravity"],
+          "properties": {
+            "cursor": {"$ref": "#/$defs/editor"},
+            "antigravity": {"$ref": "#/$defs/editor"}
+          }
+        },
         "tools": {
           "type": "object",
           "description": "What each tool surface gets for each mode, with the fallback the files force.",
@@ -62,6 +72,18 @@
     "records": {"type": "array", "items": {"$ref": "#/$defs/record"}}
   },
   "$defs": {
+    "editor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "installed", "offers", "selected", "custom"],
+      "properties": {
+        "label": {"type": "string", "minLength": 1},
+        "installed": {"type": "boolean"},
+        "offers": {"type": "array", "items": {"enum": ["manual", "auto", "full-auto"]}},
+        "selected": {"enum": ["manual", "auto", "full-auto", null]},
+        "custom": {"type": "boolean"}
+      }
+    },
     "record": {
       "type": "object",
       "additionalProperties": false,

@@ -24,18 +24,20 @@ const EXTRA_MS = 15000;
 const WORKSPACE_B = path.join(RIG, "workspace-b");
 
 /** Window B opens another folder: trust it for both vendors before the editor starts. */
-function seedSecondFolder() {
+export function seedSecondFolder() {
   fs.mkdirSync(WORKSPACE_B, { recursive: true });
   const claudeJson = path.join(CLAUDE_DIR, ".claude.json");
   const state = JSON.parse(fs.readFileSync(claudeJson, "utf8"));
-  state.projects = { ...state.projects, [WORKSPACE_B]: { hasTrustDialogAccepted: true } };
+  // Claude Code may key a folder with either slash and either drive letter case: trust every spelling before it starts.
+  const spellings = [WORKSPACE_B, WORKSPACE_B.replace(/\\/g, "/")].flatMap((p) => [p[0].toUpperCase() + p.slice(1), p[0].toLowerCase() + p.slice(1)]);
+  state.projects = { ...state.projects, ...Object.fromEntries(spellings.map((p) => [p, { hasTrustDialogAccepted: true }])) };
   fs.writeFileSync(claudeJson, JSON.stringify(state));
   const toml = path.join(CODEX_DIR, "config.toml");
   fs.appendFileSync(toml, `\n[projects.'${WORKSPACE_B.replace(/\\/g, "/")}']\ntrust_level = "trusted"\n[projects.'${WORKSPACE_B}']\ntrust_level = "trusted"\n`);
 }
 
 /** The editor's own second window: a second launch with the same user-data folder hands over to the running editor. */
-async function openSecondWindow(app) {
+export async function openSecondWindow(app) {
   const known = app.windows().length;
   // nexus: console-window-ok Code.exe is a GUI application the rig drives; it opens no console.
   const child = spawn(CODE_EXE, ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates", "--disable-gpu", "--new-window", WORKSPACE_B], { env: rigEnv(), cwd: WORKSPACE_B, windowsHide: true, stdio: "ignore", detached: false });

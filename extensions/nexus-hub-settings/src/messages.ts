@@ -11,15 +11,12 @@ import { APPROVAL_VALUES, type ViewModel } from "./viewModel";
 export type Incoming =
   | { type: "ready" }
   | { type: "refresh" }
-  | { type: "newCodex" }
   | { type: "applyAll" }
   | { type: "upgrade" }
   | { type: "resolve" }
   | { type: "restartExtension"; provider: "claude" | "codex" }
   | { type: "setUsageAlert"; provider: AlertProvider | "all"; enabled: boolean }
   | { type: "setFastMode"; value: boolean }
-  | { type: "applyFast" }
-  | { type: "applyApprovals" }
   | { type: "setCodexTabs"; value: boolean }
   | { type: "confirm"; id: string; accepted: boolean }
   | { type: "set"; control: string; value: string; tool: string | null }
@@ -32,15 +29,12 @@ export type Validated = { ok: true; message: Incoming } | { ok: false; reason: s
 const ALLOWED_KEYS: Record<string, readonly string[]> = {
   ready: ["type"],
   refresh: ["type"],
-  newCodex: ["type"],
   applyAll: ["type"],
   upgrade: ["type"],
   resolve: ["type"],
   restartExtension: ["type", "provider"],
   setUsageAlert: ["type", "provider", "enabled"],
   setFastMode: ["type", "value"],
-  applyFast: ["type"],
-  applyApprovals: ["type"],
   setCodexTabs: ["type", "value"],
   confirm: ["type", "id", "accepted"],
   set: ["type", "control", "value", "tool"],
@@ -50,7 +44,7 @@ const ALLOWED_KEYS: Record<string, readonly string[]> = {
 };
 
 const TEXT_LIMIT = 200;
-const WRITES = new Set(["set", "reset", "removeOverride", "setFastMode", "applyFast", "applyApprovals", "setCodexTabs", "setUsageAlert"]);
+const WRITES = new Set(["set", "reset", "removeOverride", "setFastMode", "setCodexTabs", "setUsageAlert"]);
 
 function fail(reason: string): Validated {
   return { ok: false, reason };
@@ -103,17 +97,8 @@ export function validateMessage(raw: unknown, model: ViewModel): Validated {
   if (raw.type === "setFastMode" || raw.type === "setCodexTabs") {
     return typeof raw.value === "boolean" ? {ok: true, message: {type: raw.type, value: raw.value}} : fail("invalid toggle value");
   }
-  if (raw.type === "applyFast") {
-    return model.fast?.nexus ? { ok: true, message: { type: "applyFast" } } : fail("no Nexus Fast value to apply");
-  }
-  if (raw.type === "applyApprovals") {
-    return model.approvals ? { ok: true, message: { type: "applyApprovals" } } : fail("no approval mode to apply");
-  }
   if (raw.type === "restartExtension") {
     return !model.readOnly && (raw.provider === "claude" || raw.provider === "codex") ? {ok: true, message: {type: "restartExtension", provider: raw.provider}} : fail("invalid restart request");
-  }
-  if (raw.type === "newCodex") {
-    return !model.readOnly && model.codexAvailable ? { ok: true, message: { type: "newCodex" } } : fail("Codex is unavailable or the panel is read-only");
   }
   if (raw.type === "applyAll" || raw.type === "upgrade" || raw.type === "resolve") { return model.readOnly ? fail("the panel is read-only") : { ok: true, message: { type: raw.type } }; }
   if (raw.type === "set" && raw.control === "approvals") {

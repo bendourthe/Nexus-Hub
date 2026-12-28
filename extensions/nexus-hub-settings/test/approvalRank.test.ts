@@ -60,6 +60,7 @@ describe("live field lines", () => {
     expect(lines).toEqual(["Claude Code Fast: requested on; 2 of 3 chats acknowledged it; in effect after read-back: 1 chat on, 1 chat not read back yet (acknowledged; the vendor gave no read-back), 1 chat not read back yet (waiting for confirmation). A change applies on the next turn."]);
     expect(waitingForConfirmation(live([row({ fast: { requested: "on", acknowledged: false, effective: null, note: "waiting for confirmation" } })]), "fast")).toBe(true);
     expect(waitingForConfirmation(live([row({})]), "approval")).toBe(false);
+    expect(waitingForConfirmation(live([row({ approval: { requested: "never|danger-full-access", acknowledged: false, effective: null, note: "what this chat is set to is not known" } })]), "approval")).toBe(true);
   });
 
   it("words the Claude Code modes and keeps Codex values as the vendor names them", () => {

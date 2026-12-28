@@ -1,7 +1,9 @@
 // Driving helpers: webview frames, command palette, chat sending, relay status reads.
 import fs from "node:fs";
 import path from "node:path";
-import { RIG, HUB, LOGS, sleep } from "./lib.mjs";
+import { RIG, HUB, LOGS, sleep, readRequests, screenshot } from "./lib.mjs";
+import { judgeChip, runOf, startChipRecord, stopChipRecord } from "./chips.mjs";
+import { tapLines } from "./tapread.mjs";
 
 export function resetState() {
   const ud = path.join(RIG, "vscode", "data", "user-data");
@@ -19,8 +21,35 @@ export function resetState() {
   fs.rmSync(path.join(RIG, "home", ".claude", "settings.json"), { force: true });
 }
 
+/** Palettes that did not open 600 ms after F1: go.mjs writes them to the result and counts them in the summary. */
+export const paletteMisses = [];
+/** Who holds the keyboard: the focused element of the page and of every webview frame. No text is read from the chats. */
+const focusState = (page) => Promise.all(page.frames().map((f) => Promise.race([sleep(3000).then(() => ({ url: f.url().slice(0, 60), noAnswer: true })), f.evaluate(() => { const a = document.activeElement; return { title: document.title.slice(0, 40), hasFocus: document.hasFocus(), visible: document.visibilityState, active: a ? [a.tagName, a.id, String(a.className).slice(0, 60), a.getAttribute("aria-label")].filter(Boolean).join(" ") : null }; }).then((v) => ({ url: f.url().slice(0, 60), ...v }), () => ({ url: f.url().slice(0, 60), gone: true }))])));
+/**
+ * Run a command from the palette. An ignored F1 (seen twice on 2026-12-27, cause unknown) is recorded with the focus
+ * state and with what brought the palette back: more time, F1 again, or a click a person would make.
+ */
 export async function palette(page, text, wait = 3000) {
-  await page.keyboard.press("F1"); await sleep(600); await page.keyboard.type(text); await sleep(1000); await page.keyboard.press("Enter"); await sleep(wait);
+  const opened = () => page.locator(".quick-input-widget").first().isVisible().catch(() => false);
+  const openedWithin = async (ms) => { const end = Date.now() + ms; do { if (await opened()) { return true; } await sleep(100); } while (Date.now() < end); return false; };
+  await page.keyboard.press("F1"); await sleep(600);
+  if (!(await opened())) {
+    const miss = { command: text, at: new Date().toISOString(), focus: await focusState(page), recoveredBy: null };
+    paletteMisses.push(miss);
+    await screenshot(page, `palette-miss-${Date.now()}`).catch(() => undefined);
+    const f1 = () => page.keyboard.press("F1");
+    const ways = [
+      ["more time", async () => undefined],
+      ["F1 again", f1],
+      ["click on the status bar", async () => { await page.locator(".part.statusbar").click({ timeout: 3000 }); await f1(); }],
+      ["click into the Claude box", async () => { await (await frames(page)).claude.at(-1)?.locator('[role=textbox][aria-label="Message input"]').first().click({ timeout: 3000 }); await f1(); }],
+    ];
+    for (const [name, act] of ways) { await act().catch(() => undefined); if (await openedWithin(2000)) { miss.recoveredBy = name; break; } }
+    console.log(`[palette] NOT OPENED ${JSON.stringify(text)} recovered by: ${miss.recoveredBy ?? "nothing"}`);
+    // Typing now would put the command into a chat box and send it.
+    if (!miss.recoveredBy) { throw new Error(`the command palette did not open for ${JSON.stringify(text)}`); }
+  }
+  await page.keyboard.type(text); await sleep(1000); await page.keyboard.press("Enter"); await sleep(wait);
 }
 
 /** The content frame of each webview, classified. */
@@ -91,9 +120,36 @@ export async function sendClaude(frame, text) {
   const box = frame.locator('[role=textbox][aria-label="Message input"]').first();
   await box.click(); await frame.page().keyboard.type(text); await frame.page().keyboard.press("Enter");
 }
+/** Every Codex turn any scenario sent, judged; go.mjs turns them into checks and limit rows. */
+export const codexTurns = [];
+/** Text found in a Codex composer before the script typed into it. */
+export const codexLeftovers = [];
+
+/** Send, wait for the model request of this turn, and judge the chip that stood meanwhile against what the turn ran. */
 export async function sendCodex(frame, text) {
   const box = frame.locator('[role=textbox]').first();
-  await box.click(); await frame.page().keyboard.type(text); await frame.page().keyboard.press("Enter");
+  await box.click();
+  // Codex can put already-sent text back into a later composer. It is recorded, then the box is emptied.
+  const draft = (await box.innerText().catch(() => "")).trim();
+  if (draft) { codexLeftovers.push({ text, draft }); await frame.page().keyboard.press("Control+a"); await frame.page().keyboard.press("Delete"); }
+  const known = readRequests().length, at = Date.now();
+  await startChipRecord(frame).catch(() => undefined);
+  await frame.page().keyboard.type(text); await frame.page().keyboard.press("Enter");
+  const escaped = JSON.stringify(text).slice(1, -1);
+  let body = null;
+  // The title thread of a new chat carries the same text on its own small model.
+  for (const end = Date.now() + 20000; !body && Date.now() < end; await sleep(250)) {
+    body = readRequests().slice(known).find((r) => /responses/.test(r.url) && r.body && r.body.model !== "gpt-6-luna" && JSON.stringify(r.body.input ?? "").includes(escaped))?.body ?? null;
+  }
+  await sleep(500);
+  const record = await stopChipRecord(frame).catch(() => null);
+  const lines = tapLines(0).filter((x) => x.m.method && x.m.params);
+  const sent = lines.filter((x) => x.t >= at && x.dir === ">>" && x.m.method === "turn/start" && JSON.stringify(x.m.params).includes(escaped)).at(-1);
+  const history = sent ? lines.filter((x) => x.t <= sent.t && x.m.params.threadId === sent.m.params.threadId).map((x) => x.m.params) : [];
+  const run = body ? runOf(history, body) : null;
+  const judged = { text, run, ...judgeChip(record?.log ?? [], record?.end ?? 0, run) };
+  codexTurns.push(judged);
+  return judged;
 }
 
 export function sessionStatuses() {

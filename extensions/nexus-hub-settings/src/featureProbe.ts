@@ -32,7 +32,7 @@ export const REPROBE_DELAY_MS = 1500;
 export const REPROBE_INTERVAL_MS = 10 * 60 * 1000;
 export const PROBE_TIMEOUT_MS = 5000;
 
-interface Manifest { version?: unknown; contributes?: { configuration?: unknown; commands?: unknown } }
+interface Manifest { version?: unknown; contributes?: { configuration?: unknown; commands?: unknown; customEditors?: unknown } }
 function extensionFacts(id: string): ExtensionFacts | null {
   const extension = vscode.extensions.getExtension(id) as { packageJSON?: Manifest } | undefined;
   if (!extension) { return null; }
@@ -44,7 +44,8 @@ function extensionFacts(id: string): ExtensionFacts | null {
     if (properties && typeof properties === "object") { keys.push(...Object.keys(properties)); }
   }
   const commands = Array.isArray(manifest.contributes?.commands) ? (manifest.contributes.commands as { command?: unknown }[]).map((entry) => entry.command).filter((command): command is string => typeof command === "string") : [];
-  return { id, version: typeof manifest.version === "string" ? manifest.version : "unknown", keys, commands };
+  const editors = Array.isArray(manifest.contributes?.customEditors) ? (manifest.contributes.customEditors as { viewType?: unknown }[]).map((entry) => entry.viewType).filter((type): type is string => typeof type === "string") : [];
+  return { id, version: typeof manifest.version === "string" ? manifest.version : "unknown", keys, commands, editors };
 }
 
 /**
