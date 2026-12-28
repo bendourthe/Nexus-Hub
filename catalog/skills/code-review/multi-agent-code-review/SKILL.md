@@ -163,6 +163,35 @@ Stages 3-6 are the canonical *dimensions -> find -> adversarially-verify* fanout
 
 It is a **template to adapt, not a script to run verbatim**, and it must **degrade gracefully**: Dynamic Workflows is a plan-gated research-preview capability that may be absent, so fall back to dispatching the personas as isolated subagents (Stage 4 by hand), or a single sequential reviewer. Because a persona fanout plus per-finding verification carries a 5-15x token multiplier, keep the **scope-first** discipline: calibrate on one module first, review the resolved persona set and diff base on the first trigger, and confirm before reviewing the whole change. For whether a fanout is warranted at all and the hard budget controls, see [[agent-orchestration-primitives]] and [[ai-billing-safeguards]] -- this template does not duplicate that guidance.
 
+## Incremental Reuse
+
+A second review of the same branch may assess only what changed since the last one, but only when [scripts/review-state.py](scripts/review-state.py) says so. A stale PASS is the failure to avoid: a later commit can change a caller so that an unchanged, previously clean function becomes reachable with hostile input. The script evaluates that rule; do not judge it from the diff.
+
+**Write the record after every run.** Put a JSON file outside the repository with `mode`, `gate_severity`, `persona_roster`, `deterministic_tools` (name to version), `assessed_files` (every file any reviewer read), `prepass_files`, `not_run_checks` (`{"check": ..., "state": "not-run" | "cut"}`), and `findings` with their `validation` and `derivation`. Then run:
+
+```bash
+python <this-skill>/scripts/review-state.py write --repo . --base <base> --record <run.json>
+```
+
+`findings` and `not_run_checks` must be present, even when empty. Write paths relative to the repository; the script converts absolute and `./` forms and refuses any path that is not a file in the reviewed tree. It also refuses to write while the work tree has uncommitted changes, because the reviewed content would not be the recorded commit. The record is stored under `~/.nexus-hub/cache/review-state/`, outside the work tree, redacted, with at most 20 records per repository and none older than 30 days. A refused write means the next run is a full review.
+
+**Ask before reusing.** After Stage 1 resolves the base, and after the pre-pass, run:
+
+```bash
+python <this-skill>/scripts/review-state.py check --repo . --base <base> --config <run.json>
+```
+
+The script's verdict is authoritative: never turn `full-review` into reuse, and never re-derive the rule yourself. Confirm every item before reusing anything; any unchecked item means a full review:
+
+- [ ] The script printed `"verdict": "reuse"`. An error, a missing script, or no Python is a `full-review`.
+- [ ] The `mode`, `gate_severity`, `persona_roster`, and `deterministic_tools` you passed are the ones this run actually uses.
+- [ ] The work tree is clean and `head` in the verdict is the commit under review.
+- [ ] The user did not ask for a full review.
+
+**When reusing.** Review only `git diff <reviewed_commit>..<head>` with the same personas and pre-pass. Carry forward the `carried_findings` the script returned, and mark each one with the commit it was established at (its `carried_from` value), so a reader can tell fresh evidence from inherited evidence. **When not reusing,** run the full review and name the triggered conditions in the report.
+
+The reachability rule follows static Python and JavaScript/TypeScript imports, file and module names written in strings, package initializers, and pytest `conftest.py` files. A file it cannot analyze, including a path alias or an unknown package, forces a full review; two files that talk only through shared storage or a network call have no edge it can see.
+
 ## Persona-Owned Docs
 
 Each reviewer persona OWNS a doc area and keeps it current as a side effect of reviewing: it reads its own checklist/conventions doc as the standard to judge the diff against, and when a review exposes that the doc is stale or missing a rule the review relied on, it updates that doc in the same pass. Suggested ownership:
@@ -212,6 +241,7 @@ See [[loop-engineering]] for the broader loop-control discipline this round-hist
 - [ ] Persona selection is recorded with the trigger reason for each conditional persona (and which were skipped).
 - [ ] Every dispatched persona returned findings in the [findings-schema](references/findings-schema.md) JSON shape (or an explicit empty array).
 - [ ] The scoring pipeline ran in the fixed order: dedup -> promotion -> demotion -> gate (gate last).
+- [ ] Any reused result came from a `reuse` verdict of `scripts/review-state.py`, every carried finding names the commit it was established at, and the run record was written afterwards.
 - [ ] In autofix / report-only / headless modes, an independent validation pass ran for `requires_verification` findings and the verdict rule was applied to `confirmed` findings only; in interactive mode the pass was correctly skipped.
 - [ ] Suppressed findings are retained in a verbose/appendix tier, not deleted.
 - [ ] The emitted report includes a Considered-but-Rejected table of real inspected candidates (or an explicit "thin scope, N candidates" note), not invented filler.
