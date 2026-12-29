@@ -1342,6 +1342,8 @@ install_git_pre_push_hook "$repo_root"
 _PRE_PUSH_PS_HARNESS = r"""
 $ErrorActionPreference = 'Stop'
 $installer = $args[0]; $repoRoot = $args[1]; $env:USERPROFILE = $args[2]
+# A HOME that differs from USERPROFILE: git reads the template from HOME.
+$env:HOME = if ($args.Count -ge 4) { $args[3] } else { $args[2] }
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($installer, [ref]$null, [ref]$null)
 $fn = $ast.FindAll({
     $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -1399,6 +1401,27 @@ def test_installers_put_the_pre_push_guard_in_the_git_template(tmp_path):
         output = _install_pre_push(kind, work, home)
         assert hook.read_bytes() == own, f"{kind}: overwrote the user's own pre-push hook"
         assert "left unchanged" in output, output
+
+
+def test_powershell_installs_the_pre_push_guard_where_git_reads_it(tmp_path):
+    """With HOME set apart from USERPROFILE, git expands ~/.git-templates from HOME."""
+    powershell = _powershell_for_core()
+    if not powershell:
+        return
+    profile, home = tmp_path / "profile", tmp_path / "home"
+    profile.mkdir()
+    home.mkdir()
+    harness = tmp_path / "pre-push-harness.ps1"
+    harness.write_text(_PRE_PUSH_PS_HARNESS, encoding="utf-8")
+    done = subprocess.run(
+        [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness),
+         str(INSTALLER_PS1), str(REPO_ROOT), str(profile), str(home)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+        timeout=180, check=False, creationflags=_NOWIN,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (home / ".git-templates" / "hooks" / "pre-push").is_file()
+    assert not (profile / ".git-templates").exists()
 
 
 def test_a_clone_made_after_installation_gets_the_pre_push_guard(tmp_path):

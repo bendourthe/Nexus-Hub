@@ -5,7 +5,7 @@
       "docs/handbooks/_sources/distribution/model.json": "b22c3f8320226ac65a3051f82d9a9c957cf403843679c83e11803eac31662ef3",
       "docs/handbooks/_sources/distribution/source.md": "d948449425359d46ca258b6a896c2af9f3f7ad984c043766c5cc8a1dd6a5b898",
       "docs/handbooks/_sources/distribution/design.css": "077e21b3579305d70ee117d6c2ccf4f5dd0a1222232a4a4e905272b75669efb5",
-      "scripts/installer.ps1": "65ce8b2de03ff32e9143331c577a8c5f8476e9ae0b07ab57516e78dd2fb60ce1",
+      "scripts/installer.ps1": "95153b794091e29930565c04938089fe691c1a22a4b83698f07c88c67f2b4b31",
       "scripts/installer.sh": "c439014a4cc69afe675a759703d76343d72d7cca7e68e3e9c231b5026efe9082",
       "scripts/lib/integrations/runner.py": "96e538f1498545471391cd01b55c318eb792111e5a57b41075a28fc3ba0f90d2",
       "scripts/nexus_hub_cli.py": "c6b43b39eec0a9ddcf94e5465c4eab64f1af047b2935887d8fb4fac12d921ffe",
@@ -37,7 +37,7 @@
     "content": {
       "status": "pass",
       "evidence": "docs/releases/v4/v4.17/development/evidence/v4.17.0-handbooks/distribution-claim-review-v4170.md",
-      "evidence_sha256": "88e245bd4816276b00571f85fddfaf8e33e3e274adbc1c98c2874f2e53f7a6bf"
+      "evidence_sha256": "0ef3be5821b0182f71157d700cdc2a68029126e313bacf517379fbac54d740c9"
     },
     "build": {
       "status": "pass",

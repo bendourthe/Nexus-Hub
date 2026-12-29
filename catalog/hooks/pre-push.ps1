@@ -5,8 +5,9 @@
 .DESCRIPTION
     Refuses a push that would add an oversized file to the remote. Reads git's
     pre-push lines from stdin (local ref, local sha, remote ref, remote sha) and
-    checks only the objects the push would ADD: what the pushed refs reach and
-    neither the remote ref nor any remote-tracking ref already has.
+    checks only the objects the push would ADD: what the pushed refs reach and the
+    destination does not have. Before refusing, the destination is asked for its
+    refs, so content it already holds passes.
 
     NEXUS_PUSH_MAX_BLOB_BYTES  per-file limit in bytes (default 10485760, 10 MiB)
     NEXUS_PUSH_ALLOW_LARGE=1   push anyway; the large files are still listed
@@ -58,18 +59,49 @@ function Format-NexusSize {
     return "{0}.{1} {2}" -f [long][math]::Floor($tenths / 10), ($tenths % 10), $unit
 }
 
-# Return "<size><TAB><path>" for every oversized object one ref update would add.
+# rev-list skips only what the boundary commits hold, so a revert, a cherry-pick or a
+# tag-only release would be refused for content the destination already has. Before
+# refusing, ask it once for its refs and drop every id their history contains.
+function Select-AbsentFromRemote {
+    param([string[]]$Id, [string[]]$Old)
+    $prompt = $env:GIT_TERMINAL_PROMPT
+    $env:GIT_TERMINAL_PROMPT = "0"
+    $tips = @(& git ls-remote $script:Url 2>$null)
+    $listed = $LASTEXITCODE -eq 0
+    $env:GIT_TERMINAL_PROMPT = $prompt
+    if (-not $listed) {
+        $tips = @()
+        if ($script:Trusted) { $tips = @(& git for-each-ref "--format=%(objectname)" "refs/remotes/$script:Remote" 2>$null) }
+    }
+    $shas = @(@($Old) + @($tips) | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -and $_.Trim('0') })
+    if ($shas.Count -eq 0) { return $Id }
+    $present = @($shas | & git cat-file "--batch-check=%(objectname) %(objecttype)" 2>$null |
+        Where-Object { $_ -notmatch ' missing$' } | ForEach-Object { $_.Split(' ')[0] })
+    if ($present.Count -eq 0) { return $Id }
+    $wanted = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($item in $Id) { [void]$wanted.Add($item) }
+    # --missing: a partial clone must not download its history to answer this.
+    $present | & git rev-list --objects --missing=allow-any --stdin 2>$null | ForEach-Object { [void]$wanted.Remove($_.Split(' ')[0]) }
+    if ($LASTEXITCODE -ne 0) { throw "git rev-list failed" }
+    return @($Id | Where-Object { $wanted.Contains($_) })
+}
+
+# Return "<id><TAB><size><TAB><path>" for every oversized object one ref update adds
+# beyond what is known locally to be on the destination.
 function Get-OversizedObject {
     param([string]$New, [string]$Old, [long]$MaxBytes)
+    $null = & git cat-file -e $New 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "unknown object" } # --missing would pass over it silently
     $revs = @($New, "--not")
     # A remote sha we do not have locally (the remote moved) is left out, not fatal.
     if ($Old.Trim('0')) {
         $null = & git cat-file -e $Old 2>$null
         if ($LASTEXITCODE -eq 0) { $revs += $Old }
     }
-    $revs += "--remotes"
+    # Only the destination's tracking refs, and only when it is where they came from.
+    if ($script:Trusted) { $revs += "--remotes=$script:Remote" }
 
-    $objects = @(& git rev-list --objects @revs "--" 2>$null)
+    $objects = @(& git rev-list --objects --missing=allow-any @revs "--" 2>$null)
     if ($LASTEXITCODE -ne 0) { throw "git rev-list failed" }
     if ($objects.Count -eq 0) { return }
     $listing = @($objects | & git cat-file "--batch-check=%(objecttype) %(objectname) %(objectsize) %(rest)" 2>$null)
@@ -97,19 +129,18 @@ function Get-OversizedObject {
         if ($tab -lt 0) { continue }
         $field = $entry.Substring(0, $tab).Split([char[]]' ', [System.StringSplitOptions]::RemoveEmptyEntries)
         if ($field.Count -lt 4 -or -not $size.ContainsKey($field[3])) { continue }
-        "{0}`t{1}" -f $size[$field[3]], $entry.Substring($tab + 1)
+        "{0}`t{1}`t{2}" -f $field[3], $size[$field[3]], $entry.Substring($tab + 1)
         $found[$field[3]] = $true
     }
     foreach ($id in $order) {
         if ($found.ContainsKey($id)) { continue }
         $name = if ($fallback[$id]) { $fallback[$id] } else { "(object $id)" }
-        "{0}`t{1}" -f $size[$id], $name
+        "{0}`t{1}`t{2}" -f $id, $size[$id], $name
     }
 }
 
 function Invoke-PushSizeGuard {
     param([string]$Payload)
-    $env:GIT_NO_REPLACE_OBJECTS = "1"
 
     $maxBytes = $script:DefaultMaxBytes
     $configured = $env:NEXUS_PUSH_MAX_BLOB_BYTES
@@ -123,30 +154,62 @@ function Invoke-PushSizeGuard {
         return 0
     }
 
-    $offenders = New-Object System.Collections.Generic.List[string]
-    $seen = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::Ordinal)
+    # Tracking refs describe the fetch URL. A different push URL has not been seen.
+    $script:Trusted = $false
+    if ($script:Remote) {
+        $fetchUrl = @(& git remote get-url $script:Remote 2>$null)
+        $script:Trusted = $LASTEXITCODE -eq 0 -and $fetchUrl.Count -ge 1 -and $fetchUrl[0] -ceq $script:Url
+    }
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+    $olds = New-Object System.Collections.Generic.List[string]
     foreach ($line in $payload.Split("`n")) {
         $line = $line.TrimEnd("`r")
         if (-not $line) { continue }
         $field = $line.Split([char[]]" `t", [System.StringSplitOptions]::RemoveEmptyEntries)
         $idPattern = '^([0-9a-f]{40}|[0-9a-f]{64})\z'
-        if ($field.Count -ne 4 -or $field[1] -cnotmatch $idPattern -or $field[3] -cnotmatch $idPattern) {
+        # The local ref may contain spaces (`:/commit message`, `HEAD@{1 day ago}`),
+        # so the three fields after it are read from the end of the line.
+        $count = $field.Count
+        $newSha = ""; $remoteRef = ""; $oldSha = ""
+        if ($count -ge 4) { $newSha = $field[$count - 3]; $remoteRef = $field[$count - 2]; $oldSha = $field[$count - 1] }
+        if ($newSha -cnotmatch $idPattern -or $oldSha -cnotmatch $idPattern) {
             Write-NexusMessage "WARNING: size check skipped for an unreadable ref update; push allowed for it."
             continue
         }
-        if (-not $field[1].Trim('0')) { continue } # a deletion adds nothing
+        if (-not $newSha.Trim('0')) { continue } # a deletion adds nothing
         try {
-            $found = @(Get-OversizedObject -New $field[1] -Old $field[3] -MaxBytes $maxBytes)
+            $found = @(Get-OversizedObject -New $newSha -Old $oldSha -MaxBytes $maxBytes)
         } catch {
-            Write-NexusMessage "WARNING: size check skipped for $(ConvertTo-NexusVisible $field[2]) because git could not list its objects; push allowed for it."
+            Write-NexusMessage "WARNING: size check skipped for $(ConvertTo-NexusVisible $remoteRef) because git could not list its objects; push allowed for it."
             continue
         }
-        foreach ($item in $found) { if ($seen.Add($item)) { $offenders.Add($item) } }
+        foreach ($item in $found) { $candidates.Add($item) }
+        if ($found.Count -gt 0) { $olds.Add($oldSha) }
     }
 
+    if ($candidates.Count -eq 0) { return 0 }
+    $allowed = $env:NEXUS_PUSH_ALLOW_LARGE -ceq "1"
+    # A push the user has already allowed needs no round trip to the destination.
+    if (-not $allowed) {
+        $ids = @($candidates | ForEach-Object { $_.Split("`t")[0] } | Select-Object -Unique)
+        # The candidates are known to be large: if the question cannot be answered, keep them.
+        try {
+            $absent = @(Select-AbsentFromRemote -Id $ids -Old $olds.ToArray())
+        } catch {
+            Write-NexusMessage "WARNING: could not confirm what the destination already has; treating these files as new."
+            $absent = $ids
+        }
+        $candidates = @($candidates | Where-Object { $absent -ccontains $_.Split("`t")[0] })
+    }
+    $offenders = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::Ordinal)
+    foreach ($item in $candidates) {
+        $listed = $item.Substring($item.IndexOf("`t") + 1)
+        if ($seen.Add($listed)) { $offenders.Add($listed) }
+    }
     if ($offenders.Count -eq 0) { return 0 }
     $limit = "$(Format-NexusSize $maxBytes) ($maxBytes bytes)"
-    $allowed = $env:NEXUS_PUSH_ALLOW_LARGE -ceq "1"
     if ($allowed) { Write-NexusMessage "NEXUS_PUSH_ALLOW_LARGE=1: allowing files larger than the $limit per-file limit:" }
     else { Write-NexusMessage "Push refused: files larger than the $limit per-file limit:" }
     foreach ($item in $offenders) {
@@ -168,14 +231,18 @@ function Test-NexusUsesLfs {
     if (Test-Path -LiteralPath (Join-Path $common "lfs") -PathType Container) { return $true }
     foreach ($line in $Lines) {
         $field = $line.Split([char[]]" `t", [System.StringSplitOptions]::RemoveEmptyEntries)
-        if ($field.Count -lt 2 -or -not $field[1].Trim('0')) { continue }
-        $null = & git grep -q -e 'filter=lfs' $field[1] -- ':(glob)**/.gitattributes' 2>$null
+        if ($field.Count -lt 4) { continue }
+        $tip = $field[$field.Count - 3]
+        if (-not $tip.Trim('0')) { continue }
+        $null = & git grep -q -e 'filter=lfs' $tip -- ':(glob)**/.gitattributes' 2>$null
         if ($LASTEXITCODE -eq 0) { return $true }
     }
     return $false
 }
 
 $hookArgs = $args
+$script:Remote = if ($args.Count -ge 1) { [string]$args[0] } else { "" }
+$script:Url = if ($args.Count -ge 2) { [string]$args[1] } else { "" }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 # git prints paths as raw UTF-8; Windows PowerShell would otherwise use the console code page.
 try { [Console]::OutputEncoding = $utf8 } catch { Write-Verbose "console encoding unchanged" }
@@ -190,11 +257,19 @@ try {
 }
 
 # A hook defect must never block a push: only a refusal or a failed LFS upload does.
+$savedReplace = $env:GIT_NO_REPLACE_OBJECTS
+$savedLazy = $env:GIT_NO_LAZY_FETCH
 try {
+    # For the size check only: git-lfs below may need to fetch.
+    $env:GIT_NO_REPLACE_OBJECTS = "1"
+    $env:GIT_NO_LAZY_FETCH = "1"
     $result = Invoke-PushSizeGuard -Payload $payload
 } catch {
     Write-NexusMessage "WARNING: size check skipped after an internal error; push allowed."
     $result = 0
+} finally {
+    $env:GIT_NO_REPLACE_OBJECTS = $savedReplace
+    $env:GIT_NO_LAZY_FETCH = $savedLazy
 }
 if ([int]$result -ne 0) { exit [int]$result }
 

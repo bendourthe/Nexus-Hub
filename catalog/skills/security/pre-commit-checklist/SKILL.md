@@ -115,7 +115,11 @@ NEXUS_PUSH_ALLOW_LARGE=1 git push
 $env:NEXUS_PUSH_ALLOW_LARGE = '1'; git push; Remove-Item Env:NEXUS_PUSH_ALLOW_LARGE
 ```
 
-**Add it to a repository cloned before installation:** run `git init` inside it. This copies the missing hook and never overwrites one that exists. If the repository already has its own `pre-push` hook, call the guard from that hook. In a Git LFS repository, git-lfs's own hook is usually there already; you can replace it with the guard (`cp ~/.git-templates/hooks/pre-push .git/hooks/pre-push`), because the guard also runs `git lfs pre-push`.
+**Add it to a repository cloned before installation:** run `git init` inside it. This copies the missing hook and never overwrites one that exists. If the repository already has its own `pre-push` hook, call the guard from that hook. In a Git LFS repository, git-lfs's own hook is usually there already; you can replace it with the guard (`cp ~/.git-templates/hooks/pre-push .git/hooks/pre-push`), because the guard also runs `git lfs pre-push`. A clone keeps the copy it was given, so use the same `cp` to update one.
+
+**Remove it:** delete `~/.git-templates/hooks/pre-push` (the installer adds it again on the next run) and `.git/hooks/pre-push` in each clone. In a Git LFS repository, then run `git lfs update` to restore the git-lfs hooks.
+
+If you already had your own `pre-push` file in the template directory, the installer leaves it unchanged and says so; new clones then get your hook and no size guard.
 
 ### Limits
 
@@ -124,7 +128,8 @@ $env:NEXUS_PUSH_ALLOW_LARGE = '1'; git push; Remove-Item Env:NEXUS_PUSH_ALLOW_LA
 - **Client side only.** A server-side `pre-receive` hook would be authoritative, but Bitbucket Cloud does not offer them and GitHub offers them only on Enterprise Server, so a client hook is the best available on those hosts.
 - **Repository `core.hooksPath`.** A repository that sets its own hooks folder (some hook managers do) does not run it.
 - **Per file.** Many files that are each under the limit still pass.
-- **Git LFS.** Because the guard is already there, git-lfs cannot add its own hooks. The guard uploads LFS content itself; the other git-lfs hooks, used for file locking, are not installed (`git lfs update --manual` prints them).
+- **What the destination already has.** The hook trusts the tracking refs of a remote whose push and fetch URLs match. After you point a remote at a new, empty URL, or a branch is deleted on the server while your tracking ref remains, content those refs cover is not re-checked. Run `git fetch --prune` after such a change. When the hook does ask the destination, it has no time limit of its own; `NEXUS_PUSH_ALLOW_LARGE=1` skips the question.
+- **Git LFS.** Because the guard is already there, git-lfs cannot add its own hooks, and `git lfs install` or `git lfs update` run inside the repository report `Hook already exists: pre-push` and exit with an error. Nothing is lost: the guard uploads LFS content itself. In setup scripts use `git lfs install --skip-repo`. Do not use `--force`, which replaces the guard without saying so. The git-lfs hooks used for file locking are not installed (`git lfs update --manual` prints them).
 
 ### CI Backstop
 

@@ -401,6 +401,162 @@ def test_both_implementations_give_the_same_verdict_and_message(
     )
 
 
+def _push_big(repo: Repo, *refspec: str) -> None:
+    proc = repo.run("push", "origin", *refspec, NEXUS_PUSH_ALLOW_LARGE="1")
+    assert proc.returncode == 0, proc.stderr
+
+
+def _assert_passes_silently(repo: Repo, *refspec: str) -> None:
+    proc = repo.run("push", "origin", *refspec)
+    assert proc.returncode == 0, proc.stderr
+    assert said(proc) == []
+
+
+def test_restoring_a_file_the_remote_already_has_passes(repo: Repo) -> None:
+    repo.commit("old.bin", os.urandom(2000))
+    _push_big(repo, "main")
+    repo.git("rm", "-q", "old.bin")
+    repo.git("commit", "-q", "-m", "remove old.bin")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("revert", "--no-edit", "HEAD")
+
+    _assert_passes_silently(repo, "main")
+
+
+def test_cherry_pick_and_copy_from_a_pushed_branch_pass(repo: Repo) -> None:
+    repo.git("checkout", "-q", "-b", "rel")
+    picked = repo.commit("asset.bin", os.urandom(2000))
+    repo.commit("rel.txt", b"rel\n")
+    _push_big(repo, "rel")
+    repo.git("checkout", "-q", "main")
+    repo.commit("main.txt", b"main\n")
+    repo.git("push", "-q", "origin", "main")
+
+    repo.git("cherry-pick", picked)
+    _assert_passes_silently(repo, "main")
+
+    repo.git("checkout", "-q", "-b", "take", "HEAD~1")
+    repo.git("checkout", "rel", "--", "asset.bin")
+    repo.git("commit", "-q", "-m", "copy asset.bin")
+    _assert_passes_silently(repo, "take")
+
+
+def test_history_the_remote_holds_only_through_a_tag_passes(repo: Repo) -> None:
+    repo.git("checkout", "-q", "--detach")
+    repo.commit("release.bin", os.urandom(2000))
+    repo.git("tag", "v1.0")
+    _push_big(repo, "v1.0")
+
+    _assert_passes_silently(repo, "v1.0^{commit}:refs/heads/from-tag")
+    repo.git("tag", "-a", "-m", "again", "v1.0.1")
+    _assert_passes_silently(repo, "v1.0.1")
+    repo.git("checkout", "-q", "-b", "hotfix", "v1.0")
+    repo.commit("fix.txt", b"fix\n")
+    _assert_passes_silently(repo, "hotfix")
+
+
+def test_content_only_another_remote_has_is_refused(repo: Repo) -> None:
+    repo.commit("big.bin", os.urandom(2000))
+    _push_big(repo, "main")
+    fork = repo.work.parent / "fork.git"
+    repo.git("init", "-q", "--bare", str(fork))
+    repo.git("remote", "add", "fork", "../fork.git")
+
+    proc = repo.run("push", "fork", "main")
+
+    assert proc.returncode != 0, proc.stderr
+    assert "big.bin" in "\n".join(said(proc))
+
+
+def test_a_source_ref_containing_spaces_is_still_checked(repo: Repo) -> None:
+    repo.commit("big.bin", os.urandom(2000))
+
+    proc = repo.run("push", "origin", ":/add big.bin:refs/heads/sneak")
+
+    assert proc.returncode != 0, proc.stderr
+    assert "big.bin" in "\n".join(said(proc))
+
+
+def test_tracking_refs_are_used_when_the_remote_cannot_be_asked(repo: Repo) -> None:
+    repo.commit("old.bin", os.urandom(2000))
+    _push_big(repo, "main")
+    repo.git("rm", "-q", "old.bin")
+    repo.git("commit", "-q", "-m", "remove old.bin")
+    repo.git("push", "-q", "origin", "main")
+    repo.git("revert", "--no-edit", "HEAD")
+    head = repo.git("rev-parse", "HEAD")
+    payload = f"refs/heads/main {head} refs/heads/main {repo.remote_head()}\n"
+    repo.remote.rename(repo.work.parent / "moved.git")
+
+    proc = repo.hook(payload)
+
+    assert proc.returncode == 0, proc.stderr
+    assert said(proc) == []
+
+
+def test_a_different_push_url_is_not_covered_by_tracking_refs(repo: Repo) -> None:
+    repo.commit("big.bin", os.urandom(2000))
+    _push_big(repo, "main")
+    fork = repo.work.parent / "fork.git"
+    repo.git("init", "-q", "--bare", str(fork))
+    repo.git("remote", "set-url", "--push", "origin", "../fork.git")
+
+    proc = repo.run("push", "origin", "main")
+
+    assert proc.returncode != 0, proc.stderr
+    assert "big.bin" in "\n".join(said(proc))
+
+
+@pytest.mark.parametrize("impl", IMPLEMENTATIONS)
+def test_a_partial_clone_is_checked_without_downloading_history(
+    impl: str, template: Path, tmp_path: Path
+) -> None:
+    repo = _copy(template, tmp_path)
+    for number in range(4):
+        repo.commit("f.txt", f"{number}\n".encode())
+    repo.git("push", "-q", "origin", "main")
+    server = str(repo.remote)
+    repo.git("--git-dir", server, "config", "uploadpack.allowFilter", "true")
+    base = repo.work.parent
+    repo.git("clone", "-q", "--bare", server, str(base / "fork.git"), cwd=base)
+    url = repo.remote.as_uri()
+    repo.git("clone", "-q", "--filter=blob:none", url, str(base / "partial"), cwd=base)
+    repo.work = base / "partial"
+    repo.install(impl)
+    repo.commit("big.bin", os.urandom(2000))
+    packs = repo.work / ".git" / "objects" / "pack"
+    before = sorted(packs.glob("*.pack"))
+
+    refused = repo.run("push", "origin", "main")
+
+    assert refused.returncode != 0, refused.stderr
+    assert "big.bin" in "\n".join(said(refused))
+    assert sorted(packs.glob("*.pack")) == before
+
+    # The history's source is now unreachable; the candidates must still be refused.
+    repo.git("remote", "set-url", "origin", "file:///nonexistent/gone.git")
+    repo.git("remote", "add", "fork", "../fork.git")
+    proc = repo.run("push", "fork", "main")
+
+    assert proc.returncode != 0, proc.stderr
+    assert "big.bin" in "\n".join(said(proc))
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="Linux caps one argument at 128 KiB; slow on Windows"
+)
+def test_thousands_of_oversized_files_are_all_refused(repo: Repo) -> None:
+    for number in range(4000):
+        (repo.work / f"f{number}.bin").write_bytes(os.urandom(64))
+    repo.git("add", "-A")
+    repo.git("commit", "-q", "-m", "many")
+
+    proc = repo.run("push", "origin", "main", NEXUS_PUSH_MAX_BLOB_BYTES="10")
+
+    assert proc.returncode != 0, proc.stderr[-2000:]
+    assert sum(".bin  64 bytes" in line for line in said(proc)) == 4000
+
+
 def _commit_lfs_file(repo: Repo) -> str:
     if (
         shutil.which("git-lfs") is None

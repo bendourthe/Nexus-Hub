@@ -1448,7 +1448,10 @@ function Install-GitPrePushHook {
     param([string]$RepoRoot)
 
     $hookSrc = Join-Path $RepoRoot "catalog\hooks\pre-push"
-    $templateHooksDir = Join-Path $env:USERPROFILE ".git-templates\hooks"
+    # Ask git where "~/.git-templates" is: its home is HOME, else HOMEDRIVE+HOMEPATH.
+    $templateRoot = & git -c "nexus.templates=~/.git-templates" config --path --get nexus.templates 2>$null
+    if (-not $templateRoot) { $templateRoot = Join-Path $env:USERPROFILE ".git-templates" }
+    $templateHooksDir = Join-Path $templateRoot "hooks"
     $templateHook = Join-Path $templateHooksDir "pre-push"
 
     if (-not (Test-Path -LiteralPath $hookSrc -PathType Leaf)) {

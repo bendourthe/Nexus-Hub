@@ -2,8 +2,9 @@
 # pre-push hook: refuse a push that would add an oversized file to the remote.
 # Part of Nexus-Hub. The installers copy it to ~/.git-templates/hooks/pre-push.
 #
-# Only objects the push would ADD are checked: what the pushed refs reach and
-# neither the remote ref nor any remote-tracking ref already has.
+# Only objects the push would ADD are checked: what the pushed refs reach and the
+# destination does not have. Before refusing, the destination is asked for its refs,
+# so content it already holds (a revert, a cherry-pick, a tagged release) passes.
 #
 #   NEXUS_PUSH_MAX_BLOB_BYTES  per-file limit in bytes (default 10485760, 10 MiB)
 #   NEXUS_PUSH_ALLOW_LARGE=1   push anyway; the large files are still listed
@@ -66,27 +67,58 @@ _is_object_id() {
   [[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
 }
 
-# Print "<size><TAB><path>" for every oversized object one ref update would add.
+# rev-list skips only what the boundary commits hold, so a revert, a cherry-pick or a
+# tag-only release would be refused for content the destination already has. Before
+# refusing, ask it once for its refs and drop every id their history contains.
+_absent_from_remote() { # $1 candidate object ids, $2 the remote shas of the pushed refs
+  local tips known
+  if ! tips=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$_URL" 2>/dev/null); then
+    tips=""
+    if [ "$_TRUSTED" -eq 1 ]; then tips=$(git for-each-ref --format='%(objectname)' "refs/remotes/$_REMOTE") || return 1; fi
+  fi
+  known=$(printf '%s\n%s\n' "$2" "$tips" |
+    LC_ALL=C awk 'NF && $1 !~ /^0+$/ { print $1 }' |
+    git cat-file --batch-check='%(objectname) %(objecttype)' |
+    LC_ALL=C awk '$2 != "missing" { print $1 }') || return 1
+  if [ -z "$known" ]; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  # --missing: a partial clone must not download its history to answer this.
+  {
+    printf '%s\n' "$1" | LC_ALL=C awk '{ print "want " $1 }'
+    printf '%s\n' "$known" | git rev-list --objects --missing=allow-any --stdin
+  } | LC_ALL=C awk '
+    $1 == "want" { order[++n] = $2; keep[$2] = 1; next }
+    { delete keep[$1] }
+    END { for (i = 1; i <= n; i++) if (order[i] in keep) print order[i] }'
+}
+
+# Print "<id><TAB><size><TAB><path>" for every oversized object one ref update adds
+# beyond what is known locally to be on the destination.
 _oversized() {
-  local new=$1 old=$2 listing big ids paths
+  local new=$1 old=$2 listing big paths
   local -a revs
+  git cat-file -e "$new" 2>/dev/null || return 1 # --missing would pass over it silently
   revs=("$new" --not)
   # A remote sha we do not have locally (the remote moved) is left out, not fatal.
   if [ -n "${old//0/}" ] && git cat-file -e "$old" 2>/dev/null; then revs+=("$old"); fi
-  revs+=(--remotes)
+  # Only the destination's tracking refs, and only when it is where they came from.
+  if [ "$_TRUSTED" -eq 1 ]; then revs+=("--remotes=$_REMOTE"); fi
 
-  listing=$(git rev-list --objects "${revs[@]}" -- |
+  listing=$(git rev-list --objects --missing=allow-any "${revs[@]}" -- |
     git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)') || return 1
   big=$(printf '%s\n' "$listing" | LC_ALL=C awk -v max="$_MAX_BYTES" '$1 == "blob" && $3 + 0 > max + 0') || return 1
   [ -n "$big" ] || return 0
 
   # rev-list names one path per object; the raw log names every path it is added at.
-  ids=$(printf '%s\n' "$big" | LC_ALL=C awk '{ printf "%s ", $2 }') || return 1
   paths=$(git -c core.quotePath=false log --root -m -r --raw --no-abbrev --no-renames \
     --no-show-signature --format= "${revs[@]}" --) || paths=""
-  printf '%s\n%s\n' "$big" "$paths" | LC_ALL=C awk -v ids="$ids" '
-    BEGIN { n = split(ids, order, " "); for (i = 1; i <= n; i++) wanted[order[i]] = 1 }
+  # Ids travel on stdin: a long list does not fit in one command-line argument.
+  printf '%s\n%s\n' "$big" "$paths" | LC_ALL=C awk '
     $1 == "blob" {
+      order[++n] = $2
+      wanted[$2] = 1
       size[$2] = $3
       name = $0
       sub(/^[^ ]+ [^ ]+ [^ ]+ ?/, "", name)
@@ -98,21 +130,28 @@ _oversized() {
       if (!tab) next
       split(substr($0, 1, tab - 1), field, " ")
       id = field[4]
-      if (id in wanted) { print size[id] "\t" substr($0, tab + 1); found[id] = 1 }
+      if (id in wanted) { print id "\t" size[id] "\t" substr($0, tab + 1); found[id] = 1 }
     }
     END {
       for (i = 1; i <= n; i++) {
         id = order[i]
-        if (!(id in found)) print size[id] "\t" (fallback[id] == "" ? "(object " id ")" : fallback[id])
+        if (!(id in found)) print id "\t" size[id] "\t" (fallback[id] == "" ? "(object " id ")" : fallback[id])
       }
     }'
 }
 
-main() { # $1 is the ref-update payload git wrote on stdin; returns 3 to refuse
-  local line local_sha remote_ref remote_sha extra found offenders="" limit
+main() { # $1 the stdin payload, $2 remote name, $3 remote URL; returns 3 to refuse
+  local line local_sha remote_ref remote_sha count found offenders="" limit
+  local ids absent olds=""
+  local -a field
   local configured="${NEXUS_PUSH_MAX_BLOB_BYTES:-}"
 
-  export GIT_NO_REPLACE_OBJECTS=1
+  _REMOTE=${2:-}
+  _URL=${3:-}
+  export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
+  # Tracking refs describe the fetch URL. A different push URL has not been seen.
+  _TRUSTED=0
+  if [ -n "$_REMOTE" ] && [ "$(git remote get-url "$_REMOTE" 2>/dev/null)" = "$_URL" ]; then _TRUSTED=1; fi
   _MAX_BYTES=$_DEFAULT_MAX_BYTES
   if [ -n "$configured" ]; then
     if [[ $configured =~ ^[0-9]{1,15}$ ]] && [ $((10#$configured)) -gt 0 ]; then
@@ -130,9 +169,15 @@ main() { # $1 is the ref-update payload git wrote on stdin; returns 3 to refuse
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     [ -n "$line" ] || continue
-    local_sha="" remote_ref="" remote_sha="" extra=""
-    read -r _ local_sha remote_ref remote_sha extra <<<"$line"
-    if [ -n "$extra" ] || ! _is_object_id "$local_sha" || ! _is_object_id "$remote_sha"; then
+    # The local ref may contain spaces (`:/commit message`, `HEAD@{1 day ago}`), so
+    # the three fields after it are read from the end of the line.
+    read -ra field <<<"$line"
+    count=${#field[@]}
+    local_sha="" remote_ref="" remote_sha=""
+    if [ "$count" -ge 4 ]; then
+      local_sha=${field[count - 3]} remote_ref=${field[count - 2]} remote_sha=${field[count - 1]}
+    fi
+    if ! _is_object_id "$local_sha" || ! _is_object_id "$remote_sha"; then
       _nexus_msg "WARNING: size check skipped for an unreadable ref update; push allowed for it."
       continue
     fi
@@ -141,11 +186,25 @@ main() { # $1 is the ref-update payload git wrote on stdin; returns 3 to refuse
       _nexus_msg "WARNING: size check skipped for $(_nexus_esc "$remote_ref") because git could not list its objects; push allowed for it."
       continue
     fi
-    if [ -n "$found" ]; then offenders+="$found"$'\n'; fi
+    if [ -n "$found" ]; then offenders+="$found"$'\n' olds+="$remote_sha"$'\n'; fi
   done <<<"$1"
 
   [ -n "$offenders" ] || return 0
-  offenders=$(printf '%s' "$offenders" | LC_ALL=C awk '!seen[$0]++')
+  # A push the user has already allowed needs no round trip to the destination.
+  if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" != "1" ]; then
+    ids=$(printf '%s' "$offenders" | LC_ALL=C awk '!seen[$1]++ { print $1 }')
+    # The candidates are known to be large: if the question cannot be answered, keep them.
+    if ! absent=$(_absent_from_remote "$ids" "$olds"); then
+      _nexus_msg "WARNING: could not confirm what the destination already has; treating these files as new."
+      absent=$ids
+    fi
+    [ -n "$absent" ] || return 0
+    offenders=$({
+      printf '%s\n' "$absent" | LC_ALL=C awk '{ print "want\t" $1 }'
+      printf '%s' "$offenders"
+    } | LC_ALL=C awk -F '\t' '$1 == "want" { keep[$2] = 1; next } $1 in keep')
+  fi
+  offenders=$(printf '%s\n' "$offenders" | LC_ALL=C awk 'NF { sub(/^[^\t]*\t/, ""); if (!seen[$0]++) print }')
   limit="$(_human_size "$_MAX_BYTES") ($_MAX_BYTES bytes)"
 
   if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" = "1" ]; then
@@ -167,9 +226,12 @@ main() { # $1 is the ref-update payload git wrote on stdin; returns 3 to refuse
 # True when Git LFS has worked in this repository or a pushed commit asks for it.
 _uses_lfs() {
   local common tip
+  local -a field
   common=$(git rev-parse --git-common-dir 2>/dev/null) || return 1
   [ -d "$common/lfs" ] && return 0
-  while read -r _ tip _; do
+  while read -ra field; do
+    [ "${#field[@]}" -ge 4 ] || continue
+    tip=${field[${#field[@]} - 3]}
     [ -n "${tip//0/}" ] || continue
     git grep -q -e 'filter=lfs' "$tip" -- ':(glob)**/.gitattributes' >/dev/null 2>&1 && return 0
   done <<<"$1"
@@ -195,7 +257,7 @@ IFS= read -r -d '' payload || :
 set +e
 (
   set -e
-  main "$payload"
+  main "$payload" "${1:-}" "${2:-}"
 )
 status=$?
 set -e
