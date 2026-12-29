@@ -2,8 +2,8 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Last updated**: 2026-12-28
-**Open items**: 10
+**Last updated**: 2026-12-29
+**Open items**: 11
 
 Release-scoped gaps for the v4.17 minor. The first entry is a follow-up acceptance measure recorded by the v4.13.6 final phase, not a defect: it names what the first real minor-scope run must show.
 
@@ -17,7 +17,7 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 |---|---|---|
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 3 | 0 |
-| Bugs / regressions (BG) | 3 | 0 |
+| Bugs / regressions (BG) | 4 | 0 |
 | Warnings (WN) | 2 | 0 |
 | Missing tests / coverage gaps (MT) | 2 | 0 |
 | Quality-gate gaps (QG) | 0 | 0 |
@@ -68,6 +68,13 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 - **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md`
 - **Reason**: v4.17.2 claimed `tests/fixtures/harness_pairings/v4.17.2-working-agreement` without a trailing slash. Admission accepted it while the path did not exist; once the worker created the folder, `_literal_path` raised `implementation-path-kind`, the member read `cannot-verify`, and every other member's publication admission was refused with `coordinator-scope-conflict`. Repaired by withdrawal and readmission with the slash.
 - **Suggested next step**: make `claims_precheck.py` and admission refuse a slash-less claim for a path the plan describes as a folder, or normalize it at admission.
+
+#### BG-4: In Manual mode a covered publication action has no native decision path
+
+- **Source phase**: v4.17 minor coordinator, v4.17.0 publication
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.0-push-size-guard.md` (evidence in `development/v4.17.0-last-phase-evidence.md`, Publication and integration)
+- **Reason**: after the run moved to Manual mode, `record authorize --minor v4.17 --member v4.17.0 --approval-class push-merge` answered `authorization not covered: current host mode requires a genuine manual decision`, while `record block` with the same class refused the blocker with `rejected: the approvals already answer push-merge`. No native round can capture the decision the first command asks for, so the merge of #979 ran under the recorded approval with the host's own permission prompt as the manual step.
+- **Suggested next step**: let `record block` accept an `approval-not-covered` blocker when the class is recorded but the current mode refuses automatic continuation, or let `record authorize` accept a captured host permission prompt for a recorded class; add a test for a Manual-mode merge.
 
 #### WN-1: CI does not ShellCheck the extensionless `catalog/hooks/pre-push`
 

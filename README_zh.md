@@ -9,13 +9,13 @@ Nexus Hub 是面向 AI 编码工具的后端框架：包含技能、命令、规
 
 [English](README.md) | 中文 | [交互式指南与训练](https://www.benjamindourthe.com/nexus-hub/index.html) | [技能](data/SKILL_INDEX.md) | [命令速查表](#命令速查表) | [平台覆盖](docs/policy/platform-read-contracts.md)
 
-## v4.16.15 更新内容
+## v4.17.0 更新内容
 
-- 在 VS Code 中，在编辑器标签页中打开的新 Codex 对话会采用你在 Nexus Hub Settings 面板中设置的强度、Fast 模式和审批模式。侧边栏中尚未发送消息的 Codex 对话可能会暂时保留旧标签。
-- 该面板现在还可以设置 Cursor（Manual、Fully automated）和 Antigravity IDE（Manual、Auto、Fully automated）内置代理的审批模式。
-- Fast 模式或更宽松的审批模式只需确认一次：在你更改该值之前，它对已打开的对话、新对话和其他窗口都有效。
+- 两个安装程序现在都会添加一个 git `pre-push` 钩子，拒绝包含大于 10 MiB 文件的推送。它对你、你的脚本和代理同样有效，适用于安装后克隆或初始化的每个仓库；在较早的克隆中运行 `git init` 即可添加它。
+- 远程仓库已有的内容（例如还原、拣选提交或标签）仍可推送，Git LFS 上传也照常工作。
+- 设置 `NEXUS_PUSH_ALLOW_LARGE=1` 可放行一次推送，设置 `NEXUS_PUSH_MAX_BLOB_BYTES` 可更改上限。
 
-[版本详情与早期版本](CHANGELOG.md#41615---2026-12-28)
+[版本详情与早期版本](CHANGELOG.md#4170---2026-12-29)
 
 ## 安装
 
