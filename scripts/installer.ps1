@@ -1472,6 +1472,10 @@ function Install-GitPrePushHook {
     # installed (git never runs a .ps1 by itself). A CRLF shebang would fail every push.
     $content = [System.IO.File]::ReadAllText($hookSrc).Replace("`r`n", "`n")
     [System.IO.File]::WriteAllText($templateHook, $content, (New-Object System.Text.UTF8Encoding($false)))
+    # On Linux and macOS (PowerShell 7) git ignores a hook without the executable bit.
+    if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Unix) {
+        & chmod +x $templateHook
+    }
     Write-Item -Message "[OK] Git pre-push size guard installed at: $templateHook" -Color "Green"
     Write-Item -Message "  Note: run 'git init' in existing repos to add it there too" -Color "DarkGray"
 }
