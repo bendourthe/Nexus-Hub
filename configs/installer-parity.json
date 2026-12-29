@@ -63,6 +63,7 @@
     {"posix": ["install_require_description"], "windows": ["Install-RequireDescription"], "reason": "Description-hook installation."},
     {"posix": ["install_core_settings"], "windows": ["Install-CoreSettings"], "reason": "Core settings merge."},
     {"posix": ["install_git_commit_msg_hook"], "windows": ["Install-GitCommitMsgHook"], "reason": "Git commit-message hook installation."},
+    {"posix": ["install_git_pre_push_hook"], "windows": ["Install-GitPrePushHook"], "reason": "Git pre-push size guard installation."},
     {"posix": ["ensure_codex_cli"], "windows": ["Ensure-CodexCli"], "reason": "Optional Codex CLI discovery and installation."},
     {"posix": ["merge_strict_permissions"], "windows": ["Merge-StrictPermissions"], "reason": "Strict permission overlay merge."},
     {"posix": ["resolve_permissions_helper", "report_permissions_helper_output", "merge_permissions_via_helper", "set_permission_flag_via_helper", "sync_codex_permissions_via_helper"], "windows": ["Merge-PermissionsViaHelper"], "reason": "PowerShell keeps interpreter selection, protocol reporting, list merge, scalar update, and the Codex TOML sync in one helper."},
