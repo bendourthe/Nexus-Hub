@@ -477,7 +477,7 @@ def test_a_source_ref_containing_spaces_is_still_checked(repo: Repo) -> None:
     assert "big.bin" in "\n".join(said(proc))
 
 
-def test_tracking_refs_are_used_when_the_remote_cannot_be_asked(repo: Repo) -> None:
+def test_an_unanswered_destination_keeps_the_refusal(repo: Repo) -> None:
     repo.commit("old.bin", os.urandom(2000))
     _push_big(repo, "main")
     repo.git("rm", "-q", "old.bin")
@@ -486,12 +486,14 @@ def test_tracking_refs_are_used_when_the_remote_cannot_be_asked(repo: Repo) -> N
     repo.git("revert", "--no-edit", "HEAD")
     head = repo.git("rev-parse", "HEAD")
     payload = f"refs/heads/main {head} refs/heads/main {repo.remote_head()}\n"
+    # Tracking refs would clear the file, but nothing says they are still true.
     repo.remote.rename(repo.work.parent / "moved.git")
 
     proc = repo.hook(payload)
 
-    assert proc.returncode == 0, proc.stderr
-    assert said(proc) == []
+    assert proc.returncode == 1, proc.stderr
+    output = "\n".join(said(proc))
+    assert "could not confirm" in output and "old.bin" in output
 
 
 def test_a_different_push_url_is_not_covered_by_tracking_refs(repo: Repo) -> None:
@@ -502,6 +504,34 @@ def test_a_different_push_url_is_not_covered_by_tracking_refs(repo: Repo) -> Non
     repo.git("remote", "set-url", "--push", "origin", "../fork.git")
 
     proc = repo.run("push", "origin", "main")
+
+    assert proc.returncode != 0, proc.stderr
+    assert "big.bin" in "\n".join(said(proc))
+
+
+def test_a_remote_repointed_to_an_empty_repository_is_checked(repo: Repo) -> None:
+    repo.commit("big.bin", os.urandom(2000))
+    _push_big(repo, "main")
+    repo.git("init", "-q", "--bare", str(repo.work.parent / "newhome.git"))
+    # The tracking refs still describe the old home.
+    repo.git("remote", "set-url", "origin", "../newhome.git")
+
+    proc = repo.run("push", "origin", "main")
+
+    assert proc.returncode != 0, proc.stderr
+    assert "big.bin" in "\n".join(said(proc))
+
+
+def test_a_branch_deleted_on_the_server_does_not_cover_its_content(repo: Repo) -> None:
+    repo.git("checkout", "-q", "-b", "gone")
+    repo.commit("big.bin", os.urandom(2000))
+    _push_big(repo, "gone")
+    # Deleted by someone else: refs/remotes/origin/gone stays behind locally.
+    repo.git("--git-dir", str(repo.remote), "branch", "-q", "-D", "gone")
+    repo.git("checkout", "-q", "-b", "again")
+    repo.commit("more.txt", b"more\n")
+
+    proc = repo.run("push", "origin", "again")
 
     assert proc.returncode != 0, proc.stderr
     assert "big.bin" in "\n".join(said(proc))

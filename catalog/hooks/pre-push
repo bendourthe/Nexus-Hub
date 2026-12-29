@@ -67,19 +67,33 @@ _is_object_id() {
   [[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
 }
 
+# Keep the ids among stdin's first column that exist in this repository.
+_present() {
+  LC_ALL=C awk 'NF && $1 !~ /^0+$/ { print $1 }' |
+    git cat-file --batch-check='%(objectname) %(objecttype)' |
+    LC_ALL=C awk '$2 != "missing" { print $1 }'
+}
+
+# Ask the destination, once per push, what it advertises. Only that says what it has:
+# local tracking refs can describe another URL or a branch it no longer holds.
+_ask_destination() {
+  local tips
+  if [ "$_ASKED" -eq 0 ]; then
+    _ASKED=1
+    if tips=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$_URL" 2>/dev/null) &&
+      _KNOWN=$(printf '%s\n' "$tips" | _present); then
+      _LISTED=1
+    fi
+  fi
+  [ "$_LISTED" -eq 1 ]
+}
+
 # rev-list skips only what the boundary commits hold, so a revert, a cherry-pick or a
 # tag-only release would be refused for content the destination already has. Before
-# refusing, ask it once for its refs and drop every id their history contains.
+# refusing, drop every id the history of its commits contains.
 _absent_from_remote() { # $1 candidate object ids, $2 the remote shas of the pushed refs
-  local tips known
-  if ! tips=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$_URL" 2>/dev/null); then
-    tips=""
-    if [ "$_TRUSTED" -eq 1 ]; then tips=$(git for-each-ref --format='%(objectname)' "refs/remotes/$_REMOTE") || return 1; fi
-  fi
-  known=$(printf '%s\n%s\n' "$2" "$tips" |
-    LC_ALL=C awk 'NF && $1 !~ /^0+$/ { print $1 }' |
-    git cat-file --batch-check='%(objectname) %(objecttype)' |
-    LC_ALL=C awk '$2 != "missing" { print $1 }') || return 1
+  local known
+  known=$(printf '%s\n%s\n' "$_KNOWN" "$2" | _present) || return 1
   if [ -z "$known" ]; then
     printf '%s\n' "$1"
     return 0
@@ -94,26 +108,25 @@ _absent_from_remote() { # $1 candidate object ids, $2 the remote shas of the pus
     END { for (i = 1; i <= n; i++) if (order[i] in keep) print order[i] }'
 }
 
-# Print "<id><TAB><size><TAB><path>" for every oversized object one ref update adds
-# beyond what is known locally to be on the destination.
+# Print "<id><TAB><size><TAB><path>" for every oversized object one ref update reaches
+# beyond the commits the destination says it has.
 _oversized() {
-  local new=$1 old=$2 listing big paths
-  local -a revs
+  local new=$1 old=$2 listing big paths revs
   git cat-file -e "$new" 2>/dev/null || return 1 # --missing would pass over it silently
-  revs=("$new" --not)
-  # A remote sha we do not have locally (the remote moved) is left out, not fatal.
-  if [ -n "${old//0/}" ] && git cat-file -e "$old" 2>/dev/null; then revs+=("$old"); fi
-  # Only the destination's tracking refs, and only when it is where they came from.
-  if [ "$_TRUSTED" -eq 1 ]; then revs+=("--remotes=$_REMOTE"); fi
+  # The new tip, minus the destination's commits that exist here. Sent on stdin,
+  # because a remote can advertise more refs than fit in one command line.
+  revs=$(printf '%s\n' "$new"
+    printf '%s\n%s\n' "$_KNOWN" "$old" | _present | LC_ALL=C awk '{ print "^" $1 }') || return 1
 
-  listing=$(git rev-list --objects --missing=allow-any "${revs[@]}" -- |
+  # --missing=print: a partial clone's absent objects come out as "?<id>", never fetched.
+  listing=$(printf '%s\n' "$revs" | git rev-list --objects --missing=print --stdin |
     git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)') || return 1
   big=$(printf '%s\n' "$listing" | LC_ALL=C awk -v max="$_MAX_BYTES" '$1 == "blob" && $3 + 0 > max + 0') || return 1
   [ -n "$big" ] || return 0
 
   # rev-list names one path per object; the raw log names every path it is added at.
-  paths=$(git -c core.quotePath=false log --root -m -r --raw --no-abbrev --no-renames \
-    --no-show-signature --format= "${revs[@]}" --) || paths=""
+  paths=$(printf '%s\n' "$revs" | git -c core.quotePath=false log --root -m -r --raw --no-abbrev \
+    --no-renames --no-show-signature --format= --stdin) || paths=""
   # Ids travel on stdin: a long list does not fit in one command-line argument.
   printf '%s\n%s\n' "$big" "$paths" | LC_ALL=C awk '
     $1 == "blob" {
@@ -140,18 +153,15 @@ _oversized() {
     }'
 }
 
-main() { # $1 the stdin payload, $2 remote name, $3 remote URL; returns 3 to refuse
+main() { # $1 the stdin payload, $2 remote URL; returns 3 to refuse
   local line local_sha remote_ref remote_sha count found offenders="" limit
   local ids absent olds=""
   local -a field
   local configured="${NEXUS_PUSH_MAX_BLOB_BYTES:-}"
 
-  _REMOTE=${2:-}
-  _URL=${3:-}
+  _URL=${2:-}
+  _ASKED=0 _LISTED=0 _KNOWN=""
   export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
-  # Tracking refs describe the fetch URL. A different push URL has not been seen.
-  _TRUSTED=0
-  if [ -n "$_REMOTE" ] && [ "$(git remote get-url "$_REMOTE" 2>/dev/null)" = "$_URL" ]; then _TRUSTED=1; fi
   _MAX_BYTES=$_DEFAULT_MAX_BYTES
   if [ -n "$configured" ]; then
     if [[ $configured =~ ^[0-9]{1,15}$ ]] && [ $((10#$configured)) -gt 0 ]; then
@@ -182,6 +192,12 @@ main() { # $1 the stdin payload, $2 remote name, $3 remote URL; returns 3 to ref
       continue
     fi
     [ -n "${local_sha//0/}" ] || continue # a deletion adds nothing
+    # A new ref, or a remote commit we lack, gives no starting point: ask what the
+    # destination does have, so only the new part of the history is read.
+    if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" != "1" ] &&
+      { [ -z "${remote_sha//0/}" ] || ! git cat-file -e "$remote_sha" 2>/dev/null; }; then
+      _ask_destination || :
+    fi
     if ! found=$(_oversized "$local_sha" "$remote_sha"); then
       _nexus_msg "WARNING: size check skipped for $(_nexus_esc "$remote_ref") because git could not list its objects; push allowed for it."
       continue
@@ -194,7 +210,7 @@ main() { # $1 the stdin payload, $2 remote name, $3 remote URL; returns 3 to ref
   if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" != "1" ]; then
     ids=$(printf '%s' "$offenders" | LC_ALL=C awk '!seen[$1]++ { print $1 }')
     # The candidates are known to be large: if the question cannot be answered, keep them.
-    if ! absent=$(_absent_from_remote "$ids" "$olds"); then
+    if ! { _ask_destination && absent=$(_absent_from_remote "$ids" "$olds"); }; then
       _nexus_msg "WARNING: could not confirm what the destination already has; treating these files as new."
       absent=$ids
     fi
@@ -257,7 +273,7 @@ IFS= read -r -d '' payload || :
 set +e
 (
   set -e
-  main "$payload" "${1:-}" "${2:-}"
+  main "$payload" "${2:-}"
 )
 status=$?
 set -e

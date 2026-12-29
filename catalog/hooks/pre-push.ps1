@@ -59,24 +59,35 @@ function Format-NexusSize {
     return "{0}.{1} {2}" -f [long][math]::Floor($tenths / 10), ($tenths % 10), $unit
 }
 
+# Keep the ids (first word of each line) that exist in this repository.
+function Select-NexusPresent {
+    param([string[]]$Line)
+    $shas = @($Line | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -and $_.Trim('0') })
+    if ($shas.Count -eq 0) { return }
+    $shas | & git cat-file "--batch-check=%(objectname) %(objecttype)" 2>$null |
+        Where-Object { $_ -notmatch ' missing$' } | ForEach-Object { $_.Split(' ')[0] }
+}
+
+# Ask the destination, once per push, what it advertises. Only that says what it has:
+# local tracking refs can describe another URL or a branch it no longer holds.
+function Request-NexusDestination {
+    if ($null -eq $script:Listed) {
+        $prompt = $env:GIT_TERMINAL_PROMPT
+        $env:GIT_TERMINAL_PROMPT = "0"
+        $tips = @(& git ls-remote $script:Url 2>$null)
+        $script:Listed = $LASTEXITCODE -eq 0
+        $env:GIT_TERMINAL_PROMPT = $prompt
+        if ($script:Listed) { $script:Known = @(Select-NexusPresent -Line $tips) }
+    }
+    return $script:Listed
+}
+
 # rev-list skips only what the boundary commits hold, so a revert, a cherry-pick or a
 # tag-only release would be refused for content the destination already has. Before
-# refusing, ask it once for its refs and drop every id their history contains.
+# refusing, drop every id the history of its commits contains.
 function Select-AbsentFromRemote {
     param([string[]]$Id, [string[]]$Old)
-    $prompt = $env:GIT_TERMINAL_PROMPT
-    $env:GIT_TERMINAL_PROMPT = "0"
-    $tips = @(& git ls-remote $script:Url 2>$null)
-    $listed = $LASTEXITCODE -eq 0
-    $env:GIT_TERMINAL_PROMPT = $prompt
-    if (-not $listed) {
-        $tips = @()
-        if ($script:Trusted) { $tips = @(& git for-each-ref "--format=%(objectname)" "refs/remotes/$script:Remote" 2>$null) }
-    }
-    $shas = @(@($Old) + @($tips) | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -and $_.Trim('0') })
-    if ($shas.Count -eq 0) { return $Id }
-    $present = @($shas | & git cat-file "--batch-check=%(objectname) %(objecttype)" 2>$null |
-        Where-Object { $_ -notmatch ' missing$' } | ForEach-Object { $_.Split(' ')[0] })
+    $present = @(@($script:Known) + @(Select-NexusPresent -Line $Old))
     if ($present.Count -eq 0) { return $Id }
     $wanted = New-Object System.Collections.Generic.HashSet[string]
     foreach ($item in $Id) { [void]$wanted.Add($item) }
@@ -86,22 +97,19 @@ function Select-AbsentFromRemote {
     return @($Id | Where-Object { $wanted.Contains($_) })
 }
 
-# Return "<id><TAB><size><TAB><path>" for every oversized object one ref update adds
-# beyond what is known locally to be on the destination.
+# Return "<id><TAB><size><TAB><path>" for every oversized object one ref update reaches
+# beyond the commits the destination says it has.
 function Get-OversizedObject {
     param([string]$New, [string]$Old, [long]$MaxBytes)
     $null = & git cat-file -e $New 2>$null
     if ($LASTEXITCODE -ne 0) { throw "unknown object" } # --missing would pass over it silently
-    $revs = @($New, "--not")
-    # A remote sha we do not have locally (the remote moved) is left out, not fatal.
-    if ($Old.Trim('0')) {
-        $null = & git cat-file -e $Old 2>$null
-        if ($LASTEXITCODE -eq 0) { $revs += $Old }
-    }
-    # Only the destination's tracking refs, and only when it is where they came from.
-    if ($script:Trusted) { $revs += "--remotes=$script:Remote" }
+    # The new tip, minus the destination's commits that exist here. Sent on stdin,
+    # because a remote can advertise more refs than fit in one command line.
+    $have = @(@($script:Known) + @(Select-NexusPresent -Line $Old))
+    $revs = @($New) + @($have | ForEach-Object { "^$_" })
 
-    $objects = @(& git rev-list --objects --missing=allow-any @revs "--" 2>$null)
+    # --missing=print: a partial clone's absent objects come out as "?<id>", never fetched.
+    $objects = @($revs | & git rev-list --objects --missing=print --stdin 2>$null)
     if ($LASTEXITCODE -ne 0) { throw "git rev-list failed" }
     if ($objects.Count -eq 0) { return }
     $listing = @($objects | & git cat-file "--batch-check=%(objecttype) %(objectname) %(objectsize) %(rest)" 2>$null)
@@ -120,7 +128,7 @@ function Get-OversizedObject {
     if ($order.Count -eq 0) { return }
 
     # rev-list names one path per object; the raw log names every path it is added at.
-    $raw = @(& git -c core.quotePath=false log --root -m -r --raw --no-abbrev --no-renames --no-show-signature "--format=" @revs "--" 2>$null)
+    $raw = @($revs | & git -c core.quotePath=false log --root -m -r --raw --no-abbrev --no-renames --no-show-signature "--format=" --stdin 2>$null)
     if ($LASTEXITCODE -ne 0) { $raw = @() }
     $found = @{}
     foreach ($entry in $raw) {
@@ -154,13 +162,7 @@ function Invoke-PushSizeGuard {
         return 0
     }
 
-    # Tracking refs describe the fetch URL. A different push URL has not been seen.
-    $script:Trusted = $false
-    if ($script:Remote) {
-        $fetchUrl = @(& git remote get-url $script:Remote 2>$null)
-        $script:Trusted = $LASTEXITCODE -eq 0 -and $fetchUrl.Count -ge 1 -and $fetchUrl[0] -ceq $script:Url
-    }
-
+    $allowed = $env:NEXUS_PUSH_ALLOW_LARGE -ceq "1"
     $candidates = New-Object System.Collections.Generic.List[string]
     $olds = New-Object System.Collections.Generic.List[string]
     foreach ($line in $payload.Split("`n")) {
@@ -178,6 +180,11 @@ function Invoke-PushSizeGuard {
             continue
         }
         if (-not $newSha.Trim('0')) { continue } # a deletion adds nothing
+        # A new ref, or a remote commit we lack, gives no starting point: ask what the
+        # destination does have, so only the new part of the history is read.
+        if (-not $allowed -and (-not $oldSha.Trim('0') -or -not (Select-NexusPresent -Line $oldSha))) {
+            $null = Request-NexusDestination
+        }
         try {
             $found = @(Get-OversizedObject -New $newSha -Old $oldSha -MaxBytes $maxBytes)
         } catch {
@@ -189,12 +196,12 @@ function Invoke-PushSizeGuard {
     }
 
     if ($candidates.Count -eq 0) { return 0 }
-    $allowed = $env:NEXUS_PUSH_ALLOW_LARGE -ceq "1"
     # A push the user has already allowed needs no round trip to the destination.
     if (-not $allowed) {
         $ids = @($candidates | ForEach-Object { $_.Split("`t")[0] } | Select-Object -Unique)
         # The candidates are known to be large: if the question cannot be answered, keep them.
         try {
+            if (-not (Request-NexusDestination)) { throw "git ls-remote failed" }
             $absent = @(Select-AbsentFromRemote -Id $ids -Old $olds.ToArray())
         } catch {
             Write-NexusMessage "WARNING: could not confirm what the destination already has; treating these files as new."
@@ -241,8 +248,9 @@ function Test-NexusUsesLfs {
 }
 
 $hookArgs = $args
-$script:Remote = if ($args.Count -ge 1) { [string]$args[0] } else { "" }
 $script:Url = if ($args.Count -ge 2) { [string]$args[1] } else { "" }
+$script:Listed = $null # not asked yet
+$script:Known = @()
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 # git prints paths as raw UTF-8; Windows PowerShell would otherwise use the console code page.
 try { [Console]::OutputEncoding = $utf8 } catch { Write-Verbose "console encoding unchanged" }
