@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.17.0] - 2026-12-29
+
+This release adds a push-time repository size guard: both installers put a git `pre-push` hook into the git template folder, so a push that would add a file over 10 MiB is refused on every machine and for every actor.
+
 ### Added
 
 - Push-time repository size guard: both installers put a `pre-push` git hook into `~/.git-templates/hooks`. A push that would add a file over 10 MiB is refused, naming each path and its size; content the destination already advertises is never refused. In Git LFS repositories the hook also runs `git lfs pre-push`.
