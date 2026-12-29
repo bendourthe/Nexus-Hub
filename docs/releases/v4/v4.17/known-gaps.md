@@ -3,7 +3,7 @@
 **Project**: Nexus-Hub
 **Status**: in-progress
 **Last updated**: 2026-12-28
-**Open items**: 9
+**Open items**: 10
 
 Release-scoped gaps for the v4.17 minor. The first entry is a follow-up acceptance measure recorded by the v4.13.6 final phase, not a defect: it names what the first real minor-scope run must show.
 
@@ -18,7 +18,7 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 | Not implemented (NI) | 0 | 0 |
 | Deferred (DF) | 3 | 0 |
 | Bugs / regressions (BG) | 3 | 0 |
-| Warnings (WN) | 1 | 0 |
+| Warnings (WN) | 2 | 0 |
 | Missing tests / coverage gaps (MT) | 2 | 0 |
 | Quality-gate gaps (QG) | 0 | 0 |
 
@@ -75,6 +75,17 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 - **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.0-push-size-guard.md`
 - **Reason**: the ShellCheck step finds `*.sh` files only, and `scripts/ci/profiles.py` was outside this plan's claims.
 - **Suggested next step**: add `catalog/hooks/pre-push` to the `shellcheck installers` arguments in `scripts/ci/profiles.py`.
+
+#### WN-2: The full local profile cannot pass on the maintainer workstation
+
+- **Source phase**: v4.17.0 Phase 5 (predates this plan)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.0-push-size-guard.md` (evidence in `development/v4.17.0-last-phase-evidence.md`)
+- **Reason**: `python scripts/ci/run.py --profile full` ended with 13 failed steps. All 13 also fail at the unchanged minor base `4c601235b` or pass when given more time:
+    - The interpreter lacks `tree_sitter`, `mcp` and a page rasterizer.
+    - Windows PowerShell resolves `python` to the Windows Store placeholder.
+    - `test_v415_gate_owns_descendants_until_final_cleanup` leaves a child process alive.
+    - Four shards need 39 to 52 minutes here against 30- and 40-minute limits.
+- **Suggested next step**: document the workstation prerequisites for the full profile, or make the profile report an unavailable dependency as skipped with a reason; investigate the descendant test on this host.
 
 #### MT-1: The pre-push guard is not exercised on macOS (bash 3.2)
 
