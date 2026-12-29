@@ -24,9 +24,10 @@
 # ignored unless a shell executes it (bash -c, powershell, cmd /c, ssh, eval,
 # iex, a pipe into a shell) or it holds a command substitution.
 #
-# Time budget: the text is parsed in one pass by awk. A command whose runnable
-# part is over 50000 characters is not analyzed and is blocked as "could not be
-# checked in time", the same in both implementations.
+# Time budget: a command is blocked as "could not be checked in time" when its
+# runnable part is over 50000 characters, when quote matching passes over more
+# than 1000000 characters, or when quotes and parentheses nest past a fixed
+# depth. Both implementations use the same limits.
 #
 # Disable for a session: export NEXUS_DISABLED_HOOKS=process-ownership-guard
 # Skip non-essential hooks: export NEXUS_HOOK_PROFILE=minimal
@@ -73,7 +74,17 @@ else
   # Fallback without jq: the same extraction and unescaping git-guardrails uses,
   # so a jq-less host blocks exactly what a jq host blocks.
   COMMAND=$(printf '%s' "$INPUT" | LC_ALL=C grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -1 | sed 's/.*"command"[[:space:]]*:[[:space:]]*"//;s/"$//' || true)
-  COMMAND=$(printf '%s' "$COMMAND" | sed -e 's/\\\\/\x01/g' -e 's/\\n/\n/g' -e 's/\\t/\t/g' -e 's/\\"/"/g' -e 's/\\r//g' -e 's/\x01/\\/g')
+  # One pass over the backslashes: sed slows badly on a long escaped command.
+  COMMAND=$(printf '%s' "$COMMAND" | LC_ALL=C awk 'BEGIN { RS = "\\"; ORS = "" }
+    NR == 1 { print; next }
+    literal { print; literal = 0; next }
+    $0 == "" { print "\\"; literal = 1; next }
+    { c = substr($0, 1, 1); rest = substr($0, 2) }
+    c == "n" { print "\n" rest; next }
+    c == "t" { print "\t" rest; next }
+    c == "r" { print rest; next }
+    c == "\"" { print; next }
+    { print "\\" $0 }')
   TOOL=$(printf '%s' "$INPUT" | LC_ALL=C grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"\\]*"' | head -1 | sed 's/.*:[[:space:]]*"//;s/"$//' || true)
   HOST_MODE=""
   if printf '%s' "$INPUT" | LC_ALL=C grep -qE '(^|[{,])[[:space:]]*"permission_mode"[[:space:]]*:[[:space:]]*"bypassPermissions"'; then
@@ -114,23 +125,26 @@ function init() {
   RUN_OPEN = "(^|[;&|(]|\\$\\()[ \t]*(sudo([ \t]+-[a-z]+([ \t]+[^- \t;&|<]+)?)*[ \t]+)?([^ \t;&|\"\047]*/)?(bash|sh|zsh|dash|pwsh|powershell|ssh|iex|invoke-expression)(\\.exe)?($|[ \t\"\047<])"
   RUN_AFTER = "[|][ \t]*" SHELLS
   RUN_PIPE = "^[^\"\047]*[|][ \t]*(sudo[ \t]+)?" SHELLS "($|[ \t])"
-  RUN_BEFORE = "(((^|[^a-z0-9_.-])(bash|sh|zsh|dash)(\\.exe)?([ \t]+(-o[ \t]+[a-z]+|-[a-z]+|--[a-z-]+))*[ \t]+-[a-z]*c)|((^|[^a-z0-9_.-])(pwsh|powershell)(\\.exe)?([ \t]+-[a-z]+([ \t]+[a-z]+)?)*)|(cmd(\\.exe)?([ \t]+/[a-z])*[ \t]+//?[ck])|(for[ \t]+/f[^;&|]*[ \t]in[ \t]*\\()|((^|[^a-z0-9_-])(eval|iex|invoke-expression)([ \t]+-command)?)|((^|[;&| \t])ssh([ \t]+[^ \t;&|]+)+)|((bash|sh|zsh)([ \t]+-[a-z]+)*[ \t]*<<<)|(scriptblock\\]::create\\()|((^|[^a-z0-9_.-])su([ \t]+[^ \t;&|]+)*[ \t]+-c))[ \t]*$"
+  RUN_BEFORE = "(((^|[^a-z0-9_.-])(bash|sh|zsh|dash)(\\.exe)?([ \t]+(-o[ \t]+[a-z]+|-[a-z]+|--[a-z-]+))*[ \t]+-[a-z]*c)|((^|[^a-z0-9_.-])(pwsh|powershell)(\\.exe)?([ \t]+-[a-z]+([ \t]+[a-z]+)?)*)|(cmd(\\.exe)?([ \t]+/[a-z])*[ \t]+//?[ck])|(for[ \t]+/f[^;&|]*[ \t]in[ \t]*\\()|((^|[^a-z0-9_-])(eval|iex|invoke-expression)([ \t]+-command)?)|((^|[;&| \t])ssh([ \t]+[^ \t;&|]+)+)|((bash|sh|zsh)([ \t]+-[a-z]+)*[ \t]*<<<)|(scriptblock\\]::create\\()|((^|[^a-z0-9_.-])su([ \t]+[^ \t;&|]+)*[ \t]+-c)|((^|[^a-z0-9_.-])trap([ \t]+--)?)|((^|[^a-z0-9_.-])watch([ \t]+(-n[ \t]*[0-9.]+|-[a-z-]+))*)|((^|[^a-z0-9_.-])script([ \t]+-[a-z]+)*[ \t]+-[a-z]*c)|((^|[^a-z0-9_.-])flock([ \t]+[^ \t;&|]+)+[ \t]+-c))[ \t]*$"
   W_SUDO = "(sudo|doas)([ \t]+-[ugc][ \t]+[^ \t;&|]+|[ \t]+-[^ \t;&|]*)*"
   W_TIME = "timeout([ \t]+-[^ \t;&|]*)*[ \t]+[0-9]+[smhd]?"
-  W_WORD = "(nohup|command|builtin|exec|time|env|then|do|else|if|while|until|setsid|busybox|stdbuf|eval|iex|!)([ \t]+-[^ \t;&|]*)*"
+  W_WORD = "(nohup|command|builtin|exec|time|env|then|do|else|if|while|until|setsid|busybox|stdbuf|parallel|eval|iex|!)([ \t]+-[^ \t;&|]*)*"
   W_NICE = "nice([ \t]+-n[ \t]+-?[0-9]+|[ \t]+-[0-9]+)?"
   W_CMD = "cmd(\\.exe)?([ \t]+/[a-z])*[ \t]+//?[ck]"
   W_PS = "(pwsh|powershell)(\\.exe)?([ \t]+-(noprofile|nop|noninteractive|noni|nologo|command|c)|[ \t]+-(executionpolicy|ep)[ \t]+[a-z]+)*"
   W_SSH = "ssh([ \t]+-[a-z]+([ \t]+[^- \t;&|][^ \t;&|]*)?)*[ \t]+[^- \t;&|][^ \t;&|]*"
-  W_WSL = "wsl(\\.exe)?([ \t]+-d[ \t]+[^ \t;&|]+|[ \t]+--)*"
+  W_WSL = "wsl(\\.exe)?([ \t]+-d[ \t]+[^ \t;&|]+|[ \t]+(-e|--exec|--))*"
+  W_ENVCMD = "env([ \t]+(-u[ \t]+[^ \t;&|]+|-[^ \t;&|]*|[a-z_][a-z0-9_]*=[^ \t;&|]*))*"
   W_START = "(start-process([ \t]+-filepath)?|start([ \t]+\"\"|[ \t]+/[a-z]+)*)"
   W_ENV = "[a-z_][a-z0-9_]*=[^ \t;&|]*"
   W_WATCH = "watch([ \t]+(-n[ \t]*[0-9.]+|-[^ \t;&|]*))*"
-  WRAP = "[ \t]*((" W_SUDO "|" W_TIME "|" W_WORD "|" W_NICE "|" W_CMD "|" W_PS "|" W_SSH "|" W_WSL "|" W_START "|" W_ENV "|" W_WATCH ")[ \t]+)*"
+  WRAP = "[ \t]*((" W_SUDO "|" W_TIME "|" W_WORD "|" W_NICE "|" W_CMD "|" W_PS "|" W_SSH "|" W_WSL "|" W_START "|" W_ENV "|" W_WATCH "|" W_ENVCMD ")[ \t]+)*"
   SEP = "(^|[;&|({`]|\\$\\(|\\)[ \t]*do[ \t]|[ \t]-exec(dir)?[ \t])"
-  CMD = SEP WRAP "([^ \t;&|({=]*[/\\\\])?"
+  CMD = SEP WRAP "([^ \t;&|({=`]*[/\\\\])?"
   KILLERS = "(kill|taskkill|stop-process|spps)(\\.exe)?"
   XOPTS = "([ \t]+(-i[ \t]+[^ \t;&|]+|-[^ \t;&|]+([ \t]+([0-9]+|\\{\\}|\047\047|\"\"))?))*[ \t]+(sudo[ \t]+)?([^ \t;&|]*/)?"
+  WRITER = "(>>?[ \t]*|[|][ \t]*tee([ \t]+-a)?[ \t]+|(set-content|add-content|out-file)([ \t]+-(path|filepath|literalpath))?[ \t]+)[^- \t;&|<>()][^ \t;&|<>()]*"
+  WORK_LIMIT = 1000000
   N = 0
   rule(CMD "(pkill|killall)(\\.exe)?" END_, "kills by process name")
   rule(CMD "taskkill(\\.exe)?[ \t,][^;&|]*[ \t,](//?|-)(im|fi)($|[ \t:,])", "kills by image name or filter")
@@ -156,6 +170,7 @@ function init() {
   rule("(invoke-cimmethod|invoke-wmimethod)[^;]*[ \t]terminate" END_, "terminates processes through WMI")
   rule("win32_process[^;]*\\.terminate\\(", "terminates processes through WMI")
   rule("(win32_process|\\(lookup\\))[^;]*[|][^;]*(remove-ciminstance|remove-wmiobject)", "terminates processes through WMI")
+  rule(CMD KILLERS "[ \t][^;&|]*\\$[{\"a-z_].*[ \t]done[ \t]*<[ \t<$\"]*\\(lookup\\)", "kills a PID resolved from a name or a port")
   # No trailing boundary after the lookup word: it could consume the ) before `do`.
   rule("(^|[^a-z0-9_.$-])" WORDS ".*" CMD KILLERS "[ \t][^;&|]*(\\$_|%%?[a-z])", "kills a PID resolved earlier from a name or a port")
 }
@@ -165,8 +180,9 @@ function rule(re, why) { N++; RE[N] = re; WHY[N] = why }
 # SCAN holds what a shell would run; BODIES holds written file content. A body
 # fed to a shell stays in SCAN, and so does an opener whose terminator never
 # appears.
-function split_bodies(cmd,   n, L, i, line, t, body, delim, keep, pending, m) {
-  SCAN = ""; BODIES = ""
+function split_bodies(cmd,   n, L, i, line, t, body, delim, keep, pending, openers) {
+  SCAN = ""; BODIES = ""; STATE = ""
+  openers = (cmd ~ /<<|@["\047]/)
   n = split(cmd, L, "\n")
   for (i = 1; i <= n; i++) {
     line = L[i]
@@ -187,17 +203,49 @@ function split_bodies(cmd,   n, L, i, line, t, body, delim, keep, pending, m) {
     }
     SCAN = SCAN line "\n"
     keep = (tolower(line) ~ RUN_OPEN)
-    if (match(line, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_.-]*/)) {
-      m = substr(line, RSTART, RLENGTH)
-      sub(/^.*<<-?[ \t]*["\047]?/, "", m)
-      delim = m; body = "heredoc"
-    } else if (line ~ /@["\047][ \t]*$/) {
-      delim = (index(line, "@\047") ? "\047@" : "\"@"); body = "herestring"
-    }
+    if (!openers) continue
+    opener(line)
+    if (OPEN_KIND != "") { body = OPEN_KIND; delim = OPEN_DELIM }
   }
   SCAN = SCAN pending
   sub(/\n+$/, "", SCAN)
 }
+
+# A heredoc or here-string opens only in code, not inside a quoted string or a
+# comment. The quote state carries from line to line.
+function opener(line,   n, i, c, top, before, m) {
+  OPEN_KIND = ""
+  n = length(line)
+  for (i = 1; i <= n; i++) {
+    c = substr(line, i, 1)
+    top = substr(STATE, length(STATE), 1)
+    if (top == "\047") { if (c == "\047") drop_state(); continue }
+    if ((c == "\\" && !PWSH) || (c == "`" && PWSH)) { i++; continue }
+    if (top == "\"") {
+      if (c == "\"") drop_state()
+      else if (c == "$" && substr(line, i + 1, 1) == "(") { STATE = STATE "("; i++ }
+      continue
+    }
+    before = i > 1 ? substr(line, i - 1, 1) : ""
+    if (c == "#" && (before == "" || before ~ /[ \t;]/)) return
+    if (c == "\047" || c == "\"") {
+      if (before == "@" && substr(line, i + 1) ~ /^[ \t]*$/) { OPEN_KIND = "herestring"; OPEN_DELIM = c "@"; return }
+      STATE = STATE c
+    } else if (c == "(") STATE = STATE "("
+    else if (c == ")" && top == "(") drop_state()
+    else if (c == "<" && before != "<" && substr(line, i + 1, 1) == "<" && substr(line, i + 2, 1) != "<") {
+      m = substr(line, i, 200)
+      if (match(m, /^<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_.-]*["\047]?/)) {
+        m = substr(m, 1, RLENGTH)
+        i += RLENGTH - 1
+        sub(/^<<-?[ \t]*["\047]?/, "", m)
+        sub(/["\047]$/, "", m)
+        OPEN_KIND = "heredoc"; OPEN_DELIM = m
+      }
+    }
+  }
+}
+function drop_state() { STATE = substr(STATE, 1, length(STATE) - 1) }
 
 # --- Quoted text and comments ---
 function next_char(s, ch, i,   n) {
@@ -209,6 +257,7 @@ function next_char(s, ch, i,   n) {
 function close_dq(s, i,   n, c) {
   n = length(s)
   for (; i <= n; i++) {
+    if (++WORK > WORK_LIMIT) { OVER = 1; return 0 }
     c = substr(s, i, 1)
     if (c == "\\" && !PWSH) { i++; continue }
     if (c == "`" && PWSH) { i++; continue }
@@ -222,9 +271,17 @@ function close_dq(s, i,   n, c) {
   return 0
 }
 # Position of the parenthesis that closes the one at i, past quoted text.
-function close_paren(s, i,   n, c, depth) {
+function close_paren(s, i,   end) {
+  if (NEST >= 40) { OVER = 1; return 0 }
+  NEST++
+  end = paren_end(s, i)
+  NEST--
+  return end
+}
+function paren_end(s, i,   n, c, depth) {
   n = length(s)
   for (; i <= n; i++) {
+    if (++WORK > WORK_LIMIT) { OVER = 1; return 0 }
     c = substr(s, i, 1)
     if (c == "\\" && !PWSH) { i++; continue }
     if (c == "\047") { i = next_char(s, "\047", i + 1); if (!i) return 0; continue }
@@ -248,7 +305,8 @@ function substitutions(s, level,   n, i, c, e, out) {
     }
     if (c == "$" && substr(s, i + 1, 1) == "(") {
       e = close_paren(s, i + 1)
-      if (e) { out = out "$(" mask(substr(s, i + 2, e - i - 2), level + 1) ") "; i = e }
+      if (!e) return out " " substr(s, i)
+      out = out "$(" mask(substr(s, i + 2, e - i - 2), level + 1) ") "; i = e
     }
   }
   return out
@@ -258,6 +316,12 @@ function substitutions(s, level,   n, i, c, e, out) {
 function quoted(content, q, before, after, level,   tail, plain, subs) {
   tail = length(before) > 400 ? substr(before, length(before) - 399) : before
   tail = tolower(tail)
+  if (tail ~ /start-process([ \t]+-filepath)?[ \t]+(pwsh|powershell|cmd|bash|sh|wsl)(\.exe)?([ \t][^;|]*)?$/) {
+    plain = tolower(content)
+    sub(/^([ \t]*(-noprofile|-nop|-noninteractive|-noni|-nologo|-command|-c|\/c|\/k)([ \t]+|$))+/, "", plain)
+    if (plain !~ /[ \t]/) return " " plain " "
+    return " ; " mask(plain, level + 1) " ; "
+  }
   if (tail ~ RUN_BEFORE || tolower(after) ~ RUN_PIPE) {
     plain = content
     if (q == "\"") { if (PWSH) gsub(/`/, "", plain); else gsub(/\\"/, "\"", plain) }
@@ -282,13 +346,18 @@ function mask(s, level,   n, i, c, nx, e, out, seg, last) {
       last = nx; i++
       continue
     }
+    # A PowerShell backtick escapes one character: it never opens a quote or a command.
+    if (c == "`" && PWSH) {
+      nx = substr(s, i + 1, 1)
+      if (nx != "\n") { out = out (index("|;&`\"\047(){}", nx) ? "_" : nx); last = "_"; i++; continue }
+    }
     if (c == "#" && (last == "" || last ~ /[ \t\n;]/)) {
       while (i < n && substr(s, i + 1, 1) != "\n") i++
       continue
     }
     if (c == "\047" || c == "\"") {
       e = (c == "\047") ? next_char(s, c, i + 1) : close_dq(s, i + 1)
-      if (!e) { out = out c; last = c; continue }
+      if (!e) return out substr(s, i)
       seg = substr(s, e + 1, 200)
       sub(/[;\n].*/, "", seg)
       out = out quoted(substr(s, i + 1, e - i - 1), c, out, seg, level)
@@ -317,6 +386,8 @@ function join_lines(s,   n, L, i, out) {
   gsub(/[0-9&]?>>?[ \t]*\$null/, " ", out)
   gsub(/[0-9]>&[0-9]/, " ", out)
   gsub(/>&[0-9]/, " ", out)
+  # A separator is its own word however the line is written.
+  gsub(/;|&&|[|][|]/, " & ", out)
   return out
 }
 
@@ -335,10 +406,10 @@ function mark_lookups(s,   n, i, c, e, d, buf, inner) {
   n = length(s); d = 0; buf[0] = ""
   for (i = 1; i <= n; i++) {
     c = substr(s, i, 1)
-    if (c == "(") { d++; buf[d] = ""; continue }
+    if (c == "(") { if (d >= 100) { OVER = 1; return s } d++; buf[d] = ""; continue }
     if (c == ")" && d > 0) {
       inner = buf[d]; d--
-      buf[d] = buf[d] (inner ~ LOOKUP ? "(lookup)" : "(" inner ")")
+      buf[d] = buf[d] (inner ~ LOOKUP && inner !~ /^[ \t]*(cat|get-content|gc)[ \t][^|<;]*$/ ? "(lookup)" : "(" inner ")")
       continue
     }
     if (c == "`" && !PWSH) {
@@ -372,24 +443,55 @@ function uses(part,   out, tok, name) {
   }
   return out part
 }
-function assign(name, rhs) {
+# A copy of a variable carries what that variable holds.
+function assign(name, rhs,   value, words) {
+  value = uses(rhs)
+  words = value
+  gsub(/\((cat|get-content|gc)[ \t][^()|<;]*\)/, "(file)", words)
   if (rhs ~ /^[ \t]*(\$!|start-process)/) KIND[name] = "own"
-  else if (rhs ~ LOOKUP || rhs ~ /lookuppid/) KIND[name] = "taint"
+  else if (words ~ LOOKUP || words ~ /lookuppid/ || names_file(value)) KIND[name] = "taint"
+  else if (value ~ /^[ \t]*ownpid/) KIND[name] = "own"
   else KIND[name] = "other"
+}
+function separator(token) { return token == ";" || token == "&&" || token == "||" }
+# Files that a command with a lookup writes.
+function lookup_files(s,   n, Q, i, seg, m, count) {
+  split("", FILES)
+  n = split(s, Q, ";")
+  for (i = 1; i <= n; i++) {
+    seg = Q[i]
+    if (seg !~ LOOKUP) continue
+    while (match(seg, WRITER)) {
+      m = substr(seg, RSTART, RLENGTH)
+      seg = substr(seg, RSTART + RLENGTH)
+      sub(/^.*[ \t>]/, "", m)
+      if (length(m) > 1) { FILES[m] = 1; if (++count > 50) { OVER = 1; return } }
+    }
+  }
+}
+# The whole name: log is not named by logs/server.pid.
+function has_name(text, f,   p, before, after) {
+  while ((p = index(text, f))) {
+    before = p > 1 ? substr(text, p - 1, 1) : ""
+    after = substr(text, p + length(f), 1)
+    if (before !~ /[a-z0-9_-]/ && after !~ /[a-z0-9_.\/-]/) return 1
+    text = substr(text, p + 1)
+  }
+  return 0
+}
+function names_file(text,   f) {
+  for (f in FILES) if (has_name(text, f)) return 1
+  return 0
 }
 function rest_of_segment(P, n, k, first,   rhs) {
   rhs = first
-  if (first !~ /;$/) {
-    for (; k <= n && P[k] != ";"; k++) {
-      rhs = rhs " " P[k]
-      if (P[k] ~ /;$/) break
-    }
-  }
+  for (; k <= n && !separator(P[k]); k++) rhs = rhs " " P[k]
   sub(/^[ \t]+/, "", rhs)
   return rhs
 }
 function track(s,   n, P, i, k, part, name, out, seen, t, rhs) {
   split("", KIND)
+  lookup_files(s)
   t = s
   while (match(t, /foreach[ \t]*\([ \t]*\$[a-z_][a-z0-9_]*[ \t]+in[ \t][^{;]*/)) {
     part = substr(t, RSTART, RLENGTH)
@@ -405,7 +507,7 @@ function track(s,   n, P, i, k, part, name, out, seen, t, rhs) {
   seen = 0
   for (i = 1; i <= n; i++) {
     part = P[i]
-    if (part == ";") seen = 0
+    if (separator(part)) seen = 0
     if (part ~ LOOKUP) seen = 1
     if (match(part, /^[({]*\$?[a-z_][a-z0-9_]*[+]?=/)) {
       name = substr(part, 1, RLENGTH)
@@ -423,7 +525,8 @@ function track(s,   n, P, i, k, part, name, out, seen, t, rhs) {
       for (k = i + 1; k <= n && P[k] ~ /^-/; k++) { }
       name = P[k]
       gsub(/[^a-z0-9_]/, "", name)
-      if (name != "" && (seen || rest_of_segment(P, n, k + 1, "") ~ LOOKUP)) KIND[name] = "taint"
+      rhs = uses(rest_of_segment(P, n, k + 1, ""))
+      if (name != "" && (seen || rhs ~ LOOKUP || rhs ~ /lookuppid/ || names_file(rhs))) KIND[name] = "taint"
     }
     out = out " " uses(part)
   }
@@ -434,27 +537,28 @@ function track(s,   n, P, i, k, part, name, out, seen, t, rhs) {
 # A file a lookup wrote, named again by a kill, carries the looked-up PIDs.
 function named_by_kill(seg, list,   f) {
   if (seg !~ ("(^|[^a-z0-9_-])" KILLERS "($|[^a-z0-9_-])")) return 0
-  for (f in list) if (index(seg, f)) return 1
+  for (f in list) if (has_name(seg, f)) return 1
   return 0
 }
-function via_file(s,   n, Q, i, seg, m, list) {
+function via_file(s,   n, Q, i, seg, m, list, count) {
   n = split(s, Q, ";")
   for (i = 1; i <= n; i++) {
     seg = Q[i]
     if (named_by_kill(seg, list)) return 1
     if (seg !~ LOOKUP) continue
-    while (match(seg, /(>>?|[|][ \t]*tee([ \t]+-a)?)[ \t]*[^ \t;&|<>()]+/)) {
+    while (match(seg, WRITER)) {
       m = substr(seg, RSTART, RLENGTH)
       seg = substr(seg, RSTART + RLENGTH)
-      sub(/^(>>?|[|][ \t]*tee([ \t]+-a)?)[ \t]*/, "", m)
-      if (length(m) > 1) list[m] = 1
+      sub(/^.*[ \t>]/, "", m)
+      if (length(m) > 1) { list[m] = 1; if (++count > 50) { OVER = 1; return 0 } }
       if (named_by_kill(seg, list)) return 1
     }
   }
   return 0
 }
 
-function verdict(text, prose,   t, i) {
+function verdict(text, prose,   t, r, i) {
+  WORK = 0; NEST = 0; OVER = 0
   # Written content is prose, where an apostrophe is not a quote.
   t = join_lines(prose ? text : mask(text, 0))
   if (PWSH) t = replace_word(t, "(^|[;&|({][ \t]*)ps[ \t]", "get-process ")
@@ -467,14 +571,20 @@ function verdict(text, prose,   t, i) {
   t = replace_word(t, "(^|[^a-z0-9_-])ps([ \t]+-o[ \t]+[^ \t;&|]+)?[ \t]+-p[ \t]+[^ \t;&|]+", "psbyid")
   t = replace_word(t, "(^|[^a-z0-9_-])(command[ \t]+-v|which|type)[ \t]+(pkill|killall|taskkill|fuser|kill)", "lookup-name")
   t = track(t)
+  if (OVER) return "could not be checked in time"
   # A parent the session owns: its child, itself, a PID above 1, or a variable
   # that no lookup set.
   while (match(t, /pkill[ \t]+(-(sig)?(term|kill|hup|int|quit|usr1|usr2|[0-9]+)[ \t]+)*-p[ \t]+(ownpid|\$\$|\$!|\$[{]?[a-z_][a-z0-9_]*[}]?|[2-9]|[1-9][0-9]+)[ \t]*($|[;&|])/))
     t = substr(t, 1, RSTART - 1) "pkill-children " substr(t, RSTART + RLENGTH - 1)
-  for (i = 1; i <= N; i++) if (t ~ RE[i]) return WHY[i]
+  # A PID read out of a file is not a looked-up value; via_file covers the rest.
+  r = t
+  gsub(/\((get-content|gc|cat)[ \t][^()|]*\)/, "(file)", r)
+  for (i = 1; i <= N; i++) if (r ~ RE[i]) return WHY[i]
   if (via_file(t)) return "kills PIDs a lookup wrote to a file"
-  return ""
+  return OVER ? "could not be checked in time" : ""
 }
+# Length in characters, not bytes: the PowerShell sibling counts the same.
+function characters(s,   parts) { return length(s) - (split(s, parts, /[\200-\277]/) - 1) }
 
 { buffer = buffer $0 "\n" }
 END {
@@ -482,7 +592,7 @@ END {
   PWSH = (pwsh == "1")
   init()
   split_bodies(buffer)
-  if (length(SCAN) > 50000) { print "BLOCK\tcould not be checked in time"; exit }
+  if (length(SCAN) > 50000 && characters(SCAN) > 50000) { print "BLOCK\tcould not be checked in time"; exit }
   why = verdict(SCAN, 0)
   if (why != "") { print "BLOCK\t" why; exit }
   if (BODIES != "" && length(BODIES) <= 6000) {

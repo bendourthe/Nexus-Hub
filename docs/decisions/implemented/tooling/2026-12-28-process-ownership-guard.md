@@ -12,7 +12,7 @@ An agent freeing a busy dev-server port could run `pkill node`, `taskkill /IM no
 
 `catalog/hooks/process-ownership-guard.{sh,ps1}` backs constraint three under the `Bash|PowerShell` matcher. It blocks name-based kills, the laundered forms that resolve a name or port into a PID, and kills of a process group or of every process (`kill 0`, `kill -9 -1`, `pkill -P 1`). A variable is judged by its latest assignment. It ignores text that is only written or mentioned: heredoc and here-string bodies warn and allow, and a quoted argument with spaces is ignored unless a shell runs it. It follows the host-mode contract (warns and allows under `bypassPermissions`).
 
-It reads the command in one pass (`awk` in the shell guard, .NET in the PowerShell sibling). A runnable part over 50000 characters is not analyzed and is blocked as "could not be checked in time", the same in both.
+It reads the command once (`awk` in the shell guard, .NET in the PowerShell sibling). It blocks as "could not be checked in time" when the runnable part is over 50000 characters, when quote matching passes over more than 1000000 characters, or when quotes and parentheses nest past a fixed depth, with the same limits in both. The first quote that never closes ends the matching, and the rest is read as runnable text.
 
 It is defense-in-depth, not a boundary: it matches a raw command string.
 
@@ -24,7 +24,7 @@ It is defense-in-depth, not a boundary: it matches a raw command string.
 
 **Block inside written file content too.** Rejected. The rule file that documents the patterns could then not be edited, the false positive `git-guardrails` already recorded once.
 
-**A wall-clock time budget in the shell guard.** Rejected. A watchdog costs a second process on every call and answers differently on a busy machine. A size cap on a single-pass analyzer bounds the time and gives the same answer in both implementations. The PowerShell sibling keeps its 2-second regex timeout as a second limit.
+**A wall-clock time budget in the shell guard.** Rejected. A watchdog costs a second process on every call and answers differently on a busy machine. Counted limits (size, scanned characters, depth) bound the time and give the same answer in both implementations. The PowerShell sibling also stops pattern matching after 4 seconds in total.
 
 **A real shell parser.** Rejected. Two parsers in two implementations would cost more than the accidents they would additionally catch.
 

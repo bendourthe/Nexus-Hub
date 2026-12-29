@@ -534,3 +534,111 @@ def test_a_command_past_the_size_budget_is_refused_by_both(run) -> None:
     result = run(_payload(command))
     assert result.returncode == 2 and "could not be checked in time" in result.stderr, result.stderr
     assert time.monotonic() - started < 30
+
+
+# --- Regressions from the third review ---------------------------------------
+
+THIRD_BLOCKED = [
+    ("while read pid; do kill $pid; done < <(lsof -ti:3000)", "Bash"),
+    ("trap 'kill $(lsof -ti:3000)' EXIT", "Bash"),
+    ("trap 'pkill -f vite' EXIT", "Bash"),
+    ("watch -n 5 'pkill node'", "Bash"),
+    ("script -qc 'pkill node' /dev/null", "Bash"),
+    ("flock /tmp/l -c 'pkill node'", "Bash"),
+    ("wsl -e pkill node", "Bash"),
+    ("env -u FOO pkill node", "Bash"),
+    ("parallel kill ::: $(pgrep node)", "Bash"),
+    ("Start-Process powershell -ArgumentList '-NoProfile','-Command','Stop-Process -Name node'", "PowerShell"),
+    ("Start-Process pwsh -ArgumentList '-c Stop-Process -Name node'", "PowerShell"),
+    ("Start-Process cmd -ArgumentList '/c taskkill /IM node.exe /F' -WindowStyle Hidden", "PowerShell"),
+    ("# demo <<EOF\npkill node\nEOF", "Bash"),
+    ('echo "x <<EOF"\npkill node\nEOF', "Bash"),
+    ('git commit -m "use <<END in docs"\npkill -f vite\nEND', "Bash"),
+    ("curl -H 'x: a@'\npkill node", "Bash"),
+    ("p=$(pgrep -f vite); q=$p; kill $q", "Bash"),
+    ('p=$(pgrep -f vite)\nq="$p"\nkill $q', "Bash"),
+    ("$x = (Get-NetTCPConnection -LocalPort 3000).OwningProcess; $y = $x; Stop-Process -Id $y", "PowerShell"),
+    ("lsof -ti:3000 > p.txt; pid=$(cat p.txt); kill $pid", "Bash"),
+    ("lsof -ti:3000 > /tmp/p\nread -r pid < /tmp/p\nkill $pid", "Bash"),
+    (
+        "Get-NetTCPConnection -LocalPort 3000 | Select -Expand OwningProcess | Set-Content p.txt; "
+        "Stop-Process -Id (Get-Content p.txt)",
+        "PowerShell",
+    ),
+]
+THIRD_ALLOWED = [
+    ("pid=$(cat ps.pid); kill $pid", "Bash"),
+    ("while read pid; do kill $pid; done < pids.txt", "Bash"),
+    ("npm run dev &\npid=$!\ntrap 'kill $pid' EXIT\nwait $pid", "Bash"),
+    ('pid=$!; trap "kill $pid" EXIT', "Bash"),
+    ('lsof -i :3000; read -r pid < .server.pid; kill "$pid"', "Bash"),
+    ("lsof -ti:3000 >/dev/null && read -r pid < app.pid && kill $pid", "Bash"),
+    ("lsof -i :3000 > log; kill $(cat logs/server.pid)", "Bash"),
+    ("ps aux > ps.txt; kill $(cat ps.txt.pid)", "Bash"),
+    ("npm run dev & p=$!; q=$p; kill $q", "Bash"),
+    (
+        "Get-NetTCPConnection -LocalPort 3000 -ErrorAction SilentlyContinue | Out-Null; "
+        "Get-ChildItem *.pid | ForEach-Object { Stop-Process -Id (Get-Content $_.FullName) }",
+        "PowerShell",
+    ),
+    ("Start-Process powershell -ArgumentList '-NoProfile','-Command','Stop-Process -Id 1234'", "PowerShell"),
+    ("git commit -m \"$(cat <<'EOF'\nfix: block pkill node\n\nIt's done.\nEOF\n)\"", "Bash"),
+]
+
+
+@pytest.mark.parametrize("command,tool", THIRD_BLOCKED)
+def test_third_review_kill_forms_are_blocked(run, command: str, tool: str) -> None:
+    result = run(_tool_payload(command, tool))
+    assert result.returncode == 2, (command, result.stderr)
+
+
+@pytest.mark.parametrize("command,tool", THIRD_ALLOWED)
+def test_third_review_safe_forms_are_allowed(run, command: str, tool: str) -> None:
+    result = run(_tool_payload(command, tool))
+    assert result.returncode == 0, (command, result.stderr)
+
+
+# Each of these once took from 14 seconds to minutes. The limit leaves room for a
+# loaded machine; the hook's own timeout is 10 seconds.
+_UNCLOSED = {
+    "unclosed-substitutions": ('pkill node; echo ' + '"$(' * 1500, "Bash"),
+    "unclosed-backticks": ('pkill node; echo ' + '"`' * 3000, "Bash"),
+    "unclosed-long": ("pkill -f vite\necho " + '"$(' * 9000, "Bash"),
+    "deep-nesting": ('pkill node; echo ' + '"$(echo ' * 500 + ')"' * 500, "Bash"),
+    "powershell-escaped-quotes": ("Stop-Process -Name node; Write-Host " + '`"' * 20000, "PowerShell"),
+}
+
+
+@pytest.mark.parametrize("command,tool", list(_UNCLOSED.values()), ids=list(_UNCLOSED))
+def test_unmatched_quoting_is_refused_quickly(run, command: str, tool: str) -> None:
+    started = time.monotonic()
+    result = run(_tool_payload(command, tool))
+    assert result.returncode == 2, result.stderr[-300:]
+    assert time.monotonic() - started < 20
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "' + "C:\\\\work\\\\x\\\\kill\\\\ " * 2000 + '"',
+        'git commit -m "' + "\u4e2d\u6587" * 10000 + ' kill"',
+    ],
+    ids=["escaped-paths", "non-ascii"],
+)
+def test_a_long_escaped_or_non_ascii_string_is_allowed_quickly(run, command: str) -> None:
+    # Claude Code sends non-ASCII text as UTF-8, not as \\u escapes.
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}, ensure_ascii=False)
+    started = time.monotonic()
+    result = run(payload)
+    assert result.returncode == 0, result.stderr[-300:]
+    assert time.monotonic() - started < 20
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["true\npkill node", 'echo "a\\\\"; pkill node', 'bash -c "pkill node"', "true;\tpkill node"],
+    ids=["newline", "backslash", "quote", "tab"],
+)
+def test_the_jqless_path_unescapes_the_command(jqless, command: str) -> None:
+    result = jqless(_payload(command))
+    assert result.returncode == 2, (command, result.stderr)

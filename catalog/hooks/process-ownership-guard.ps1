@@ -27,9 +27,11 @@
     section of
     catalog/skills/security-operations/agentic-endpoint-hardening/SKILL.md.
 
-    Time budget: a command whose runnable part is over 50000 characters is not
-    analyzed, and a pattern match that runs past 2 seconds stops. Both block as
-    "could not be checked in time", the same as the .sh sibling.
+    Time budget: a command is blocked as "could not be checked in time" when its
+    runnable part is over 50000 characters, when quote matching passes over more
+    than 1000000 characters, or when quotes and parentheses nest past a fixed
+    depth, with the same limits as the .sh sibling. Pattern matching also stops
+    after 4 seconds in total.
 
     Disable for a session: NEXUS_DISABLED_HOOKS=process-ownership-guard
     Skip non-essential hooks: NEXUS_HOOK_PROFILE=minimal
@@ -102,23 +104,30 @@ $shells = '(bash|sh|zsh|dash|pwsh|powershell|iex|invoke-expression)'
 $script:RunOpen = '(^|[;&|(]|\$\()[ \t]*(sudo([ \t]+-[a-z]+([ \t]+[^- \t;&|<]+)?)*[ \t]+)?([^ \t;&|"'']*/)?(bash|sh|zsh|dash|pwsh|powershell|ssh|iex|invoke-expression)(\.exe)?($|[ \t"''<])'
 $script:RunAfter = '[|][ \t]*' + $shells
 $script:RunPipe = [regex]('(?i)^[^"'']*[|][ \t]*(sudo[ \t]+)?' + $shells + '($|[ \t])')
-$script:RunBefore = [regex]'(?i)(((^|[^a-z0-9_.-])(bash|sh|zsh|dash)(\.exe)?([ \t]+(-o[ \t]+[a-z]+|-[a-z]+|--[a-z-]+))*[ \t]+-[a-z]*c)|((^|[^a-z0-9_.-])(pwsh|powershell)(\.exe)?([ \t]+-[a-z]+([ \t]+[a-z]+)?)*)|(cmd(\.exe)?([ \t]+/[a-z])*[ \t]+//?[ck])|(for[ \t]+/f[^;&|]*[ \t]in[ \t]*\()|((^|[^a-z0-9_-])(eval|iex|invoke-expression)([ \t]+-command)?)|((^|[;&| \t])ssh([ \t]+[^ \t;&|]+)+)|((bash|sh|zsh)([ \t]+-[a-z]+)*[ \t]*<<<)|(scriptblock\]::create\()|((^|[^a-z0-9_.-])su([ \t]+[^ \t;&|]+)*[ \t]+-c))[ \t]*$'
+$script:RunBefore = [regex]'(?i)(((^|[^a-z0-9_.-])(bash|sh|zsh|dash)(\.exe)?([ \t]+(-o[ \t]+[a-z]+|-[a-z]+|--[a-z-]+))*[ \t]+-[a-z]*c)|((^|[^a-z0-9_.-])(pwsh|powershell)(\.exe)?([ \t]+-[a-z]+([ \t]+[a-z]+)?)*)|(cmd(\.exe)?([ \t]+/[a-z])*[ \t]+//?[ck])|(for[ \t]+/f[^;&|]*[ \t]in[ \t]*\()|((^|[^a-z0-9_-])(eval|iex|invoke-expression)([ \t]+-command)?)|((^|[;&| \t])ssh([ \t]+[^ \t;&|]+)+)|((bash|sh|zsh)([ \t]+-[a-z]+)*[ \t]*<<<)|(scriptblock\]::create\()|((^|[^a-z0-9_.-])su([ \t]+[^ \t;&|]+)*[ \t]+-c)|((^|[^a-z0-9_.-])trap([ \t]+--)?)|((^|[^a-z0-9_.-])watch([ \t]+(-n[ \t]*[0-9.]+|-[a-z-]+))*)|((^|[^a-z0-9_.-])script([ \t]+-[a-z]+)*[ \t]+-[a-z]*c)|((^|[^a-z0-9_.-])flock([ \t]+[^ \t;&|]+)+[ \t]+-c))[ \t]*$'
 $wSudo = '(sudo|doas)([ \t]+-[ugc][ \t]+[^ \t;&|]+|[ \t]+-[^ \t;&|]*)*'
 $wTime = 'timeout([ \t]+-[^ \t;&|]*)*[ \t]+[0-9]+[smhd]?'
-$wWord = '(nohup|command|builtin|exec|time|env|then|do|else|if|while|until|setsid|busybox|stdbuf|eval|iex|!)([ \t]+-[^ \t;&|]*)*'
+$wWord = '(nohup|command|builtin|exec|time|env|then|do|else|if|while|until|setsid|busybox|stdbuf|parallel|eval|iex|!)([ \t]+-[^ \t;&|]*)*'
 $wNice = 'nice([ \t]+-n[ \t]+-?[0-9]+|[ \t]+-[0-9]+)?'
 $wCmd = 'cmd(\.exe)?([ \t]+/[a-z])*[ \t]+//?[ck]'
 $wPs = '(pwsh|powershell)(\.exe)?([ \t]+-(noprofile|nop|noninteractive|noni|nologo|command|c)|[ \t]+-(executionpolicy|ep)[ \t]+[a-z]+)*'
 $wSsh = 'ssh([ \t]+-[a-z]+([ \t]+[^- \t;&|][^ \t;&|]*)?)*[ \t]+[^- \t;&|][^ \t;&|]*'
-$wWsl = 'wsl(\.exe)?([ \t]+-d[ \t]+[^ \t;&|]+|[ \t]+--)*'
+$wWsl = 'wsl(\.exe)?([ \t]+-d[ \t]+[^ \t;&|]+|[ \t]+(-e|--exec|--))*'
+$wEnvCmd = 'env([ \t]+(-u[ \t]+[^ \t;&|]+|-[^ \t;&|]*|[a-z_][a-z0-9_]*=[^ \t;&|]*))*'
 $wStart = '(start-process([ \t]+-filepath)?|start([ \t]+""|[ \t]+/[a-z]+)*)'  # nexus: console-window-ok regex text that matches a command, not a launch
 $wEnv = '[a-z_][a-z0-9_]*=[^ \t;&|]*'
 $wWatch = 'watch([ \t]+(-n[ \t]*[0-9.]+|-[^ \t;&|]*))*'
-$wrap = "[ \t]*(($wSudo|$wTime|$wWord|$wNice|$wCmd|$wPs|$wSsh|$wWsl|$wStart|$wEnv|$wWatch)[ \t]+)*"
+$wrap = "[ \t]*(($wSudo|$wTime|$wWord|$wNice|$wCmd|$wPs|$wSsh|$wWsl|$wStart|$wEnv|$wWatch|$wEnvCmd)[ \t]+)*"
 $sep = '(^|[;&|({`]|\$\(|\)[ \t]*do[ \t]|[ \t]-exec(dir)?[ \t])'
-$cmd = $sep + $wrap + '([^ \t;&|({=]*[/\\])?'
+$cmd = $sep + $wrap + '([^ \t;&|({=`]*[/\\])?'
 $script:Killers = '(kill|taskkill|stop-process|spps)(\.exe)?'
 $xopts = '([ \t]+(-i[ \t]+[^ \t;&|]+|-[^ \t;&|]+([ \t]+([0-9]+|\{\}|''''|""))?))*[ \t]+(sudo[ \t]+)?([^ \t;&|]*/)?'
+
+$script:Writer = [regex]'(>>?[ \t]*|[|][ \t]*tee([ \t]+-a)?[ \t]+|(set-content|add-content|out-file)([ \t]+-(path|filepath|literalpath))?[ \t]+)([^- \t;&|<>()][^ \t;&|<>()]*)'
+$script:WorkLimit = 1000000
+$script:Work = 0
+$script:Nest = 0
+$script:Over = $false
 
 $patterns = New-Object System.Collections.Generic.List[object]
 function Add-NexusRule { param([string]$Pattern, [string]$Why) $patterns.Add(@{ P = $Pattern; D = $Why }) | Out-Null }
@@ -146,8 +155,51 @@ Add-NexusRule ($cmd + 'wmic(\.exe)?[ \t][^;&|]*process[^;&|]*[ \t](delete|call[ 
 Add-NexusRule ('(invoke-cimmethod|invoke-wmimethod)[^;]*[ \t]terminate' + $end) 'terminates processes through WMI'
 Add-NexusRule 'win32_process[^;]*\.terminate\(' 'terminates processes through WMI'
 Add-NexusRule '(win32_process|\(lookup\))[^;]*[|][^;]*(remove-ciminstance|remove-wmiobject)' 'terminates processes through WMI'
+Add-NexusRule ($cmd + $script:Killers + '[ \t][^;&|]*\$[{"a-z_].*[ \t]done[ \t]*<[ \t<$"]*\(lookup\)') 'kills a PID resolved from a name or a port'
 # No trailing boundary after the lookup word: it could consume the ) before `do`.
 Add-NexusRule ('(^|[^a-z0-9_.$-])' + $script:Words + '.*' + $cmd + $script:Killers + '[ \t][^;&|]*(\$_|%%?[a-z])') 'kills a PID resolved earlier from a name or a port'
+
+# A heredoc or here-string opens only in code, not inside a quoted string or a
+# comment. The quote state carries from line to line.
+$script:OpenStops = [regex]'[\\`''"#()<$]'
+$script:HeredocWord = [regex]'\G<<-?[ \t]*["'']?([A-Za-z_][A-Za-z0-9_.-]*)["'']?'
+function Find-NexusOpener {
+    param([string] $Line)
+    $found = $null
+    $i = 0
+    while ($i -lt $Line.Length) {
+        $m = $script:OpenStops.Match($Line, $i)
+        if (-not $m.Success) { break }
+        $i = $m.Index
+        $c = $Line[$i]
+        $top = if ($script:State.Count) { $script:State.Peek() } else { [char]' ' }
+        if ($top -ceq [char]"'") { if ($c -ceq [char]"'") { [void]$script:State.Pop() }; $i++; continue }
+        if (($c -ceq [char]'\' -and -not $script:IsPwsh) -or ($c -ceq [char]'`' -and $script:IsPwsh)) { $i += 2; continue }
+        if ($top -ceq [char]'"') {
+            if ($c -ceq [char]'"') { [void]$script:State.Pop() }
+            elseif ($c -ceq [char]'$' -and $i + 1 -lt $Line.Length -and $Line[$i + 1] -ceq [char]'(') { $script:State.Push([char]'('); $i++ }
+            $i++
+            continue
+        }
+        $before = if ($i -gt 0) { $Line[$i - 1] } else { [char]0 }
+        if ($c -ceq [char]'#' -and ($i -eq 0 -or $before -ceq [char]' ' -or $before -ceq [char]"`t" -or $before -ceq [char]';')) { break }
+        if ($c -ceq [char]"'" -or $c -ceq [char]'"') {
+            if ($before -ceq [char]'@' -and $Line.Substring($i + 1).Trim().Length -eq 0) { return @{ Kind = 'herestring'; Delim = [string]$c + '@' } }
+            $script:State.Push($c)
+        } elseif ($c -ceq [char]'(') { $script:State.Push($c) }
+        elseif ($c -ceq [char]')' -and $top -ceq [char]'(') { [void]$script:State.Pop() }
+        elseif ($c -ceq [char]'<' -and $before -cne [char]'<' -and $i + 2 -lt $Line.Length -and $Line[$i + 1] -ceq [char]'<' -and $Line[$i + 2] -cne [char]'<') {
+            $word = $script:HeredocWord.Match($Line, $i)
+            if ($word.Success) {
+                $found = @{ Kind = 'heredoc'; Delim = $word.Groups[1].Value }
+                $i += $word.Length
+                continue
+            }
+        }
+        $i++
+    }
+    return $found
+}
 
 # --- Heredoc and here-string bodies (parity with split_bodies) ---
 function Split-NexusBodies {
@@ -158,6 +210,8 @@ function Split-NexusBodies {
     $body = ''
     $delim = ''
     $keep = $false
+    $script:State = New-Object System.Collections.Generic.Stack[char]
+    $openers = $Text -match '<<|@["'']'
     foreach ($line in $Text.Split("`n")) {
         if ($body) {
             $t = $line.TrimStart(' ', "`t")
@@ -176,14 +230,9 @@ function Split-NexusBodies {
         }
         [void]$scan.Append($line).Append("`n")
         $keep = $line -match $script:RunOpen
-        $m = [regex]::Match($line, '(^|[^<])<<-?[ \t]*["'']?([A-Za-z_][A-Za-z0-9_.-]*)')
-        if ($m.Success) {
-            $delim = $m.Groups[2].Value
-            $body = 'heredoc'
-        } elseif ($line -match '@["''][ \t]*$') {
-            $delim = if ($line.Contains("@'")) { "'@" } else { '"@' }
-            $body = 'herestring'
-        }
+        if (-not $openers) { continue }
+        $open = Find-NexusOpener $line
+        if ($open) { $body = $open.Kind; $delim = $open.Delim }
     }
     [void]$scan.Append($pending)
     return @{ Scan = $scan.ToString().TrimEnd("`n"); Bodies = $bodies.ToString().TrimEnd("`n") }
@@ -192,7 +241,7 @@ function Split-NexusBodies {
 # --- Quoted text and comments (parity with mask) ---
 $script:DqStops = [regex]'["\\`$]'
 $script:ParenStops = [regex]'[\\''"()]'
-$script:MaskStops = [regex]'[\\#''"]'
+$script:MaskStops = [regex]'[\\#''"`]'
 
 function Find-NexusQuoteEnd {
     param([string] $S, [int] $From)
@@ -200,6 +249,8 @@ function Find-NexusQuoteEnd {
     while ($i -lt $S.Length) {
         $m = $script:DqStops.Match($S, $i)
         if (-not $m.Success) { return -1 }
+        $script:Work += $m.Index - $i + 1
+        if ($script:Work -gt $script:WorkLimit) { $script:Over = $true; return -1 }
         $i = $m.Index
         $c = $S[$i]
         if ($c -ceq [char]'\' -and -not $script:IsPwsh) { $i += 2; continue }
@@ -218,11 +269,22 @@ function Find-NexusQuoteEnd {
 
 function Find-NexusParenEnd {
     param([string] $S, [int] $From)
+    if ($script:Nest -ge 40) { $script:Over = $true; return -1 }
+    $script:Nest++
+    $end = Find-NexusParenBody $S $From
+    $script:Nest--
+    return $end
+}
+
+function Find-NexusParenBody {
+    param([string] $S, [int] $From)
     $depth = 0
     $i = $From
     while ($i -lt $S.Length) {
         $m = $script:ParenStops.Match($S, $i)
         if (-not $m.Success) { return -1 }
+        $script:Work += $m.Index - $i + 1
+        if ($script:Work -gt $script:WorkLimit) { $script:Over = $true; return -1 }
         $i = $m.Index
         $c = $S[$i]
         if ($c -ceq [char]'\' -and -not $script:IsPwsh) { $i += 2; continue }
@@ -254,7 +316,9 @@ function Get-NexusSubstitutions {
         }
         if ($c -ceq [char]'$' -and $i + 1 -lt $S.Length -and $S[$i + 1] -ceq [char]'(') {
             $e = Find-NexusParenEnd $S ($i + 1)
-            if ($e -ge 0) { [void]$out.Append('$(').Append((Hide-NexusText $S.Substring($i + 2, $e - $i - 2) ($Level + 1))).Append(') '); $i = $e }
+            # A closed string never holds an unclosed substitution; if one does, the rest is raw.
+            if ($e -lt 0) { [void]$out.Append(' ').Append($S.Substring($i)); break }
+            [void]$out.Append('$(').Append((Hide-NexusText $S.Substring($i + 2, $e - $i - 2) ($Level + 1))).Append(') '); $i = $e
         }
         $i++
     }
@@ -263,6 +327,11 @@ function Get-NexusSubstitutions {
 
 function Get-NexusQuoted {
     param([string] $Content, [char] $Quote, [string] $Before, [string] $After, [int] $Level)
+    if ($Before -match 'start-process([ \t]+-filepath)?[ \t]+(pwsh|powershell|cmd|bash|sh|wsl)(\.exe)?([ \t][^;|]*)?$') {  # nexus: console-window-ok regex text that matches a command, not a launch
+        $plain = $Content.ToLowerInvariant() -replace '^([ \t]*(-noprofile|-nop|-noninteractive|-noni|-nologo|-command|-c|/c|/k)([ \t]+|$))+', ''
+        if ($plain -cnotmatch '[ \t]') { return ' ' + $plain + ' ' }
+        return ' ; ' + (Hide-NexusText $plain ($Level + 1)) + ' ; '
+    }
     if ($script:RunBefore.IsMatch($Before) -or $script:RunPipe.IsMatch($After)) {
         $plain = $Content
         if ($Quote -ceq [char]'"') { if ($script:IsPwsh) { $plain = $plain.Replace('`', '') } else { $plain = $plain.Replace('\"', '"') } }
@@ -302,6 +371,13 @@ function Hide-NexusText {
             }
             continue
         }
+        # A PowerShell backtick escapes one character: it never opens a quote or a command.
+        if ($c -ceq [char]'`') {
+            if (-not $script:IsPwsh -or $pos -ge $S.Length -or $S[$pos] -ceq [char]"`n") { [void]$out.Append($c); continue }
+            if ('|;&`"''(){}'.IndexOf($S[$pos]) -ge 0) { [void]$out.Append('_') } else { [void]$out.Append($S[$pos]) }
+            $pos++
+            continue
+        }
         if ($c -ceq [char]'#') {
             if ($i -eq 0 -or ' ' + "`t`n;" -cmatch [regex]::Escape([string]$S[$i - 1])) {
                 $e = $S.IndexOf("`n", $pos)
@@ -312,7 +388,7 @@ function Hide-NexusText {
             continue
         }
         $e = if ($c -ceq [char]"'") { $S.IndexOf("'", $pos) } else { Find-NexusQuoteEnd $S $pos }
-        if ($e -lt 0) { [void]$out.Append($c); continue }
+        if ($e -lt 0) { $pos = $i; break }
         $start = [Math]::Max(0, $out.Length - 400)
         $before = $out.ToString($start, $out.Length - $start)
         $after = $S.Substring($e + 1, [Math]::Min(200, $S.Length - $e - 1))
@@ -340,7 +416,9 @@ function Join-NexusLines {
     # Discarding output writes nothing that a later command could read.
     $s = $s -replace '[0-9&]?>>?[ \t]*/dev/null', ' '
     $s = $s -replace '[0-9&]?>>?[ \t]*\$null', ' '
-    return $s -replace '[0-9]>&[0-9]', ' ' -replace '>&[0-9]', ' '
+    $s = $s -replace '[0-9]>&[0-9]', ' ' -replace '>&[0-9]', ' '
+    # A separator is its own word however the line is written.
+    return $s -replace '(;|&&|[|][|])', ' $1 '
 }
 
 # Replace each match, keeping a leading separator the match consumed.
@@ -369,11 +447,14 @@ function Set-NexusLookupMarks {
         [void]$buf.Append($S, $pos, $i - $pos)
         $c = $S[$i]
         $pos = $i + 1
-        if ($c -ceq [char]'(') { $stack.Push($buf); $buf = New-Object System.Text.StringBuilder; continue }
+        if ($c -ceq [char]'(') {
+            if ($stack.Count -ge 100) { $script:Over = $true; return $S }
+            $stack.Push($buf); $buf = New-Object System.Text.StringBuilder; continue
+        }
         if ($c -ceq [char]')' -and $stack.Count -gt 0) {
             $inner = $buf.ToString()
             $buf = $stack.Pop()
-            if ($inner -cmatch $script:Lookup) { [void]$buf.Append('(lookup)') } else { [void]$buf.Append('(').Append($inner).Append(')') }
+            if ($inner -cmatch $script:Lookup -and $inner -cnotmatch '^[ \t]*(cat|get-content|gc)[ \t][^|<;]*$') { [void]$buf.Append('(lookup)') } else { [void]$buf.Append('(').Append($inner).Append(')') }
             continue
         }
         if ($c -ceq [char]'`' -and -not $script:IsPwsh) {
@@ -397,22 +478,66 @@ function Set-NexusLookupMarks {
 }
 
 # --- Variables: only the latest assignment counts (parity with track) ---
+function Test-NexusSeparator {
+    param([string] $Token)
+    return ($Token -ceq ';' -or $Token -ceq '&&' -or $Token -ceq '||')
+}
+
 function Get-NexusSegmentRest {
     param([string[]] $Parts, [int] $From, [string] $First)
     $rhs = New-Object System.Text.StringBuilder $First
-    if (-not $First.EndsWith(';')) {
-        for ($k = $From; $k -lt $Parts.Length -and $Parts[$k] -cne ';'; $k++) {
-            [void]$rhs.Append(' ').Append($Parts[$k])
-            if ($Parts[$k].EndsWith(';')) { break }
-        }
+    for ($k = $From; $k -lt $Parts.Length -and -not (Test-NexusSeparator $Parts[$k]); $k++) {
+        [void]$rhs.Append(' ').Append($Parts[$k])
     }
     return $rhs.ToString().TrimStart()
 }
 
+# Files that a command with a lookup writes.
+function Get-NexusLookupFiles {
+    param([string] $Text)
+    $files = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($segment in $Text.Split(';')) {
+        if ($segment -cnotmatch $script:Lookup) { continue }
+        foreach ($m in $script:Writer.Matches($segment)) {
+            $name = $m.Groups[6].Value
+            if ($name.Length -gt 1) { [void]$files.Add($name) }
+            if ($files.Count -gt 50) { $script:Over = $true; return , $files }
+        }
+    }
+    return , $files
+}
+
+# The whole name: log is not named by logs/server.pid.
+function Test-NexusNamesFile {
+    param([string] $Text, [System.Collections.Generic.HashSet[string]] $Files)
+    foreach ($file in $Files) {
+        if ($Text -cmatch ('(^|[^a-z0-9_-])' + [regex]::Escape($file) + '($|[^a-z0-9_./-])')) { return $true }
+    }
+    return $false
+}
+
+# Variables the session child or a lookup filled read as ownpid or lookuppid.
+function Get-NexusUses {
+    param([string] $Text, [hashtable] $Kind)
+    if ($Text.IndexOf('$') -lt 0) { return $Text }
+    return $script:Variable.Replace($Text, [System.Text.RegularExpressions.MatchEvaluator] {
+            param($match)
+            $state = $Kind[$match.Groups[1].Value]
+            if ($state -ceq 'own') { return 'ownpid' }
+            if ($state -ceq 'taint') { return 'lookuppid' }
+            return $match.Value
+        })
+}
+$script:Variable = [regex]'\$[{]?([a-z_][a-z0-9_]*)(\[[@*0-9]*\])?[}]?'
+
+# A copy of a variable carries what that variable holds.
 function Set-NexusKind {
-    param([hashtable] $Kind, [string] $Name, [string] $Rhs)
+    param([hashtable] $Kind, [string] $Name, [string] $Rhs, [System.Collections.Generic.HashSet[string]] $Files)
+    $value = Get-NexusUses $Rhs $Kind
+    $words = $value -replace '\((cat|get-content|gc)[ \t][^()|<;]*\)', '(file)'
     if ($Rhs -cmatch '^[ \t]*(\$!|start-process)') { $Kind[$Name] = 'own' }  # nexus: console-window-ok regex text that matches a command, not a launch
-    elseif ($Rhs -cmatch $script:Lookup -or $Rhs -cmatch 'lookuppid') { $Kind[$Name] = 'taint' }
+    elseif ($words -cmatch $script:Lookup -or $words -cmatch 'lookuppid' -or (Test-NexusNamesFile $value $Files)) { $Kind[$Name] = 'taint' }
+    elseif ($value -cmatch '^[ \t]*ownpid') { $Kind[$Name] = 'own' }
     else { $Kind[$Name] = 'other' }
 }
 
@@ -422,43 +547,36 @@ function Resolve-NexusVariables {
     foreach ($m in [regex]::Matches($Text, 'foreach[ \t]*\([ \t]*\$([a-z_][a-z0-9_]*)[ \t]+in[ \t]([^{;]*)')) {
         if ($m.Groups[2].Value -cmatch $script:Lookup) { $kind[$m.Groups[1].Value] = 'taint' }
     }
+    $files = Get-NexusLookupFiles $Text
     $s = Set-NexusLookupMarks $Text
     [string[]] $parts = $s -split '[ \t]+'
     $out = New-Object System.Text.StringBuilder
     $seen = $false
-    $variable = [regex]'\$[{]?([a-z_][a-z0-9_]*)(\[[@*0-9]*\])?[}]?'
     for ($i = 0; $i -lt $parts.Length; $i++) {
         $part = $parts[$i]
-        if ($part -ceq ';') { $seen = $false }
+        if (Test-NexusSeparator $part) { $seen = $false }
         if ($part -cmatch $script:Lookup) { $seen = $true }
         $next = if ($i + 1 -lt $parts.Length) { $parts[$i + 1] } else { '' }
         if ($part -cmatch '^[({]*\$?[a-z_][a-z0-9_]*[+]?=') {
             $head = $Matches[0]
             $name = $head -replace '[^a-z0-9_]', ''
-            Set-NexusKind $kind $name (Get-NexusSegmentRest $parts ($i + 1) $part.Substring($head.Length))
+            Set-NexusKind $kind $name (Get-NexusSegmentRest $parts ($i + 1) $part.Substring($head.Length)) $files
         } elseif ($part -cmatch '^\$[a-z_][a-z0-9_]*$' -and $next -cmatch '^=($|[^=])') {
-            Set-NexusKind $kind $part.Substring(1) (Get-NexusSegmentRest $parts ($i + 2) $next.Substring(1))
+            Set-NexusKind $kind $part.Substring(1) (Get-NexusSegmentRest $parts ($i + 2) $next.Substring(1)) $files
             [void]$out.Append(' ').Append($part)
             continue
         } elseif ($part -ceq 'for' -and $i + 2 -lt $parts.Length -and $parts[$i + 2] -ceq 'in') {
-            Set-NexusKind $kind $next (Get-NexusSegmentRest $parts ($i + 3) '')
+            Set-NexusKind $kind $next (Get-NexusSegmentRest $parts ($i + 3) '') $files
         } elseif ($part -ceq 'read' -or $part -ceq 'mapfile' -or $part -ceq 'readarray') {
             $k = $i + 1
             while ($k -lt $parts.Length -and $parts[$k].StartsWith('-')) { $k++ }
             if ($k -lt $parts.Length) {
                 $name = $parts[$k] -replace '[^a-z0-9_]', ''
-                if ($name -and ($seen -or (Get-NexusSegmentRest $parts ($k + 1) '') -cmatch $script:Lookup)) { $kind[$name] = 'taint' }
+                $rhs = Get-NexusUses (Get-NexusSegmentRest $parts ($k + 1) '') $kind
+                if ($name -and ($seen -or $rhs -cmatch $script:Lookup -or $rhs -cmatch 'lookuppid' -or (Test-NexusNamesFile $rhs $files))) { $kind[$name] = 'taint' }
             }
         }
-        if ($part.IndexOf('$') -ge 0) {
-            $part = $variable.Replace($part, [System.Text.RegularExpressions.MatchEvaluator] {
-                    param($match)
-                    $state = $kind[$match.Groups[1].Value]
-                    if ($state -ceq 'own') { return 'ownpid' }
-                    if ($state -ceq 'taint') { return 'lookuppid' }
-                    return $match.Value
-                })
-        }
+        $part = Get-NexusUses $part $kind
         [void]$out.Append(' ').Append($part)
     }
     if ($out.Length -gt 0) { return $out.ToString(1, $out.Length - 1) }
@@ -469,20 +587,19 @@ function Resolve-NexusVariables {
 function Test-NexusKillNames {
     param([string] $Segment, [System.Collections.Generic.HashSet[string]] $Files)
     if ($Segment -cnotmatch ('(^|[^a-z0-9_-])' + $script:Killers + '($|[^a-z0-9_-])')) { return $false }
-    foreach ($file in $Files) { if ($Segment.Contains($file)) { return $true } }
-    return $false
+    return (Test-NexusNamesFile $Segment $Files)
 }
 
 function Test-NexusViaFile {
     param([string] $Text)
     $files = New-Object System.Collections.Generic.HashSet[string]
-    $writer = [regex]'(>>?|[|][ \t]*tee([ \t]+-a)?)[ \t]*([^ \t;&|<>()]+)'
     foreach ($segment in $Text.Split(';')) {
         if (Test-NexusKillNames $segment $files) { return $true }
         if ($segment -cnotmatch $script:Lookup) { continue }
-        foreach ($m in $writer.Matches($segment)) {
-            $name = $m.Groups[3].Value
+        foreach ($m in $script:Writer.Matches($segment)) {
+            $name = $m.Groups[6].Value
             if ($name.Length -gt 1) { [void]$files.Add($name) }
+            if ($files.Count -gt 50) { $script:Over = $true; return $false }
             if (Test-NexusKillNames $segment.Substring($m.Index + $m.Length) $files) { return $true }
         }
     }
@@ -492,6 +609,7 @@ function Test-NexusViaFile {
 # A match that runs out of time blocks (fail closed).
 function Get-NexusVerdict {
     param([string] $Text, [switch] $Prose)
+    $script:Work = 0; $script:Nest = 0; $script:Over = $false
     # Written content is prose, where an apostrophe is not a quote.
     $t = Join-NexusLines $(if ($Prose) { $Text } else { Hide-NexusText $Text })
     if ($script:IsPwsh) { $t = Edit-NexusWord $t '(^|[;&|({][ \t]*)ps[ \t]' 'get-process ' }
@@ -506,20 +624,28 @@ function Get-NexusVerdict {
     # A parent the session owns: its child, itself, a PID above 1, or a variable
     # that no lookup set.
     $t = [regex]::Replace($t, 'pkill[ \t]+(-(sig)?(term|kill|hup|int|quit|usr1|usr2|[0-9]+)[ \t]+)*-p[ \t]+(ownpid|\$\$|\$!|\$[{]?[a-z_][a-z0-9_]*[}]?|[2-9]|[1-9][0-9]+)(?=[ \t]*($|[;&|]))', 'pkill-children ')
-    $timeout = [TimeSpan]::FromSeconds(2)
+    if ($script:Over) { return 'could not be checked in time' }
+    # A PID read out of a file is not a looked-up value; Test-NexusViaFile covers the rest.
+    $ruled = $t -replace '\((get-content|gc|cat)[ \t][^()|]*\)', '(file)'
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     foreach ($entry in $patterns) {
+        $left = 4000 - $clock.ElapsedMilliseconds
+        if ($left -le 0) { return 'could not be checked in time' }
         try {
-            if ([regex]::IsMatch($t, $entry.P, [System.Text.RegularExpressions.RegexOptions]::None, $timeout)) { return $entry.D }
+            if ([regex]::IsMatch($ruled, $entry.P, [System.Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromMilliseconds($left))) { return $entry.D }
         } catch [System.Text.RegularExpressions.RegexMatchTimeoutException] {
             return 'could not be checked in time'
         }
     }
     if (Test-NexusViaFile $t) { return 'kills PIDs a lookup wrote to a file' }
+    if ($script:Over) { return 'could not be checked in time' }
     return $null
 }
 
 $parts = Split-NexusBodies $command
-if ($parts.Scan.Length -gt 50000) { $match = 'could not be checked in time' }
+# Length in characters (code points): the .sh sibling counts the same.
+$characters = $parts.Scan.Length - [regex]::Matches($parts.Scan, '[\uDC00-\uDFFF]').Count
+if ($characters -gt 50000) { $match = 'could not be checked in time' }
 else { $match = Get-NexusVerdict $parts.Scan }
 
 $shown = $command
