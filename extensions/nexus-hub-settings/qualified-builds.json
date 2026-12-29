@@ -94,6 +94,102 @@
         "codex-ui-exact",
         "codex-tab-menu"
       ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1218.102019",
+      "source": "marketplace",
+      "target": "darwin-arm64",
+      "files": {
+        "package.json": "623f8dd7ca7b5e46a06543b821b68879633ba16f244891521fb11f124452132c"
+      },
+      "recipes": [
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1218.102019",
+      "source": "marketplace",
+      "target": "darwin-x64",
+      "files": {
+        "package.json": "623f8dd7ca7b5e46a06543b821b68879633ba16f244891521fb11f124452132c"
+      },
+      "recipes": [
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1218.102019",
+      "source": "marketplace",
+      "target": "linux-x64",
+      "files": {
+        "package.json": "623f8dd7ca7b5e46a06543b821b68879633ba16f244891521fb11f124452132c"
+      },
+      "recipes": [
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1218.102019",
+      "source": "marketplace",
+      "target": "win32-x64",
+      "files": {
+        "package.json": "623f8dd7ca7b5e46a06543b821b68879633ba16f244891521fb11f124452132c"
+      },
+      "recipes": [
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1218.102019",
+      "source": "open-vsx",
+      "target": "darwin-arm64",
+      "files": {
+        "package.json": "623f8dd7ca7b5e46a06543b821b68879633ba16f244891521fb11f124452132c"
+      },
+      "recipes": [
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1218.102019",
+      "source": "open-vsx",
+      "target": "darwin-x64",
+      "files": {
+        "package.json": "623f8dd7ca7b5e46a06543b821b68879633ba16f244891521fb11f124452132c"
+      },
+      "recipes": [
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1218.102019",
+      "source": "open-vsx",
+      "target": "linux-x64",
+      "files": {
+        "package.json": "623f8dd7ca7b5e46a06543b821b68879633ba16f244891521fb11f124452132c"
+      },
+      "recipes": [
+        "codex-tab-menu"
+      ]
+    },
+    {
+      "vendor": "codex",
+      "version": "26.1218.102019",
+      "source": "open-vsx",
+      "target": "win32-x64",
+      "files": {
+        "package.json": "623f8dd7ca7b5e46a06543b821b68879633ba16f244891521fb11f124452132c"
+      },
+      "recipes": [
+        "codex-tab-menu"
+      ]
     }
   ]
 }
