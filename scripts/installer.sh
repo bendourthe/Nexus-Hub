@@ -1646,6 +1646,30 @@ install_git_commit_msg_hook() {
     write_item "  Note: run 'git init' in existing repos to apply the hook there too" "$GRAY"
 }
 
+# --- Git Pre-Push Size Guard ---
+
+install_git_pre_push_hook() {
+    local repo_root="$1"
+    local hook_src="$repo_root/catalog/hooks/pre-push"
+    local template_hook="$HOME/.git-templates/hooks/pre-push"
+
+    if [ ! -f "$hook_src" ]; then
+        write_item "Skip: catalog/hooks/pre-push not found" "$GRAY"
+        return
+    fi
+    # A pre-push hook the user wrote is theirs; only a Nexus-Hub copy is replaced.
+    if [ -e "$template_hook" ] && ! grep -qF '[Nexus-Hub: pre-push]' "$template_hook"; then
+        write_item "Skip: $template_hook is your own hook and was left unchanged" "$YELLOW"
+        return
+    fi
+
+    mkdir -p "$HOME/.git-templates/hooks"
+    tr -d '\r' < "$hook_src" > "$template_hook"
+    chmod +x "$template_hook"
+    write_item "[OK] Git pre-push size guard installed at: $template_hook" "$GREEN"
+    write_item "  Note: run 'git init' in existing repos to add it there too" "$GRAY"
+}
+
 # --- Install Functions ---
 
 install_global() {
@@ -1873,7 +1897,7 @@ install_global() {
     install_vscode_extensions "$repo_root"
 
     # --- Cross-Platform Tools: capabilities that apply to every platform, grouped
-    # under one section. Skill discovery + the git hook run here; install_templates
+    # under one section. Skill discovery + the git hooks run here; install_templates
     # (next in the main flow) adds its own "- Report templates" subsection under
     # this same header.
     write_section_banner "CROSS-PLATFORM TOOLS"
@@ -1881,9 +1905,10 @@ install_global() {
     write_subsection_banner "Skill discovery"
     install_skill_discovery "$repo_root"
 
-    write_subsection_banner "Git commit-msg hook"
+    write_subsection_banner "Git commit-msg and pre-push hooks"
     echo ""
     install_git_commit_msg_hook "$repo_root"
+    install_git_pre_push_hook "$repo_root"
 }
 
 detect_languages() {
