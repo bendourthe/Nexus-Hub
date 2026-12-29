@@ -175,10 +175,10 @@ def run(request, tmp_path: Path):
 
 @pytest.fixture()
 def jqless(tmp_path: Path, bash_bin: str):
-    """Run the .sh with a PATH that holds only cat, grep, sed, and head."""
+    """Run the .sh with a PATH that holds only cat, grep, sed, head, and awk."""
     shims = tmp_path / "shims"
     shims.mkdir()
-    for tool in ("cat", "grep", "sed", "head"):
+    for tool in ("cat", "grep", "sed", "head", "awk"):
         real = shutil.which(tool) or shutil.which(
             tool, path=str(Path(bash_bin).parents[1] / "usr" / "bin")
         )
@@ -400,4 +400,137 @@ def test_a_large_table_in_a_written_body_returns_quickly(run, word: str) -> None
     started = time.monotonic()
     result = run(_payload(f"cat > notes.md <<'EOF'\n{table}\nEOF"))
     assert result.returncode == 0, result.stderr
+    assert time.monotonic() - started < 30
+
+
+# --- Regressions from the second review --------------------------------------
+
+SECOND_BLOCKED = [
+    ('find . -maxdepth 0 -exec pkill node +', 'Bash'),
+    ('watch -n 1 pkill node', 'Bash'),
+    ('stdbuf -oL pkill node', 'Bash'),
+    ("su -c 'pkill node'", 'Bash'),
+    ('busybox killall node', 'Bash'),
+    ('powershell -exec bypass -c "Stop-Process -Name node"', 'PowerShell'),
+    ('eval pkill node', 'Bash'),
+    ('echo node | xargs pkill', 'Bash'),
+    ('pgrep node | xargs -I % kill %', 'Bash'),
+    ('pgrep node | xargs -I PID kill PID', 'Bash'),
+    ('xargs kill < <(pgrep node)', 'Bash'),
+    ('pgrep node > p.txt; xargs kill < p.txt', 'Bash'),
+    ('pgrep node | tee /tmp/p; kill $(cat /tmp/p)', 'Bash'),
+    ('kill $(true; pgrep node)', 'Bash'),
+    ('kill $(LC_ALL=C pgrep node)', 'Bash'),
+    ('kill "$(pgrep -f "vite dev")"', 'Bash'),
+    ('kill -9 "$(lsof -ti:"3000")"', 'Bash'),
+    ('true & S=$!; S=$(lsof -ti:3000); kill -9 $S', 'Bash'),
+    ('$p = Start-Process notepad -PassThru; $p = Get-Process node; Stop-Process -Id $p.Id', 'PowerShell'),
+    ('bash <<< "pkill node"', 'Bash'),
+    ("echo 'pkill node' | bash", 'Bash'),
+    ("echo 'kill $(lsof -ti:3000)' | sh", 'Bash'),
+    ('"Stop-Process -Name node" | iex', 'PowerShell'),
+    ('Invoke-Expression -Command "Stop-Process -Name node -Force"', 'PowerShell'),
+    ("sudo -u root bash <<'EOF'\npkill node\nEOF", 'Bash'),
+    ("sudo -E bash <<'EOF'\npkill node\nEOF", 'Bash'),
+    ('bash -o pipefail -c "pkill node"', 'Bash'),
+    ('bash --login -c "pkill node"', 'Bash'),
+    ('busybox pkill node', 'Bash'),
+    ('Get-CimInstance Win32_Process -Filter "Name=\'node.exe\'" | Remove-CimInstance', 'PowerShell'),
+    ('kill -9 -1', 'Bash'),
+    ('kill -- -1', 'Bash'),
+    ('sudo pkill -9 -P 1', 'Bash'),
+    ('kill -n node', 'PowerShell'),
+    ('kill -na node -Force', 'PowerShell'),
+    ('ps node | kill', 'PowerShell'),
+    ('ps -Name node | kill -Force', 'PowerShell'),
+    ("(Get-Process node).ForEach('Kill')", 'PowerShell'),
+    ("Start-Process taskkill -ArgumentList '/IM node.exe /F'", 'PowerShell'),
+    ("Start-Process -FilePath taskkill.exe -ArgumentList '/F','/IM','node.exe' -NoNewWindow -Wait", 'PowerShell'),
+    ("@'\nStop-Process -Name node -Force\n'@ | Invoke-Expression", 'PowerShell'),
+    ("& ([scriptblock]::Create('Stop-Process -Name node'))", 'PowerShell'),
+    ('cmd /c start "" taskkill /im node.exe /f', 'Bash'),
+]
+
+SECOND_ALLOWED = [
+    ("find . -name '*.sh' -exec grep -l pkill {} +", 'Bash'),
+    ('powershell -exec bypass -c "Stop-Process -Id 1234"', 'PowerShell'),
+    ('pkill -SIGTERM -P $$', 'Bash'),
+    ('PID=$(cat .nexus/server.pid); lsof -i:3000; kill $PID', 'Bash'),
+    ('lsof -i :3000 && kill "$(cat server.pid)"', 'Bash'),
+    ('ps aux | grep vite; kill $(cat server.pid)', 'Bash'),
+    ('echo $SERVER_PID > .pid; Get-Process -Name node; Stop-Process -Id 1234', 'PowerShell'),
+    ('Get-Process node | Select-Object Id, CPU; Stop-Process -Id $serverPid', 'PowerShell'),
+    ("cat > notes.md <<'EOF'\nUse `kill -9 $(lsof -ti:3000)` never.\nEOF", 'Bash'),
+    ('printf "%s\\n" "never run pkill node" >> notes.md', 'Bash'),
+    ("git commit -m 'never pkill node; use kill $PID'", 'Bash'),
+    ('echo "Get-Process node | Stop-Process" > notes.txt', 'PowerShell'),
+    ("Set-Content notes.md -Value 'Do not run Stop-Process -Name node'", 'PowerShell'),
+    ('Write-Output "Never: Stop-Process -Name node"', 'PowerShell'),
+    ("rg -n 'Stop-Process -Name' catalog", 'PowerShell'),
+    ('python -c "print(\'pkill node is banned\')"', 'Bash'),
+    ('node -e "console.log(\'killall node\')"', 'Bash'),
+    ('pgrep -f vite > /dev/null && kill "$(cat .server.pid)"', 'Bash'),
+    ('lsof -ti:3000 >/dev/null 2>&1 && kill $(cat server.pid)', 'Bash'),
+    ('if lsof -i:3000 > /dev/null; then kill $(cat .nexus/server.pid); fi', 'Bash'),
+    ('Get-NetTCPConnection -LocalPort 3000 -ErrorAction SilentlyContinue > $null; Stop-Process -Id (Get-Content .server.pid)', 'PowerShell'),
+    ('SERVER_PID=$(cat .server.pid)\nps aux | grep vite\nkill $SERVER_PID', 'Bash'),
+]
+
+
+def _tool_payload(command: str, tool: str) -> str:
+    return json.dumps({"tool_name": tool, "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize("command,tool", SECOND_BLOCKED)
+def test_second_review_kills_are_blocked(run, command: str, tool: str) -> None:
+    result = run(_tool_payload(command, tool))
+    assert result.returncode == 2, (command, result.stderr)
+
+
+@pytest.mark.parametrize("command,tool", SECOND_ALLOWED)
+def test_second_review_safe_commands_are_allowed(run, command: str, tool: str) -> None:
+    result = run(_tool_payload(command, tool))
+    assert result.returncode == 0, (command, result.stderr)
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["pkill -P $SERVER_PID", "pkill -P $$", "pkill -TERM -P 4321"],
+    ids=["variable", "self", "literal"],
+)
+def test_killing_the_children_of_an_owned_parent_is_allowed(run, command: str) -> None:
+    assert run(_payload(command)).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["pkill -P 1", "kill 0", "kill 1", "kill -s TERM -1", "P=$(pgrep node); pkill -P $P"],
+    ids=["init", "own-group", "pid-one", "every-process", "looked-up-parent"],
+)
+def test_group_wide_kills_are_blocked(run, command: str) -> None:
+    result = run(_payload(command))
+    assert result.returncode == 2, (command, result.stderr)
+
+
+# Timing inputs: each once took minutes, or grows the parsed text past the budget.
+_SPEED = {
+    "own-variable-uses": "npm run dev & S=$!\n" + "\n".join("echo $S" for _ in range(200)) + "\nkill $S",
+    "quoted-words": "echo " + " ".join(f'"a b{i}"' for i in range(2000)) + "; kill 123",
+    "probe-lines": "\n".join(f"kill -0 {i}" for i in range(800)),
+}
+
+
+@pytest.mark.parametrize("command", list(_SPEED.values()), ids=list(_SPEED))
+def test_long_commands_are_checked_quickly(run, command: str) -> None:
+    started = time.monotonic()
+    result = run(_payload(command))
+    assert result.returncode == 0, result.stderr
+    assert time.monotonic() - started < 30
+
+
+def test_a_command_past_the_size_budget_is_refused_by_both(run) -> None:
+    command = "echo " + " ".join(f'"a b{i}"' for i in range(8000)) + "; kill 123"
+    started = time.monotonic()
+    result = run(_payload(command))
+    assert result.returncode == 2 and "could not be checked in time" in result.stderr, result.stderr
     assert time.monotonic() - started < 30

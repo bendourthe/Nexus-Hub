@@ -190,7 +190,7 @@ The script's verdict is authoritative: never turn `full-review` into reuse, and 
 
 **When reusing.** Review only `git diff <reviewed_commit>..<head>` with the same personas and pre-pass. Carry forward the `carried_findings` the script returned, and mark each one with the commit it was established at (its `carried_from` value), so a reader can tell fresh evidence from inherited evidence. **When not reusing,** run the full review and name the triggered conditions in the report.
 
-The reachability rule follows static Python and JavaScript/TypeScript imports, file and module names written in strings, package initializers, and pytest `conftest.py` files. A file it cannot analyze, including a path alias or an unknown package, forces a full review; two files that talk only through shared storage or a network call have no edge it can see.
+The reachability rule follows static Python and JavaScript/TypeScript imports, file and module names and relative paths written in strings, `python -m` targets, package initializers, pytest `conftest.py` files, and test-runner setup files. It forces a full review on what it cannot resolve: a file type it does not parse, a path alias, an absolute import that is not local, standard library, or a declared dependency, or a module name or path built at run time. Two files that talk only through shared storage, environment variables, or a network call have no edge it can see.
 
 ## Persona-Owned Docs
 

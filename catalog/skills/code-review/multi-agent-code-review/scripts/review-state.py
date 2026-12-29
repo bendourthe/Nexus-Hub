@@ -40,6 +40,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 SCHEMA = "nexus-review-state/1"
@@ -61,42 +62,21 @@ SKILL_FILES = (
     "scripts/review-state.py",
 )
 PY_SUFFIXES = (".py",)
-JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 # Changes to these carry no call edges of their own; only a mention counts.
 # `.txt` is not here: dependency and build files use it.
 INERT_SUFFIXES = (".md", ".markdown", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp")
-# Source the script cannot parse, but which can link two files it can.
-LINKER_SUFFIXES = (
-    ".vue",
-    ".svelte",
-    ".astro",
-    ".sh",
-    ".bash",
-    ".ps1",
-    ".rb",
-    ".go",
-    ".rs",
-    ".java",
-    ".kt",
-    ".cs",
-    ".php",
-    ".c",
-    ".cc",
-    ".cpp",
-    ".h",
-    ".html",
-)
 NODE_BUILTINS = frozenset(
     "assert async_hooks buffer child_process cluster console constants crypto dgram dns domain events fs "
     "http http2 https inspector module net os path perf_hooks process punycode querystring readline repl "
     "stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib".split()
 )
-DYNAMIC_PY_CALLS = (
-    "spec_from_file_location",
-    "run_path",
-    "run_module",
-    "SourceFileLoader",
-)
+DYNAMIC_PY_CALLS = ("spec_from_file_location", "run_path", "run_module", "SourceFileLoader")
+# File access whose target is built at run time; a changed text file may be that target.
+PY_PATH_CALLS = ("open", "Path", "listdir", "scandir", "walk")
+PY_LISTING_CALLS = ("glob", "rglob", "iterdir")
+TEST_FILE = re.compile(r"(^|/)(tests?|__tests__|spec|e2e)/|\.(test|spec)\.[cm]?[jt]sx?$")
+RUNNER_CONFIG = re.compile(r"(^|/)((vite|vitest|jest|playwright|karma|cypress)\.config\.[cm]?[jt]s(on)?|\.mocharc[^/]*|package\.json)$")
 
 _SECRET_PATTERNS = (
     re.compile(
@@ -428,32 +408,54 @@ def _implicit_edges(path: str, files: set[str]) -> set[str]:
     return edges
 
 
+def _is_constant_text(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _reads_at_run_time(node: ast.Call, name: str) -> bool:
+    """True when the call opens or lists a path this analysis cannot read off."""
+    if name in PY_LISTING_CALLS:
+        return True
+    func = node.func
+    joined = name == "join" and isinstance(func, ast.Attribute) and ast.unparse(func.value).endswith("path")
+    if name not in PY_PATH_CALLS and name != "joinpath" and not joined:
+        return False
+    return any(not isinstance(arg, ast.Constant) for arg in node.args)
+
+
 def _python_edges(
-    path: str, source: str, files: set[str], index: dict[str, set[str]]
-) -> tuple[set[str], bool]:
-    """(linked repository files, True when a dependency cannot be resolved)."""
+    path: str, source: str, files: set[str], index: dict[str, set[str]], declared: set[str]
+) -> tuple[set[str], bool, bool]:
+    """(linked files, True when a dependency is unresolved, True when it reads built paths)."""
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
-        return set(), True
+        return set(), True, True
     edges: set[str] = _implicit_edges(path, files)
     opaque = False
+    reads = False
     importers = {"__import__", "import_module"}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "importlib":
-            importers.update(
-                a.asname or a.name for a in node.names if a.name == "import_module"
-            )
+            importers.update(a.asname or a.name for a in node.names if a.name == "import_module")
 
-    def absolute(name: str) -> None:
+    def absolute(name: str, *, required: bool = False) -> None:
+        """Link a dotted name; an import that is neither local nor known is unresolved."""
+        nonlocal opaque
         parts = name.split(".")
+        found: set[str] = set()
         for end in range(1, len(parts) + 1):
-            edges.update(index.get(".".join(parts[:end]), ()))
+            found.update(index.get(".".join(parts[:end]), ()))
+        edges.update(found)
+        top = parts[0]
+        outside = top in sys.stdlib_module_names or top.lower() in declared
+        if required and not outside and not index.get(top) and not index.get(name):
+            opaque = True
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                absolute(alias.name)
+                absolute(alias.name, required=True)
         elif isinstance(node, ast.ImportFrom):
             if node.level:
                 package = path.split("/")[:-1]
@@ -461,59 +463,81 @@ def _python_edges(
                     opaque = True
                     continue
                 package = package[: len(package) - (node.level - 1)]
-                prefix = "/".join(
-                    package + (node.module.split(".") if node.module else [])
-                )
-                found = {
-                    c
-                    for c in (f"{prefix}.py", posixpath.join(prefix, "__init__.py"))
-                    if c in files
-                }
+                prefix = "/".join(package + (node.module.split(".") if node.module else []))
+                found = {c for c in (f"{prefix}.py", posixpath.join(prefix, "__init__.py")) if c in files}
                 for alias in node.names:
                     sub = posixpath.join(prefix, alias.name)
-                    found.update(
-                        c for c in (f"{sub}.py", f"{sub}/__init__.py") if c in files
-                    )
+                    found.update(c for c in (f"{sub}.py", f"{sub}/__init__.py") if c in files)
                 edges.update(found)
                 opaque = opaque or not found
             elif node.module:
-                absolute(node.module)
+                absolute(node.module, required=True)
                 for alias in node.names:
                     absolute(f"{node.module}.{alias.name}")
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            # A dotted name in a string is how `-m`, settings lists, and plugin tables link modules.
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            # `[python, "-m", "worker"]` runs a module no import statement names.
+            for flag, target in zip(node.elts, node.elts[1:]):
+                if _is_constant_text(flag) and flag.value == "-m":
+                    if _is_constant_text(target):
+                        absolute(target.value, required=True)
+                    else:
+                        opaque = True
+        elif _is_constant_text(node):
+            # A dotted name in a string is how settings lists and plugin tables link modules.
             if re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+", node.value):
                 absolute(node.value)
+            for module in re.findall(r"(?:^|\s)-m\s+([A-Za-z_][\w.]*)", node.value):
+                absolute(module)
         elif isinstance(node, ast.Call):
             func = node.func
-            name = (
-                func.attr
-                if isinstance(func, ast.Attribute)
-                else getattr(func, "id", "")
-            )
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
             literal = node.args[0] if node.args else None
             if name in importers:
-                if (
-                    isinstance(literal, ast.Constant)
-                    and isinstance(literal.value, str)
-                    and not literal.value.startswith(".")
-                ):
-                    absolute(literal.value)
+                if literal is not None and _is_constant_text(literal) and not literal.value.startswith("."):
+                    absolute(literal.value, required=True)
                 else:
                     opaque = True
-            elif name in DYNAMIC_PY_CALLS or (
-                isinstance(func, ast.Name) and name in ("exec", "eval")
-            ):
+            elif name in DYNAMIC_PY_CALLS or (isinstance(func, ast.Name) and name in ("exec", "eval")):
                 opaque = True
-    return edges, opaque
+            reads = reads or _reads_at_run_time(node, name)
+    return edges, opaque, reads
+
+
+def _declared_python(manifests: dict[str, str]) -> set[str]:
+    """Import names of the declared Python dependencies, as far as names tell."""
+    names: list[str] = []
+    for path, text in manifests.items():
+        base = posixpath.basename(path)
+        if base == "pyproject.toml":
+            try:
+                data = tomllib.loads(text)
+                project = data.get("project", {})
+                names += project.get("dependencies", [])
+                for group in [*project.get("optional-dependencies", {}).values(), *data.get("dependency-groups", {}).values()]:
+                    names += [item for item in group if isinstance(item, str)]
+            except (ValueError, AttributeError, TypeError):
+                continue
+        elif base.endswith((".txt", ".in", ".cfg")):
+            names += [line.strip() for line in text.splitlines()]
+    found = set()
+    for spec in names:
+        match = re.match(r"[A-Za-z][A-Za-z0-9_.-]*", str(spec))
+        if match:
+            found.add(match.group(0).lower().replace("-", "_").split(".")[0])
+    return found
 
 
 _JS_IMPORT = re.compile(
-    r"""(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)(["'])([^"'\n]+)\1""",
-    re.M,
+    r"""(?:\bfrom\s*|\bimport\s*\(\s*|\brequire(?:\.resolve)?\s*\(\s*|\bimport\s*)(["'])([^"'\n]+)\1"""
 )
+# A relative path in any string: `new Worker('./w')`, `fork('./w')`, `new URL('./x', ...)`.
+_JS_PATH = re.compile(r"""(["'`])(\.\.?/[^"'`\n$]+)\1""")
 _JS_DYNAMIC = re.compile(
-    r"""\b(?:require|import)\s*\(\s*(?![\s"'])|\bimport\.meta\.glob|\brequire\.context"""
+    r"""\b(?:require|require\.resolve|import)\s*\(\s*(?![\s"'])|\bimport\.meta\.glob|\brequire\.context"""
+    r"""|\b(?:fork|new\s+Worker)\s*\(\s*(?![\s"']|require|new\s+URL)"""
+)
+_JS_READS = re.compile(
+    r"""\b(?:readFile|readFileSync|readdir|readdirSync|createReadStream|glob|globSync)\s*\(\s*(?![\s"'])|`[^`\n]*\$\{[^`\n]*\.[A-Za-z0-9]+`"""
 )
 
 
@@ -537,9 +561,15 @@ def _external_packages(manifests: dict[str, str]) -> set[str]:
     return declared - local
 
 
-def _js_edges(
-    path: str, source: str, files: set[str], external: set[str]
-) -> tuple[set[str], bool]:
+def _resolve_js(path: str, spec: str, files: set[str]) -> list[str]:
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(path), spec))
+    stem = re.sub(r"\.[cm]?js$", "", target)
+    candidates = [target, *(stem + s for s in (*JS_SUFFIXES, ".json"))]
+    candidates += [posixpath.join(target, "index" + s) for s in JS_SUFFIXES]
+    return [c for c in candidates if c in files][:1]
+
+
+def _js_edges(path: str, source: str, files: set[str], external: set[str]) -> tuple[set[str], bool, bool]:
     edges: set[str] = set()
     opaque = bool(_JS_DYNAMIC.search(source))
     for match in _JS_IMPORT.finditer(source):
@@ -548,21 +578,35 @@ def _js_edges(
             # Only a Node builtin or a declared dependency is known to be outside the
             # repository; anything else may be a path alias or a workspace package.
             package = "/".join(spec.split("/")[: 2 if spec.startswith("@") else 1])
-            known = (
-                spec.startswith("node:")
-                or package in NODE_BUILTINS
-                or package in external
-            )
+            known = spec.startswith("node:") or package in NODE_BUILTINS or package in external
             opaque = opaque or not known
             continue
-        target = posixpath.normpath(posixpath.join(posixpath.dirname(path), spec))
-        stem = target[: -len(".js")] if target.endswith(".js") else target
-        candidates = [target, *(stem + s for s in (*JS_SUFFIXES, ".json"))]
-        candidates += [posixpath.join(target, "index" + s) for s in JS_SUFFIXES]
-        found = [c for c in candidates if c in files]
-        edges.update(found[:1])
+        found = _resolve_js(path, spec, files)
+        edges.update(found)
         opaque = opaque or not found
-    return edges, opaque
+    for match in _JS_PATH.finditer(source):
+        edges.update(_resolve_js(path, match.group(2), files))
+    return edges, opaque, bool(_JS_READS.search(source))
+
+
+def _runner_edges(files: set[str], configs: dict[str, str]) -> tuple[dict[str, set[str]], set[str]]:
+    """Setup files a test runner loads before every test below its configuration."""
+    edges: dict[str, set[str]] = {}
+    unresolved: set[str] = set()
+    for config, text in configs.items():
+        folder = posixpath.dirname(config)
+        loaded: set[str] = set()
+        for value in re.findall(r"""["']((?:<rootDir>/|\.{1,2}/)?[\w@.-]+(?:/[\w@.-]+)+)["']""", text):
+            spec = value.replace("<rootDir>/", "")
+            loaded.update(_resolve_js(config, spec if spec.startswith(".") else "./" + spec, files))
+        if not config.endswith("package.json"):
+            loaded.add(config)
+        tests = {p for p in files if TEST_FILE.search(p) and (not folder or p.startswith(folder + "/"))} - loaded
+        for test in tests:
+            edges.setdefault(test, set()).update(loaded)
+        if re.search(r"setupFiles|setupFilesAfterEach|globalSetup", text) and not loaded - {config}:
+            unresolved |= tests
+    return edges, unresolved
 
 
 def _blobs(repo: Repository, commit: str, paths: list[str]) -> dict[str, str]:
@@ -600,12 +644,15 @@ class Graph:
             reviewed,
             [p for p in changed if p.endswith(PY_SUFFIXES + JS_SUFFIXES)],
         )
-        manifests = _blobs(
-            repo,
-            head,
-            sorted(p for p in self.files if posixpath.basename(p) == "package.json"),
+        manifest_paths = sorted(
+            p
+            for p in self.files
+            if posixpath.basename(p) in ("package.json", "pyproject.toml", "setup.cfg")
+            or re.fullmatch(r"requirements[^/]*\.(txt|in)", posixpath.basename(p))
         )
-        external = _external_packages(manifests)
+        manifests = _blobs(repo, head, manifest_paths)
+        external = _external_packages({p: t for p, t in manifests.items() if p.endswith("package.json")})
+        declared = _declared_python({p: t for p, t in manifests.items() if not p.endswith("package.json")})
         index = _python_index(sorted(self.files))
         by_name: dict[str, set[str]] = {}
         for path in self.files:
@@ -613,25 +660,36 @@ class Graph:
         self.callees: dict[str, set[str]] = {}
         self.callers: dict[str, set[str]] = {}
         self.opaque: set[str] = set()
+        self.reads: set[str] = set()
+        self.sources = sources
+
+        def link(source_path: str, targets: set[str]) -> None:
+            for edge in targets - {source_path}:
+                self.callees.setdefault(source_path, set()).add(edge)
+                self.callers.setdefault(edge, set()).add(source_path)
+
         for path in code:
             versions = [v for v in (sources.get(path), old.get(path)) if v is not None]
             if not versions:
                 self.opaque.add(path)
             for source in versions:
                 if path.endswith(PY_SUFFIXES):
-                    edges, unresolved = _python_edges(path, source, self.files, index)
+                    edges, unresolved, reads = _python_edges(path, source, self.files, index, declared)
                 else:
-                    edges, unresolved = _js_edges(path, source, self.files, external)
+                    edges, unresolved, reads = _js_edges(path, source, self.files, external)
                 # A file named in a string or comment is a link the imports do not show.
-                for name in re.findall(
-                    r"[\w.-]+\.(?:py|jsx|js|mjs|tsx|ts|sh|ps1|vue|svelte)\b", source
-                ):
+                for name in re.findall(r"[\w.-]+\.(?:py|jsx|js|mjs|tsx|ts|sh|ps1|vue|svelte)\b", source):
                     edges.update(by_name.get(name, ()))
                 if unresolved:
                     self.opaque.add(path)
-                for edge in edges - {path}:
-                    self.callees.setdefault(path, set()).add(edge)
-                    self.callers.setdefault(edge, set()).add(path)
+                if reads:
+                    self.reads.add(path)
+                link(path, edges)
+        config_paths = sorted(p for p in self.files if RUNNER_CONFIG.search(p))
+        runner, unresolved_tests = _runner_edges(self.files, _blobs(repo, head, config_paths))
+        for test, targets in runner.items():
+            link(test, targets)
+        self.opaque |= unresolved_tests
 
     @staticmethod
     def _walk(start: set[str], edges: dict[str, set[str]]) -> set[str]:
@@ -689,50 +747,32 @@ def reachability(
 
     seen_region = graph.reach(seen)
     region = graph.reach(touched) | seen_region
-    readers = _blobs(
-        repo,
-        head,
-        sorted(p for p in seen_region - touched if not p.endswith(INERT_SUFFIXES)),
-    )
+    readers = _blobs(repo, head, sorted(p for p in seen_region - touched if not p.endswith(INERT_SUFFIXES)))
+    built: list[str] = []
     for path in sorted(p for p in touched if p.endswith(INERT_SUFFIXES)):
-        name, folder = posixpath.basename(path), posixpath.basename(
-            posixpath.dirname(path)
-        )
-        # The folder form catches a path assembled at run time, such as f"prompts/{name}.md".
-        needles = [name, f"{folder}/"] if folder else [name]
-        user = next(
-            (p for p, text in readers.items() if any(n in text for n in needles)), None
-        )
+        name, folder = posixpath.basename(path), posixpath.basename(posixpath.dirname(path))
+        # The folder forms catch a path assembled at run time, such as join("prompts", name).
+        needles = [name, f"{folder}/", f"'{folder}'", f'"{folder}"'] if folder else [name]
+        user = next((p for p, text in readers.items() if any(n in text for n in needles)), None)
         if user:
-            triggered.append(
-                {
-                    "condition": "reachable",
-                    "detail": f"{user} names the changed file {path}",
-                }
-            )
+            triggered.append({"condition": "reachable", "detail": f"{user} names the changed file {path}"})
+            break
+        # A reader of built paths may open the changed file; that cannot be ruled out.
+        built = sorted(graph.reads & (seen_region - touched))
+        if built:
             break
 
-    unresolved = sorted(
-        {p for p in touched | seen | region if _unparsed(p)} | (region & graph.opaque)
-    )
+    unresolved = sorted({p for p in touched | seen | region if _unparsed(p)} | (region & graph.opaque) | set(built))
     if not unresolved:
-        # A file this script cannot parse may still import both sides.
-        linkers = _blobs(
-            repo, head, sorted(p for p in graph.files if p.endswith(LINKER_SUFFIXES))
-        )
+        # Any file this script cannot parse may still import or run both sides.
+        linkers = _blobs(repo, head, sorted(p for p in graph.files if _unparsed(p)))
         unresolved = sorted(
             path
             for path, text in linkers.items()
-            if any(_mentions(text, t) for t in touched)
-            and any(_mentions(text, s) for s in seen)
+            if any(_mentions(text, t) for t in touched) and any(_mentions(text, s) for s in seen)
         )
     if unresolved:
-        triggered.append(
-            {
-                "condition": "unresolved-dependency",
-                "detail": f"dependencies cannot be resolved for {unresolved[0]}",
-            }
-        )
+        triggered.append({"condition": "unresolved-dependency", "detail": f"dependencies cannot be resolved for {unresolved[0]}"})
     return triggered
 
 

@@ -60,6 +60,8 @@ These are fine:
 - `kill $!` for the child you just started, or `kill %1`
 - `kill "$(cat .nexus/server.pid)"` when this session wrote that file
 
+The `process-ownership-guard` hook does not read a script file, an alias, a command name held in a variable, an encoded command, or inline code in another language. The constraint applies there all the same.
+
 ## Constraint Four: Stop on Ambiguity
 
 Stop and report when the match is ambiguous or no portable evidence exists. Two servers that both claim the project, a port held by an unidentified process, or a health check that reports another project are all reasons to report and change nothing. Say what holds the port and what you would need to proceed. Never choose one and terminate the other.

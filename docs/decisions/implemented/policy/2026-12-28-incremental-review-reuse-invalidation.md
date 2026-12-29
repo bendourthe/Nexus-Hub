@@ -26,4 +26,5 @@ The run record is kept outside the work tree, redacted and bounded. The script r
 
 - Reuse is narrow: a fix commit that touches a reviewed file always gets a full review.
 - The analysis covers Python and JavaScript/TypeScript. A change to shell, configuration, or another language forces a full review.
-- Runtime channels between files (storage, network, queues) are not seen.
+- Anything the analysis cannot resolve counts as unresolved, never as absent: an absolute Python import that is not local, standard library, or declared; a module name or path built at run time; a runner setup file it cannot find. Two hostile reviews found `reuse` answered wrongly wherever an unresolved link was treated as no link.
+- Runtime channels between files (storage, environment variables, network, queues) are not seen.

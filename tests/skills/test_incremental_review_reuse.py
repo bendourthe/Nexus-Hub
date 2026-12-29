@@ -665,3 +665,84 @@ def test_a_submodule_bump_hidden_by_config_is_still_seen(fx: Fixture) -> None:
     fx.git("commit", "-q", "-m", "bump submodule")
     repo = review_state.Repository(fx.root)
     assert review_state._changed(repo, old, fx.git("rev-parse", "HEAD")) == ["lib"]
+
+
+# --- Regressions from the second review --------------------------------------
+
+TS_SINK = "export default (q: string) => q;\n"
+TS_SOURCE = "export default 'a';\n"
+CHANGED_SINK = {"sink.ts": "export default (q: string) => eval(q);\n"}
+CHANGED_SOURCE = {"source.ts": "export default location.hash;\n"}
+PACKAGE_DIR = {"src/core.py": SINK, "src/__init__.py": ""}
+APP = {"app.py": "from mypkg.core import run\nrun(1)\n"}
+CHANGED_CORE = {"src/core.py": SINK_CHANGED}
+
+
+@pytest.mark.parametrize(
+    "base_files,first,later",
+    [
+        (PACKAGE_DIR, APP, CHANGED_CORE),
+        ({"pyproject.toml": "[tool.setuptools.package-dir]\nmypkg = 'src'\n", **PACKAGE_DIR}, APP, CHANGED_CORE),
+        (
+            {"worker.py": "v = 1\n"},
+            {"a.py": "import subprocess, sys\nsubprocess.run([sys.executable, '-m', 'worker'])\n"},
+            {"worker.py": "v = 2\n"},
+        ),
+        (
+            {"sink.ts": TS_SINK, "source.ts": TS_SOURCE, "glue.mts": "import a from './source.js';\nimport b from './sink.js';\nb(a);\n"},
+            CHANGED_SINK,
+            CHANGED_SOURCE,
+        ),
+        (
+            {"sink.ts": TS_SINK, "source.ts": TS_SOURCE, "docs/page.mdx": "import a from '../source';\nimport b from '../sink';\n"},
+            CHANGED_SINK,
+            CHANGED_SOURCE,
+        ),
+        (
+            {"prompts/system.md": "safe\n"},
+            {"a.py": "import os\nname = 'system'\nopen(os.path.join('prompts', name + '.md'))\n"},
+            {"prompts/system.md": "unsafe\n"},
+        ),
+        (
+            {"prompts/system.md": "safe\n"},
+            {"a.py": "from pathlib import Path\nP = [p.read_text() for p in Path('prompts').glob('*.md')]\n"},
+            {"prompts/system.md": "unsafe\n"},
+        ),
+        (
+            {
+                "package.json": '{"name":"app","devDependencies":{"vitest":"1"}}',
+                "vitest.config.ts": "import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { setupFiles: ['./test/setup.ts'] } });\n",
+                "test/setup.ts": "export {};\n",
+            },
+            {"test/a.test.ts": "import { test } from 'vitest';\ntest('x', () => 1);\n"},
+            {"test/setup.ts": "export const patched = 1;\n"},
+        ),
+        ({"polyfill.ts": "export {};\n"}, {"a.ts": "const x = 1; import './polyfill';\n"}, {"polyfill.ts": "export const p = 1;\n"}),
+        (
+            {"worker.js": "module.exports = 1;\n"},
+            {"a.js": "const { fork } = require('child_process');\nfork(require.resolve('./worker'));\n"},
+            {"worker.js": "module.exports = 2;\n"},
+        ),
+        ({"w.js": "1;\n"}, {"a.js": "const name = process.argv[2];\nnew Worker(name);\n"}, {"w.js": "2;\n"}),
+        ({"notes.md": "a\n"}, {"a.py": "import sys\nopen(sys.argv[1])\n"}, {"notes.md": "b\n"}),
+    ],
+    ids=[
+        "package-dir", "package-dir-pyproject", "dash-m-single", "mts-linker", "mdx-linker", "join-path",
+        "glob", "vitest-setup", "side-effect-import", "require-resolve", "dynamic-worker", "built-path-reader",
+    ],
+)
+def test_a_runtime_link_forces_a_full_review(fx: Fixture, base_files: dict, first: dict, later: dict) -> None:
+    base = fx.reviewed(base_files, first)
+    fx.commit(later)
+    result = fx.check(base)
+    assert result["verdict"] == "full-review", result
+
+
+def test_stdlib_and_declared_imports_still_permit_reuse(fx: Fixture) -> None:
+    base = fx.reviewed(
+        {"requirements.txt": "requests==2.32.0\n", "other.py": "v = 1\n"},
+        {"a.py": "import json\nimport os.path\nimport requests\nfrom collections import abc\n"},
+    )
+    fx.commit({"other.py": "v = 2\n"})
+    result = fx.check(base)
+    assert result["verdict"] == "reuse", result
