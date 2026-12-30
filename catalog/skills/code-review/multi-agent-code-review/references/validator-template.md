@@ -1,6 +1,6 @@
 # Validator Template
 
-The independent per-finding refutation pass run in Stage 6 (externalizing modes: autofix / report-only / headless). Its purpose is to kill plausible-but-wrong findings before they reach a human or block a merge. The validator is adversarial by design: it tries to prove the finding is NOT real. A finding that survives a genuine refutation attempt is trustworthy; one that does not is downgraded.
+The independent per-finding refutation pass run in Stage 6 (externalizing modes: autofix / report-only / headless). Its purpose is to remove convincing but wrong findings before they reach a human or block a merge. The validator is adversarial by design: it tries to prove the finding is NOT real. A finding that survives a genuine refutation attempt with every link verified is `confirmed`; one that survives with an open link is `unrefuted`; one that does not survive is `refuted`. The states and the per-mode verdict rule are defined in [findings-schema](findings-schema.md#validation-states-and-derivation).
 
 ## Who runs it
 
@@ -14,7 +14,7 @@ A fresh reviewer that did NOT produce the finding (different persona, or the sam
 
 ## Prompt template
 
-> You are independently verifying a code-review finding. Your job is to REFUTE it if you can. Default to skepticism: if you cannot substantiate the finding from the code, mark it refuted.
+> You are independently verifying a code-review finding. Your job is to REFUTE it if you can. Default to skepticism: if you cannot build a concrete derivation for the finding from the code, mark it refuted.
 >
 > Finding under review:
 > - Title: `{title}`
@@ -30,10 +30,10 @@ A fresh reviewer that did NOT produce the finding (different persona, or the sam
 > Return one JSON object:
 >
 > ```json
-> { "verdict": "confirmed" | "refuted", "rationale": "<one sentence citing the code>", "adjusted_confidence": 0 | 25 | 50 | 75 | 100 }
+> { "verdict": "confirmed" | "unrefuted" | "refuted", "rationale": "<one sentence citing the code>", "adjusted_confidence": 0 | 25 | 50 | 75 | 100, "derivation": [ { "claim": "...", "file": "...", "line": 0, "verified": false } ] }
 > ```
 >
-> `confirmed` only if the defect is real and reachable. `refuted` if it does not exist, is unreachable, or is already handled. `adjusted_confidence` is your evidence-based anchor for the finding after reading the code.
+> Write the derivation as links, each citing a file and line, and set `verified` only for a link you read and checked yourself. `confirmed` only if the defect is real and reachable and every link is verified. `unrefuted` if you built a concrete derivation but at least one link is unverified. `refuted` if the defect does not exist, is unreachable, is already handled, or you can build no derivation at all. `adjusted_confidence` is your evidence-based anchor for the finding after reading the code.
 
 ## Applying the verdict
 
@@ -41,9 +41,10 @@ A fresh reviewer that did NOT produce the finding (different persona, or the sam
 |---|---|
 | `confirmed`, `adjusted_confidence >= 75` | Keep in the headline list; set `validation: confirmed`. |
 | `confirmed`, `adjusted_confidence < 75` | Keep only if it is a `P0` at 50+ (late-gate exception); else move to appendix with `suppressed_reason: validation-downgraded`. |
+| `unrefuted` | Set `validation: unrefuted` and apply the same confidence gate; list it under the unrefuted heading, naming the unverified link. It does not fail the review. |
 | `refuted` | Move to the appendix tier; set `validation: refuted` and record the `rationale` as `suppressed_reason`. Never delete it. |
 
-A single validator is enough for most findings. For a `P0` whose confirmation would block a merge, run two independent validators and require both to confirm (majority refute kills it) - the same adversarial-verification pattern the catalog uses elsewhere.
+A single validator is enough for most findings. For a `P0` whose confirmation would block a merge, run two independent validators and require both to confirm. Two `refuted` results kill it. Any other split is `unrefuted`, with both derivations reported and the contradiction named.
 
 ## Security evidence findings
 

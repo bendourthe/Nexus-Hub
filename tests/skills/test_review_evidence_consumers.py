@@ -124,7 +124,7 @@ def assert_preserved(proj, found):
     """Oracle: each projected finding sits in the right tier with source values."""
     tier = {"confirmed": "headline", "pending": "pending", "rejected": "appendix", "corrected": "appendix"}
     for source in proj["findings"]:
-        matches = [f for f in found[tier[source["review_state"]]] if f["id"] == source["id"]]
+        matches = [f for f in found[tier[source["review_state"]]] if f.get("id") == source["id"]]
         assert len(matches) == 1, source["id"]
         got = matches[0]
         assert got["review_state"] == source["review_state"]
@@ -201,7 +201,7 @@ def test_unbound_or_foreign_projection_is_refused(kind, tmp_path):
     if expected is not None:
         args["expected_context"] = expected
     out = run_workflow(tmp_path, args)["result"]
-    assert out["findings"] == {"headline": [], "pending": [], "appendix": []}
+    assert out["findings"] == {"headline": [], "unrefuted": [], "pending": [], "appendix": []}
     assert out["securityCoverage"]["associated"] is False
     assert out["securityCoverage"]["complete_review"] is False
     assert out["caveats"] and out["caveats"][0].startswith("security_projection_refused")

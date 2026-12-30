@@ -9,7 +9,7 @@ The agent must never call any tool that writes to a pull request, merge request,
 ## Which findings become drafts
 
 - **Drafted: `CONFIRMED` findings only.** A finding is `CONFIRMED` when the Stage 6 independent validation pass marked it `validation: confirmed` with an adjusted confidence of 75 or more, or when it carries confidence 100 from deterministic evidence such as a failing test or a schema check. Drafting therefore runs Stage 6 for every draft candidate, even in interactive mode, where Stage 6 is otherwise skipped.
-- **Listed, not drafted: `PLAUSIBLE` findings.** Every other headline survivor goes in the "Not drafted" table with the reason it was not confirmed. It is never silently dropped.
+- **Listed, not drafted: `UNREFUTED` findings.** Every other headline survivor, including a `validation: unrefuted` one, goes in the "Not drafted" table with the reason it was not confirmed (for an unrefuted finding, its unverified link). It is never silently dropped.
 - **General notes.** A finding without a verifiable path and line (a design concern, a missing test across a module) goes under "General notes", never as an inline draft.
 - **Same line.** Two findings on the same line stay separate entries, ordered by severity.
 
@@ -36,7 +36,7 @@ The agent must never call any tool that writes to a pull request, merge request,
     <the quoted lines from the change, fenced>
     ~~~
 
-## Not drafted (PLAUSIBLE)
+## Not drafted (UNREFUTED)
 
 | Path | Line | Severity | Title | Why not drafted |
 |---|---|---|---|---|
@@ -46,7 +46,7 @@ The agent must never call any tool that writes to a pull request, merge request,
 - <findings without a verifiable path and line>
 ```
 
-When the review drafted nothing, the file still exists and says so: `No CONFIRMED findings to draft.`, followed by the "Not drafted" table if there are `PLAUSIBLE` findings.
+When the review drafted nothing, the file still exists and says so: `No CONFIRMED findings to draft.`, followed by the "Not drafted" table if there are `UNREFUTED` findings.
 
 ## Safety of the text itself
 

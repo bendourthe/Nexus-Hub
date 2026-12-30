@@ -55,12 +55,12 @@ def test_no_posting_statement_is_present(path):
     assert "mcp" in text and "connector" in text
 
 
-def test_drafts_carry_confirmed_only_and_list_plausible_separately():
+def test_drafts_carry_confirmed_only_and_list_unrefuted_separately():
     skill, ref = _text(_SKILL), _text(_DRAFTS_REF)
-    assert "Draft `CONFIRMED` findings only" in skill and "`PLAUSIBLE`" in skill
+    assert "Draft `CONFIRMED` findings only" in skill and "`UNREFUTED`" in skill
     for field in ("**Path**", "**Line**", "**Severity**", "**Verdict**", "**Body**", "**Evidence**"):
         assert field in ref, field
-    for section in ("## Drafted (CONFIRMED)", "## Not drafted (PLAUSIBLE)", "## General notes"):
+    for section in ("## Drafted (CONFIRMED)", "## Not drafted (UNREFUTED)", "## General notes"):
         assert section in ref, section
     assert "No CONFIRMED findings to draft." in ref
     assert "[[egress-redaction]]" in ref and "never overwritten without the user's confirmation" in ref

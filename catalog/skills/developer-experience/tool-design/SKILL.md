@@ -234,6 +234,31 @@ Review question: "what input has no correct option here?" A set that cannot answ
 
 **Rule ownership**: `tool-design` owns this rule. Skills that define verdict sets (for example the judge rubrics in `[[ai-output-evaluation]]`) apply it by linking here and never restate it.
 
+## Judgment Primitives
+
+A structured decision that a tool, a model, or a persisted record must carry is one of three shapes. Declaring the shape up front is what lets a second program read the decision without guessing.
+
+| Primitive | Definition | Declare |
+|---|---|---|
+| Choice | One option from a closed, enumerated set | the full set, which follows [Enumerated Choice Sets](#enumerated-choice-sets) |
+| Boolean | A yes or no | the default that applies when the value is absent |
+| Score | A bounded number | its scale: the minimum, the maximum, and which end is better |
+
+This vocabulary does not set confidence anchors or gating thresholds. Those belong to [confidence-anchored-scoring](../../code-review/code-quality/references/confidence-anchored-scoring.md) and its operational form in [findings-schema](../../code-review/multi-agent-code-review/references/findings-schema.md): a confidence score uses their scale, not a new one.
+
+Current consumers:
+
+- the `validation` state of a review finding (`confirmed`, `unrefuted`, `refuted`) and the `verified` flag of each derivation link, in [[multi-agent-code-review]];
+- the persisted review run record written by that skill's `scripts/review-state.py`.
+
+Existing schemas are not retrofitted. A schema adopts the vocabulary when it changes for another reason.
+
+| Concern | Owner | Other skills |
+|---|---|---|
+| Judgment primitive vocabulary (choice, boolean, score) | `tool-design` | link here and never restate it |
+| Enumerated choice set properties | `tool-design` | link here and never restate it |
+| Confidence anchors and the late confidence gate | `code-quality` | referenced here, not owned here |
+
 ## Best Practices
 
 - **Write descriptions first, implement second**: If you cannot write a clear description, the tool's scope is unclear
@@ -294,6 +319,7 @@ Review question: "what input has no correct option here?" A set that cannot answ
 - [ ] Parameter names are self-documenting and types are explicit in the schema
 - [ ] Error messages include a concrete recovery suggestion
 - [ ] Each tool was exercised with actual agent interactions, not just unit tests of the handler
+- [ ] Every structured decision the tool emits or stores is a declared choice, boolean, or score
 
 ## Related Skills
 

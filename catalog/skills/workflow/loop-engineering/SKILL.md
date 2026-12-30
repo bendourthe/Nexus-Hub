@@ -81,6 +81,7 @@ When adding a new loop to the library, keep it local and service-free: no instal
 1. Write the loop goal as a falsifiable end state.
 2. Set a hard `iteration_cap` before the first run, together with a token or cost budget and a wall-clock timeout. The loop stops on whichever bound binds first; an iteration cap alone still burns the remaining wall-clock and tokens on a hung check.
 2a. Declare a quiet window or a progress signal per loop (output change, a file's modification time, or process CPU time). A run whose declared signal has not advanced within its window is reported as hung and stopped through the loop's normal stop path, independent of the wall-clock cap. Only when nothing is declared does a 5-minute output-change default apply (comparison item G).
+2b. **Feed consumption back into each iteration's prompt.** At the start of every iteration, before the maker acts, put one line at the top of its prompt with the iteration number against `iteration_cap` and the consumed share of every other bound the loop declares (`per_iteration_budget`, `budgets`), for example `iteration 4 of 10; wall time 38 of 120 min; tool calls 61 of 200`. A dimension the driver cannot measure is written as `unmeasured`. The caps above already bind; an agent that cannot see its own consumption cannot choose to finish early, so it learns a bound only by hitting it.
 3. Pick one `check_command` that measures progress between iterations. Express the check, and any model invocation, as an argument array (the program plus discrete arguments) with an explicit timeout, never an interpolated shell string; this is injection-resistant by construction and matches the project Bash security rules.
 4. Define `exit_condition` as command-derived evidence, not reassurance from the maker. For a long-horizon loop, also set `evidence_freshness` so the checker re-validates evidence that has aged out of its window instead of terminating on a stale pass (see the Evidence Freshness section of [references/loop-schema.md](references/loop-schema.md)).
 5. Choose the host driver: `/goal` for a hard completion requirement, `/loop` for interval or continuous re-runs, or manual re-invocation when the host lacks those commands.
@@ -170,6 +171,20 @@ Countermeasure:
 - Gates check process evidence (diffs, logs, provenance, command traces) alongside the end state. A green `check_command` that was reached by disabling the check, hard-coding the fixture, or using an admin bypass is a fail.
 - Human review of any minted learning that touches goal measurement ([[continuous-learning]] instincts, loop-library edits, judge rubrics).
 - Do not let the maker write the metric it is scored on.
+
+## Superseding Inputs
+
+When a new input arrives that invalidates the assessment in flight (a new commit under review, a changed requirement, a corrected target), cancel that run and restart from the new input. Do not fold the new input into the run already going.
+
+Folding looks cheaper because partial work is kept, and it is usually slower: the run carries context built against a state that no longer holds, and it spends its remaining budget reconciling the two. A restart pays for the reading once.
+
+Fallbacks:
+
+- **Cancellation cannot be effected** (a call already dispatched, a host with no cancel): let the in-flight call finish and discard its result. Do not block the new run on it.
+- **The new input arrives after the run completed:** there is nothing to cancel; start a fresh run.
+- **Inputs arrive faster than a run completes:** take the latest and state that the intermediate inputs were skipped. Never queue them silently.
+
+A restarted run keeps the same `iteration_cap` and budgets; a supersede does not reset them.
 
 ## Stall and Fault Detection
 
