@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A dev-server and process-safety rule (`catalog/rules/process/dev-server-safety.md`) and a `process-ownership-guard` hook that refuses killing a process by name, or by a PID looked up from a name or a port. The hook ships inactive: it is not registered in `catalog/hooks/settings.json` until it offers an in-chat approve-once path (DF-4).
+- Code review runs deterministic checks before the personas, reports an unrefuted verdict apart from confirmed, and can reuse an earlier result only when a script proves nothing reachable changed.
+- Loops report consumed budget to the agent and supersede a run when its input changes; an offline metric counts the incidents a gate prevented.
+
 ## [4.17.0] - 2026-12-29
 
 This release adds a push-time repository size guard: both installers put a git `pre-push` hook into the git template folder, so a push that would add a file over 10 MiB is refused on every machine and for every actor.
