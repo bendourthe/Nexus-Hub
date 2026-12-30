@@ -164,7 +164,7 @@ function Get-SanitizedBranchName {
 # --- Version ---
 # Single source of truth for the installer banner version label.
 # Keep in sync with .claude-plugin/plugin.json and CHANGELOG.md.
-$script:NexusHubVersion = "4.16.15"
+$script:NexusHubVersion = "4.17.0"
 
 $Host.UI.RawUI.WindowTitle = "Nexus-Hub Installer"
 $script:InstallerTitle = "Nexus-Hub Installer"
@@ -1442,6 +1442,44 @@ function Install-GitCommitMsgHook {
     Write-Item -Message "  Note: run 'git init' in existing repos to apply the hook there too" -Color "DarkGray"
 }
 
+# --- Git Pre-Push Size Guard ---
+
+function Install-GitPrePushHook {
+    param([string]$RepoRoot)
+
+    $hookSrc = Join-Path $RepoRoot "catalog\hooks\pre-push"
+    # Ask git where "~/.git-templates" is: its home is HOME, else HOMEDRIVE+HOMEPATH.
+    $templateRoot = & git -c "nexus.templates=~/.git-templates" config --path --get nexus.templates 2>$null
+    if (-not $templateRoot) { $templateRoot = Join-Path $env:USERPROFILE ".git-templates" }
+    $templateHooksDir = Join-Path $templateRoot "hooks"
+    $templateHook = Join-Path $templateHooksDir "pre-push"
+
+    if (-not (Test-Path -LiteralPath $hookSrc -PathType Leaf)) {
+        Write-Item -Message "Skip: catalog/hooks/pre-push not found" -Color "DarkGray"
+        return
+    }
+    # A pre-push hook the user wrote is theirs; only a Nexus-Hub copy is replaced.
+    if ((Test-Path -LiteralPath $templateHook) -and -not (Select-String -LiteralPath $templateHook -SimpleMatch "[Nexus-Hub: pre-push]" -Quiet)) {
+        Write-Item -Message "Skip: $templateHook is your own hook and was left unchanged" -Color "Yellow"
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $templateHooksDir)) {
+        New-Item -ItemType Directory -Force -Path $templateHooksDir | Out-Null
+    }
+
+    # Git for Windows runs pre-push through its own sh, so the bash file is the one
+    # installed (git never runs a .ps1 by itself). A CRLF shebang would fail every push.
+    $content = [System.IO.File]::ReadAllText($hookSrc).Replace("`r`n", "`n")
+    [System.IO.File]::WriteAllText($templateHook, $content, (New-Object System.Text.UTF8Encoding($false)))
+    # On Linux and macOS (PowerShell 7) git ignores a hook without the executable bit.
+    if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Unix) {
+        & chmod +x $templateHook
+    }
+    Write-Item -Message "[OK] Git pre-push size guard installed at: $templateHook" -Color "Green"
+    Write-Item -Message "  Note: run 'git init' in existing repos to add it there too" -Color "DarkGray"
+}
+
 # --- Permission Installation ---
 
 # Ensure the OpenAI Codex CLI is present before writing its config. Nexus-Hub
@@ -2050,7 +2088,7 @@ function Install-Global {
     Install-VSCodeExtensions -RepoRoot $RepoRoot
 
     # --- Cross-Platform Tools: capabilities that apply to every platform, grouped
-    # under one section. Skill discovery + the git hook run here; Install-Templates
+    # under one section. Skill discovery + the git hooks run here; Install-Templates
     # (next in the main flow) adds its own "· Report templates" subsection under
     # this same header.
     Write-CenteredBanner -Text "CROSS-PLATFORM TOOLS"
@@ -2058,9 +2096,10 @@ function Install-Global {
     Write-SubSectionBanner -Text "Skill discovery"
     Install-SkillDiscovery -RepoRoot $RepoRoot
 
-    Write-SubSectionBanner -Text "Git commit-msg hook"
+    Write-SubSectionBanner -Text "Git commit-msg and pre-push hooks"
     Write-Host ""
     Install-GitCommitMsgHook -RepoRoot $RepoRoot
+    Install-GitPrePushHook -RepoRoot $RepoRoot
 }
 
 function Get-LanguageSelection {
