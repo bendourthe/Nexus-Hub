@@ -28,6 +28,7 @@ _AWS = "AK" + "IA" + "1234567890ABCDEF"
 # (guard, payload that blocks in the default mode, extra environment)
 _CASES = [
     ("git-guardrails", {"tool_name": "Bash", "tool_input": {"command": "git reset --hard"}}, {}),
+    ("process-ownership-guard", {"tool_name": "Bash", "tool_input": {"command": "pkill node"}}, {}),
     (
         "secret-scan",
         {"tool_name": "Write", "tool_input": {"file_path": "cfg.py", "content": f"key = '{_AWS}'"}},

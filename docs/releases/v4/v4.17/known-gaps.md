@@ -2,8 +2,8 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Last updated**: 2026-12-29
-**Open items**: 11
+**Last updated**: 2026-12-30
+**Open items**: 23
 
 Release-scoped gaps for the v4.17 minor. The first entry is a follow-up acceptance measure recorded by the v4.13.6 final phase, not a defect: it names what the first real minor-scope run must show.
 
@@ -112,3 +112,108 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+## v4.17.1
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 1 |
+| Deferred (DF) | 4 | 0 |
+| Bugs / regressions (BG) | 2 | 0 |
+| Warnings (WN) | 5 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 1 | 0 |
+
+### Open Items
+
+#### DF-4: The process-ownership guard is not registered until it has an in-chat approve-once path
+
+- **Source phase**: v4.17.1 Phase 2 and Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T010)
+- **Reason**: registering the guard in `catalog/hooks/settings.json` is protected in a minor run, and the guard offers no in-chat approval: a blocked command can only be run by the user in their own terminal. On 2026-12-29 the owner chose to add an approve-once path before registration, so v4.17.1 ships the hook inactive.
+- **Suggested next step**: plan a follow-up that routes the guard through the git guard's in-chat approval (`scripts/git_guard_grant.py` and the approval-capture hook), with tests, then registers it under `Bash|PowerShell` after `git-guardrails.sh` with a 10-second timeout and raises the hook count from 44 to 45.
+
+#### DF-5: The guard is not wired on Cursor, Devin Desktop (Windsurf) and Antigravity
+
+- **Source phase**: v4.17.1 Phase 2
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T004, T010)
+- **Reason**: `scripts/lib/integrations/cursor.py`, `windsurf.py` and `antigravity.py` list their guard hooks by hand, so a `settings.json` registration does not reach them.
+- **Suggested next step**: add `process-ownership-guard.sh` to each adapter's shell event when DF-4 registers the guard, and verify its block on each host.
+
+#### DF-6: The dev-server rule reaches fewer platforms than the instruction templates
+
+- **Source phase**: v4.17.1 Phase 2
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T007)
+- **Reason**: `catalog/rules/` is loaded by Claude Code and Cursor workspace installs; Gemini IDE, Antigravity and Nexus-AI receive unverified copies; Codex, Copilot and the other platforms receive nothing.
+- **Suggested next step**: decide whether the process-ownership constraint belongs in the instruction templates.
+
+#### DF-7: Six instruction-surface items from the comparison are planned in v4.17.2
+
+- **Source phase**: v4.17.1 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T025)
+- **Reason**: dictation tolerance, reconcile-against-corrections, anticipate-the-next-step, delegation split, operator placeholders and selection-over-generation are planned in `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md`.
+- **Suggested next step**: resolve when v4.17.2 ships.
+
+#### BG-5: Reconcile cannot render a pending answer round, so the implementation-state hook blocks every turn end
+
+- **Source phase**: v4.17 minor coordinator, v4.17.1 publication admission
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.0-push-size-guard.md` (coordinator evidence)
+- **Reason**: `run_plan.py reconcile` passes `blocker=None` to `approval_page.render_data` for every issued round, and an `answer` round requires a blocker index (`an answer names a non-negative blocker index`). The round stays in the session's sealed question marker, so reconcile fails for the rest of the session and the Stop hook blocks each turn end. Each blocked stop is recorded as a turn end, which closes the shown-round window, so the owner's reply to the gap-migration round of 2026-12-29 was refused with `short-reply-undisplayed` three times.
+- **Suggested next step**: pass the round's own blocker index from its page to `render_data`, bound the Stop hook's repeated blocks, and add a test that an answer round can be reconciled and answered.
+
+#### BG-6: The shown-round check requires the message to open with the summary, while the contract allows status text before it
+
+- **Source phase**: v4.17 minor coordinator, v4.17.1 publication admission
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.0-push-size-guard.md` (coordinator evidence)
+- **Reason**: `approval_binding._shown_round` accepts a reply only when the turn-end observer saw a delivered message that opened with the round's summary; the completion contract says text before or after the summary may report status.
+- **Suggested next step**: align the contract and the observer on one rule, and test a message with status text before the summary.
+
+#### WN-3: The process guard does not read indirect commands
+
+- **Source phase**: v4.17.1 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T008, T009)
+- **Reason**: these inputs exit 0: `python -c "import os; os.system('pkill node')"`, `node -e "process.kill(1234)"`, `x=pkill; $x node`, `powershell -EncodedCommand UwB0AG8AcAA=`; script files and aliases are not opened either.
+- **Suggested next step**: leave as a stated limit; an owned-process ledger or an operating-system sandbox is the real boundary.
+
+#### WN-4: The process guard refuses some harmless inputs
+
+- **Source phase**: v4.17.1 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T008, T009)
+- **Reason**: quotes and `$(` nested more than 40 deep are refused as "could not be checked in time", and `trap 'kill 0' EXIT`, a common dev-script idiom, is refused because `kill 0` signals the whole process group.
+- **Suggested next step**: decide whether the trap form of `kill 0` should be allowed.
+
+#### WN-5: Incremental review reuse is rarely permitted in mixed repositories
+
+- **Source phase**: v4.17.1 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T017)
+- **Reason**: on this repository a four-commit advance was refused because mirrored hook scripts are unparsed and a changed `SKILL.md` is named by other files.
+- **Suggested next step**: measure how often reuse is granted before adding resolvers; consider excluding declared generated mirrors.
+
+#### WN-6: Reachability analysis covers Python and JavaScript/TypeScript only
+
+- **Source phase**: v4.17.1 Phase 4
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T017)
+- **Reason**: other languages, shell and configuration files force a full review, and runtime channels between files are not modeled.
+- **Suggested next step**: add an import resolver per language when a project needs reuse there.
+
+#### WN-7: The prevented-incident metric reads `UNMEASURED` until markers are recorded
+
+- **Source phase**: v4.17.1 Phase 5
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T022)
+- **Reason**: no history before this release carries a `Gate-Cleared` marker, and no hook or command writes one yet.
+- **Suggested next step**: have the review and lint-repair flows write the note when a re-run clears a flag.
+
+#### QG-1: The pipeline task names `.github/workflows/ci.yml`, which a minor run cannot write
+
+- **Source phase**: v4.17.1 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T028)
+- **Reason**: the worker's CI/CD coverage review found that no `ci.yml` change is needed: the new tests are collected by the existing glob shards and the Windows leg runs them. The task names a protected path, so it cannot be ticked inside the run.
+- **Suggested next step**: none for the pipeline; future plans should name the evidence file, not a protected path, for a no-change pipeline review.
+
+### Resolved
+
+| ID | Title | Resolved in | Notes |
+|---|---|---|---|
+| NI-1 | Four comparison items were declined on policy | v4.17.1 | B1 (hosted typed-inference service) and C10 (hosted change-analysis service) are on the MCP Registry Policy hard-no list; B7 (vendor documentation as runtime authority) reverses a settled decision; C9 (forecasting model) needs a model download and telemetry Nexus-Hub does not collect. |
