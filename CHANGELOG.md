@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.17.1] - 2026-12-30
+
+This release adds a process-safety rule and an inactive process-ownership guard, makes code review run deterministic checks first and reuse earlier results only when a script proves it safe, and feeds loop budgets back to the agent.
+
+### Added
+
+- A dev-server and process-safety rule (`catalog/rules/process/dev-server-safety.md`) and a `process-ownership-guard` hook that refuses killing a process by name, or by a PID looked up from a name or a port. The hook ships inactive: it is not registered in `catalog/hooks/settings.json` until it offers an in-chat approve-once path (DF-4).
+
+    - Activation: none in this release. The hook files are installed but no platform runs them.
+    - Validation: `grep process-ownership-guard ~/.claude/settings.json` prints nothing after installation.
+    - Rollback: nothing to undo; the rule file is guidance and the hook is not registered.
+    - Authority: once registered, the guard is a pattern denylist, not a security boundary; a command it does not recognize is not refused.
+    - Docs: `catalog/rules/process/dev-server-safety.md`.
+
+- Code review runs deterministic checks before the personas, reports an unrefuted verdict apart from confirmed, and can reuse an earlier result only when a script proves nothing reachable changed.
+- Loops report consumed budget to the agent and supersede a run when its input changes; an offline metric counts the incidents a gate prevented.
+
+    - Activation: the metric's local tier runs on request with `prevented-incidents.py`; its enriched tier runs only when you ask for it.
+    - Validation: `gh auth status` succeeds before the enriched tier reads merged pull requests and their check runs.
+    - Rollback: do not ask for the enriched tier; neither tier writes state.
+    - Authority: the enriched tier reads repository metadata from `api.github.com` through your own `gh` sign-in and makes no write; the local tier makes no network call.
+    - Docs: the `skill-eval-loop` skill, "Enriched tier".
+
 ## [4.17.0] - 2026-12-29
 
 This release adds a push-time repository size guard: both installers put a git `pre-push` hook into the git template folder, so a push that would add a file over 10 MiB is refused on every machine and for every actor.

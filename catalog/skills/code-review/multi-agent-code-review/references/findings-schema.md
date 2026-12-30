@@ -41,7 +41,7 @@ Each agent returns a JSON array of finding objects. An agent with nothing to rep
 ## Validity rules
 
 - `confidence` MUST be one of the five anchors. A finding with an interpolated value (e.g. 60) is malformed - reject it back to the agent.
-- `severity` and evidence (`confidence`) are independent: a `P0` may sit at `confidence: 50` (plausible-but-unconfirmed critical) and a `P3` at `confidence: 100` (proven nit).
+- `severity` and evidence (`confidence`) are independent: a `P0` may sit at `confidence: 50` (a critical claim the producer has not yet confirmed) and a `P3` at `confidence: 100` (proven nit). The anchors, and the gate that reads them, are owned by [confidence-anchored-scoring](../../code-quality/references/confidence-anchored-scoring.md).
 - An agent that emits a finding it would score at anchor 0 is malformed - anchor-0 findings are dropped at the source, not emitted.
 - `file` must be repo-relative (no absolute or personal paths) so the fingerprint is stable across machines.
 
@@ -54,10 +54,49 @@ After the merge stage, a surviving finding additionally carries provenance the a
 | `agreed_by` | promotion | List of personas that independently produced this fingerprint. |
 | `promoted_from` | promotion | The pre-promotion confidence, when a step was applied. |
 | `demoted` | demotion | `true` when mode-aware demotion lowered it one step. |
-| `validation` | Stage 6 | `confirmed` / `refuted` and the validator's one-line rationale. |
+| `validation` | Stage 6 | One of `confirmed` / `unrefuted` / `refuted`, and the validator's one-line rationale. Absent when Stage 6 did not run. |
+| `derivation` | persona or Stage 6 | The chain of links supporting the finding (below). |
 | `suppressed_reason` | gate / validation | Why a finding was moved to the appendix tier (below gate, or refuted). |
 
 Suppressed findings keep all their fields and move to the verbose/appendix tier; they are never deleted.
+
+## Validation states and derivation
+
+`validation` is a choice primitive, one value from a closed set, in the sense of the vocabulary owned by [[tool-design]].
+
+| State | Meaning |
+|---|---|
+| `confirmed` | Every link of at least one derivation is verified, and the validator found no disconfirming evidence. |
+| `unrefuted` | A concrete derivation exists, but at least one link is unverified. The validator could not disprove it and could not prove it. |
+| `refuted` | The validator found disconfirming evidence, or could build no concrete derivation. |
+
+A derivation is an ordered list of links, each citing its evidence:
+
+```json
+"derivation": [
+  { "claim": "The request body reaches build_query unchanged", "file": "src/api/list.py", "line": 41, "verified": true },
+  { "claim": "build_query interpolates it into the statement", "file": "src/db/query.py", "line": 12, "verified": false }
+]
+```
+
+`verified` is a boolean primitive whose default is `false`. Cite a file and line wherever that reference alone is enough; add a `quote` only when the line cannot be read from the reviewed commit, for example command output.
+
+Rules:
+
+- One unverifiable link makes the whole finding `unrefuted`, never `confirmed`.
+- A chain with zero links is not a chain: the finding is unsupported and is rejected, not admitted at low confidence.
+- When two chains contradict each other, report both and name the contradiction. Neither silently wins; the finding is `unrefuted`.
+
+## Verdict rule per mode
+
+The review's pass or fail result depends on whether Stage 6 ran. The gate severity is `P1` unless the caller sets another.
+
+| Mode | What fails the review |
+|---|---|
+| interactive | Stage 6 does not run, so `validation` is absent. The late confidence gate (Stage 5) stays the sole review severity gate, and the human decides. |
+| autofix, report-only, headless | Any `confirmed` finding at or above the gate severity. A finding that skipped Stage 6 because it carries confidence 100 counts as confirmed. |
+
+An `unrefuted` finding does not fail the review on its own, and is never worded or counted as confirmed. List it under its own heading so the reader can verify the open link.
 
 ## Security evidence extension
 
