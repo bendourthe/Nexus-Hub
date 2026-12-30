@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.17.0 -->
+<!-- nexus-hub-version: 4.17.1 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.17.0
+## What's New in v4.17.1
 
-- Both installers now add a git `pre-push` hook that refuses a push carrying a file over 10 MiB. It applies to you, your scripts and the agent alike, in every repository you clone or initialize after installing; run `git init` in an older clone to add it there.
-- Content the remote already has, such as a revert, a cherry-pick or a tag, still goes through, and Git LFS uploads keep working.
-- Set `NEXUS_PUSH_ALLOW_LARGE=1` to let one push through, or `NEXUS_PUSH_MAX_BLOB_BYTES` to change the limit.
+- A new rule tells the agent to stop only the processes it started itself, with the exact commands for Windows, macOS and Linux. A matching guard hook is installed but not yet turned on; it will be activated once it can ask you in chat before it refuses a command.
+- Code review now runs linters and other deterministic checks before the reviewer personas, reports a finding nobody could refute separately from a confirmed one, and reuses an earlier review only when a script proves the reviewed code did not change.
+- Long-running loops now report how much of their budget they used, and an offline metric counts the problems a gate caught before merge.
 
-[Release details and earlier versions](CHANGELOG.md#4170---2026-12-29)
+[Release details and earlier versions](CHANGELOG.md#4171---2026-12-30)
 
 ## Installation
 
