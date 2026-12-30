@@ -38,7 +38,15 @@ import pytest
 
 _HOOKS_DIR = Path(__file__).resolve().parent.parent
 
-SH_HOOKS = sorted(p for p in _HOOKS_DIR.glob("*.sh") if p.is_file())
+# A git hook carries no extension because git runs it by name; it is still the shell
+# half of its pair. commit-msg predates the sibling rule and has no .ps1.
+_GIT_HOOKS_WITH_SIBLING = ("pre-push",)
+SH_HOOKS = sorted(
+    p
+    for p in [*_HOOKS_DIR.glob("*.sh"), *(_HOOKS_DIR / n for n in _GIT_HOOKS_WITH_SIBLING)]
+    if p.is_file()
+)
+SH_PATHS = {p.stem: p for p in SH_HOOKS}
 PS1_HOOKS = sorted(p for p in _HOOKS_DIR.glob("*.ps1") if p.is_file())
 
 SH_STEMS = {p.stem for p in SH_HOOKS}
@@ -169,7 +177,7 @@ def test_pair_agrees_on_exit_code(
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
 
-    sh_rc = _run([bash_bin, str(_HOOKS_DIR / f"{stem}.sh")], payload, work, isolated_env)
+    sh_rc = _run([bash_bin, str(SH_PATHS[stem])], payload, work, isolated_env)
     ps_rc = _run(
         [powershell_bin, "-NoProfile", "-File", str(_HOOKS_DIR / f"{stem}.ps1")],
         payload, work, isolated_env,
@@ -253,7 +261,7 @@ def test_blocking_hooks_agree_and_are_correct(
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
 
-    sh_rc = _run([bash_bin, str(_HOOKS_DIR / f"{stem}.sh")], payload, work, isolated_env)
+    sh_rc = _run([bash_bin, str(SH_PATHS[stem])], payload, work, isolated_env)
     ps_rc = _run(
         [powershell_bin, "-NoProfile", "-File", str(_HOOKS_DIR / f"{stem}.ps1")],
         payload, work, isolated_env,
@@ -324,6 +332,8 @@ _CONTROLLED = sorted(
        "require-description",
        "require-powershell-description",
        "compress-output", "claude-diff-review", "gemini-diff-review",
+       # A git hook runs for people, so agent-hook runtime controls do not apply.
+       "pre-push",
        "codex-diff-review", "opencode-diff-review", "antigravity-cli-diff-review"}
 )
 
@@ -349,7 +359,7 @@ def test_runtime_controls_are_honored_by_both(
     work.mkdir(exist_ok=True)
     payload = QUIET_PAYLOADS["benign-path"]
 
-    sh_rc = _run([bash_bin, str(_HOOKS_DIR / f"{stem}.sh")], payload, work, env)
+    sh_rc = _run([bash_bin, str(SH_PATHS[stem])], payload, work, env)
     ps_rc = _run(
         [powershell_bin, "-NoProfile", "-File", str(_HOOKS_DIR / f"{stem}.ps1")],
         payload, work, env,

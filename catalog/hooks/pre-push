@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# pre-push hook: refuse a push that would add an oversized file to the remote.
+# Part of Nexus-Hub. The installers copy it to ~/.git-templates/hooks/pre-push.
+#
+# Only objects the push would ADD are checked: what the pushed refs reach and the
+# destination does not have. Before refusing, the destination is asked for its refs,
+# so content it already holds (a revert, a cherry-pick, a tagged release) passes.
+#
+#   NEXUS_PUSH_MAX_BLOB_BYTES  per-file limit in bytes (default 10485760, 10 MiB)
+#   NEXUS_PUSH_ALLOW_LARGE=1   push anyway; the large files are still listed
+#
+# Exit 1 refuses the push. Every internal error warns and exits 0 (fails open).
+# pre-push.ps1 implements the same contract with the same messages.
+# Not a security boundary: git push --no-verify skips it.
+#
+# A repository has one pre-push hook, so this one also runs Git LFS's: with this
+# file already present, git-lfs cannot install its own and would upload nothing.
+
+set -euo pipefail
+
+readonly _DEFAULT_MAX_BYTES=10485760
+_DELIBERATE=0
+
+# Nexus-Hub source label; echoed values cannot forge a new tagged line.
+readonly _NEXUS_TAG="[Nexus-Hub: pre-push]"
+_nexus_esc() {
+  local s=$1 ctrl i c r
+  ctrl=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
+  for ((i = 0; i < ${#ctrl}; i++)); do
+    c=${ctrl:i:1}
+    case $c in
+      $'\t') r='\t' ;; $'\n') r='\n' ;; $'\r') r='\r' ;; $'\x1b') r='\x1b' ;; $'\x7f') r='\x7f' ;;
+      *) printf -v r '%s%02x' '\x' $((i + 1)) ;;
+    esac
+    s=${s//"$c"/"$r"}
+  done
+  printf '%s' "$s"
+}
+_nexus_msg() {
+  printf '%s %s\n' "$_NEXUS_TAG" "$1" >&2
+}
+
+# A hook defect must never block a push: only a refusal or a failed LFS upload does.
+_on_exit() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ "$_DELIBERATE" -ne 1 ]; then
+    _nexus_msg "WARNING: size check skipped after an internal error (exit $rc); push allowed."
+    exit 0
+  fi
+}
+trap _on_exit EXIT
+
+_human_size() {
+  local bytes=$1 tenths
+  if [ "$bytes" -ge 1048576 ]; then
+    tenths=$((bytes * 10 / 1048576))
+    printf '%d.%d MiB' $((tenths / 10)) $((tenths % 10))
+  elif [ "$bytes" -ge 1024 ]; then
+    tenths=$((bytes * 10 / 1024))
+    printf '%d.%d KiB' $((tenths / 10)) $((tenths % 10))
+  else
+    printf '%d bytes' "$bytes"
+  fi
+}
+
+_is_object_id() {
+  [[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+}
+
+# Keep the ids among stdin's first column that exist in this repository.
+_present() {
+  LC_ALL=C awk 'NF && $1 !~ /^0+$/ { print $1 }' |
+    git cat-file --batch-check='%(objectname) %(objecttype)' |
+    LC_ALL=C awk '$2 != "missing" { print $1 }'
+}
+
+# Ask the destination, once per push, what it advertises. Only that says what it has:
+# local tracking refs can describe another URL or a branch it no longer holds.
+_ask_destination() {
+  local tips
+  if [ "$_ASKED" -eq 0 ]; then
+    _ASKED=1
+    if tips=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$_URL" 2>/dev/null) &&
+      _KNOWN=$(printf '%s\n' "$tips" | _present); then
+      _LISTED=1
+    fi
+  fi
+  [ "$_LISTED" -eq 1 ]
+}
+
+# rev-list skips only what the boundary commits hold, so a revert, a cherry-pick or a
+# tag-only release would be refused for content the destination already has. Before
+# refusing, drop every id the history of its commits contains.
+_absent_from_remote() { # $1 candidate object ids, $2 the remote shas of the pushed refs
+  local known
+  known=$(printf '%s\n%s\n' "$_KNOWN" "$2" | _present) || return 1
+  if [ -z "$known" ]; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  # --missing: a partial clone must not download its history to answer this.
+  {
+    printf '%s\n' "$1" | LC_ALL=C awk '{ print "want " $1 }'
+    printf '%s\n' "$known" | git rev-list --objects --missing=allow-any --stdin
+  } | LC_ALL=C awk '
+    $1 == "want" { order[++n] = $2; keep[$2] = 1; next }
+    { delete keep[$1] }
+    END { for (i = 1; i <= n; i++) if (order[i] in keep) print order[i] }'
+}
+
+# Print "<id><TAB><size><TAB><path>" for every oversized object one ref update reaches
+# beyond the commits the destination says it has.
+_oversized() {
+  local new=$1 old=$2 listing big paths revs
+  git cat-file -e "$new" 2>/dev/null || return 1 # --missing would pass over it silently
+  # The new tip, minus the destination's commits that exist here. Sent on stdin,
+  # because a remote can advertise more refs than fit in one command line.
+  revs=$(printf '%s\n' "$new"
+    printf '%s\n%s\n' "$_KNOWN" "$old" | _present | LC_ALL=C awk '{ print "^" $1 }') || return 1
+
+  # --missing=print: a partial clone's absent objects come out as "?<id>", never fetched.
+  listing=$(printf '%s\n' "$revs" | git rev-list --objects --missing=print --stdin |
+    git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)') || return 1
+  big=$(printf '%s\n' "$listing" | LC_ALL=C awk -v max="$_MAX_BYTES" '$1 == "blob" && $3 + 0 > max + 0') || return 1
+  [ -n "$big" ] || return 0
+
+  # rev-list names one path per object; the raw log names every path it is added at.
+  paths=$(printf '%s\n' "$revs" | git -c core.quotePath=false log --root -m -r --raw --no-abbrev \
+    --no-renames --no-show-signature --format= --stdin) || paths=""
+  # Ids travel on stdin: a long list does not fit in one command-line argument.
+  printf '%s\n%s\n' "$big" "$paths" | LC_ALL=C awk '
+    $1 == "blob" {
+      order[++n] = $2
+      wanted[$2] = 1
+      size[$2] = $3
+      name = $0
+      sub(/^[^ ]+ [^ ]+ [^ ]+ ?/, "", name)
+      fallback[$2] = name
+      next
+    }
+    /^:/ {
+      tab = index($0, "\t")
+      if (!tab) next
+      split(substr($0, 1, tab - 1), field, " ")
+      id = field[4]
+      if (id in wanted) { print id "\t" size[id] "\t" substr($0, tab + 1); found[id] = 1 }
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        id = order[i]
+        if (!(id in found)) print id "\t" size[id] "\t" (fallback[id] == "" ? "(object " id ")" : fallback[id])
+      }
+    }'
+}
+
+main() { # $1 the stdin payload, $2 remote URL; returns 3 to refuse
+  local line local_sha remote_ref remote_sha count found offenders="" limit
+  local ids absent olds=""
+  local -a field
+  local configured="${NEXUS_PUSH_MAX_BLOB_BYTES:-}"
+
+  _URL=${2:-}
+  _ASKED=0 _LISTED=0 _KNOWN=""
+  export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
+  _MAX_BYTES=$_DEFAULT_MAX_BYTES
+  if [ -n "$configured" ]; then
+    if [[ $configured =~ ^[0-9]{1,15}$ ]] && [ $((10#$configured)) -gt 0 ]; then
+      _MAX_BYTES=$((10#$configured))
+    else
+      _nexus_msg "WARNING: NEXUS_PUSH_MAX_BLOB_BYTES is not a positive whole number of bytes; using $_DEFAULT_MAX_BYTES."
+    fi
+  fi
+
+  if ! command -v git >/dev/null 2>&1; then
+    _nexus_msg "WARNING: size check skipped because git was not found; push allowed."
+    return 0
+  fi
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    # The local ref may contain spaces (`:/commit message`, `HEAD@{1 day ago}`), so
+    # the three fields after it are read from the end of the line.
+    read -ra field <<<"$line"
+    count=${#field[@]}
+    local_sha="" remote_ref="" remote_sha=""
+    if [ "$count" -ge 4 ]; then
+      local_sha=${field[count - 3]} remote_ref=${field[count - 2]} remote_sha=${field[count - 1]}
+    fi
+    if ! _is_object_id "$local_sha" || ! _is_object_id "$remote_sha"; then
+      _nexus_msg "WARNING: size check skipped for an unreadable ref update; push allowed for it."
+      continue
+    fi
+    [ -n "${local_sha//0/}" ] || continue # a deletion adds nothing
+    # A new ref, or a remote commit we lack, gives no starting point: ask what the
+    # destination does have, so only the new part of the history is read.
+    if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" != "1" ] &&
+      { [ -z "${remote_sha//0/}" ] || ! git cat-file -e "$remote_sha" 2>/dev/null; }; then
+      _ask_destination || :
+    fi
+    if ! found=$(_oversized "$local_sha" "$remote_sha"); then
+      _nexus_msg "WARNING: size check skipped for $(_nexus_esc "$remote_ref") because git could not list its objects; push allowed for it."
+      continue
+    fi
+    if [ -n "$found" ]; then offenders+="$found"$'\n' olds+="$remote_sha"$'\n'; fi
+  done <<<"$1"
+
+  [ -n "$offenders" ] || return 0
+  # A push the user has already allowed needs no round trip to the destination.
+  if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" != "1" ]; then
+    ids=$(printf '%s' "$offenders" | LC_ALL=C awk '!seen[$1]++ { print $1 }')
+    # The candidates are known to be large: if the question cannot be answered, keep them.
+    if ! { _ask_destination && absent=$(_absent_from_remote "$ids" "$olds"); }; then
+      _nexus_msg "WARNING: could not confirm what the destination already has; treating these files as new."
+      absent=$ids
+    fi
+    [ -n "$absent" ] || return 0
+    offenders=$({
+      printf '%s\n' "$absent" | LC_ALL=C awk '{ print "want\t" $1 }'
+      printf '%s' "$offenders"
+    } | LC_ALL=C awk -F '\t' '$1 == "want" { keep[$2] = 1; next } $1 in keep')
+  fi
+  offenders=$(printf '%s\n' "$offenders" | LC_ALL=C awk 'NF { sub(/^[^\t]*\t/, ""); if (!seen[$0]++) print }')
+  limit="$(_human_size "$_MAX_BYTES") ($_MAX_BYTES bytes)"
+
+  if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" = "1" ]; then
+    _nexus_msg "NEXUS_PUSH_ALLOW_LARGE=1: allowing files larger than the $limit per-file limit:"
+  else
+    _nexus_msg "Push refused: files larger than the $limit per-file limit:"
+  fi
+  local size path
+  while IFS=$'\t' read -r size path; do
+    _nexus_msg "  $(_nexus_esc "$path")  $(_human_size "$size") ($size bytes)"
+  done <<<"$offenders"
+  if [ "${NEXUS_PUSH_ALLOW_LARGE:-}" = "1" ]; then return 0; fi
+
+  _nexus_msg "Nothing was pushed. Remove each file from every commit in the push; deleting it in a later commit still pushes it."
+  _nexus_msg "If the file belongs in the repository, set NEXUS_PUSH_ALLOW_LARGE=1 for one push, or raise the limit with NEXUS_PUSH_MAX_BLOB_BYTES=<bytes>."
+  return 3
+}
+
+# True when Git LFS has worked in this repository or a pushed commit asks for it.
+_uses_lfs() {
+  local common tip
+  local -a field
+  common=$(git rev-parse --git-common-dir 2>/dev/null) || return 1
+  [ -d "$common/lfs" ] && return 0
+  while read -ra field; do
+    [ "${#field[@]}" -ge 4 ] || continue
+    tip=${field[${#field[@]} - 3]}
+    [ -n "${tip//0/}" ] || continue
+    git grep -q -e 'filter=lfs' "$tip" -- ':(glob)**/.gitattributes' >/dev/null 2>&1 && return 0
+  done <<<"$1"
+  return 1
+}
+
+# Do what git-lfs's own pre-push hook would: upload the LFS content of this push.
+_chain_lfs() {
+  local payload=$1
+  shift
+  [ -n "$payload" ] || return 0
+  _uses_lfs "$payload" || return 0
+  if ! command -v git-lfs >/dev/null 2>&1; then
+    _nexus_msg "WARNING: this repository uses Git LFS but git-lfs was not found, so no LFS content was uploaded."
+    return 0
+  fi
+  printf '%s' "$payload" | git lfs pre-push "$@"
+}
+
+payload=""
+IFS= read -r -d '' payload || :
+
+set +e
+(
+  set -e
+  main "$payload" "${2:-}"
+)
+status=$?
+set -e
+if [ "$status" -eq 3 ]; then
+  _DELIBERATE=1
+  exit 1
+fi
+if [ "$status" -ne 0 ]; then
+  _nexus_msg "WARNING: size check skipped after an internal error (exit $status); push allowed."
+fi
+
+lfs_status=0
+_chain_lfs "$payload" "$@" || lfs_status=$?
+_DELIBERATE=1
+exit "$lfs_status"
