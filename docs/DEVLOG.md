@@ -8,6 +8,7 @@ Releases from v4.0.0 onward each carry their own line. Releases v3.0.0 to v3.21.
 
 | Date | Version | Summary | Plan | History | Gaps |
 |---|---|---|---|---|---|
+| 2026-12-29 | v4.17.0 | Both installers add a git pre-push hook that refuses a push carrying a file over 10 MiB, on every machine and for every actor. | [Plan](releases/v4/v4.17/plans/v4.17.0-push-size-guard.md) | [History](releases/v4/v4.17/development/history/) | [Gaps](releases/v4/v4.17/known-gaps.md) |
 | 2026-12-28 | v4.16.15 | Codex follows the Nexus Hub Settings panel, and the panel sets the approval mode of the Cursor and Antigravity IDE agents. | [Plan](releases/v4/v4.16/plans/v4.16.15-settings-codex-follows-panel.md), [second plan](releases/v4/v4.16/plans/v4.16.15-settings-editor-agent-approvals.md) | [History](releases/v4/v4.16/development/v4.16.15/) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-24 | v4.16.14 | A blocked branch deletion can be approved for 24 hours and together with a request, and no waiting git command ends without a message. | [Plan](releases/v4/v4.16/plans/v4.16.14-git-guard-late-and-combined-approvals.md) | [History](releases/v4/v4.16/development/v4.16.14/) | [Gaps](releases/v4/v4.16/known-gaps.md) |
 | 2026-12-23 | v4.16.13 | Claude Code starts at High effort on the current Claude models, and an upgrade keeps a saved or cleared effort choice. | [Plan](releases/v4/v4.16/plans/v4.16.13-adoption-opus-5-6-guidance.md) | [History](releases/v4/v4.16/development/v4.16.13/) | [Gaps](releases/v4/v4.16/known-gaps.md) |

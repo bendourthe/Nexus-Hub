@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.17.0] - 2026-12-29
+
+This release adds a push-time repository size guard: both installers put a git `pre-push` hook into the git template folder, so a push that would add a file over 10 MiB is refused on every machine and for every actor.
+
+### Added
+
+- Push-time repository size guard: both installers put a `pre-push` git hook into `~/.git-templates/hooks`. A push that would add a file over 10 MiB is refused, naming each path and its size; content the destination already advertises is never refused. In Git LFS repositories the hook also runs `git lfs pre-push`.
+
+    - Activation: installed by the installers; it applies to repositories cloned or initialized afterward (run `git init` in an older clone to add it). Set `NEXUS_PUSH_MAX_BLOB_BYTES` to change the limit.
+    - Validation: push a commit with a file over the limit to a test remote; the push is refused with the path and size.
+    - Rollback: `NEXUS_PUSH_ALLOW_LARGE=1` lets one push through. To remove it, delete `~/.git-templates/hooks/pre-push` and each clone's `.git/hooks/pre-push`, then run `git lfs update` in LFS repositories.
+    - Authority: it is not a security control. `git push --no-verify` skips it, a repository with its own `core.hooksPath` does not run it, and in a repository that has the guard, `git lfs install` reports that a pre-push hook already exists (DF-2).
+    - Docs: the `pre-commit-checklist` skill.
+
 ## [4.16.15] - 2026-12-28
 
 This release fixes how Nexus Hub Settings applies effort, Fast and approval mode in Codex, and adds approval modes for the agents built into Cursor and Antigravity IDE (extension 0.10.5, relay generation 6).

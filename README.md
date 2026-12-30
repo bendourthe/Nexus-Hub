@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.16.15 -->
+<!-- nexus-hub-version: 4.17.0 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.16.15
+## What's New in v4.17.0
 
-- In VS Code, a new Codex chat opened in an editor tab follows the effort, Fast mode and approval mode you set in the Nexus Hub Settings panel. A Codex side bar chat with no message yet can keep its old labels for a while.
-- The panel now also sets the approval mode of the agents built into Cursor (Manual, Fully automated) and Antigravity IDE (Manual, Auto, Fully automated).
-- Confirming Fast mode or a looser approval mode once is enough: it covers open chats, new chats and other windows until you change the value.
+- Both installers now add a git `pre-push` hook that refuses a push carrying a file over 10 MiB. It applies to you, your scripts and the agent alike, in every repository you clone or initialize after installing; run `git init` in an older clone to add it there.
+- Content the remote already has, such as a revert, a cherry-pick or a tag, still goes through, and Git LFS uploads keep working.
+- Set `NEXUS_PUSH_ALLOW_LARGE=1` to let one push through, or `NEXUS_PUSH_MAX_BLOB_BYTES` to change the limit.
 
-[Release details and earlier versions](CHANGELOG.md#41615---2026-12-28)
+[Release details and earlier versions](CHANGELOG.md#4170---2026-12-29)
 
 ## Installation
 
