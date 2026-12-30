@@ -105,9 +105,23 @@ const VERDICT_SCHEMA = {
   type: 'object',
   required: ['verdict', 'rationale', 'adjusted_confidence'],
   properties: {
-    verdict: { enum: ['confirmed', 'refuted'] },
+    // `unrefuted`: a derivation exists but at least one link is unverified.
+    verdict: { enum: ['confirmed', 'unrefuted', 'refuted'] },
     rationale: { type: 'string' },
     adjusted_confidence: { enum: [0, 25, 50, 75, 100] },
+    derivation: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['claim', 'file', 'line', 'verified'],
+        properties: {
+          claim: { type: 'string' },
+          file: { type: 'string' },
+          line: { type: 'integer' },
+          verified: { type: 'boolean' },
+        },
+      },
+    },
   },
 }
 
@@ -242,7 +256,8 @@ const verdicts = await parallel(
       `Independently verify this code-review finding -- REFUTE it if you can. ` +
         `Default to skepticism. Title: "${f.title}". Persona: ${f.persona}. ` +
         `Location: ${f.file}:${f.line}. Diff base: ${base}. Read the actual ` +
-        `code and decide if the defect is real and reachable.`,
+        `code and decide if the defect is real and reachable. Answer unrefuted ` +
+        `when you built a derivation but one link is unverified.`,
       { label: `verify:${f.file}:${f.line}`, phase: 'Verify', schema: VERDICT_SCHEMA },
     ).then((v) => ({ ...f, verdict: v })),
   ),
@@ -251,17 +266,27 @@ const verdicts = await parallel(
 // Apply verdicts, then the deliberately-LATE confidence gate (Stage 5 step 4):
 // suppress below anchor 75, except a P0 at 50+ which always surfaces. Suppressed
 // findings are kept (appendix tier), never deleted.
+const judged = verdicts.filter(Boolean)
 const adjudicated = [
   ...deduped.filter((f) => f.confidence === 100 && !f.requires_verification),
-  ...verdicts
-    .filter(Boolean)
-    .filter((f) => f.verdict.verdict === 'confirmed')
-    .map((f) => ({ ...f, confidence: f.verdict.adjusted_confidence })),
+  ...judged
+    .filter((f) => f.verdict.verdict !== 'refuted')
+    .map((f) => ({ ...f, confidence: f.verdict.adjusted_confidence, validation: f.verdict.verdict })),
 ]
-const headline = adjudicated.filter(
+const survivors = adjudicated.filter(
   (f) => f.confidence >= 75 || (f.severity === 'P0' && f.confidence >= 50),
 )
-const appendix = adjudicated.filter((f) => !headline.includes(f))
+// An unrefuted survivor is reported apart: it is never worded or counted as
+// confirmed, and it does not fail the review on its own (findings-schema.md).
+const headline = survivors.filter((f) => f.validation !== 'unrefuted')
+const unrefuted = survivors.filter((f) => f.validation === 'unrefuted')
+const appendix = [
+  ...adjudicated.filter((f) => !survivors.includes(f)),
+  // Refuted findings are kept with their rationale, never dropped.
+  ...judged
+    .filter((f) => f.verdict.verdict === 'refuted')
+    .map((f) => ({ ...f, validation: 'refuted', suppressed_reason: f.verdict.rationale })),
+]
 
 // Security extension findings bypass the gate: confirmed ones headline, pending
 // ones stay visibly pending, rejected/corrected ones go to the explicit appendix.
@@ -293,7 +318,9 @@ const report = await agent(
     `List the pending (needs live validation) security items and the appendix (suppressed) tier separately; ` +
     `never present a pending item as confirmed or a rejected item as a fix to apply. ` +
     `State the security coverage and caveats verbatim.\n` +
+    `List unrefuted findings under their own heading with the unverified link; never present one as confirmed.\n` +
     `Headline: ${JSON.stringify(allHeadline, null, 2)}\n` +
+    `Unrefuted: ${JSON.stringify(unrefuted, null, 2)}\n` +
     `Pending: ${JSON.stringify(securityPending, null, 2)}\n` +
     `Appendix: ${JSON.stringify(allAppendix, null, 2)}\n` +
     `Security coverage: ${JSON.stringify(securityCoverage)}\n` +
@@ -305,9 +332,10 @@ const report = await agent(
 return {
   personaCount: PERSONAS.length,
   headline: allHeadline.length,
+  unrefuted: unrefuted.length,
   pending: securityPending.length,
   appendix: allAppendix.length,
-  findings: { headline: allHeadline, pending: securityPending, appendix: allAppendix },
+  findings: { headline: allHeadline, unrefuted, pending: securityPending, appendix: allAppendix },
   securityCoverage,
   caveats,
   report,
