@@ -176,3 +176,29 @@ def test_parity_guard_enforces_the_rule_on_the_lockstep_five():
         f"{heading!r} missing from INVARIANT_SECTIONS: the body could be reworded "
         "on one platform without failing validation"
     )
+
+# --- Keyword Style (v4.17.2) -------------------------------------------------
+
+_KEYWORD_PREFIX = "Titles and headings use Keyword Style:"
+
+
+def test_every_substantive_template_states_keyword_style_once_and_identically():
+    """One rule, one wording: a paraphrase on one platform is drift."""
+    variants = set()
+    for name in _SUBSTANTIVE:
+        lines = [
+            line for line in instruction_section_body(_read(name), _HEADING)
+            if line.startswith(_KEYWORD_PREFIX)
+        ]
+        assert len(lines) == 1, f"{name}: expected one Keyword Style line, found {len(lines)}"
+        variants.add(lines[0])
+    assert len(variants) == 1, f"Keyword Style line diverged across templates: {variants}"
+
+
+def test_keyword_style_names_what_it_binds_and_what_follows_other_conventions():
+    body = "\n".join(instruction_section_body(_read(_LOCKSTEP[0]), _HEADING))
+    rule = next(line for line in body.split("\n") if line.startswith(_KEYWORD_PREFIX))
+    for covered in ("documents", "slides", "generated HTML", "headings in chat replies"):
+        assert covered in rule, f"Keyword Style no longer covers {covered!r}"
+    for exempt in ("commit subjects", "PR titles", "issue titles", "skill descriptions"):
+        assert exempt in rule, f"Keyword Style no longer exempts {exempt!r}"

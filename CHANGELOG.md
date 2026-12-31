@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Every instruction template now requires Keyword Style titles and headings: name the topic, category, or object, never a sentence, action, or conclusion.
+- Every instruction template now reads a dictated prompt for the intended outcome, carries a `## Testing Discipline` block, and carries `## Run and Verify`.
+- `verification-before-completion` now requires a behavioral post-condition before a repair and a check of the original request plus every correction before a completion claim.
+- Every instruction template now states one boundary for unrequested work (complete a missing step the work is unusable without, and no step that only improves it), names three premature stops, and tells the agent to discard and regenerate output that missed the intent.
+- `agent-orchestration-primitives` now states what a delegating agent keeps and what each delegated task must carry to be verifiable.
+
 ## [4.17.1] - 2026-12-30
 
 This release adds a process-safety rule and an inactive process-ownership guard, makes code review run deterministic checks first and reuse earlier results only when a script proves it safe, and feeds loop budgets back to the agent.

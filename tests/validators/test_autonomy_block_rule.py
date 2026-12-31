@@ -166,3 +166,22 @@ def test_parity_guard_enforces_the_block_on_the_lockstep_five():
     heading = _HEADING.removeprefix("## ")
     assert heading in guard.REQUIRED_HEADINGS
     assert heading in guard.INVARIANT_SECTIONS
+
+
+# --- v4.17.2: the boundary and the bad stops ---------------------------------
+
+_BOUNDARY_FIRES = "including a missing step the work is unusable without"
+_BOUNDARY_HOLDS = "a step that would only improve it is outside the request"
+_BAD_STOPS = (
+    "Do not offer to continue",
+    "end on non-blocking decisions",
+    "stop at a milestone",
+    "put a status note in the same message as the next action",
+)
+
+
+@pytest.mark.parametrize("phrase", (_BOUNDARY_FIRES, _BOUNDARY_HOLDS, *_BAD_STOPS))
+def test_the_block_states_the_boundary_and_each_bad_stop_once(phrase: str):
+    """Both halves of the boundary must survive: one half alone licenses scope creep or stalls."""
+    body = "\n".join(instruction_section_body(_read(_TEMPLATES / _LOCKSTEP[0]), _HEADING))
+    assert body.count(phrase) == 1, phrase

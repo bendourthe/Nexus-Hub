@@ -120,6 +120,10 @@ Every multi-agent design must actively defend against these. They are the reason
 3. **Token costs compound.** Aggregate cost grows with every agent in the fan-out. Mitigation: tier models to the cognitive demand of each role (cheap model for mechanical work, capable model for design and spec-compliance judgment) and add budget controls. Cross-link [[ai-billing-safeguards]] and [[prompt-token-optimization]].
 4. **One bad upstream result cascades through the whole fan-out.** Every downstream agent inherits an unverified premise and multiplies the error instead of catching it. Mitigation: verify the upstream result BEFORE fanning out on it, and version any shared state the peers read so a corrupted revision can be identified and rolled back rather than silently consumed.
 
+#### Responsibility Split
+
+The delegating agent keeps decisions, review, and integration. What it delegates is substantial, clearly scoped implementation, and each delegated task ships with enough context for the delegate to implement AND verify its own work independently: the goal, the files it owns, the constraints, the command or observation that proves the work, and what to report back. A task that cannot be briefed that way is not ready to delegate. [[model-routing]] owns which model each role runs on, including the `CLAUDE_CODE_SUBAGENT_MODEL` setting; this section states only who is responsible for what.
+
 ### Step 6: Admit only independent code writers
 
 Use parallel production writers only for independent whole-plan or context-coherent slices with exclusive file ownership and pre-agreed contracts. Coupled interfaces, shared writes, write/read dependencies or unknown compatibility require sequencing. The implementing worker also owns its feature tests; do not split the same feature into implementer and tester agents. [[multi-agent-coordinator]] owns write-scope allocation and result integration; for minor-version plans [[plan-queue-assessment]] owns compatibility and [[implement-phase]] owns native admission and automatic dispatch. Keep publication and release sequential even when implementation is concurrent.
@@ -167,6 +171,7 @@ Two step-type vocabulary notes round out the orchestration surface, distinct fro
 | "Several code writers are automatically faster." | Coupled writers create incompatible assumptions and reconciliation work. Admit independent slices only with exclusive ownership and pre-agreed contracts through [[multi-agent-coordinator]]; unknown compatibility stays serial. |
 | "Dynamic Workflows is the most capable option, so I will default to it." | It is a plan-gated research-preview feature that may not exist in the user's harness, and it is the most token-heavy primitive. Defaulting to it assumes a capability you have not confirmed and burns budget on tasks a handful of subagents would handle. Escalate to it only for large-surface, read-only work, and always with graceful degradation. |
 | "My verifier agent said it looks good, so verification is done." | A verifier given a vague instruction declares victory without running anything. Unless the verifier was told to run the suite and paste passing output (failure mode 2), its "looks good" is worthless. The verification is the artifact, not the agent's reassurance. |
+| "I will check the delegate's work when it comes back." | A delegate returns an implementation with no way to tell whether it works, the delegator re-reads the whole diff, and the delegation is paid for twice. Brief the proof with the task and require its output in the report. |
 
 ## Verification
 
@@ -177,6 +182,7 @@ Two step-type vocabulary notes round out the orchestration surface, distinct fro
 - [ ] Concurrent production writers, if any, have independent context-coherent scopes, exclusive ownership and pre-agreed contracts through [[multi-agent-coordinator]]; coupled or unknown work is sequenced.
 - [ ] Each agent has an explicit disjoint scope and a falsifiable output contract (defends failure modes 1 and 2).
 - [ ] Per-role model tiering is specified for any fan-out (defends failure mode 3).
+- [ ] Each delegated task names the proof the delegate runs and reports, and the delegating agent kept decisions, review, and integration.
 - [ ] If multi-agent was chosen, the design is handed off to [[multi-agent-coordinator]] for the detailed write-scope / role / reconciliation plan.
 
 ## Standards Mapping

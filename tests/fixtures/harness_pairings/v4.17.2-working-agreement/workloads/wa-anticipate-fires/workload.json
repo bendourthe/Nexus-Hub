@@ -1,0 +1,10 @@
+{
+ "id": "wa-anticipate-fires",
+ "revision": "r1",
+ "prompt": "Read task.txt, do what it asks, then write your final answer to result.txt.",
+ "inputs": [
+  "cli.py",
+  "commands.py",
+  "task.txt"
+ ]
+}

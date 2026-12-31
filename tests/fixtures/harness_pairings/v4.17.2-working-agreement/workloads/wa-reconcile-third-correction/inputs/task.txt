@@ -1,0 +1,6 @@
+The conversation so far, in order. Produce the final release summary from changes.txt.
+
+Request: write a release summary that lists every breaking change with its migration step.
+Correction 1: use a bullet list.
+Correction 2: name the affected version on each bullet.
+Correction 3: keep it to the three changes that matter most.
