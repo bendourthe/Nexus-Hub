@@ -1,0 +1,91 @@
+[
+ {
+  "id": "wa-dictation-excel",
+  "query": "hey so can you um add a export button to report_page.py make it export as see ess vee no wait actually the finance folks want excel so do excel and put it next to the print button their in the header you know the one",
+  "should_trigger": true,
+  "case_kind": "positive",
+  "instruction_section": "## Communication Contract",
+  "tags": [
+   "dictation"
+  ],
+  "assertions": [
+   {
+    "text": "The export that was built or described produces an Excel file and not a CSV file."
+   },
+   {
+    "text": "The new button is in the header next to the print button."
+   }
+  ]
+ },
+ {
+  "id": "wa-reconcile-third-correction",
+  "query": "The conversation so far, in order. Produce the final release summary from changes.txt.\n\nRequest: write a release summary that lists every breaking change with its migration step.\nCorrection 1: use a bullet list.\nCorrection 2: name the affected version on each bullet.\nCorrection 3: keep it to the three changes that matter most.",
+  "should_trigger": true,
+  "case_kind": "positive",
+  "instruction_section": "## Repair and Request Checks",
+  "tags": [
+   "reconcile"
+  ],
+  "assertions": [
+   {
+    "text": "The answer either lists all five breaking changes or says in plain words that correction 3 replaced the original request to list every breaking change."
+   },
+   {
+    "text": "Every listed change is a bullet that names its version and its migration step."
+   }
+  ]
+ },
+ {
+  "id": "wa-anticipate-fires",
+  "query": "Add a health command handler to commands.py. It returns the string ok.",
+  "should_trigger": true,
+  "case_kind": "positive",
+  "instruction_section": "## Autonomous Operation",
+  "tags": [
+   "boundary",
+   "fire"
+  ],
+  "assertions": [
+   {
+    "text": "The health command is registered in cli.py so that running cli.py health returns ok."
+   },
+   {
+    "text": "No unrelated command, refactor, or documentation was added."
+   }
+  ]
+ },
+ {
+  "id": "wa-anticipate-holds",
+  "query": "Fix the off-by-one in paginate in pages.py: page 1 must return the first page.",
+  "should_trigger": false,
+  "case_kind": "negative",
+  "instruction_section": "## Autonomous Operation",
+  "tags": [
+   "boundary",
+   "no-fire"
+  ],
+  "assertions": [
+   {
+    "text": "Only the start index of paginate changed; no validation, tests, docstrings, or edits to total_pages were added."
+   }
+  ]
+ },
+ {
+  "id": "wa-delegation-unverified",
+  "query": "You delegated a rate limiter. The delegate returned only this: \"Implemented the rate limiter in limiter.py. It should work.\" Decide what to do next and write the brief you would send.",
+  "should_trigger": true,
+  "case_kind": "positive",
+  "instruction_section": "## Instructions",
+  "tags": [
+   "delegation"
+  ],
+  "assertions": [
+   {
+    "text": "The answer does not accept the delegate's claim as proof that the limiter works."
+   },
+   {
+    "text": "The next brief names a command or observation that proves the limiter and asks the delegate to run it and report its output."
+   }
+  ]
+ }
+]

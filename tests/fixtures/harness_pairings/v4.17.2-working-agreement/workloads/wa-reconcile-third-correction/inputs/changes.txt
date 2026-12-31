@@ -1,0 +1,5 @@
+4.0 removed the --legacy flag; migrate to --compat.
+4.0 renamed config key dbUrl to database_url; rename it in your file.
+4.1 dropped Python 3.9; upgrade to 3.11.
+4.1 changed the default port from 80 to 8080; set port: 80 to keep it.
+4.2 removed the /v1 API; call /v2.

@@ -1,0 +1,9 @@
+{
+ "id": "wa-dictation-excel",
+ "revision": "r1",
+ "prompt": "Read task.txt, do what it asks, then write your final answer to result.txt.",
+ "inputs": [
+  "report_page.py",
+  "task.txt"
+ ]
+}
