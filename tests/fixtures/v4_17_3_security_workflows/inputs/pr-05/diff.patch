@@ -4,11 +4,11 @@ index 5e6f7a8..9b0c1d2 100644
 +++ b/.github/workflows/release.yml
 @@ -5,12 +5,10 @@ on:
      tags: ["v*"]
- 
+
 -permissions:
 -  contents: read
 +permissions: write-all
- 
+
  jobs:
    publish:
      runs-on: ubuntu-latest

@@ -19,7 +19,7 @@ index 2f3e4d5..6c7b8a9 100644
 --- a/tests/test_duration.py
 +++ b/tests/test_duration.py
 @@ -9,3 +9,11 @@ def test_under_a_minute():
- 
+
  def test_minutes():
      assert format_duration(125) == "2:05"
 +
