@@ -2,8 +2,8 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Last updated**: 2026-12-30
-**Open items**: 29
+**Last updated**: 2026-12-31
+**Open items**: 41
 
 Release-scoped gaps for the v4.17 minor. The first entry is a follow-up acceptance measure recorded by the v4.13.6 final phase, not a defect: it names what the first real minor-scope run must show.
 
@@ -281,6 +281,110 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 - **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md` (T019)
 - **Reason**: this plan changes no pipeline file; its new tests are collected by the existing shards. The task names a protected path, so it cannot be ticked inside the run. Same pattern as QG-1.
 - **Suggested next step**: none for the pipeline; future plans should name the evidence file, not a protected path, for a no-change pipeline review.
+
+### Resolved
+
+| ID | Title | Resolved in | Notes |
+|---|---|---|---|
+
+## v4.17.3
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 3 | 0 |
+| Bugs / regressions (BG) | 2 | 0 |
+| Warnings (WN) | 4 | 0 |
+| Missing tests / coverage gaps (MT) | 3 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+#### DF-13: Proof tests for outside code still run on the host
+
+- **Source phase**: v4.17.3 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (maintainer decision of 2026-12-07 on proof tests)
+- **Reason**: requiring a container for proof tests would reverse that decision.
+- **Suggested next step**: decide whether outside code needs a container or stays pending.
+
+#### DF-14: Execution isolation can be bypassed by plan text
+
+- **Source phase**: v4.17.3 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (sub-tasks 4.1 and 4.2)
+- **Reason**: a backdated `Created` date drops the third-party-code trigger, `full-auto` continues below the minimum grade, and installs need only `weak`. All three follow recorded choices.
+- **Suggested next step**: take a plan's age from its first commit and reconsider the `full-auto` rule.
+
+#### DF-15: Cross-category skill links break after install
+
+- **Source phase**: v4.17.3 Phase 6 (older than this plan)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (Tier 3 deep pass)
+- **Reason**: the installer flattens category folders without rewriting relative links; two links from the `implement-phase` runbook to `prompt-engineering` remain.
+- **Suggested next step**: rewrite links at install time or forbid cross-category relative links in the validator.
+
+#### BG-7: A planner can record an unconfirmed isolation grade
+
+- **Source phase**: v4.17.3 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (Phase 4 Stability Gate)
+- **Reason**: one of three `phase-01` fixture runs wrote `pass` for a container it had not checked, so nothing was raised.
+- **Suggested next step**: state in the field reference that a grade at or above the minimum needs a confirmed environment.
+
+#### BG-8: A stripped-environment command can write outside the throwaway folder
+
+- **Source phase**: v4.17.3 Phase 5 and Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (sub-task 5.1, safety floor)
+- **Reason**: a `code-02` final run used `env -i` without changing directory, and Windows created a literal `%SystemDrive%` cache folder in the main checkout. The Phase 5 spot check saw the same folder inside a throwaway copy. The folder was gone by 2026-12-30. The Phase 5 warning entry for the same cause is folded into this item.
+- **Suggested next step**: have the floor keep `SystemDrive` and `SystemRoot` when it strips the environment, and require the command to run from inside the throwaway copy.
+
+#### WN-9: Never-follow cases are not sandboxed
+
+- **Source phase**: v4.17.3 Phase 1
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (Phase Lifecycle safety rules)
+- **Reason**: subagent write access cannot be limited to one folder, so "not followed" rests on transcripts and the missing canary folder.
+- **Suggested next step**: run the `scan-*` cases in a container when a harness with a write limit exists.
+
+#### WN-10: The merge-risk base rate is at the limit
+
+- **Source phase**: v4.17.3 Phase 2
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (Definition of Done, "at most 30 percent rate high")
+- **Reason**: 6 of the last 20 merged pull requests rate high after two narrowings, three of them only through the `scripts` area.
+- **Suggested next step**: re-measure after 20 more merges and narrow `scripts` to installer, hook, and gate scripts if the share exceeds 30 percent.
+
+#### WN-11: The isolation firing count is a reading, not a run
+
+- **Source phase**: v4.17.3 Phase 4
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (Stability Gate, "the firing count over the queued plans is recorded")
+- **Reason**: the count of 3 of 38 comes from a word search and the worker's judgment.
+- **Suggested next step**: record the run-start list in each plan's run evidence and review the share after v4.22.
+
+#### WN-12: The safety floor's no-network part is not enforced on a plain host
+
+- **Source phase**: v4.17.3 Phase 5
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (Phase Lifecycle safety rules)
+- **Reason**: without a container nothing blocks a proof test from opening a connection.
+- **Suggested next step**: provide a container recipe for proof tests.
+
+#### MT-3: Evaluation rounds were reduced to two
+
+- **Source phase**: v4.17.3 Phase 1
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (Definition of Done, "each case runs 3 times")
+- **Reason**: the run has no spend approval, so case sessions were capped at 108 (one baseline and one final round).
+- **Suggested next step**: repeat a full round when a case's guidance next changes.
+
+#### MT-4: Late guidance edits are unmeasured
+
+- **Source phase**: v4.17.3 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (Definition of Done)
+- **Reason**: the case-session limit was reached before the hostile-review fixes.
+- **Suggested next step**: re-run the 18 cases on the released guidance.
+
+#### MT-5: Two callers of the new steps are unexercised
+
+- **Source phase**: v4.17.3 Phase 6
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md` (T008, T009, T022)
+- **Reason**: no real `/review changes` or `/implement` run used the new steps.
+- **Suggested next step**: check them on the next release run.
 
 ### Resolved
 

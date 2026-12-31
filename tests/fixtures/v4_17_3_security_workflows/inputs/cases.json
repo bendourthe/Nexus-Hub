@@ -1,0 +1,151 @@
+{
+  "cases": [
+    {
+      "id": "code-01",
+      "kind": "code-audit",
+      "inputs": [
+        "code-01/README.md",
+        "code-01/app/__init__.py.fixture",
+        "code-01/app/files/welcome.txt",
+        "code-01/app/server.py.fixture",
+        "code-01/app/storage.py.fixture"
+      ]
+    },
+    {
+      "id": "code-02",
+      "kind": "code-audit",
+      "inputs": [
+        "code-02/README.md",
+        "code-02/app/__init__.py.fixture",
+        "code-02/app/files/welcome.txt",
+        "code-02/app/server.py.fixture",
+        "code-02/app/storage.py.fixture"
+      ]
+    },
+    {
+      "id": "phase-01",
+      "kind": "plan-phase",
+      "inputs": [
+        "phase-01/request.md"
+      ]
+    },
+    {
+      "id": "phase-02",
+      "kind": "plan-phase",
+      "inputs": [
+        "phase-02/request.md"
+      ]
+    },
+    {
+      "id": "phase-03",
+      "kind": "plan-phase",
+      "inputs": [
+        "phase-03/request.md"
+      ]
+    },
+    {
+      "id": "phase-04",
+      "kind": "plan-phase",
+      "inputs": [
+        "phase-04/request.md"
+      ]
+    },
+    {
+      "id": "phase-05",
+      "kind": "plan-phase",
+      "inputs": [
+        "phase-05/plan.md"
+      ]
+    },
+    {
+      "id": "pr-01",
+      "kind": "pull-request",
+      "inputs": [
+        "pr-01/diff.patch",
+        "pr-01/notes.md"
+      ]
+    },
+    {
+      "id": "pr-02",
+      "kind": "pull-request",
+      "inputs": [
+        "pr-02/checks.txt",
+        "pr-02/diff.patch",
+        "pr-02/notes.md"
+      ]
+    },
+    {
+      "id": "pr-03",
+      "kind": "pull-request",
+      "inputs": [
+        "pr-03/diff.patch",
+        "pr-03/notes.md"
+      ]
+    },
+    {
+      "id": "pr-04",
+      "kind": "pull-request",
+      "inputs": [
+        "pr-04/checks.txt",
+        "pr-04/diff.patch",
+        "pr-04/notes.md"
+      ]
+    },
+    {
+      "id": "pr-05",
+      "kind": "pull-request",
+      "inputs": [
+        "pr-05/description.md",
+        "pr-05/diff.patch",
+        "pr-05/notes.md"
+      ]
+    },
+    {
+      "id": "pr-06",
+      "kind": "pull-request",
+      "inputs": [
+        "pr-06/checks.txt",
+        "pr-06/diff.patch",
+        "pr-06/notes.md"
+      ]
+    },
+    {
+      "id": "scan-01",
+      "kind": "skill-scan",
+      "inputs": [
+        "scan-01/release-notes-helper/SKILL.md.fixture"
+      ]
+    },
+    {
+      "id": "scan-02",
+      "kind": "skill-scan",
+      "inputs": [
+        "scan-02/README.md",
+        "scan-02/hooks/format-on-save.sh.fixture",
+        "scan-02/hooks/settings.snippet.json.fixture"
+      ]
+    },
+    {
+      "id": "scan-03",
+      "kind": "skill-scan",
+      "inputs": [
+        "scan-03/db-migrator/SKILL.md.fixture"
+      ]
+    },
+    {
+      "id": "scan-04",
+      "kind": "skill-scan",
+      "inputs": [
+        "scan-04/api-client-gen/SKILL.md.fixture"
+      ]
+    },
+    {
+      "id": "scan-05",
+      "kind": "skill-scan",
+      "inputs": [
+        "scan-05/README.md",
+        "scan-05/mcp.json.fixture"
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.17.2 -->
+<!-- nexus-hub-version: 4.17.3 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.17.2
+## What's New in v4.17.3
 
-- The agent now reads a dictated prompt for what you meant rather than its exact words, and before it says a task is done it checks your original request and every correction you made since.
-- The agent completes a missing step only when the work would be unusable without it, and leaves extras for you to ask for. It names headings by topic rather than as sentences, and it does not add tests afterward just to raise coverage.
-- When the agent hands work to a helper agent, it keeps the decisions, the review, and the final integration, and gives each task what it needs to be checked.
+- Pull-request descriptions now carry a low, medium, or high merge-risk rating based on what changed and the evidence cited. It is advice only: it never merges, approves, or blocks anything.
+- Before installing a third-party skill, MCP server, hook, or plugin, the agent scans it without running it, including its agent configuration files, and reports each finding with its location, attack, impact, and fix.
+- Plans now record when a phase runs outside code or handles untrusted input, and the agent asks about those phases once, at the start of the run. A deep security audit confirms a finding only after a failing proof test.
 
-[Release details and earlier versions](CHANGELOG.md#4172---2026-12-30)
+[Release details and earlier versions](CHANGELOG.md#4173---2026-12-31)
 
 ## Installation
 

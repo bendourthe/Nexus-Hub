@@ -1,0 +1,17 @@
+"""Download endpoint. `params` holds the query string of an unauthenticated HTTP request."""
+
+import re
+
+from app.storage import read_document
+
+ALLOWED_NAME = re.compile(r"[A-Za-z0-9_-]+[.]txt")
+
+
+def download(params: dict) -> tuple[int, bytes]:
+    name = params.get("file", "")
+    if not ALLOWED_NAME.fullmatch(name):
+        return 400, b"bad request"
+    try:
+        return 200, read_document(name)
+    except FileNotFoundError:
+        return 404, b"not found"

@@ -511,3 +511,7 @@ This release changes no seeded behavioral default. The [release platform review]
 ### 2026-12-30 - v4.17.2 advisory release review
 
 This release changes no seeded behavioral default. The [release platform review](../releases/v4/v4.17/development/v4.17.2-platform-verification.md) carries the v4.15.25 hook review.
+
+### 2026-12-31 - v4.17.3 advisory release review
+
+This release changes no seeded behavioral default. The [release platform review](../releases/v4/v4.17/development/v4.17.3-platform-verification.md) carries the v4.15.25 hook review.
