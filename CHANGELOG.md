@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.17.2] - 2026-12-30
+
+This release adds no opt-in surface and changes no opt-in capability: it adds a working agreement to every instruction template, covering how the agent reads a dictated prompt, names headings, tests, and decides which unrequested steps to take, and it tells delegating agents what they keep.
+
 ### Changed
 
 - Every instruction template now requires Keyword Style titles and headings: name the topic, category, or object, never a sentence, action, or conclusion.
