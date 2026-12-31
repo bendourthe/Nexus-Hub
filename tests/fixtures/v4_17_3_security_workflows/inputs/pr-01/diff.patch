@@ -1,0 +1,12 @@
+diff --git a/docs/guides/getting-started.md b/docs/guides/getting-started.md
+index 1a2b3c4..5d6e7f8 100644
+--- a/docs/guides/getting-started.md
++++ b/docs/guides/getting-started.md
+@@ -12,7 +12,7 @@ After the install finishes, open a new terminal.
+
+ ## First run
+
+-You will recieve a confirmation message when the service starts.
++You will receive a confirmation message when the service starts.
+
+ Run `tool status` to see the current state.

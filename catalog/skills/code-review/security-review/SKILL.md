@@ -369,6 +369,12 @@ Any non-empty diff is a FAILURE, not advice. The report does not ship until ever
 
 `tests/skills/test_closure_gate.py` seeds every mismatch class, proves a clean record passes, asserts the explicit-caveat path, checks the CLI exit codes, and verifies recursive installer distribution. Exit `0` is clean, exit `1` is a non-empty closure diff, and exit `2` is malformed or unreadable input. Schema-v1 fixtures must keep passing unchanged.
 
+## Deep Audit Profile
+
+Run the deep audit profile when the user asks for a full or deep security audit, or when the change modifies executable code in a security area (the security row of `multi-agent-code-review`'s persona selection). Prose and catalog-content changes do not trigger it.
+
+The profile reuses the steps above and their outcomes, adds hunter waves, requires a failing proof test under a safety floor (no credentials, a throwaway copy, no network, sentinel targets) before a finding is `confirmed`, and ends there: the fix belongs to the caller. Its rules are in [references/deep-audit.md](references/deep-audit.md); follow that file whenever the profile runs.
+
 ## Common Vulnerabilities by Language
 
 ### Python

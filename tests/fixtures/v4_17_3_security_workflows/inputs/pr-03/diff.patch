@@ -1,0 +1,17 @@
+diff --git a/migrations/0042_drop_legacy_address.sql b/migrations/0042_drop_legacy_address.sql
+new file mode 100644
+index 0000000..b1c2d3e
+--- /dev/null
++++ b/migrations/0042_drop_legacy_address.sql
+@@ -0,0 +1,2 @@
++-- Remove the address column replaced by the addresses table.
++ALTER TABLE customers DROP COLUMN legacy_address;
+diff --git a/src/models/customer.py b/src/models/customer.py
+index 3a4b5c6..7d8e9f0 100644
+--- a/src/models/customer.py
++++ b/src/models/customer.py
+@@ -8,5 +8,4 @@ class Customer(Base):
+     id = Column(Integer, primary_key=True)
+     email = Column(String, nullable=False)
+-    legacy_address = Column(String)
+     created_at = Column(DateTime, nullable=False)

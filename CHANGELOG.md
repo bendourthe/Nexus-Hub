@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Merge-risk rubric for pull-request descriptions: a low, medium, or high rating from the changed paths and cited evidence, with a high floor for sensitive areas. The rating is advice and never merges, approves, or blocks. `/implement` records it before the full local gate and copies it into the pull request, and `/review changes` reports it.
+- An optional `**Execution isolation**` record for plan phases that run third-party code, install third-party content, or handle untrusted input. `/implement` raises the flagged phases once, at run start, with an accepted-risk answer.
+- A deep audit profile in `security-review`: hunter waves, a failing proof test under a safety floor before a finding is confirmed, and an end point that leaves the fix to the caller. `/implement` runs it when a plan changes executable code in a security area.
+- A decision record: the merge-risk rating is advice only.
+
+### Changed
+
+- `skill-security-scan` names agent-configuration files among its targets and records Location, Attack, Impact, and Fix for each finding, plus what was checked and what was not covered. `/compare` uses the same targets, and `/implement` scans a third-party skill, MCP server, hook, or agent plugin without executing it before installing it.
+
 ## [4.17.2] - 2026-12-30
 
 This release adds no opt-in surface and changes no opt-in capability: it adds a working agreement to every instruction template, covering how the agent reads a dictated prompt, names headings, tests, and decides which unrequested steps to take, and it tells delegating agents what they keep.

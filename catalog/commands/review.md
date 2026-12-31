@@ -81,5 +81,6 @@ For very large read-only audits ("audit every endpoint for missing auth", "scan 
 ## Notes
 
 - `changes <sha>` reviews exactly one commit. `multi-agent-code-review` validates the SHA before any `git` call. Asked for review comments, `changes` writes drafts only: never call any tool that writes to a pull request, merge request, or issue, including MCP and connector tools. Posting is the user's manual step.
+- `changes` also reports the merge-risk assessment of the reviewed diff from `pr-description-writer`'s merge-risk rubric (`references/merge-risk-rubric.md` in that skill), as advice only and without its mitigation pass, because this command is read-only.
 - All scopes are unconditionally read-only. Never consume an approval receipt, launch remediation, apply a patch, or mutate the target. Recommend a separately authorized `security-patch-advisor` invocation when findings need changes; the separate owning skill must obtain its own trusted, current, exact-patch and scope-bound approval.
 - Keep this dispatcher thin. The review procedures live in the retained skills; this file owns only scope resolution and delegation.
