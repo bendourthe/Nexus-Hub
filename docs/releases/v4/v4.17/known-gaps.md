@@ -1,7 +1,7 @@
 # Known Gaps - v4.17
 
 **Project**: Nexus-Hub
-**Status**: in-progress
+**Status**: retired 2026-12-31 by the owner's choice of 2026-12-29; v4.17.0 to v4.17.3 are released. Not archived: native minor completion is blocked (`check-minor v4.17` prints `BLOCKED: approval-not-covered (v4.17.0)`) by BG-5 and BG-6, and three tasks name protected paths (v4.17.1 T010 and T028, v4.17.2 T019; DF-4, QG-1, QG-2). The open items below pass to v4.18 as its starting backlog.
 **Last updated**: 2026-12-31
 **Open items**: 41
 
@@ -33,6 +33,8 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 - **Owner**: catalog maintainer, at the v4.17 minor-scope run.
 - **Suggested next step**: before that run, normalize the older ledgers (v4.13.6 WN-2) so the gap scope parses; record the three observations above in this entry, then mark it RESOLVED or open a BG item for each miss.
 - **Observations so far (2026-12-28)**: the run started from one approval, but it needed further decisions: two user-edit-guard baseline decisions, an approval-mode switch to Manual, and a typed withdrawal approval caused by BG-2 and BG-3 below. The "exactly one approval" measure is therefore missed; BG-2 and BG-3 record the causes.
+- **Final observations (2026-12-31)**: the measure is missed. The run did not reach `MINOR COMPLETE`; `check-minor v4.17` prints `BLOCKED: approval-not-covered (v4.17.0)`. After v4.17.0, the gap-migration answer round could not be captured (BG-5, BG-6), so on 2026-12-29 the owner chose to publish v4.17.1 to v4.17.3 under the recorded approval, outside native member admission. Further decisions after the first observations: a standing rule for worker files, the guard registration (register after merge, then approve-once first; DF-4), retrying macOS runner cancellations, and proceeding under the approval. No branch, worktree or file removed by a cleanup pass had to be restored. The owner did not ask what an approval page meant, but replied to the gap round three times without the reply being captured.
+- **Suggested next step (revised)**: fix BG-5 and BG-6, then measure again on the first v4.18 minor run.
 
 #### DF-2: `git lfs install` and `git lfs update` fail beside the pre-push guard
 
