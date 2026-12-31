@@ -361,3 +361,19 @@ Ubiquitous language for Nexus-Hub design discussions, plans, and reviews. Each t
 **Avoid**: in effect, applied, success
 
 **Relationships**: Earlier and weaker than an effective value: a later pick inside the session changes the effective value and leaves the acknowledgment as it was.
+
+## Brittle Test
+
+**Definition**: A test that fails on a behavior-preserving change because it asserts implementation detail such as markup, private calls or exact copy instead of observable behavior.
+
+**Avoid**: flaky test, fragile test, snapshot test (as a synonym)
+
+**Relationships**: Opposite failure direction to a false-confidence test, which passes when the code is wrong; not the same as a flaky test, which fails intermittently without a code change.
+
+## Exemplar Test
+
+**Definition**: An existing test in the area an agent is about to write tests for, which the agent is likely to imitate.
+
+**Avoid**: reference test, golden test, template test
+
+**Relationships**: The exemplar step audits exemplar tests before new tests are generated; an exemplar test can be REAL, WEAK, FALSE-CONFIDENCE or BRITTLE.

@@ -9,11 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.17.2] - 2026-12-30
+
+This release adds no opt-in surface and changes no opt-in capability: it adds a working agreement to every instruction template, covering how the agent reads a dictated prompt, names headings, tests, and decides which unrequested steps to take, and it tells delegating agents what they keep.
+
+### Changed
+
+- Every instruction template now requires Keyword Style titles and headings: name the topic, category, or object, never a sentence, action, or conclusion.
+- Every instruction template now reads a dictated prompt for the intended outcome, carries a `## Testing Discipline` block, and carries `## Run and Verify`.
+- `verification-before-completion` now requires a behavioral post-condition before a repair and a check of the original request plus every correction before a completion claim.
+- Every instruction template now states one boundary for unrequested work (complete a missing step the work is unusable without, and no step that only improves it), names three premature stops, and tells the agent to discard and regenerate output that missed the intent.
+- `agent-orchestration-primitives` now states what a delegating agent keeps and what each delegated task must carry to be verifiable.
+
+## [4.17.1] - 2026-12-30
+
+This release adds a process-safety rule and an inactive process-ownership guard, makes code review run deterministic checks first and reuse earlier results only when a script proves it safe, and feeds loop budgets back to the agent.
+
 ### Added
 
 - A dev-server and process-safety rule (`catalog/rules/process/dev-server-safety.md`) and a `process-ownership-guard` hook that refuses killing a process by name, or by a PID looked up from a name or a port. The hook ships inactive: it is not registered in `catalog/hooks/settings.json` until it offers an in-chat approve-once path (DF-4).
+
+    - Activation: none in this release. The hook files are installed but no platform runs them.
+    - Validation: `grep process-ownership-guard ~/.claude/settings.json` prints nothing after installation.
+    - Rollback: nothing to undo; the rule file is guidance and the hook is not registered.
+    - Authority: once registered, the guard is a pattern denylist, not a security boundary; a command it does not recognize is not refused.
+    - Docs: `catalog/rules/process/dev-server-safety.md`.
+
 - Code review runs deterministic checks before the personas, reports an unrefuted verdict apart from confirmed, and can reuse an earlier result only when a script proves nothing reachable changed.
 - Loops report consumed budget to the agent and supersede a run when its input changes; an offline metric counts the incidents a gate prevented.
+
+    - Activation: the metric's local tier runs on request with `prevented-incidents.py`; its enriched tier runs only when you ask for it.
+    - Validation: `gh auth status` succeeds before the enriched tier reads merged pull requests and their check runs.
+    - Rollback: do not ask for the enriched tier; neither tier writes state.
+    - Authority: the enriched tier reads repository metadata from `api.github.com` through your own `gh` sign-in and makes no write; the local tier makes no network call.
+    - Docs: the `skill-eval-loop` skill, "Enriched tier".
 
 ## [4.17.0] - 2026-12-29
 

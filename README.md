@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.17.0 -->
+<!-- nexus-hub-version: 4.17.2 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.17.0
+## What's New in v4.17.2
 
-- Both installers now add a git `pre-push` hook that refuses a push carrying a file over 10 MiB. It applies to you, your scripts and the agent alike, in every repository you clone or initialize after installing; run `git init` in an older clone to add it there.
-- Content the remote already has, such as a revert, a cherry-pick or a tag, still goes through, and Git LFS uploads keep working.
-- Set `NEXUS_PUSH_ALLOW_LARGE=1` to let one push through, or `NEXUS_PUSH_MAX_BLOB_BYTES` to change the limit.
+- The agent now reads a dictated prompt for what you meant rather than its exact words, and before it says a task is done it checks your original request and every correction you made since.
+- The agent completes a missing step only when the work would be unusable without it, and leaves extras for you to ask for. It names headings by topic rather than as sentences, and it does not add tests afterward just to raise coverage.
+- When the agent hands work to a helper agent, it keeps the decisions, the review, and the final integration, and gives each task what it needs to be checked.
 
-[Release details and earlier versions](CHANGELOG.md#4170---2026-12-29)
+[Release details and earlier versions](CHANGELOG.md#4172---2026-12-30)
 
 ## Installation
 

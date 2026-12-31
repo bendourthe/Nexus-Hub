@@ -2,8 +2,8 @@
 
 **Project**: Nexus-Hub
 **Status**: in-progress
-**Last updated**: 2026-12-29
-**Open items**: 23
+**Last updated**: 2026-12-30
+**Open items**: 29
 
 Release-scoped gaps for the v4.17 minor. The first entry is a follow-up acceptance measure recorded by the v4.13.6 final phase, not a defect: it names what the first real minor-scope run must show.
 
@@ -120,7 +120,7 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 | Category | Open | Resolved |
 |---|---|---|
 | Not implemented (NI) | 0 | 1 |
-| Deferred (DF) | 4 | 0 |
+| Deferred (DF) | 3 | 1 |
 | Bugs / regressions (BG) | 2 | 0 |
 | Warnings (WN) | 5 | 0 |
 | Missing tests / coverage gaps (MT) | 0 | 0 |
@@ -148,13 +148,6 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 - **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T007)
 - **Reason**: `catalog/rules/` is loaded by Claude Code and Cursor workspace installs; Gemini IDE, Antigravity and Nexus-AI receive unverified copies; Codex, Copilot and the other platforms receive nothing.
 - **Suggested next step**: decide whether the process-ownership constraint belongs in the instruction templates.
-
-#### DF-7: Six instruction-surface items from the comparison are planned in v4.17.2
-
-- **Source phase**: v4.17.1 Phase 6
-- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md` (T025)
-- **Reason**: dictation tolerance, reconcile-against-corrections, anticipate-the-next-step, delegation split, operator placeholders and selection-over-generation are planned in `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md`.
-- **Suggested next step**: resolve when v4.17.2 ships.
 
 #### BG-5: Reconcile cannot render a pending answer round, so the implementation-state hook blocks every turn end
 
@@ -217,3 +210,79 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
 | NI-1 | Four comparison items were declined on policy | v4.17.1 | B1 (hosted typed-inference service) and C10 (hosted change-analysis service) are on the MCP Registry Policy hard-no list; B7 (vendor documentation as runtime authority) reverses a settled decision; C9 (forecasting model) needs a model download and telemetry Nexus-Hub does not collect. |
+| DF-7 | Six instruction-surface items from the comparison are planned in v4.17.2 | v4.17.2 | Dictation tolerance, reconcile-against-corrections, anticipate-the-next-step and the delegation split ship in v4.17.2; operator placeholders and selection over generation continue as DF-8 and DF-9. |
+
+## v4.17.2
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 5 | 0 |
+| Bugs / regressions (BG) | 0 | 0 |
+| Warnings (WN) | 1 | 0 |
+| Missing tests / coverage gaps (MT) | 0 | 0 |
+| Quality-gate gaps (QG) | 1 | 0 |
+
+### Open Items
+
+#### DF-8: Operator identity and tooling placeholders are not admitted
+
+- **Source phase**: v4.17.2 Phase 1
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md` (sub-task 1.3, item 6)
+- **Reason**: deferred on 2026-12-28. The placeholders change no agent behavior, live installs already show unfilled placeholder blocks, and no task in the plan writes them.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: reconsider when `nexus-hub init` gains a step that fills the placeholders; add the step and the text together.
+
+#### DF-9: Selection over generation is not written into any owner
+
+- **Source phase**: v4.17.2 Phase 1
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md` (sub-task 1.3, comparison item B4)
+- **Reason**: deferred on 2026-12-28. The plan carries no writing task and no consumer for it.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: when a skill needs it, write it once in `ai-output-evaluation` and link to it from `competitive-generation`.
+
+#### DF-10: The reconcile step and the delegation split were placed in skill bodies
+
+- **Source phase**: v4.17.2 Phase 1
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md` (sub-task 1.2)
+- **Reason**: placement decided here. The shared `AGENTS.md` owner from `v4.15.2` may later supersede it for platforms that load skills unreliably.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: if a paired evaluation shows the skill does not load at the moment the rule is needed, move one sentence into the shared template body and delete it from the skill.
+
+#### DF-11: Coverage targets in the rules files still contradict Testing Discipline
+
+- **Source phase**: v4.17.2 Phase 2
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md` (sub-task 2.2d)
+- **Reason**: the block says not to add tests afterward to raise coverage, while `catalog/rules/python/testing.md`, `typescript/testing.md`, and `go/testing.md` still set 80 percent targets. Softening them belongs to `v4.18.0`.
+- **Owner**: `v4.18.0-adoption-testing-discipline-headings-and-opus-5-5`.
+- **Suggested next step**: apply that plan's rules-file replacement line in the same release as this block.
+
+#### DF-12: The working-agreement rules have no paired behavior evidence
+
+- **Source phase**: v4.17.2 Phase 4
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md` (tasks T012 to T014)
+- **Reason**: the shared evaluator rejects every live mode because no isolation backend is proven (the same block as v4.15 DF-76, migrated to v4.16.0). Dictation tolerance, reconcile-against-corrections, the anticipate boundary, and the delegation split ship without measured behavior.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: once a backend is proven, set a spend limit, refresh the `with-rule` figures, run the five manifests, and grade them with the `skill-eval-loop` grader. Treat a case with no difference as a finding and consider removing that rule.
+
+#### WN-8: An interactive reinstall keeps two older instruction files
+
+- **Source phase**: v4.17.2 Phase 5
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md` (task T020)
+- **Reason**: the Cursor local-plugin rules file and `.nexus-ai/catalog/NEXUS_AI.md` are generated files that are kept when they differ and `--overwrite` is not passed. A user who upgrades from an interactive terminal stays on the older rules there, with only a manifest log line. The behavior is older than this plan.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: treat a generated file that still matches the previously shipped copy as safe to refresh, as the installer's copy step already does.
+
+#### QG-2: The pipeline task names `.github/workflows/ci.yml`, which a minor run cannot write
+
+- **Source phase**: v4.17.2 Phase 5
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md` (T019)
+- **Reason**: this plan changes no pipeline file; its new tests are collected by the existing shards. The task names a protected path, so it cannot be ticked inside the run. Same pattern as QG-1.
+- **Suggested next step**: none for the pipeline; future plans should name the evidence file, not a protected path, for a no-change pipeline review.
+
+### Resolved
+
+| ID | Title | Resolved in | Notes |
+|---|---|---|---|
