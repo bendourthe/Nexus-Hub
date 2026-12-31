@@ -8,6 +8,7 @@ Releases from v4.0.0 onward each carry their own line. Releases v3.0.0 to v3.21.
 
 | Date | Version | Summary | Plan | History | Gaps |
 |---|---|---|---|---|---|
+| 2026-12-31 | v4.17.3 | Pull requests carry an advisory merge-risk rating, and security review gains a scan of agent configuration, isolation records and a deep audit. | [Plan](releases/v4/v4.17/plans/v4.17.3-adoption-agent-security-workflows-and-merge-risk.md) | [History](releases/v4/v4.17/development/history/) | [Gaps](releases/v4/v4.17/known-gaps.md) |
 | 2026-12-30 | v4.17.2 | Every instruction template now carries a working agreement for dictated prompts, headings, testing, and unrequested work. | [Plan](releases/v4/v4.17/plans/v4.17.2-adoption-agent-working-agreement.md) | [History](releases/v4/v4.17/development/history/) | [Gaps](releases/v4/v4.17/known-gaps.md) |
 | 2026-12-30 | v4.17.1 | A process-safety rule ships with an inactive process-ownership guard. Code review runs deterministic checks first and reuses an earlier result only when a script proves it safe. | [Plan](releases/v4/v4.17/plans/v4.17.1-adoption-process-safety-and-review-pipeline.md) | [History](releases/v4/v4.17/development/history/) | [Gaps](releases/v4/v4.17/known-gaps.md) |
 | 2026-12-29 | v4.17.0 | Both installers add a git pre-push hook that refuses a push carrying a file over 10 MiB, on every machine and for every actor. | [Plan](releases/v4/v4.17/plans/v4.17.0-push-size-guard.md) | [History](releases/v4/v4.17/development/history/) | [Gaps](releases/v4/v4.17/known-gaps.md) |

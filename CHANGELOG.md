@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.17.3] - 2026-12-31
+
+This release adds no opt-in surface and changes no opt-in capability: it adds an advisory merge-risk rating to pull-request descriptions, widens what the skill security scan inspects, records the isolation a risky plan phase needs, and adds a deep audit profile to security review.
+
 ### Added
 
 - Merge-risk rubric for pull-request descriptions: a low, medium, or high rating from the changed paths and cited evidence, with a high floor for sensitive areas. The rating is advice and never merges, approves, or blocks. `/implement` records it before the full local gate and copies it into the pull request, and `/review changes` reports it.
