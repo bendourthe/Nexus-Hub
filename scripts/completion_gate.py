@@ -46,10 +46,12 @@ Rules this module keeps:
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import hmac
 import importlib.util
+import io
 import json
 import os
 import re
@@ -664,6 +666,9 @@ def _observe_shown_round(payload: dict, session: str) -> tuple[str, str] | None:
 # The (record key, round nonce) this turn end displayed, or None.
 _ROUND_SHOWN: tuple[str, str] | None = None
 
+# What the user is told about a git approval this turn end ended, or None.
+_GIT_NOTICE: str | None = None
+
 
 def _summary_is_the_report(disposition: dict, record_path: Path) -> bool:
     """True when the shown round is this record's one and only pending owner request.
@@ -690,9 +695,9 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
     if reconcile_only and payload.get('hook_event_name') in {'PreToolUse', 'preToolUse', 'PostToolUse', 'postToolUse'}:
         return _observe_question_event(payload)
     _observe_permission(payload)
-    global _ROUND_SHOWN
+    global _ROUND_SHOWN, _GIT_NOTICE
     _ROUND_SHOWN = _observe_shown_round(payload, session)
-    _observe_git_display(payload, session)
+    _GIT_NOTICE = _observe_git_turn_end(payload, session)
     session = _session(payload)
     found = find_record(session)
     if found is None:
@@ -813,7 +818,33 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
     )
 
 
+def _with_notice(output: str, notice: str | None) -> str:
+    """Add the notice to the turn-end output as a systemMessage, keeping it one JSON object."""
+    if notice is None:
+        return output
+    try:
+        body = json.loads(output) if output.strip() else {}
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):  # not ours to rewrite: say it on stderr instead
+        print(notice, file=sys.stderr)
+        return output
+    return json.dumps({**body, "systemMessage": notice}) + "\n"
+
+
 def cmd_stop(reconcile_only: bool = False) -> int:
+    """Run the turn-end work and write its one output, with any git approval notice."""
+    global _GIT_NOTICE
+    _GIT_NOTICE = None
+    output = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(output):
+            return _guarded_stop(reconcile_only)
+    finally:
+        sys.stdout.write(_with_notice(output.getvalue(), _GIT_NOTICE))
+
+
+def _guarded_stop(reconcile_only: bool) -> int:
     """A missing native sibling is unavailable, never completion or new authority."""
     try:
         return _cmd_stop(reconcile_only)
@@ -944,7 +975,7 @@ def cmd_capture() -> int:
                 pass  # Preserve the genuine whole-prompt capture even when UI interpretation is unavailable.
             if not observed:
                 print('[Nexus-Hub: implementation-state] The whole owner reply was captured, but its question call, current round or reviewed scope could not be verified. No synthetic approval was created.', file=sys.stderr)
-        _observe_git_grant(payload, session, prompt)
+        _observe_git_grant(payload, session, prompt, entry)
         _prune(prompts)
     except OSError:
         # Capture is best effort: a failed write leaves record create to fail closed.
@@ -952,12 +983,13 @@ def cmd_capture() -> int:
     return 0
 
 
-def _observe_git_grant(payload: dict, session: str, prompt: str) -> None:
+def _observe_git_grant(payload: dict, session: str, prompt: str, entry: dict) -> None:
     """Grant, decline or show a git command the git guard blocked in this session (v4.15.28).
 
     Only this hook writes a grant, on a prompt the user typed (git_guard_grant.py). The reply
     goes to the user as a systemMessage, which the agent cannot rewrite, and to the agent as
-    context. Claude Code only: elsewhere the guard never records a pending command.
+    context. Claude Code only: elsewhere the guard never records a pending command. A reply that
+    grants a git command is claimed first, so it can never also approve an approval round.
     """
     key, store = hashlib.sha256(session.encode("utf-8")).hexdigest(), _runs_dir() / "git-grants"
     waiting = any((store / f"{kind}-{key}.json").is_file() for kind in ("pending", "grant"))
@@ -969,7 +1001,17 @@ def _observe_git_grant(payload: dict, session: str, prompt: str) -> None:
         if approval_binding.detect_host() != "claude":
             return
         secret = approval_binding.run_secret(_runs_dir(), create=False)
-        message = git_guard_grant.observe_prompt(_runs_dir(), secret, session, prompt) if secret else None
+
+        def claim() -> bool:
+            try:
+                approval_binding._claim_event(_runs_dir(), session, entry)
+            except approval_binding.Refusal:  # another approval already used this reply
+                return False
+            return True
+
+        message = (
+            git_guard_grant.observe_prompt(_runs_dir(), secret, session, prompt, claim=claim) if secret else None
+        )
     except (ImportError, OSError, ValueError, KeyError, TypeError):
         return  # the command stays blocked
     if message:
@@ -977,25 +1019,30 @@ def _observe_git_grant(payload: dict, session: str, prompt: str) -> None:
             "hookEventName": "UserPromptSubmit", "additionalContext": message}}) + "\n")
 
 
-def _observe_git_display(payload: dict, session: str) -> None:
-    """Record that this turn ended on a message that shows the blocked git command (v4.16.14).
+def _observe_git_turn_end(payload: dict, session: str) -> str | None:
+    """Record what the closing message did and end an unused git approval (v4.17.4).
 
-    Evidence only (git_guard_grant.observe_display): it grants nothing, prints nothing and never
-    changes how the turn ends. Without it the 15-minute limit applies.
+    The display record is evidence only and grants nothing. An approval the agent did not use
+    in the turn that received it ends here; the returned notice tells the user which command
+    it was. A failure never blocks the turn: the command then stays as it was.
     """
-    pending = _runs_dir() / "git-grants" / f"pending-{hashlib.sha256(session.encode('utf-8')).hexdigest()}.json"
+    key, store = hashlib.sha256(session.encode("utf-8")).hexdigest(), _runs_dir() / "git-grants"
     try:
-        if payload.get("hook_event_name") != "Stop" or "cursor_version" in payload or not pending.is_file():
-            return
+        if payload.get("hook_event_name") != "Stop" or "cursor_version" in payload:
+            return None
+        if not any((store / f"{kind}-{key}.json").is_file() for kind in ("pending", "grant")):
+            return None
         import approval_binding
         import git_guard_grant
         if approval_binding.detect_host() != "claude" or approval_binding.runner_launched():
-            return
+            return None
         secret = approval_binding.run_secret(_runs_dir(), create=False)
-        if secret:
-            git_guard_grant.observe_display(_runs_dir(), secret, session, payload.get("last_assistant_message"))
-    except Exception:  # noqa: BLE001 - missing evidence only keeps the short limit; it must never block a turn
-        return
+        if not secret:
+            return None
+        git_guard_grant.observe_display(_runs_dir(), secret, session, payload.get("last_assistant_message"))
+        return git_guard_grant.end_turn(_runs_dir(), secret, session)
+    except Exception:  # noqa: BLE001 - observation only: it must never block a turn
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:

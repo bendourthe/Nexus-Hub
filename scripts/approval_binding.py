@@ -852,7 +852,7 @@ _VERSION_TOKEN = re.compile(r'v?\d+(?:\.\d+)+')
 _APPROVE_CORE = frozenset({
     'approve', 'approved', 'approving', 'approval', 'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'sure',
     'fine', 'agree', 'agreed', 'go', 'proceed', 'proceeding', 'continue', 'confirmed', 'lgtm', 'accept',
-    'accepted', 'absolutely', 'definitely', 'certainly', 'correct', 'alright', 'good', 'great',
+    'accepted', 'absolutely', 'definitely', 'certainly', 'correct', 'alright', 'good', 'great', 'run', 'lance-le',
     'perfect', 'ship', 'do', 'granted', 'course', 'launch', 'start', 'begin', 'carry', 'keep', 'going', 'happy',
     'oui', 'ouais', "d'accord", 'daccord', 'vas-y', 'allez', 'go-ahead', 'parfait', 'bon', 'marche',
     'valide', 'validé', 'approuvé', 'approuve', "j'approuve", 'lance',
@@ -866,6 +866,7 @@ _APPROVE_FILLER = frozenset({
     'very', 'much', 'so', 'just', 'really', 'totally', 'fully', 'is', 'are', "that's", 'thats', 'sir',
     'ça', 'ca', "c'est", 'cest', 'est', 'on', 'je', 'tout', 'le', 'la', 'les', 'ce', 'pour', 'moi',
     'oh', 'well', 'cool', 'nice', 'awesome', 'yay', 'indeed', 'of', 'course', 'by', 'means',
+    'right', 'thing', 'command', 'have', "you're",
 })
 # A plain no ...
 _DECLINE_CORE = frozenset({
@@ -876,6 +877,13 @@ _DECLINE_CORE = frozenset({
 # ... may carry only these besides its core (so "I do not approve" declines, "no, but" does not).
 _DECLINE_FILLER = frozenset({'i', 'do', 'approve', 'approved', 'this', 'that', 'it', 'thanks', 'thank',
                              'you', 'merci', 'je', 'the', 'plan', 'run', 'please', 'way', 'sorry', "d'accord", 'daccord'})
+# Fixed phrasings of one yes, rewritten before the words are judged (v4.17.4). "go ahead and run
+# it" is one instruction, so its "and" adds nothing; "you can" and "you may" only grant.
+_REPLY_PHRASES = tuple((re.compile(pattern), word) for pattern, word in (
+    (r'\b(go ahead|yes|ok|okay|sure|approved?) and (run|do) (?=(?:it|that|this|the command)\b)', r'\1 \2 '),
+    (r"\byou (?:can|may)\b(?!')", ' '),
+    (r'\b(?:by all means|make it so|green light|that works(?: for me)?|works for me)\b', ' yes '),
+))
 # Anything that turns a yes into "not yet", "only if" or "yes and something else".
 _REPLY_HOLD = frozenset({
     'wait', 'hold', 'hmm', 'hm', 'maybe', 'perhaps', 'unsure', 'later', 'first', 'before', 'after',
@@ -903,6 +911,8 @@ def classify_reply(text: object) -> str | None:
     for emoji, word in _REPLY_EMOJI.items():
         raw = raw.replace(emoji, word)
     low = raw.lower().replace('\u2019', "'").replace('\u2018', "'")
+    for pattern, word in _REPLY_PHRASES:
+        low = pattern.sub(word, low)
     tokens = _REPLY_TOKEN.findall(low)
     if not tokens or any(token in _REPLY_HOLD for token in tokens):
         return None

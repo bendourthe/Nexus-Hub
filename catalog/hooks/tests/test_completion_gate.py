@@ -382,3 +382,64 @@ def test_ps1_hooks_work_under_a_utf8_console_input_encoding(
         assert json.loads(result.stdout)["decision"] == "block"
     else:
         assert list((home.runs / "prompts").glob("*.jsonl")), "no approval digest was captured"
+
+
+# --------------------------------------------------------------------------- git approvals at the turn end (v4.17.4)
+
+_CLEAN = "git clean -fdX"
+
+
+def _git_grant(home: Home, monkeypatch: pytest.MonkeyPatch, *, approve: bool):
+    """A waiting git command in the home's runs folder, approved by the user when asked."""
+    for name in ("git_guard_grant.py", "approval_binding.py", "approval_page.py"):
+        shutil.copy(REPO / "scripts" / name, home.scripts / name)
+    monkeypatch.syspath_prepend(str(REPO / "scripts"))
+    import approval_binding
+    import git_guard_grant
+
+    secret = approval_binding.run_secret(home.runs, create=True)
+    git_guard_grant.guard(home.runs, secret, SESSION, _CLEAN)
+    if approve:
+        git_guard_grant.observe_prompt(home.runs, secret, SESSION, "Approve")
+    return git_guard_grant
+
+
+def _entries(home: Home, kind: str) -> list[Path]:
+    return list((home.runs / "git-grants").glob(f"{kind}-*.json"))
+
+
+@pytest.mark.parametrize(("rc", "blocked"), [("1", True), ("0", False)])
+def test_turn_end_ends_an_unused_git_approval_and_says_so(
+    run, home: Home, monkeypatch: pytest.MonkeyPatch, rc: str, blocked: bool
+) -> None:
+    """The notice joins the gate's own decision, so the output stays one JSON object."""
+    _git_grant(home, monkeypatch, approve=True)
+    result = run("completion-gate", claude_stop(), CLAUDECODE="1", GATE_STUB_RC=rc)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert _CLEAN in out["systemMessage"] and "not used" in out["systemMessage"]
+    assert ("decision" in out) is blocked
+    assert _entries(home, "grant") == []
+
+
+@pytest.mark.parametrize(("event", "claude"), [("SubagentStop", "1"), ("Stop", "")])
+def test_only_a_claude_code_turn_end_ends_an_approval(
+    run, home: Home, monkeypatch: pytest.MonkeyPatch, event: str, claude: str
+) -> None:
+    _git_grant(home, monkeypatch, approve=True)
+    result = run("completion-gate", claude_stop(hook_event_name=event), CLAUDECODE=claude, GATE_STUB_RC="0")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == ""
+    assert len(_entries(home, "grant")) == 1
+
+
+def test_turn_end_records_the_command_the_closing_message_showed(
+    run, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helper = _git_grant(home, monkeypatch, approve=False)
+    closing = f"Done.\n\n```\n{_CLEAN}\n```"
+    result = run("completion-gate", claude_stop(last_assistant_message=closing), CLAUDECODE="1", GATE_STUB_RC="0")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == ""
+    (path,) = _entries(home, "pending")
+    assert json.loads(path.read_text(encoding="utf-8"))["closing"] == helper.command_digest(_CLEAN)
