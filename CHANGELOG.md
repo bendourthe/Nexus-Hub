@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The hook launcher on Windows no longer lets a blocked command run when the command, a closing message or a reply holds a character outside the console code page (a right quote, a box line or an emoji). It read text in that code page, failed, and exited 1, which the host treats as allow. It now passes bytes through unchanged.
 - Waiting git approvals are removed when a session ends or is resumed.
 
+### Changed
+
+- A shown plan or release approval round has no time limit on Claude Code. It stays answerable until it is used, declined, replaced by a round with a different summary, or a later turn asks something else; other messages in between no longer close it. A reply to a round that is no longer answerable names the round that still waits. The completion contract, the approval page and the click-capture policy state the new rule, and the request line now reads "approve with a reply" in place of "approve in your next message".
+
 ## [4.17.3] - 2026-12-31
 
 This release adds no opt-in surface and changes no opt-in capability: it adds an advisory merge-risk rating to pull-request descriptions, widens what the skill security scan inspects, records the isolation a risky plan phase needs, and adds a deep audit profile to security review.

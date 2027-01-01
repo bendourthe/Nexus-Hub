@@ -36,7 +36,7 @@ The rows `copilot`, `antigravity2/cli` and `antigravity` follow their surfaces a
 No platform passes the bar. `CLICK_RECEIPTS` holds one `accepted-risk` row, Claude Code:
 
 - On Claude Code, an Approve click in the `AskUserQuestion` box records the decision for the exact sealed round, when the round allows a one-word reply and its summary was complete. A question input that already carries an answer is refused, a Decline or "Other" answer records nothing, and the typed word still works.
-- On every other platform, the choice box is shown, a click is recorded only as a description of what the user chose, and the decision is recorded by one approving word typed as the user's first message after the round was shown.
+- On every other platform, the choice box is shown, a click is recorded only as a description of what the user chose, and the decision is recorded by one approving reply typed after the round was shown. On Claude Code the reply has no time limit and may follow other messages, as long as no later turn asked something else (v4.17.4); on a host read from its transcript (Codex), it must still be the first message after the round.
 
 The accepted risk: a hook or the agent could pre-fill or fabricate a Claude Code question result, because hooks live in settings files the same account can write. The owner accepted it on 2026-12-08 after the typed-word requirement trapped a run in a turn-end loop.
 

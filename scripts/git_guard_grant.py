@@ -22,7 +22,8 @@ Nothing here expires with time. Three rules replace the time limits:
 
 - Newest request wins. One reply approves at most one request. An approval round shown
   after the block takes the reply; so does a closing message that asked something else.
-  The reply is claimed, so it can never also approve a round.
+  A plain reply that answers a blocked command is claimed, granted or not, so it can never
+  also answer a round.
 - Shown commands only. Every distinct command blocked since the user's last message is
   kept. One waiting command: a yes approves it. Several: none is approved until the reply
   names one ("approve 2") or all ("approve all"). When the closing text was not seen, only
@@ -839,6 +840,20 @@ def _decide(
     return chosen, None
 
 
+def _claim_if_newest(
+    runs: Path, secret: bytes, session: str, pending: dict, claim: Callable[[], bool] | None
+) -> None:
+    """Use up a plain reply that answers the blocked command, even when it grants nothing.
+
+    An approval round has no time limit, so an older one could otherwise take the same reply.
+    A round shown after the block is the newer request, and the reply is left for it.
+    """
+    if claim is None or _round_newer(runs, secret, session, pending.get("blocked_at")):
+        return
+    with contextlib.suppress(OSError):  # the reply then stays unclaimed; the command stays blocked
+        claim()
+
+
 def observe_prompt(
     runs: Path,
     secret: bytes,
@@ -883,6 +898,7 @@ def _reply(
         return note
     items = pending["commands"]
     if answer == "decline":
+        _claim_if_newest(runs, secret, session, pending, claim)
         _remove(pending_path)
         word = "This git command stays" if len(items) == 1 else "These git commands stay"
         declined = f"{_PREFIX} Declined. {word} blocked: {'; '.join(map(_command, items))}."
@@ -890,6 +906,8 @@ def _reply(
     chosen, why = _decide(runs, secret, session, pending, prompt, answer)
     if chosen and claim is not None and not claim():
         chosen, why = [], "used"
+    elif not chosen and answer == "approve":
+        _claim_if_newest(runs, secret, session, pending, claim)
     also = _also_replaced(pending)
     pending["replies"] = int(pending.get("replies", 0)) + 1
     pending.pop("closing", None)  # the closing message that counts is the one after this reply

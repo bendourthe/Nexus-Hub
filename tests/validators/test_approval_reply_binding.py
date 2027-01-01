@@ -1,9 +1,10 @@
-"""A typed word answers only the round the user was just shown (v4.15.22 phase 3).
+"""A typed word answers only the round the user was shown (v4.15.22 phase 3).
 
-The owner's rule (2026-12-02): after the agent shows a round's summary, the user's FIRST
-message may be one approving word; a decline word refuses; anything else is an ordinary
-prompt and closes the window. These tests drive the real capture hook and the real
-binder. Each attack the plan reviewed is a case here, with the refusal reason it must
+The owner's rule (2026-12-02): after the agent shows a round's summary, one approving word
+approves it and a decline word refuses it; anything else is an ordinary prompt. Since v4.17.4
+(2026-12-31) there is no time limit: the shown round stays answerable until it is used,
+declined, replaced by a render with another summary, or a later turn asks something else.
+These tests drive the real capture hook and the real binder. Each attack the plan reviewed is a case here, with the refusal reason it must
 produce. Nothing launches an agent, and every key is a public fixture key.
 """
 
@@ -77,12 +78,13 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     env = {k: v for k, v in os.environ.items() if k != "NEXUS_RUNNER_LAUNCH"}
     env["NEXUS_HUB_RUNS_DIR"] = str(runs)
 
-    def say(text: str, session: str = SESSION) -> None:
-        """Submit one prompt through the real capture hook core."""
+    def say(text: str, session: str = SESSION) -> str:
+        """Submit one prompt through the real capture hook core; return what the hook printed."""
         done = subprocess.run([sys.executable, "-B", str(CORE), "capture"],
                               input=json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": text}),
                               text=True, capture_output=True, env=env, check=False, timeout=60, **HIDDEN)
         assert done.returncode == 0, done.stderr
+        return done.stdout
 
     def render(action: str = "pause", *, key: str = "round", short: bool = True, data: dict | None = None,
                complete: bool | None = None, session: str = SESSION) -> tuple[dict, dict]:
@@ -107,7 +109,7 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         assert caught.value.reason == reason, caught.value.reason
 
     say("/implement the plan")  # the session's own earlier prompt, from before any round
-    return SimpleNamespace(runs=runs, say=say, render=render, consume=consume, refused=refused,
+    return SimpleNamespace(runs=runs, env=env, say=say, render=render, consume=consume, refused=refused,
                            show=lambda pending, session=SESSION: show_round(runs, session, pending["chat_summary"], secret=SECRET))
 
 
@@ -195,15 +197,12 @@ def test_a_decline_in_another_case_still_declines(flow, typed: str) -> None:
 
 @pytest.mark.parametrize("text", ["y", "Approve?", "go on, but first fix the tests", "approve but skip v4.16.3",
                                   "what does phase 2 do", "not yet", "Approve /implement v4.16"])
-def test_any_other_text_is_an_ordinary_prompt_and_closes_the_window(flow, text: str) -> None:
+def test_any_other_text_is_an_ordinary_prompt_and_leaves_the_round_answerable(flow, text: str) -> None:
     pending, data = flow.render()
     flow.show(pending)
     flow.say(text)
     flow.refused(pending, data, "approval-not-captured")
-    flow.say("Approve")  # no longer the first prompt after the shown round
-    flow.refused(pending, data, "short-reply-undisplayed")
-    assert flow.show(pending) is True  # showing the round again opens a new window
-    flow.say("Approve")
+    flow.say("Approve")  # not the first prompt after the shown round, and it still counts
     assert flow.consume(pending, data)[0]["pasted"] == "Approve"
 
 
@@ -217,15 +216,12 @@ def test_a_word_for_a_round_that_was_never_shown_is_refused(flow) -> None:
     assert binding.pending_path(flow.runs, "round").is_file(), "the round stays open"
 
 
-@pytest.mark.parametrize("later", ["same-page", "changed-page", "other-key"])
-def test_a_render_after_the_display_closes_the_window(flow, later: str) -> None:
-    """Re-render after display, a different-key render, and a background render after the turn ended."""
+@pytest.mark.parametrize("later", ["changed-page", "other-key"])
+def test_a_render_that_replaces_the_round_closes_the_display(flow, later: str) -> None:
+    """A changed summary for this record, or a round for another one, is a newer request."""
     pending, data = flow.render()
     flow.show(pending)
-    if later == "same-page":
-        again, _ = flow.render()
-        assert again["nonce"] == pending["nonce"], "an unchanged round is reused, but its window closes"
-    elif later == "changed-page":
+    if later == "changed-page":
         changed = ROUNDS["pause"][0]()
         changed["page"]["record_nonce"] = "another-record"
         again, data = flow.render(data=changed)
@@ -238,14 +234,24 @@ def test_a_render_after_the_display_closes_the_window(flow, later: str) -> None:
     assert not binding.used_path(flow.runs, "round").exists()
 
 
-def test_an_unrelated_prompt_before_the_word_closes_the_window(flow) -> None:
+def test_an_unchanged_re_render_keeps_the_display(flow) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    again, _ = flow.render()
+    assert again["nonce"] == pending["nonce"] and "shown" in binding._question_marker(flow.runs, SECRET, SESSION)
+    flow.say("Yes")  # no new display in between
+    assert flow.consume(again, data)[0]["pasted"] == "Yes"
+
+
+def test_an_unrelated_prompt_before_the_word_keeps_the_round_answerable(flow) -> None:
     pending, data = flow.render()
     flow.show(pending)
     flow.say("What does this change?")
     flow.say("Yes")
-    flow.refused(pending, data, "short-reply-undisplayed")
+    assert flow.consume(pending, data)[0]["pasted"] == "Yes"
 
 
+# Binding, not timing: another round's summary is never this round's display.
 def test_the_summary_of_a_replaced_round_is_no_display_of_the_new_round(flow) -> None:
     first, _ = flow.render("add-plan-class")
     changed = ROUNDS["add-plan-class"][0]()
@@ -632,7 +638,7 @@ def test_real_cli_decline_leaves_the_record_bytes_unchanged_and_the_blocker_open
     "", "  \n", None, "Waiting for your decision on the round above.", "Phase 1 is still running in the background.",
 ], ids=["empty", "blank", "no-message", "a-status-line", "hook-continued"])
 def test_a_later_turn_end_that_asks_nothing_keeps_the_display(flow, message) -> None:
-    """v4.15.28 T001: a hook-continued turn or a status line does not close the window."""
+    """v4.15.28 T001: a hook-continued turn or a status line does not close the display."""
     pending, data = flow.render()
     assert flow.show(pending) is True
     assert binding.observe_shown_round(flow.runs, SECRET, SESSION, message) is False
@@ -645,7 +651,7 @@ def test_a_later_turn_end_that_asks_nothing_keeps_the_display(flow, message) -> 
     "Should I also delete the temp cache? Reply Yes.", "Waiting for you: answer the decision.", "Type Yes to delete the cache.",
 ], ids=["another-question", "a-report-asking", "an-imperative-request"])
 def test_a_later_turn_end_on_anything_else_forgets_the_display(flow, message) -> None:
-    """P1-a: a blocked stop followed by another message must not leave the earlier display valid."""
+    """P1-a: a turn that asked something else takes the user's next answer, at any time."""
     pending, data = flow.render()
     assert flow.show(pending) is True
     assert binding.observe_shown_round(flow.runs, SECRET, SESSION, message) is False
@@ -653,7 +659,7 @@ def test_a_later_turn_end_on_anything_else_forgets_the_display(flow, message) ->
     flow.say("Yes")  # the user answers the other question
     flow.refused(pending, data, "short-reply-undisplayed")
     assert binding.pending_path(flow.runs, "round").is_file() and not binding.used_path(flow.runs, "round").exists()
-    assert flow.show(pending) is True  # only showing the round again reopens the window
+    assert flow.show(pending) is True  # only showing the round again makes it answerable
     flow.say("Yes")
     assert flow.consume(pending, data)[0]["pasted"] == "Yes"
 
@@ -845,7 +851,8 @@ def test_a_turn_that_ends_on_the_shown_round_needs_no_further_report(tmp_path: P
     assert shown.returncode == 0 and shown.stdout.strip() == "", shown.stdout + shown.stderr
     marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
     assert marker["shown"]["nonce"] == question["challenge"]
-    stop("Here is something else entirely.")  # asks nothing: the display stays (v4.15.28)
+    quiet = stop("Here is something else entirely.")  # asks nothing: the display stays (v4.15.28)
+    assert quiet.stdout.strip() == "", "a forced report would ask again and end the display: " + quiet.stdout
     marker = json.loads(binding.question_path(fx.runs, session).read_text(encoding="utf-8"))
     assert marker["shown"]["nonce"] == question["challenge"]
     stop("Should I also delete the cache?")
@@ -894,11 +901,12 @@ def test_a_turn_end_whose_observation_fails_still_closes_the_window(flow, monkey
     flow.say("Yes")
     flow.refused(pending, data, "short-reply-undisplayed")
     assert binding.pending_path(flow.runs, "round").is_file()
-    assert flow.show(pending) is True  # a later good display reopens the window
+    assert flow.show(pending) is True  # a later good display makes it answerable again
     flow.say("Yes")
     assert flow.consume(pending, data)[0]["pasted"] == "Yes"
 
 
+# Binding, not timing: a turn-end record that cannot be trusted can only close a display.
 @pytest.mark.parametrize("damage", ["missing", "altered-time", "not-json", "other-session"])
 def test_a_missing_or_damaged_turn_end_record_closes_the_window(flow, damage: str) -> None:
     pending, data = flow.render()
@@ -996,32 +1004,142 @@ def test_the_2026_12_11_loop_is_approved_by_the_first_reply(flow) -> None:
     flow.refused(pending, data, "code-used")  # a second use of the round is refused
 
 
-def test_a_reply_after_the_window_expires_is_refused(flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    pending, data = flow.render()
-    clock = binding._clock
-    shown_at = clock()
-    monkeypatch.setattr(binding, "_clock", lambda: shown_at)
-    flow.show(pending)
-    monkeypatch.setattr(binding, "_clock", clock)
+def _stamp_last_reply(flow, at: float) -> None:
+    """Give the newest captured prompt the time `at`, as if the user had typed it then."""
     path = flow.runs / "prompts" / (binding.hashlib.sha256(SESSION.encode()).hexdigest() + ".jsonl")
-    flow.say("Approve")
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    rows[-1]["at"] = shown_at + binding.SHOWN_WINDOW_SECONDS + 1
+    rows[-1]["at"] = at
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+def test_an_approval_two_hours_after_the_display_approves(flow) -> None:
+    """DoD 9: unrelated prompts and turns that ask nothing come between; no time limit applies."""
+    pending, data = flow.render()
+    flow.show(pending)
+    shown_at = binding._question_marker(flow.runs, SECRET, SESSION)["shown"]["at"]
+    for prompt in ("What changed in phase one?", "Run the unit tests", "Summarize the result"):
+        flow.say(prompt)
+        assert binding.observe_shown_round(flow.runs, SECRET, SESSION, "Done. The tests pass.") is False
+    flow.say("go ahead")
+    _stamp_last_reply(flow, shown_at + 2 * 60 * 60)
+    assert flow.consume(pending, data)[0]["pasted"] == "go ahead"
+
+
+def test_a_message_after_the_approval_is_a_second_thought_and_the_user_can_approve_again(flow) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say("Yes")
+    flow.say("wait, hold on")
+    flow.refused(pending, data, "approval-not-captured")
+    flow.say("Yes")
+    assert flow.consume(pending, data)[0]["pasted"] == "Yes"
+
+
+def test_a_decline_ends_the_shown_round_whatever_is_typed_after_it(flow) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say("No")
+    flow.say("Approve")
+    flow.refused(pending, data, "declined")
+    assert not binding.pending_path(flow.runs, "round").exists()
+    assert not binding.used_path(flow.runs, "round").exists()
+
+
+def _notice(output: str) -> str:
+    return json.loads(output)["systemMessage"] if output.strip() else ""
+
+
+def test_a_turn_that_asked_something_else_closes_the_round_and_the_reply_names_it(flow) -> None:
+    flow.env["CLAUDECODE"] = "1"
+    pending, data = flow.render()
+    flow.show(pending)
+    assert _notice(flow.say("What does this change?")) == ""
+    assert binding.observe_shown_round(flow.runs, SECRET, SESSION, "Which branch should I use?") is False
+    message = _notice(flow.say("yes"))
+    assert f"did not approve the pause round for {data['scope']}, which is still waiting" in message, message
+    flow.refused(pending, data, "short-reply-undisplayed")
+    assert binding.pending_path(flow.runs, "round").is_file()
+    assert flow.show(pending) is True
+    assert _notice(flow.say("yes")) == "", "an answerable round needs no notice"
+    assert flow.consume(pending, data)[0]["pasted"] == "Yes"
+
+
+def test_a_reply_to_a_replaced_round_approves_nothing_and_names_the_newer_request(flow) -> None:
+    flow.env["CLAUDECODE"] = "1"
+    first, _ = flow.render("pause")
+    flow.show(first)
+    newer, data = flow.render("resume", key="another-round")
+    message = _notice(flow.say("yes"))
+    assert f"did not approve the resume round for {data['scope']}, which is still waiting" in message, message
+    flow.refused(newer, data, "short-reply-undisplayed", key="another-round")
+    assert not binding.used_path(flow.runs, "round").exists()
+
+
+def test_a_reply_in_another_session_approves_nothing(flow) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    flow.say("yes", session="another-session")
+    flow.refused(pending, data, "approval-not-captured")
+    flow.refused(pending, data, "session-mismatch", session="another-session")
+    assert binding.pending_path(flow.runs, "round").is_file()
+
+
+@pytest.mark.parametrize("field", ["at", "summary_sha256", "nonce"])
+def test_a_tampered_display_marker_approves_nothing(flow, field: str) -> None:
+    pending, data = flow.render()
+    flow.show(pending)
+    path = binding.question_path(flow.runs, SESSION)
+    marker = json.loads(path.read_text(encoding="utf-8"))
+    marker["shown"][field] = {"at": marker["shown"]["at"] + 1, "summary_sha256": "0" * 64, "nonce": "0" * 32}[field]
+    path.write_text(json.dumps(marker), encoding="utf-8")  # changed without the seal
+    flow.say("yes")
     flow.refused(pending, data, "short-reply-undisplayed")
     assert binding.pending_path(flow.runs, "round").is_file()
 
 
-def test_a_reply_inside_the_window_is_accepted(flow, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("order", ["round-then-command", "command-then-round", "two-commands-after-the-round"])
+def test_one_reply_never_approves_both_a_round_and_a_git_command(flow, tmp_path: Path, order: str) -> None:
+    """The newest request takes the reply; a reply that answers a command never reaches a round."""
+    import git_guard_grant
+
+    flow.env["CLAUDECODE"] = "1"
+    folder = str(tmp_path)
+
+    def blocked(command: str, at: float) -> bool:
+        return git_guard_grant.guard(flow.runs, SECRET, SESSION, command, cwd=folder, now=at) is False
+
+    if order == "command-then-round":
+        assert blocked("git clean -fdX", binding._clock() - 60)
     pending, data = flow.render()
     flow.show(pending)
-    path = flow.runs / "prompts" / (binding.hashlib.sha256(SESSION.encode()).hexdigest() + ".jsonl")
-    flow.say("Approve")
-    shown_at = binding._question_marker(flow.runs, SECRET, SESSION)["shown"]["at"]
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    rows[-1]["at"] = shown_at + binding.SHOWN_WINDOW_SECONDS - 1
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    assert flow.consume(pending, data)[0]["pasted"] == "Approve"
+    if order != "command-then-round":
+        assert blocked("git clean -fdX", binding._clock() + 1)
+    if order == "two-commands-after-the-round":
+        assert blocked("git stash drop", binding._clock() + 2)
+    message = _notice(flow.say("yes"))
+    if order == "command-then-round":
+        assert "goes to the round" in message, message
+        assert flow.consume(pending, data)[0]["pasted"] == "Yes"
+        assert blocked("git clean -fdX", binding._clock()), "the command was never approved"
+        return
+    expected = "approved this exact git command" if order == "round-then-command" else "2 blocked git commands are waiting"
+    assert expected in message and "round for" not in message, message
+    flow.refused(pending, data, "code-used")
+    assert binding.pending_path(flow.runs, "round").is_file()
+    assert blocked("git clean -fdX", binding._clock()) is (order != "round-then-command")
+
+
+def test_a_decline_of_a_newer_git_command_does_not_decline_an_older_round(flow, tmp_path: Path) -> None:
+    import git_guard_grant
+
+    flow.env["CLAUDECODE"] = "1"
+    pending, data = flow.render()
+    flow.show(pending)
+    assert git_guard_grant.guard(flow.runs, SECRET, SESSION, "git clean -fdX", cwd=str(tmp_path),
+                                 now=binding._clock() + 1) is False
+    assert "Declined" in _notice(flow.say("no"))
+    flow.say("yes")
+    assert flow.consume(pending, data)[0]["pasted"] == "Yes"
 
 
 def test_a_reply_typed_before_the_round_was_rendered_is_refused(flow) -> None:
