@@ -20,7 +20,7 @@ The timers did three safety jobs. Each has a replacement that never expires on i
 
 | Job the timer did | Replacement |
 |---|---|
-| A late "yes" meant for something else | **Newest request wins.** One reply approves at most one request: the one shown most recently. If an approval round was rendered after the git command was blocked, or the agent's latest closing message asked something else, the reply answers that, and the git command is named as still waiting. When the closing text is unavailable, a reply after the first one since the block must contain an explicit approval word. |
+| A late "yes" meant for something else | **Newest request wins.** One reply approves at most one request: the one shown most recently. If an approval round was rendered after the git command was blocked, or the agent's latest closing message did not show the command (it asked something else, or said something else), the reply answers that, and the git command is named as still waiting. The block message tells the agent to end every closing message with the waiting command, so this costs nothing when the agent follows it. When the closing text is unavailable, a reply after the first one since the block must contain an explicit approval word. |
 | A command the owner never saw being approved | **Shown commands only.** Every distinct command blocked since the owner's last message is kept. With one waiting, an approving reply grants it. With several, a plain approval grants none and the reply lists them; `approve <n>` or `approve all` grants as named. |
 | An approval used much later, somewhere else | **Place and turn binding.** A grant records the repository and folder it was shown for and is refused anywhere else. A grant the agent does not use in the turn that received it ends at that turn's end, with a message naming the command. Each grant carries a unique id, so approving the same command twice allows it twice, once per approval. |
 
@@ -40,7 +40,8 @@ An approval round stays answerable until it is used, declined, replaced by a ren
 
 ## Consequences
 
-- The owner approves once, whenever they answer, in their own words. A second question appears only when the agent itself created ambiguity (two different commands waiting), when the agent asked something else after showing the command, or for a combined reply on a command that discards work.
+- The owner approves once, whenever they answer, in their own words. A second question appears only when the agent itself created ambiguity (two different commands waiting), when the agent's last closing message did not show the command, or for a combined reply on a command that discards work.
 - A shown state-dependent command acts on the repository as it is when the agent runs it, which is within the turn of the approval; the owner judges it while seeing it.
 - Residual risk: an agent that starts a nested `claude --continue` or `--resume` from a tool call can still send a prompt through the same session's prompt hook. This is recorded as a v4.17.4 known gap.
+- Residual risk: a second approving reply keeps an unused approval, so a reply sent twice never costs a new request. After a turn that ended without a Stop event, that approval can reach the next turn (v4.17 DF-20).
 - The process-ownership guard's approve-once path (v4.17 DF-4) should reuse these rules.

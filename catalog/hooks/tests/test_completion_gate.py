@@ -422,6 +422,25 @@ def test_turn_end_ends_an_unused_git_approval_and_says_so(
     assert _entries(home, "grant") == []
 
 
+def test_turn_end_ends_an_unused_approval_when_the_display_record_fails(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Adversarial pass row 3: a display record that raises never keeps an unused approval."""
+    grant = _git_grant(home, monkeypatch, approve=True)
+    import completion_gate
+
+    def held_open(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("the pending file is held open")
+
+    monkeypatch.setenv("NEXUS_HUB_RUNS_DIR", str(home.runs))
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.delenv("NEXUS_RUNNER_LAUNCH", raising=False)
+    monkeypatch.setattr(grant, "observe_display", held_open)
+    note = completion_gate._observe_git_turn_end({"hook_event_name": "Stop", "last_assistant_message": "Done."}, SESSION)
+    assert note is not None and _CLEAN in note and "not used" in note
+    assert _entries(home, "grant") == []
+
+
 @pytest.mark.parametrize(("event", "claude"), [("SubagentStop", "1"), ("Stop", "")])
 def test_only_a_claude_code_turn_end_ends_an_approval(
     run, home: Home, monkeypatch: pytest.MonkeyPatch, event: str, claude: str

@@ -911,9 +911,34 @@ def _prompt(payload: dict) -> str:
     return ""
 
 
+def _waiting_sessions(runs: Path) -> set[str]:
+    """Prompt-log names of sessions that still have an unused approval round.
+
+    Their logs are never pruned: the round has no time limit, and its reply is checked
+    against the history from before the render (v4.17.4). The file is read without its
+    seal because a forged one can only keep a log longer.
+    """
+    kept: set[str] = set()
+    for path in (runs / "pending").glob("*.json"):
+        if path.name.endswith(".used.json") or path.with_name(f"{path.stem}.used.json").exists():
+            continue
+        try:
+            if path.stat().st_size > 1_000_000:  # a sealed round is a few kilobytes
+                continue
+            session = json.loads(path.read_text(encoding="utf-8")).get("session")
+        except (OSError, ValueError, UnicodeDecodeError, AttributeError):
+            continue
+        if isinstance(session, str) and session:
+            kept.add(f"{hashlib.sha256(session.encode('utf-8')).hexdigest()}.jsonl")
+    return kept
+
+
 def _prune(prompts: Path) -> None:
     cutoff = time.time() - PROMPT_RETENTION_SECONDS
+    kept = _waiting_sessions(prompts.parent)
     for path in prompts.glob("*.jsonl"):
+        if path.name in kept:
+            continue
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()
@@ -1074,7 +1099,10 @@ def _observe_git_turn_end(payload: dict, session: str) -> str | None:
         secret = approval_binding.run_secret(_runs_dir(), create=False)
         if not secret:
             return None
-        git_guard_grant.observe_display(_runs_dir(), secret, session, payload.get("last_assistant_message"))
+        try:
+            git_guard_grant.observe_display(_runs_dir(), secret, session, payload.get("last_assistant_message"))
+        except Exception:  # noqa: BLE001 - a failed display record must not keep an unused approval
+            pass
         return git_guard_grant.end_turn(_runs_dir(), secret, session)
     except Exception:  # noqa: BLE001 - observation only: it must never block a turn
         return None

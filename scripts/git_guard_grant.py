@@ -640,6 +640,18 @@ def _request_after(text: str) -> str | None:
     return None
 
 
+def _approval_then_more(text: str) -> bool:
+    """True when a reply opens with an approval in any words and then says more.
+
+    It only explains a refusal ("the reply adds a request"); it never approves anything.
+    """
+    for end in re.finditer(r"[,;.!](?=\s)|\b(?:and|but)\b", text, re.IGNORECASE):
+        lead = text[: end.start()].strip()
+        if lead and text[end.end() :].strip(" .!") and approval_binding.classify_reply(lead) == "approve":
+            return True
+    return False
+
+
 def approves_with_request(prompt: str, names: Iterable[str]) -> bool:
     """True when a reply clearly approves a command that names `names` and adds one separate request."""
     text = prompt.replace("\u2019", "'").strip()
@@ -748,6 +760,8 @@ _WHY = {
     "asked": "The last message asked you something else, so this reply counts for that. The agent shows the "
     "command again in a code block at the end of its message.",
     "unseen": "Another command was waiting before this one, so nothing was approved yet.",
+    "quiet": "The last message did not show this command, so this reply does not approve it. The agent shows "
+    "the command again in a code block at the end of its message.",
     "explicit": "This reply does not say approve or yes, so nothing was approved.",
     "request": "Nothing was approved, because the reply adds a request to the approval.",
     "repo": "The repository could not be identified, so nothing was approved. Send your approval once more.",
@@ -815,7 +829,8 @@ def _decide(
             return [], None
     else:
         if len(items) > 1 or not approves_with_request(prompt, _named(items[0])):
-            return [], ("request" if len(items) == 1 and _request_after(prompt.strip()) is not None else None)
+            more = _request_after(prompt.strip()) is not None or _approval_then_more(prompt.strip())
+            return [], ("request" if len(items) == 1 and more else None)
         combined = True
     chosen = [0] if selected is None else selected
     closing = pending.get("closing")
@@ -825,6 +840,10 @@ def _decide(
         return [], "asked"
     if selected is None:
         shown = closing == items[0].get("command_sha256")
+        # A plain yes counts only when the last closing message showed this command; after one that
+        # showed something else, the yes may answer that (adversarial pass, v4.17.4).
+        if closing is not None and not shown:
+            return [], "quiet"
         if combined and (not shown or _DISCARDS.search(str(items[0].get("command", "")))):
             return [], "request"
         if pending.get("unseen") and not shown:
@@ -892,6 +911,7 @@ def _reply(
         grant = None
     answer = _answer(prompt)
     note = None
+    # A second yes keeps an unused approval, so a reply sent twice never costs a new request.
     if grant is not None and answer != "approve" and not (pending and _selection(prompt, len(pending["commands"]))):
         note, grant = _cancel(grant_path, grant, answer), None
     if pending is None:
@@ -919,13 +939,13 @@ def _reply(
         return "\n".join(filter(None, (note, _still_waiting(items, why) + also)))
     approved = [items[position] for position in chosen]
     rest = [item for position, item in enumerate(items) if position not in chosen]
-    wanted = {item.get("command_sha256") for item in approved}
-    unused = [item for item in (grant or {}).get("items", []) if item.get("command_sha256") not in wanted]
+    if grant is not None:  # never carried into a grant for other commands (adversarial pass, v4.17.4)
+        note, grant = _cancel(grant_path, grant, None), None
     _forget_markers(grant_path.parent)
     body = {
         "session": session,
         "grant_id": secrets.token_hex(16),
-        "items": [*unused, *approved],
+        "items": approved,
     }
     written = _write(grant_path, secret, body)  # first, so a failed write leaves the command waiting
     try:
@@ -942,10 +962,11 @@ def _reply(
     else:
         what = f"these exact git commands once each: {_listing(approved)}. The agent runs them"
     left = f" Still waiting: {'; '.join(map(_command, rest))}." if rest else ""
-    return (
+    approval = (
         f"{_PREFIX} You approved {what} now, in this turn, before anything else this reply asks for; any other "
         f"command stays blocked.{left}{also}"
     )
+    return "\n".join(filter(None, (note, approval)))
 
 
 # --------------------------------------------------------------------------- command line

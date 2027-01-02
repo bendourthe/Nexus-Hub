@@ -1025,6 +1025,24 @@ def test_an_approval_two_hours_after_the_display_approves(flow) -> None:
     assert flow.consume(pending, data)[0]["pasted"] == "go ahead"
 
 
+def test_an_open_round_keeps_its_prompt_log_past_the_retention_prune(flow) -> None:
+    """DoD 9: a shown round outlives the 72-hour prompt-log prune; idle logs without one still go."""
+    flow.say("Plan the next release")
+    pending, data = flow.render()
+    flow.show(pending)
+    logs = flow.runs / "prompts"
+    own = logs / (binding.hashlib.sha256(SESSION.encode()).hexdigest() + ".jsonl")
+    idle = logs / (binding.hashlib.sha256(b"idle-session").hexdigest() + ".jsonl")
+    idle.write_text("{}\n", encoding="utf-8")
+    old = binding.time.time() - 73 * 60 * 60
+    for path in (own, idle):
+        os.utime(path, (old, old))
+    flow.say("What is left to do?", session="another-session")  # any prompt prunes
+    assert own.exists() and not idle.exists()
+    flow.say("Approve")
+    assert flow.consume(pending, data)[0]["pasted"] == "Approve"
+
+
 def test_a_message_after_the_approval_is_a_second_thought_and_the_user_can_approve_again(flow) -> None:
     pending, data = flow.render()
     flow.show(pending)

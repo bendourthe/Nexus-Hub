@@ -428,8 +428,9 @@ def test_two_waiting_commands_are_approved_by_name(flow: _Flow, reply: str, allo
     assert "Nothing" not in listed.split("waiting")[1] and "2 blocked git commands are waiting" in listed
     assert "1) git stash drop; 2) git clean -fdX" in listed
     assert "approved" in (flow.reply(reply) or "")
-    assert (flow.block(commands[0]) if allowed[0] else False) is allowed[0]
-    assert (flow.block(commands[1]) if allowed[1] else False) is allowed[1]
+    # The approved ones run first; a command left out stays blocked.
+    for position in sorted(range(2), key=lambda index: not allowed[index]):
+        assert flow.block(commands[position]) is allowed[position]
 
 
 @pytest.mark.parametrize("reply", ["yes", "approve 3", "Approve, and plan the guard fix"])
@@ -476,6 +477,21 @@ def test_a_yes_after_the_agent_asked_something_else_approves_nothing(flow: _Flow
     message = flow.reply("great, thanks") or ""
     assert "asked you something else" in message and _CLEAN in message
     assert flow.block(_CLEAN) is False
+
+
+@pytest.mark.parametrize("closing", ["Want me to publish the docs next.", "Fixed the typo.",
+                                     "Docs are ready for publishing, sound good."])
+def test_a_yes_after_a_closing_that_did_not_show_the_command_approves_nothing(flow: _Flow, closing: str) -> None:
+    """Adversarial pass rows 1 and 2: a plain approval needs the last closing message to show the command."""
+    flow.block(_CLEAN)
+    flow.show(_closing(_CLEAN))
+    flow.reply("also fix the typo in the README")
+    flow.show(closing)
+    message = flow.reply("yes") or ""
+    assert "did not show this command" in message and _CLEAN in message
+    assert flow.block(_CLEAN) is False
+    flow.show(_closing(_CLEAN))
+    assert "approved this exact" in (flow.reply("yes") or "")
 
 
 def test_a_command_blocked_again_after_a_question_is_approvable(flow: _Flow) -> None:
@@ -761,7 +777,9 @@ def test_a_request_may_follow_a_command_that_discards_nothing(flow: _Flow) -> No
 
 @pytest.mark.parametrize("command", ["git reset --hard", _CLEAN, "git checkout -- .", "git restore .",
                                      "git stash drop", "git stash clear", 'git -C "C:/a b" clean -fd'])
-@pytest.mark.parametrize("reply", ["Yes, commit the fix", "Approve, and commit the docs", _COMBINED])
+@pytest.mark.parametrize("reply", ["Yes, commit the fix", "Approve, and commit the docs", _COMBINED,
+                                   "go ahead, but keep the notes folder", "sure, and commit the docs",
+                                   "ok, commit the docs", "go ahead and publish the release"])
 def test_a_request_is_never_combined_with_a_command_that_discards(flow: _Flow, command: str, reply: str) -> None:
     """Item 3: the guard lets the command run first, so it could discard the work that the request needs."""
     flow.block(command)
@@ -923,6 +941,18 @@ def test_a_second_thought_cancels_an_unused_approval(flow: _Flow, reply: str) ->
     flow.reply("Approve")
     assert "cancelled" in (flow.reply(reply) or "")
     assert flow.block(_FORCE) is False
+
+
+def test_an_unused_approval_is_not_carried_into_a_new_one(flow: _Flow) -> None:
+    """Adversarial pass row 3: approving another command ends the first, unused approval, and says so."""
+    flow.block("git stash drop")
+    flow.block(_CLEAN)
+    flow.reply("yes")
+    flow.reply("approve 1")
+    message = flow.reply("approve 1") or ""
+    assert "not used before this message" in message and "approved this exact git command once: " + _CLEAN in message
+    assert flow.block(_CLEAN) is True
+    assert flow.block("git stash drop") is False
 
 
 @pytest.mark.parametrize("prompt", ["Approve", "yes, continue", _NOTIFICATION])

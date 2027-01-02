@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - More whole-message approvals count as approval, for example "run it", "go ahead and run it", "you can go ahead" and "works for me". A reply with a condition ("run it after the tests") still approves nothing.
 - The hook launcher on Windows no longer lets a blocked command run when the command, a closing message or a reply holds a character outside the console code page (a right quote, a box line or an emoji). It read text in that code page, failed, and exited 1, which the host treats as allow. It now passes bytes through unchanged.
 - Waiting git approvals are removed when a session ends or is resumed.
+- A plain approval of a blocked git command counts only when the agent's last closing message showed that command, so a "yes" meant for something else never approves it. An approval the agent did not use is cancelled, not carried along, when another command is approved, and the turn end still ends it when its display check fails.
+- A combined reply that approves nothing now says why ("the reply adds a request") whatever words it starts with, for example "go ahead, but keep the notes folder".
+- The prompt history of a session with an unanswered approval round is no longer deleted after 72 idle hours, which had refused a reply sent later.
 
 ### Changed
 
