@@ -1,7 +1,7 @@
 # Known Gaps - v4.17
 
 **Project**: Nexus-Hub
-**Status**: retired 2026-12-31 by the owner's choice of 2026-12-29; v4.17.0 to v4.17.3 are released. Not archived: native minor completion is blocked (`check-minor v4.17` prints `BLOCKED: approval-not-covered (v4.17.0)`) by BG-5 and BG-6, and three tasks name protected paths (v4.17.1 T010 and T028, v4.17.2 T019; DF-4, QG-1, QG-2). The open items below pass to v4.18 as its starting backlog. v4.17.4 is a patch after the retirement, awaiting release; its items are in the `## v4.17.4` section.
+**Status**: retired 2026-12-31 by the owner's choice of 2026-12-29; v4.17.0 to v4.17.3 are released. Not archived: native minor completion is blocked (`check-minor v4.17` prints `BLOCKED: approval-not-covered (v4.17.0)`) by BG-5 and BG-6, and three tasks name protected paths (v4.17.1 T010 and T028, v4.17.2 T019; DF-4, QG-1, QG-2). The open items below pass to v4.18 as its starting backlog. v4.17.4 is a patch after the retirement, released 2027-01-02; its items are in the `## v4.17.4` section.
 **Last updated**: 2027-01-01
 **Open items**: 54
 

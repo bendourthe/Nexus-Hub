@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.17.4] - 2027-01-02
+
+This release changes no opt-in capability, installer flag or host surface: approvals of blocked git commands and of plan and release rounds lose their time limits, and every change applies to the existing hooks and approval flow.
+
 ### Fixed
 
 - The git guard's approve-once has no time limit. A blocked command waits until the user approves it in any words, declines it, or the session ends, in place of the 15-minute and 24-hour windows. Three rules keep an approval tied to the right command: the newest request wins, several waiting commands need "approve 2" or "approve all", and a grant runs only in the folder, repository and turn that received it. An approval the agent does not use in that turn ends, and the user is told.
