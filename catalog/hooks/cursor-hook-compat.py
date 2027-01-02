@@ -87,17 +87,11 @@ def _cursor_allow(payload: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
-def _cursor_payload_for_hook(
-    payload: dict[str, Any], *, standard_events: bool = False
-) -> str:
+def _cursor_payload_for_hook(payload: dict[str, Any], *, standard_events: bool = False) -> str:
     """Normalize Cursor's native events for the shared guard scripts."""
     translated = dict(payload)
     event = str(payload.get("hook_event_name") or "").lower()
-    standard_event = {
-        "pretooluse": "PreToolUse",
-        "posttooluse": "PostToolUse",
-        "beforeshellexecution": "PreToolUse",
-    }.get(event)
+    standard_event = {"pretooluse": "PreToolUse", "posttooluse": "PostToolUse", "beforeshellexecution": "PreToolUse"}.get(event)
     if standard_events and standard_event:
         translated["hook_event_name"] = standard_event
     if isinstance(payload.get("conversation_id"), str):
@@ -125,9 +119,7 @@ def _write_stderr(value: str) -> None:
     if value:
         sys.stderr.write(value)  # nexus: hook-msg-exempt relays the child hook's output
         if not value.endswith("\n"):
-            sys.stderr.write(
-                "\n"
-            )  # nexus: hook-msg-exempt relays the child hook's output
+            sys.stderr.write("\n")  # nexus: hook-msg-exempt relays the child hook's output
 
 
 def _catalog_hook_names(catalog_hooks_dir: Path) -> set[str]:
@@ -165,11 +157,7 @@ def _rewrite_hook_command(
         return command
 
     stem = Path(script_name).stem
-    target_name = (
-        script_name
-        if script_name.endswith(".py")
-        else f"{stem}.{'ps1' if windows else 'sh'}"
-    )
+    target_name = script_name if script_name.endswith(".py") else f"{stem}.{'ps1' if windows else 'sh'}"
     if target_name not in catalog_names:
         return command
     separator_index = max(raw_path.rfind("/"), raw_path.rfind("\\"))
@@ -250,9 +238,7 @@ def rewrite_settings(
             json.dumps(rewritten, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
     except (OSError, json.JSONDecodeError) as exc:
-        _nexus_msg(
-            f"could not rewrite {_nexus_esc(str(settings_file))}: {_nexus_esc(str(exc))}"
-        )
+        _nexus_msg(f"could not rewrite {_nexus_esc(str(settings_file))}: {_nexus_esc(str(exc))}")
         return 1
     return 0
 
@@ -264,8 +250,7 @@ def main(argv: list[str] | None = None) -> int:
             len(command) != 8
             or command[2] != "--catalog-hooks-dir"
             or command[4] != "--host"
-            or command[5]
-            not in {
+            or command[5] not in {
                 "windows",
                 "posix",
             }
@@ -301,18 +286,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write("\n")
         return 0
 
-    hook_input = (
-        _cursor_payload_for_hook(
-            payload,
-            standard_events=hook_name in {"user-edit-guard.sh", "user-edit-guard.ps1"},
-        ).encode("utf-8")
-        if cursor
-        else raw_bytes
-    )
+    hook_input = _cursor_payload_for_hook(payload, standard_events=hook_name in {"user-edit-guard.sh", "user-edit-guard.ps1"}).encode("utf-8") if cursor else raw_bytes
     try:
         result = subprocess.run(
-            command,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             input=hook_input,
             capture_output=True,
             check=False,
@@ -324,9 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     if not cursor:  # Claude Code: the child's bytes, unchanged
         for stream, data in ((sys.stdout, result.stdout), (sys.stderr, result.stderr)):
             stream.flush()
-            stream.buffer.write(
-                data
-            )  # nexus: hook-msg-exempt relays the child hook's output
+            stream.buffer.write(data)  # nexus: hook-msg-exempt relays the child hook's output
             stream.buffer.flush()
         return result.returncode
 
@@ -336,20 +311,9 @@ def main(argv: list[str] | None = None) -> int:
     if result.returncode != 0:
         # Cursor treats a non-zero hook exit as a block. Keep prose away from
         # stdout because its parser still expects that stream to be JSON.
-        _write_stderr(
-            child_out
-        )  # nexus: hook-msg-exempt relays the child hook's output
+        _write_stderr(child_out)  # nexus: hook-msg-exempt relays the child hook's output
         if result.returncode == 2 and _cursor_allow(payload):
-            json.dump(
-                {
-                    "permission": "deny",
-                    "user_message": child_err.strip()
-                    or child_out.strip()
-                    or "Blocked by a Nexus guardrail.",
-                },
-                sys.stdout,
-                separators=(",", ":"),
-            )
+            json.dump({"permission": "deny", "user_message": child_err.strip() or child_out.strip() or "Blocked by a Nexus guardrail."}, sys.stdout, separators=(",", ":"))
             sys.stdout.write("\n")
         return result.returncode
 
