@@ -2,7 +2,7 @@
 
 Status: implemented - in v4.15.28, adds an approve-once path to `catalog/hooks/git-guardrails.{sh,ps1}`; the default blocks and the global "Git safety" switch are unchanged
 
-Changed later: the time limit, the block message, and replies that add a request follow [the 2026-12-24 decision](2026-12-24-git-guard-approval-window.md).
+Changed later: the time limit, the block message, and replies that add a request follow [the 2026-12-24 decision](2026-12-24-git-guard-approval-window.md). Since v4.17.4 no approval has a time limit; see [the 2026-12-31 decision](../policy/2026-12-31-approvals-without-time-limits.md).
 
 ## Problem
 

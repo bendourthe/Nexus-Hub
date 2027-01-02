@@ -46,10 +46,12 @@ Rules this module keeps:
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import hmac
 import importlib.util
+import io
 import json
 import os
 import re
@@ -635,15 +637,15 @@ def _unverified_stop(payload: dict, record_path: Path, reason: str) -> int:
 
 
 def _observe_shown_round(payload: dict, session: str) -> tuple[str, str] | None:
-    """Record whether this turn ended on the active approval round's summary (v4.15.22).
+    """Record what this turn end did to the display of the active approval round (v4.15.22).
 
-    Display evidence only: it grants nothing and consumes nothing. The binder accepts a
-    one-word reply only as the first prompt after a turn that ended on exactly that summary.
-    Any other turn end, including one whose hook input carries no message, forgets an
-    earlier display. Returns the (record key, round nonce) this turn end displayed, or None.
+    Display evidence only: it grants nothing and consumes nothing. A turn that ends on the
+    round's summary shows it; a turn that asks the user something else forgets the display;
+    a turn that asks nothing keeps it (v4.17.4: at any later time). Returns the (record key,
+    round nonce) that is on display and answerable after this turn end, or None.
 
-    The observer seals the turn-end time before it examines anything, so a failure reported
-    here still leaves every earlier display stale: the binder refuses a word after it.
+    The observer seals the time of a turn that asked something before it examines anything,
+    so a failure reported here still leaves every earlier display stale after such a turn.
     """
     if os.environ.get('NEXUS_RUNNER_LAUNCH') == '1':
         return None
@@ -654,23 +656,30 @@ def _observe_shown_round(payload: dict, session: str) -> tuple[str, str] | None:
     try:
         import approval_binding
         secret = approval_binding.run_secret(runs, create=False)
-        return approval_binding.observe_shown_key(runs, secret, session, payload.get('last_assistant_message')) if secret else None
+        if not secret:
+            return None
+        shown = approval_binding.observe_shown_key(runs, secret, session, payload.get('last_assistant_message'))
+        return shown or approval_binding.open_display(runs, secret, session)
     except Exception as exc:  # observation only: a failure records no display and never blocks the stop
         print(f'[Nexus-Hub: implementation-state] The shown approval round could not be recorded ({type(exc).__name__}). '
-              'A one-word reply will be refused until the round is shown again.', file=sys.stderr)
+              'A one-word reply may be refused until the round is shown again.', file=sys.stderr)
         return None
 
 
-# The (record key, round nonce) this turn end displayed, or None.
+# The (record key, round nonce) on display and answerable after this turn end, or None.
 _ROUND_SHOWN: tuple[str, str] | None = None
+
+# What the user is told about a git approval this turn end ended, or None.
+_GIT_NOTICE: str | None = None
 
 
 def _summary_is_the_report(disposition: dict, record_path: Path) -> bool:
     """True when the shown round is this record's one and only pending owner request.
 
-    Then the summary is the whole waiting report, because any further message would end the
-    display. A round shown for another record, or a record that waits on anything besides
-    that one round, still owes its full report.
+    Then the summary is the whole waiting report, for as long as the round stays on display:
+    the report asks for an answer, so forcing it on a later turn would end the display. A
+    round shown for another record, or a record that waits on anything besides that one
+    round, still owes its full report.
     """
     shown = _ROUND_SHOWN
     if shown is None or shown[0] != record_path.stem:
@@ -690,9 +699,9 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
     if reconcile_only and payload.get('hook_event_name') in {'PreToolUse', 'preToolUse', 'PostToolUse', 'postToolUse'}:
         return _observe_question_event(payload)
     _observe_permission(payload)
-    global _ROUND_SHOWN
+    global _ROUND_SHOWN, _GIT_NOTICE
     _ROUND_SHOWN = _observe_shown_round(payload, session)
-    _observe_git_display(payload, session)
+    _GIT_NOTICE = _observe_git_turn_end(payload, session)
     session = _session(payload)
     found = find_record(session)
     if found is None:
@@ -813,7 +822,33 @@ def _cmd_stop(reconcile_only: bool = False) -> int:
     )
 
 
+def _with_notice(output: str, notice: str | None) -> str:
+    """Add the notice to the turn-end output as a systemMessage, keeping it one JSON object."""
+    if notice is None:
+        return output
+    try:
+        body = json.loads(output) if output.strip() else {}
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):  # not ours to rewrite: say it on stderr instead
+        print(notice, file=sys.stderr)
+        return output
+    return json.dumps({**body, "systemMessage": notice}) + "\n"
+
+
 def cmd_stop(reconcile_only: bool = False) -> int:
+    """Run the turn-end work and write its one output, with any git approval notice."""
+    global _GIT_NOTICE
+    _GIT_NOTICE = None
+    output = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(output):
+            return _guarded_stop(reconcile_only)
+    finally:
+        sys.stdout.write(_with_notice(output.getvalue(), _GIT_NOTICE))
+
+
+def _guarded_stop(reconcile_only: bool) -> int:
     """A missing native sibling is unavailable, never completion or new authority."""
     try:
         return _cmd_stop(reconcile_only)
@@ -876,9 +911,34 @@ def _prompt(payload: dict) -> str:
     return ""
 
 
+def _waiting_sessions(runs: Path) -> set[str]:
+    """Prompt-log names of sessions that still have an unused approval round.
+
+    Their logs are never pruned: the round has no time limit, and its reply is checked
+    against the history from before the render (v4.17.4). The file is read without its
+    seal because a forged one can only keep a log longer.
+    """
+    kept: set[str] = set()
+    for path in (runs / "pending").glob("*.json"):
+        if path.name.endswith(".used.json") or path.with_name(f"{path.stem}.used.json").exists():
+            continue
+        try:
+            if path.stat().st_size > 1_000_000:  # a sealed round is a few kilobytes
+                continue
+            session = json.loads(path.read_text(encoding="utf-8")).get("session")
+        except (OSError, ValueError, UnicodeDecodeError, AttributeError):
+            continue
+        if isinstance(session, str) and session:
+            kept.add(f"{hashlib.sha256(session.encode('utf-8')).hexdigest()}.jsonl")
+    return kept
+
+
 def _prune(prompts: Path) -> None:
     cutoff = time.time() - PROMPT_RETENTION_SECONDS
+    kept = _waiting_sessions(prompts.parent)
     for path in prompts.glob("*.jsonl"):
+        if path.name in kept:
+            continue
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()
@@ -944,7 +1004,11 @@ def cmd_capture() -> int:
                 pass  # Preserve the genuine whole-prompt capture even when UI interpretation is unavailable.
             if not observed:
                 print('[Nexus-Hub: implementation-state] The whole owner reply was captured, but its question call, current round or reviewed scope could not be verified. No synthetic approval was created.', file=sys.stderr)
-        _observe_git_grant(payload, session, prompt)
+        notes = [_observe_git_grant(payload, session, prompt, entry), _observe_round_reply(payload, session, entry)]
+        message = "\n".join(note for note in notes if note)
+        if message:
+            sys.stdout.write(json.dumps({"systemMessage": message, "hookSpecificOutput": {
+                "hookEventName": "UserPromptSubmit", "additionalContext": message}}) + "\n")
         _prune(prompts)
     except OSError:
         # Capture is best effort: a failed write leaves record create to fail closed.
@@ -952,50 +1016,96 @@ def cmd_capture() -> int:
     return 0
 
 
-def _observe_git_grant(payload: dict, session: str, prompt: str) -> None:
+def _observe_git_grant(payload: dict, session: str, prompt: str, entry: dict) -> str | None:
     """Grant, decline or show a git command the git guard blocked in this session (v4.15.28).
 
-    Only this hook writes a grant, on a prompt the user typed (git_guard_grant.py). The reply
-    goes to the user as a systemMessage, which the agent cannot rewrite, and to the agent as
-    context. Claude Code only: elsewhere the guard never records a pending command.
+    Only this hook writes a grant, on a prompt the user typed (git_guard_grant.py). The returned
+    text goes to the user as a systemMessage, which the agent cannot rewrite, and to the agent as
+    context. Claude Code only: elsewhere the guard never records a pending command. A reply that
+    answers a git command is claimed first, so it can never also answer an approval round.
     """
     key, store = hashlib.sha256(session.encode("utf-8")).hexdigest(), _runs_dir() / "git-grants"
     waiting = any((store / f"{kind}-{key}.json").is_file() for kind in ("pending", "grant"))
     if "cursor_version" in payload or not waiting:
-        return
+        return None
     try:
         import approval_binding
         import git_guard_grant
         if approval_binding.detect_host() != "claude":
-            return
+            return None
         secret = approval_binding.run_secret(_runs_dir(), create=False)
-        message = git_guard_grant.observe_prompt(_runs_dir(), secret, session, prompt) if secret else None
+
+        def claim() -> bool:
+            try:
+                approval_binding._claim_event(_runs_dir(), session, entry)
+            except approval_binding.Refusal:  # another approval already used this reply
+                return False
+            return True
+
+        return git_guard_grant.observe_prompt(_runs_dir(), secret, session, prompt, claim=claim) if secret else None
     except (ImportError, OSError, ValueError, KeyError, TypeError):
-        return  # the command stays blocked
-    if message:
-        sys.stdout.write(json.dumps({"systemMessage": message, "hookSpecificOutput": {
-            "hookEventName": "UserPromptSubmit", "additionalContext": message}}) + "\n")
+        return None  # the command stays blocked
 
 
-def _observe_git_display(payload: dict, session: str) -> None:
-    """Record that this turn ended on a message that shows the blocked git command (v4.16.14).
+def _observe_round_reply(payload: dict, session: str, entry: dict) -> str | None:
+    """Name the approval round an approving reply did not reach (v4.17.4).
 
-    Evidence only (git_guard_grant.observe_display): it grants nothing, prints nothing and never
-    changes how the turn ends. Without it the 15-minute limit applies.
+    A round has no time limit, so an approving reply misses it only when the round is not on
+    the user's screen: a later turn asked something else, or a newer render replaced it. The
+    user is then told which request still waits. It grants and consumes nothing. Claude Code
+    only, like the git messages.
     """
-    pending = _runs_dir() / "git-grants" / f"pending-{hashlib.sha256(session.encode('utf-8')).hexdigest()}.json"
+    marker = _runs_dir() / "questions" / (hashlib.sha256(session.encode("utf-8")).hexdigest() + ".json")
+    if "cursor_version" in payload or not marker.is_file():
+        return None
     try:
-        if payload.get("hook_event_name") != "Stop" or "cursor_version" in payload or not pending.is_file():
-            return
+        import approval_binding
+        if (approval_binding.detect_host() != "claude"
+                or approval_binding.reply_of(entry) not in approval_binding.APPROVE_REPLIES):
+            return None
+        secret = approval_binding.run_secret(_runs_dir(), create=False)
+        if not secret or not approval_binding.event_available(_runs_dir(), session, entry):
+            return None  # the reply already approved a git command
+        found = approval_binding.waiting_round(_runs_dir(), secret, session)
+        if found is None or approval_binding.open_display(_runs_dir(), secret, session) is not None:
+            return None
+        pending = found[1]
+        scope = pending["page"].get("scope", {})
+        label = scope.get("minor") or scope.get("version") or "this run"
+        return (f"[Nexus-Hub: implementation-state] Your reply did not approve the {pending['action']} round for "
+                f"{label}, which is still waiting: a later message asked you something else, or the round is newer "
+                "than what you last saw. The agent shows its summary again; approve it then.")
+    except Exception:  # noqa: BLE001 - a notice only: it must never block the prompt
+        return None
+
+
+def _observe_git_turn_end(payload: dict, session: str) -> str | None:
+    """Record what the closing message did and end an unused git approval (v4.17.4).
+
+    The display record is evidence only and grants nothing. An approval the agent did not use
+    in the turn that received it ends here; the returned notice tells the user which command
+    it was. A failure never blocks the turn: the command then stays as it was.
+    """
+    key, store = hashlib.sha256(session.encode("utf-8")).hexdigest(), _runs_dir() / "git-grants"
+    try:
+        if payload.get("hook_event_name") != "Stop" or "cursor_version" in payload:
+            return None
+        if not any((store / f"{kind}-{key}.json").is_file() for kind in ("pending", "grant")):
+            return None
         import approval_binding
         import git_guard_grant
         if approval_binding.detect_host() != "claude" or approval_binding.runner_launched():
-            return
+            return None
         secret = approval_binding.run_secret(_runs_dir(), create=False)
-        if secret:
+        if not secret:
+            return None
+        try:
             git_guard_grant.observe_display(_runs_dir(), secret, session, payload.get("last_assistant_message"))
-    except Exception:  # noqa: BLE001 - missing evidence only keeps the short limit; it must never block a turn
-        return
+        except Exception:  # noqa: BLE001 - a failed display record must not keep an unused approval
+            pass
+        return git_guard_grant.end_turn(_runs_dir(), secret, session)
+    except Exception:  # noqa: BLE001 - observation only: it must never block a turn
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:

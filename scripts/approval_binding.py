@@ -723,6 +723,9 @@ def consume(
     short = None
     if matched is None and events:
         candidate = events[-1]
+        shown = _display_marker(runs, key, secret, pending, session)
+        if shown is not None:  # a decline ends the shown round, whatever was typed after it
+            candidate = _declined(runs, session, key, pending['nonce'], events, shown['at']) or candidate
         at = candidate.get('at')
         # Routing only: `_shown_round` (through `reply_of`) still requires the exact typed text.
         typed = REPLY_BY_DIGEST.get(candidate['prompt'])
@@ -798,7 +801,7 @@ def consume(
 # --------------------------------------------------------------------------- host context and continuation
 
 # The owner's word sets (decision of 2026-12-02), exact and case-sensitive. A word counts only
-# as the user's first message after the exact round was shown (`_shown_round`). No other
+# after the exact round was shown and while it stays answerable (`_shown_round`). No other
 # copy of these words exists: every reader uses these constants or `signed_reply_texts`.
 APPROVE_REPLIES = ('Approve', 'approve', 'Approved', 'approved', 'Continue', 'continue', 'Yes',
                    'Go ahead', 'go ahead', 'Go', 'go', 'Agreed', 'agreed')
@@ -852,7 +855,7 @@ _VERSION_TOKEN = re.compile(r'v?\d+(?:\.\d+)+')
 _APPROVE_CORE = frozenset({
     'approve', 'approved', 'approving', 'approval', 'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'sure',
     'fine', 'agree', 'agreed', 'go', 'proceed', 'proceeding', 'continue', 'confirmed', 'lgtm', 'accept',
-    'accepted', 'absolutely', 'definitely', 'certainly', 'correct', 'alright', 'good', 'great',
+    'accepted', 'absolutely', 'definitely', 'certainly', 'correct', 'alright', 'good', 'great', 'run', 'lance-le',
     'perfect', 'ship', 'do', 'granted', 'course', 'launch', 'start', 'begin', 'carry', 'keep', 'going', 'happy',
     'oui', 'ouais', "d'accord", 'daccord', 'vas-y', 'allez', 'go-ahead', 'parfait', 'bon', 'marche',
     'valide', 'validé', 'approuvé', 'approuve', "j'approuve", 'lance',
@@ -866,6 +869,7 @@ _APPROVE_FILLER = frozenset({
     'very', 'much', 'so', 'just', 'really', 'totally', 'fully', 'is', 'are', "that's", 'thats', 'sir',
     'ça', 'ca', "c'est", 'cest', 'est', 'on', 'je', 'tout', 'le', 'la', 'les', 'ce', 'pour', 'moi',
     'oh', 'well', 'cool', 'nice', 'awesome', 'yay', 'indeed', 'of', 'course', 'by', 'means',
+    'right', 'thing', 'command', 'have', "you're",
 })
 # A plain no ...
 _DECLINE_CORE = frozenset({
@@ -876,6 +880,13 @@ _DECLINE_CORE = frozenset({
 # ... may carry only these besides its core (so "I do not approve" declines, "no, but" does not).
 _DECLINE_FILLER = frozenset({'i', 'do', 'approve', 'approved', 'this', 'that', 'it', 'thanks', 'thank',
                              'you', 'merci', 'je', 'the', 'plan', 'run', 'please', 'way', 'sorry', "d'accord", 'daccord'})
+# Fixed phrasings of one yes, rewritten before the words are judged (v4.17.4). "go ahead and run
+# it" is one instruction, so its "and" adds nothing; "you can" and "you may" only grant.
+_REPLY_PHRASES = tuple((re.compile(pattern), word) for pattern, word in (
+    (r'\b(go ahead|yes|ok|okay|sure|approved?) and (run|do) (?=(?:it|that|this|the command)\b)', r'\1 \2 '),
+    (r"\byou (?:can|may)\b(?!')", ' '),
+    (r'\b(?:by all means|make it so|green light|that works(?: for me)?|works for me)\b', ' yes '),
+))
 # Anything that turns a yes into "not yet", "only if" or "yes and something else".
 _REPLY_HOLD = frozenset({
     'wait', 'hold', 'hmm', 'hm', 'maybe', 'perhaps', 'unsure', 'later', 'first', 'before', 'after',
@@ -903,6 +914,8 @@ def classify_reply(text: object) -> str | None:
     for emoji, word in _REPLY_EMOJI.items():
         raw = raw.replace(emoji, word)
     low = raw.lower().replace('\u2019', "'").replace('\u2018', "'")
+    for pattern, word in _REPLY_PHRASES:
+        low = pattern.sub(word, low)
     tokens = _REPLY_TOKEN.findall(low)
     if not tokens or any(token in _REPLY_HOLD for token in tokens):
         return None
@@ -946,8 +959,9 @@ def signed_reply_texts() -> frozenset[str]:
 def _display_marker(runs: Path, key: str, secret: bytes, pending: dict, session: str) -> dict | None:
     """The sealed turn-end evidence that exactly this round's summary was shown, or None.
 
-    None when the round has no summary, when another round or a later render is active in
-    the session, or when the display was observed before the round's latest activation.
+    There is no time limit (v4.17.4). None when the round has no summary, when another
+    round or a render with a different summary replaced it, when the display was observed
+    before this round existed, or when a later turn asked the user something else.
     """
     try:
         marker = _question_marker(runs, secret, session)
@@ -960,9 +974,10 @@ def _display_marker(runs: Path, key: str, secret: bytes, pending: dict, session:
             or shown['key'] != key or shown['nonce'] != pending['nonce']
             or shown['summary_sha256'] != digest(summary)
             or type(shown['at']) not in (int, float) or type(marker.get('last_activation_at')) not in (int, float)
-            or not pending['rendered_at'] <= marker['last_activation_at'] <= shown['at']):
+            or not pending['rendered_at'] <= shown['at']):
         return None
-    # A turn that ended after the display, even one whose observation failed, closes the window.
+    # A later turn that asked something closes the display, even when its observation failed:
+    # its time is sealed first. A turn that asked nothing seals no later time.
     ended = last_turn_end(runs, secret, session)
     if ended is None or ended > shown['at']:
         return None
@@ -974,10 +989,11 @@ def turn_end_path(runs: Path, session: str) -> Path:
 
 
 def record_turn_end(runs: Path, secret: bytes, session: str, at: float) -> None:
-    """Seal the time a turn ended in a session, without taking the marker lock.
+    """Seal the time of a turn end that can close a display, without taking the marker lock.
 
-    Written before the display is examined, so an observation that then fails (a lock that
-    times out, an unreadable round) still leaves a turn end newer than any earlier display.
+    A turn that asked something is sealed before the display is examined, so an observation
+    that then fails (a lock that times out, an unreadable round) still leaves a turn end
+    newer than any earlier display.
     """
     body = {'session': session, 'at': at}
     body['mac'] = _seal(secret, body)
@@ -985,10 +1001,10 @@ def record_turn_end(runs: Path, secret: bytes, session: str, at: float) -> None:
 
 
 def last_turn_end(runs: Path, secret: bytes, session: str) -> float | None:
-    """The sealed time of the session's latest turn end; None when none was recorded.
+    """The sealed time of the latest turn end that could close a display; None when none.
 
     A file that is present but unreadable, altered or for another session reads as a turn
-    that ended now and forever (infinity), so a damaged record can only close the window.
+    that ended now and forever (infinity), so a damaged record can only close the display.
     """
     path = turn_end_path(runs, session)
     try:
@@ -1004,25 +1020,36 @@ def last_turn_end(runs: Path, secret: bytes, session: str) -> float | None:
     return float(value['at'])
 
 
+def _declined(runs: Path, session: str, key: str, nonce: str, events: list[dict], since: float) -> dict | None:
+    """The first unused decline the user gave this round since its display, or None."""
+    for row in events:
+        if (row.get('question') == {'key': key, 'nonce': nonce} and reply_of(row) in DECLINE_REPLIES
+                and type(row.get('at')) in (int, float) and row['at'] >= since
+                and event_available(runs, session, row)):
+            return row
+    return None
+
+
 def _shown_round(runs: Path, key: str, secret: bytes, pending: dict, session: str,
                  events: list[dict], candidate: dict) -> bool:
-    """True when `candidate` is the user's first captured prompt after this round was shown.
+    """True when `candidate` answers this round after it was shown, however long after.
 
-    The capture hook stamped the prompt with the session's active round; the turn-end
-    observer recorded that the delivered message opened with this round's summary; nothing
-    was rendered or activated in the session since; and no other prompt came in between.
-    Any other prompt therefore closes the window, and the round must be shown again.
+    The capture hook stamped the reply with the session's active round, and the turn-end
+    observer recorded that a delivered message showed this round's summary; since then no
+    render replaced the round and no turn asked the user something else. Prompts sent
+    between the display and the reply do not matter. An approval must be the newest captured
+    prompt, so a later message is treated as a second thought (the user can approve again),
+    and a round the user declined since the display is never approved.
     """
     shown = _display_marker(runs, key, secret, pending, session)
     if shown is None or candidate.get('question') != {'key': key, 'nonce': pending['nonce']}:
         return False
     if reply_of(candidate) is None:
         return False  # the stored whole-prompt digest collapses whitespace; the word itself must be exact
-    at = candidate.get('at')
-    if type(at) not in (int, float) or at - shown['at'] > SHOWN_WINDOW_SECONDS:
-        return False  # a shown round stays answerable for a bounded time only
-    later = [row for row in events if type(row.get('at')) in (int, float) and row['at'] >= shown['at']]
-    return len(later) == 1 and later[0] == candidate
+    since = [row for row in events if type(row.get('at')) in (int, float) and row['at'] >= shown['at']]
+    if reply_of(candidate) in DECLINE_REPLIES:
+        return candidate in since
+    return since[-1:] == [candidate] and _declined(runs, session, key, pending['nonce'], events, shown['at']) is None
 
 
 def decline_round(runs: Path, key: str, secret: bytes, pending: dict, session: str, event: dict) -> None:
@@ -1428,8 +1455,7 @@ def _consume_transcript(runs: Path, key: str, secret: bytes, pending: dict, sess
             # The single user event after the render boundary must also follow the display.
             # A round sealed by an older helper has no summary and keeps its earlier rule.
             shown = _display_marker(runs, key, secret, pending, session) if summarized else None
-            if summarized and (shown is None or event['at'] < shown['at']
-                               or event['at'] - shown['at'] > SHOWN_WINDOW_SECONDS):
+            if summarized and (shown is None or event['at'] < shown['at']):
                 raise Refusal('short-reply-undisplayed')
         if not (exact or short) or (pasted_line is not None and pasted_line != message):
             raise Refusal('approval-not-captured')
@@ -1554,8 +1580,9 @@ def _unresolved_issued(runs: Path, secret: bytes, rows: list[dict]) -> list[dict
 def activate_question(runs: Path, key: str, secret: bytes, pending: dict) -> None:
     """Only one displayed short-answer challenge is active in a session.
 
-    Every render for a session, whatever its output mode or record, forgets the display the
-    session recorded: the user may now be looking at this round instead.
+    A render that replaces the round (another summary, another round, another record, or an
+    output without one-word replies) forgets the display the session recorded: the user may
+    now be looking at that render instead. Rendering the shown round again unchanged keeps it.
     """
     if not pending.get('session'):
         return
@@ -1580,6 +1607,10 @@ def activate_question(runs: Path, key: str, secret: bytes, pending: dict) -> Non
             except (OSError, ValueError, TypeError, AttributeError):
                 pass
         previous_marker = _question_marker(runs, secret, pending['session'])
+        shown, summary = previous_marker.get('shown'), pending.get('chat_summary')
+        if (isinstance(shown, dict) and isinstance(summary, str) and shown.get('key') == key
+                and shown.get('nonce') == pending['nonce'] and shown.get('summary_sha256') == digest(summary)):
+            active['shown'] = shown  # the same round with the same summary: still on the user's screen
         if previous_marker.get('issued_rounds'):
             active['issued_rounds'] = _unresolved_issued(runs, secret, previous_marker['issued_rounds'])
         if previous_marker.get('question_attempts'):
@@ -1634,8 +1665,6 @@ def exact_digest(text: str) -> str:
     return hashlib.sha256(trimmed(text).encode('utf-8')).hexdigest()
 
 
-# How long a shown round stays answerable by one word, counted from its display (v4.15.28).
-SHOWN_WINDOW_SECONDS = 30 * 60
 # Markup that keeps text out of the rendered chat: a summary inside it was never seen.
 _HIDING_MARKUP = re.compile(r'<!--|<details\b', re.IGNORECASE)
 # What asks the user something: a question mark, or a word that requests an answer.
@@ -1651,7 +1680,7 @@ _ASKS = re.compile(
 def asks_question(text: object) -> bool:
     """True when a delivered message asks the user something (see `_ASKS`).
 
-    Deliberately broad: a false positive only closes a window, so the round is shown again.
+    Deliberately broad: a false positive only closes a display, so the round is shown again.
     """
     return isinstance(text, str) and _ASKS.search(text) is not None
 
@@ -1686,11 +1715,10 @@ def observe_shown_key(runs: Path, secret: bytes, session: str, message: object) 
     Returns the (record key, round nonce) that was shown, or None.
 
     This is display evidence only: it grants nothing and consumes nothing. It is the one
-    thing that opens the window in which the user's next prompt may answer the round with
-    a single word. A later turn-end message that asks the user anything (`asks_question`)
-    forgets the display, so the round must be shown again before a word counts. A later turn
-    that asks nothing (a hook-continued turn, a status line, no text) keeps it (v4.15.28);
-    the window still ends 30 minutes after the display (SHOWN_WINDOW_SECONDS).
+    thing that lets a later prompt answer the round with a single word, at any later time.
+    A later turn-end message that asks the user anything else (`asks_question`) forgets the
+    display, so the round must be shown again before a word counts. A later turn that asks
+    nothing (a hook-continued turn, a status line, no text) keeps it.
 
     The caller is the turn-end hook core, which passes the host's hook input. That input is
     not proof of origin: a process running as the same operating-system account can call
@@ -1699,14 +1727,17 @@ def observe_shown_key(runs: Path, secret: bytes, session: str, message: object) 
     """
     if runner_launched() or not isinstance(session, str) or not session:
         return None
-    # First, and outside the lock: this turn ended. If anything below fails, the sealed time
-    # alone makes every earlier display stale (`_display_marker`). A coarse clock can repeat a
-    # reading, so a turn end is always sealed strictly after the previous one.
+    # First, and outside the lock: a turn that asks something is sealed here, so if anything
+    # below fails the sealed time alone makes every earlier display stale (`_display_marker`).
+    # A turn that asks nothing seals nothing and so cannot close a display. A coarse clock can
+    # repeat a reading, so a sealed time is always strictly after the previous one.
     prior = last_turn_end(runs, secret, session)
     ended = _clock()
     if prior is not None and math.isfinite(prior) and ended <= prior:
         ended = math.nextafter(prior, math.inf)
-    record_turn_end(runs, secret, session, ended)
+    asked = asks_question(message)
+    if asked or prior is None or not math.isfinite(prior):
+        record_turn_end(runs, secret, session, ended)
     with _question_mutation(runs, session):
         marker = _question_marker(runs, secret, session)
         if not marker:
@@ -1721,20 +1752,41 @@ def observe_shown_key(runs: Path, secret: bytes, session: str, message: object) 
                          and bool(pending.get('allow_short_reply')) and pending.get('summary_complete') is True
                          and summary_shown(message, pending.get('chat_summary')))
         if shown:
+            record_turn_end(runs, secret, session, ended)
             marker['shown'] = {'key': key, 'nonce': nonce, 'at': ended,
                                'summary_sha256': digest(pending['chat_summary']), 'message_sha256': digest(message)}
-        elif 'shown' not in marker:
-            return None
-        elif (not asks_question(message) and prior is not None and type(marker['shown'].get('at')) in (int, float)
-                and prior <= marker['shown']['at']):
-            # This turn asked nothing and no turn since the display closed the window (a turn
-            # that failed to observe would have left `prior` later): keep the display open.
-            record_turn_end(runs, secret, session, marker['shown']['at'])
-            return None
+        elif 'shown' not in marker or not asked:
+            return None  # this turn asked nothing: an open display stays open
         else:
             del marker['shown']  # fail safe: this turn asked something else
         _write_question_marker(runs, secret, session, marker)
         return (key, nonce) if shown else None
+
+
+def waiting_round(runs: Path, secret: bytes, session: str) -> tuple[str, dict] | None:
+    """(record key, sealed round) of the session's newest unanswered one-word round, or None."""
+    try:
+        key = _question_marker(runs, secret, session).get('key')
+        if not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', key):
+            return None
+        path = pending_path(runs, key)
+        if not path.is_file() or path.is_symlink():
+            return None
+        pending = _read_pending(path, secret)
+    except (Refusal, OSError, ValueError, TypeError):
+        return None
+    if (pending.get('session') != session or not pending.get('allow_short_reply')
+            or not isinstance(pending.get('chat_summary'), str)):
+        return None
+    return key, pending
+
+
+def open_display(runs: Path, secret: bytes, session: str) -> tuple[str, str] | None:
+    """(record key, round nonce) of the round that is shown and still answerable, or None."""
+    found = waiting_round(runs, secret, session)
+    if found is None or _display_marker(runs, found[0], secret, found[1], session) is None:
+        return None
+    return found[0], found[1]['nonce']
 
 
 def observe_issued_request(runs: Path, key: str, secret: bytes, record: dict, message: object,

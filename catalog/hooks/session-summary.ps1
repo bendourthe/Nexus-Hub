@@ -82,6 +82,36 @@ try {
     }
 } catch {}
 
+# --- Session end: waiting git approvals end with the session (v4.17.4) ---
+# Early, because the host gives SessionEnd little time. Fails open and silent; the helper
+# acts only on a SessionEnd payload (this hook also runs on Stop and PreCompact).
+$guardHome = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
+$runsDir = if ($env:NEXUS_HUB_RUNS_DIR) { $env:NEXUS_HUB_RUNS_DIR } else { Join-Path $guardHome '.nexus-hub/runs' }
+$guardHelper = Join-Path $guardHome '.nexus-hub/scripts/git_guard_grant.py'
+if ($stdin -and $stdin.Contains('"SessionEnd"') -and (Test-Path -LiteralPath (Join-Path $runsDir 'git-grants')) -and
+    (Test-Path -LiteralPath $guardHelper -PathType Leaf)) {
+    foreach ($name in @("python3", "python")) {
+        try {
+            $info = New-Object System.Diagnostics.ProcessStartInfo
+            $info.FileName = $name
+            $info.Arguments = '-B "' + $guardHelper + '" forget --hook'
+            $info.UseShellExecute = $false
+            $info.CreateNoWindow = $true
+            $info.RedirectStandardInput = $true
+            $info.RedirectStandardOutput = $true
+            $info.RedirectStandardError = $true
+            $proc = [System.Diagnostics.Process]::Start($info)
+            $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($stdin)
+            $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+            $proc.StandardInput.BaseStream.Close()
+            $null = $proc.StandardOutput.ReadToEnd()
+            $null = $proc.StandardError.ReadToEnd()
+            $proc.WaitForExit()
+            if ($proc.ExitCode -eq 0) { break }
+        } catch { continue }
+    }
+}
+
 # --- Git data ---
 $filesChanged = "N/A"
 $changedFiles = @()
