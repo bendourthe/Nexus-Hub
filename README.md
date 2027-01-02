@@ -2,7 +2,7 @@
 
 # Nexus-Hub
 
-<!-- nexus-hub-version: 4.17.3 -->
+<!-- nexus-hub-version: 4.17.4 -->
 
 Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hooks, guardrails, and best practices. The installer configures the supported platforms on your machine. Agents use the harness through their existing IDE, terminal, or configured app.
 
@@ -11,13 +11,13 @@ Nexus Hub is a backend harness for AI coding tools: skills, commands, rules, hoo
 
 [Chinese README](README_zh.md) | [Interactive guide and training](https://www.benjamindourthe.com/nexus-hub/index.html) | [Skills](data/SKILL_INDEX.md) | [Command cheatsheet](#command-cheatsheet) | [Platform coverage](docs/policy/platform-read-contracts.md)
 
-## What's New in v4.17.3
+## What's New in v4.17.4
 
-- Pull-request descriptions now carry a low, medium, or high merge-risk rating based on what changed and the evidence cited. It is advice only: it never merges, approves, or blocks anything.
-- Before installing a third-party skill, MCP server, hook, or plugin, the agent scans it without running it, including its agent configuration files, and reports each finding with its location, attack, impact, and fix.
-- Plans now record when a phase runs outside code or handles untrusted input, and the agent asks about those phases once, at the start of the run. A deep security audit confirms a finding only after a failing proof test.
+- A blocked git command now waits for your answer with no time limit. Approve it in your own words whenever you are ready, for example "sure, go for it", "run it" or "works for me"; a reply with a condition or an extra request approves nothing.
+- A plan or release approval round in Claude Code also stays answerable until you answer it, decline it, or the agent asks you something else.
+- On Windows, a blocked command can no longer slip through when a message holds a character outside the console code page, such as a curly quote or an emoji.
 
-[Release details and earlier versions](CHANGELOG.md#4173---2026-12-31)
+[Release details and earlier versions](CHANGELOG.md#4174---2027-01-02)
 
 ## Installation
 

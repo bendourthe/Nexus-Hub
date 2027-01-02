@@ -226,8 +226,54 @@ if ($env:NEXUS_ENV_FACTS -ceq "on") {
 }
 # --- end environment-fact replay ---
 
+# --- Resume: waiting git approvals do not carry over (v4.17.4) ---
+# A resumed session keeps its id. The payload is read only when a git approval was ever
+# recorded; the helper acts only on a resume payload. Fails open and silent.
+# Called last: while a read is pending on a pipe the host never closes, a child process that
+# inherits it (git) cannot start.
+function Invoke-NexusResumeForget {
+    $guardHome = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
+    $runsDir = if ($env:NEXUS_HUB_RUNS_DIR) { $env:NEXUS_HUB_RUNS_DIR } else { Join-Path $guardHome '.nexus-hub/runs' }
+    $guardHelper = Join-Path $guardHome '.nexus-hub/scripts/git_guard_grant.py'
+    if ((Test-Path -LiteralPath (Join-Path $runsDir 'git-grants')) -and (Test-Path -LiteralPath $guardHelper -PathType Leaf) -and
+        [Console]::IsInputRedirected) {
+        $payload = ""
+        try {
+            $buffer = New-Object System.IO.MemoryStream
+            # A timed copy: a pipe the host never closes must not hold the session start.
+            if ([Console]::OpenStandardInput().CopyToAsync($buffer).Wait(2000)) {
+                $payload = [System.Text.Encoding]::UTF8.GetString($buffer.ToArray())
+                # Windows PowerShell 5.1 without a console drains the raw handle into [Console]::In.
+                if (-not $payload) { $payload = [Console]::In.ReadToEnd() }
+            }
+        } catch { $payload = "" }
+        if ($payload -and $payload.Contains('"resume"')) {
+            foreach ($name in @("python3", "python")) {
+                try {
+                    $info = New-Object System.Diagnostics.ProcessStartInfo
+                    $info.FileName = $name
+                    $info.Arguments = '-B "' + $guardHelper + '" forget --hook'
+                    $info.UseShellExecute = $false
+                    $info.CreateNoWindow = $true
+                    $info.RedirectStandardInput = $true
+                    $info.RedirectStandardOutput = $true
+                    $info.RedirectStandardError = $true
+                    $proc = [System.Diagnostics.Process]::Start($info)
+                    $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($payload)
+                    $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+                    $proc.StandardInput.BaseStream.Close()
+                    $null = $proc.StandardOutput.ReadToEnd()
+                    $null = $proc.StandardError.ReadToEnd()
+                    $proc.WaitForExit()
+                    if ($proc.ExitCode -eq 0) { break }
+                } catch { continue }
+            }
+        }
+    }
+}
+
 # --- Surface the last-session digest ---
-if ($env:NEXUS_SESSION_DIGEST -eq "off") { exit 0 }
+if ($env:NEXUS_SESSION_DIGEST -eq "off") { Invoke-NexusResumeForget; exit 0 }
 
 $projectRoot = (Get-Location).Path
 try {
@@ -269,4 +315,5 @@ if (Test-Path $digestPath -PathType Leaf) {
     }
 }
 
+Invoke-NexusResumeForget
 exit 0

@@ -49,6 +49,22 @@ _nexus_msg() {
   for line in "$@"; do printf '%s\n' "$line"; done
 }
 
+# --- Resume: waiting git approvals do not carry over (v4.17.4) ---
+# A resumed session keeps its id. The payload is read only when a git approval was ever
+# recorded; the helper acts only on a resume payload. Fails open and silent.
+_grants="${NEXUS_HUB_RUNS_DIR:-${HOME:-${USERPROFILE:-}}/.nexus-hub/runs}/git-grants"
+_guard_helper="${HOME:-${USERPROFILE:-}}/.nexus-hub/scripts/git_guard_grant.py"
+if [ -d "$_grants" ] && [ -f "$_guard_helper" ] && [ ! -t 0 ]; then
+  _payload=""
+  IFS= read -r -d '' -t 2 _payload || true
+  if [[ "$_payload" == *'"resume"'* ]]; then
+    for _py in python3 python; do
+      command -v "$_py" >/dev/null 2>&1 || continue
+      if printf '%s' "$_payload" | "$_py" -B "$_guard_helper" forget --hook >/dev/null 2>&1; then break; fi
+    done
+  fi
+fi
+
 # Banner: one line, facts read from real files only (v4.13.3). The version is
 # printed only when VERSION holds one bounded semver line; any other payload
 # (missing, empty, multi-line, over 32 characters) drops the version and never

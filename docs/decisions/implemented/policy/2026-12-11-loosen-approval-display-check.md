@@ -2,6 +2,8 @@
 
 Status: implemented - in v4.15.28, amends the v4.15.22 display rule (a one-word reply counted only when the delivered message was exactly the round's summary)
 
+Changed later: the 30-minute window and the next-message rule on Claude Code are replaced by [the 2026-12-31 decision](2026-12-31-approvals-without-time-limits.md). The Codex transcript path still needs the first message after the round.
+
 ## Problem
 
 On 2026-12-11 a MileStone `/implement` run looped. The owner typed `approve`, the checker refused it with `short-reply-undisplayed`, the agent opened a new round, and the turn-end hook then failed with "a fulfilled request id cannot be reused for a new request".

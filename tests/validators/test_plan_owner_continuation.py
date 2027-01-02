@@ -97,8 +97,14 @@ def test_default_stop_before_create_exposes_manual_decision(tmp_path, monkeypatc
     # A turn that ends on the round's summary is the whole waiting report: nothing more is asked.
     assert completion_gate.cmd_stop(reconcile_only=True) == 0
     assert capsys.readouterr().out == ''
-    # Any other turn end is corrected into the full waiting report (and ends the display).
+    # A later turn that asks nothing keeps the round on display, so it stays answerable at any
+    # time and no report is forced (v4.17.4: a forced report asks, which would end the display).
     delivered['text'] = 'I rendered the decision.'
+    assert completion_gate.cmd_stop(reconcile_only=True) == 0
+    assert capsys.readouterr().out == ''
+    # A turn that asks the user something else ends the display and is corrected into the full
+    # waiting report.
+    delivered['text'] = 'Which folder should I check next?'
     assert completion_gate.cmd_stop(reconcile_only=True) in (0, 2)
     output = capsys.readouterr().out
     assert 'Waiting for you' in output and 'Required actions' in output

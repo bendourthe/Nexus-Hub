@@ -36,6 +36,21 @@ _DISABLED="${NEXUS_DISABLED_HOOKS:-}"
 if [[ ",$_DISABLED," == *",$_HOOK_NAME,"* ]]; then exit 0; fi
 if [[ "${NEXUS_HOOK_PROFILE:-full}" == "minimal" ]]; then exit 0; fi
 
+# The payload is read once: the cleanup below and the digest both use it.
+INPUT=$(cat 2>/dev/null || true)
+
+# --- Session end: waiting git approvals end with the session (v4.17.4) ---
+# First, because the host gives SessionEnd little time. Fails open and silent; the helper
+# acts only on a SessionEnd payload (this hook also runs on Stop and PreCompact).
+_grants="${NEXUS_HUB_RUNS_DIR:-${HOME:-${USERPROFILE:-}}/.nexus-hub/runs}/git-grants"
+_guard_helper="${HOME:-${USERPROFILE:-}}/.nexus-hub/scripts/git_guard_grant.py"
+if [[ "$INPUT" == *'"SessionEnd"'* ]] && [ -d "$_grants" ] && [ -f "$_guard_helper" ]; then
+  for _py in python3 python; do
+    command -v "$_py" >/dev/null 2>&1 || continue
+    if printf '%s' "$INPUT" | "$_py" -B "$_guard_helper" forget --hook >/dev/null 2>&1; then break; fi
+  done
+fi
+
 LOG_FILE="$HOME/.claude/session-log.md"
 
 # --- Ensure log file exists with headers ---
@@ -59,7 +74,6 @@ fi
 PROJECT_NAME=$(basename "$PROJECT_ROOT" 2>/dev/null || echo "unknown")
 
 # Try to get duration from stdin JSON
-INPUT=$(cat 2>/dev/null || true)
 DURATION="N/A"
 if [ -n "$INPUT" ] && command -v jq >/dev/null 2>&1; then
   PARSED_DURATION=$(printf '%s' "$INPUT" | jq -r '(.session_duration // .duration // empty) | tostring | gsub("[\r\n|]"; " ") | .[0:64]' 2>/dev/null)

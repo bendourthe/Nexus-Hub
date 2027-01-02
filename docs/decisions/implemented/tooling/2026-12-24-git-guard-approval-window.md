@@ -2,6 +2,8 @@
 
 Status: implemented - in v4.16.14, changes the approve-once path of [the 2026-12-11 decision](2026-12-11-git-guard-approve-once.md); which commands are blocked and the "Git safety" switch are unchanged
 
+Changed later: every time limit in this record, and the rule that only a branch deletion may take a combined reply, are replaced by [the 2026-12-31 decision](../policy/2026-12-31-approvals-without-time-limits.md). The branch-state check stays.
+
 ## Problem
 
 On 2026-12-24 the owner approved the same deletion of merged branches twice, and the guard blocked it both times. The first approval came ten hours after the block. The helper deleted the waiting entry after 15 minutes and said nothing. The second reply, `Approve, and plan the guard fix`, came after 23 minutes and met the same limit. It would also have failed inside the limit, because only a whole message that means yes counted, although the block message said "in any words".

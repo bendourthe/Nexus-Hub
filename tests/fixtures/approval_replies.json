@@ -15,14 +15,20 @@
     "approve v4.16", "yes, v4.16.0 please", "👍", "✅", "👌",
     "oui", "Oui", "oui, vas-y", "d'accord", "D'accord", "vas-y", "c'est bon", "parfait", "j'approuve",
     "approuvé", "validé", "ça marche", "oui merci", "ouais", "allez",
-    "ｙｅｓ", "I’m happy with it", "Approve — thanks"
+    "ｙｅｓ", "I’m happy with it", "Approve — thanks",
+    "run it", "please run it", "yes, run it", "go ahead and run it", "go ahead and do it", "yes and run it",
+    "that's fine, do it", "sounds good, go", "you can run it", "you may proceed", "you can go ahead", "yes you can",
+    "go right ahead", "that works", "works for me", "all right, run it", "sure thing", "by all means",
+    "you have my approval", "looks right, run it", "you're good to go", "make it so", "run the command",
+    "yes, run the command", "green light", "oui, lance-le", "go ahead and run the command"
   ],
   "decline": [
     "Decline", "decline", "No", "no", "NO", "No.", "no!", "nope", "nah", "no thanks", "No, thank you",
     "declined", "I decline", "I do not approve", "I don't approve", "do not approve", "don't approve",
     "not approved", "rejected", "I reject this", "deny", "denied", "never", "cancel", "abort it",
     "disapprove", "non", "Non merci", "pas d'accord", "je n'approuve pas", "👎", "❌",
-    "no, sorry", "refused"
+    "no, sorry", "refused",
+    "you may not run it"
   ],
   "neither": [
     "", "   ", "I approve, but wait", "yes but wait", "approve but skip v4.16.3", "yes if tests pass",
@@ -42,6 +48,9 @@
     "I would approve", "I might approve", "approve later", "yes, after lunch", "mais oui",
     "oui mais attends", "peut-être", "si tu veux", "oui et non",
     "this is a very long message that keeps going well past what any plain approval needs to say approve yes go ahead please now",
-    "Can you explain phase 2 first", "tell me more", "show me the plan", "no matter what, approve"
+    "Can you explain phase 2 first", "tell me more", "show me the plan", "no matter what, approve",
+    "Approve, and plan the guard fix", "yes, but keep the notes folder", "approve 2", "run it after the tests",
+    "go ahead and delete the branch", "you can't run it", "don't run it yet",
+    "that works but wait", "run it?", "can you run it?", "go ahead and run everything and push"
   ]
 }

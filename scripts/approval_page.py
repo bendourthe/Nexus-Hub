@@ -99,10 +99,10 @@ DETAILS_CLOSE = ("</details>",)
 WORD_BUDGET = 140  # above Details, the plan's own outcome bullets excluded
 SENTENCE_WORDS = 25
 CHOICE_BOX = "Choose Approve or Decline in the box."
-CHOICE_WORD = "Then approve in your next message, in any words you like."
+CHOICE_WORD = "Then approve with a reply, in any words you like, whenever you are ready."
 CHOICE_NONE = "This round is too large for a one-word reply, so only the box choice is described here."
 # The only text that may follow the summary in the message that ends the turn.
-WORD_REQUEST = "Approve in your next message in any words you like, such as Approve or yes, go ahead."
+WORD_REQUEST = "Approve with a reply in any words you like, such as Approve or yes, go ahead."
 # Why a round accepts no one-word reply; the binder refuses with the same ids.
 REPLY_INCOMPLETE = "short-reply-summary-incomplete"
 REPLY_NOT_ENABLED = "short-reply-not-enabled"

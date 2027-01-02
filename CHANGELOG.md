@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.17.4] - 2027-01-02
+
+This release changes no opt-in capability, installer flag or host surface: approvals of blocked git commands and of plan and release rounds lose their time limits, and every change applies to the existing hooks and approval flow.
+
+### Fixed
+
+- The git guard's approve-once has no time limit. A blocked command waits until the user approves it in any words, declines it, or the session ends, in place of the 15-minute and 24-hour windows. Three rules keep an approval tied to the right command: the newest request wins, several waiting commands need "approve 2" or "approve all", and a grant runs only in the folder, repository and turn that received it. An approval the agent does not use in that turn ends, and the user is told.
+- More whole-message approvals count as approval, for example "run it", "go ahead and run it", "you can go ahead" and "works for me". A reply with a condition ("run it after the tests") still approves nothing.
+- The hook launcher on Windows no longer lets a blocked command run when the command, a closing message or a reply holds a character outside the console code page (a right quote, a box line or an emoji). It read text in that code page, failed, and exited 1, which the host treats as allow. It now passes bytes through unchanged.
+- Waiting git approvals are removed when a session ends or is resumed.
+- A plain approval of a blocked git command counts only when the agent's last closing message showed that command, so a "yes" meant for something else never approves it. An approval the agent did not use is cancelled, not carried along, when another command is approved, and the turn end still ends it when its display check fails.
+- A combined reply that approves nothing now says why ("the reply adds a request") whatever words it starts with, for example "go ahead, but keep the notes folder".
+- The prompt history of a session with an unanswered approval round is no longer deleted after 72 idle hours, which had refused a reply sent later.
+
+### Changed
+
+- A shown plan or release approval round has no time limit on Claude Code. It stays answerable until it is used, declined, replaced by a round with a different summary, or a later turn asks something else; other messages in between no longer close it. A reply to a round that is no longer answerable names the round that still waits. The completion contract, the approval page and the click-capture policy state the new rule, and the request line now reads "approve with a reply" in place of "approve in your next message".
+
 ## [4.17.3] - 2026-12-31
 
 This release adds no opt-in surface and changes no opt-in capability: it adds an advisory merge-risk rating to pull-request descriptions, widens what the skill security scan inspects, records the isolation a risky plan phase needs, and adds a deep audit profile to security review.

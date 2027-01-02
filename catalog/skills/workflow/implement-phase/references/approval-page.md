@@ -71,7 +71,7 @@ The renderer's `SECTIONS` and `DETAIL_SECTIONS` tuples list these headings in th
     Then an **Authority** line names every approval class, the repository, the branch route and any plan left out, never shortened. Two bold lines follow: the run's actual exclusions and spend cap, and how to stop it. Derive allowed scoped actions and exclusions from native policy rather than claiming that all CI, permission and secret work always needs another prompt. Keep the stop action visible.
 
     A mid-run round uses the same heading with five fixed lines instead: a bold title naming the action and scope, then "What changes", "What stays the same", "Before and after" and "Authority".
-2. **Your choice**: one line. "Choose Approve or Decline in the box." and, where a typed reply records the decision, "Then approve in your next message, in any words you like." No line to copy and no approval code appears here or anywhere on the page.
+2. **Your choice**: one line. "Choose Approve or Decline in the box." and, where a typed reply records the decision, "Then approve with a reply, in any words you like, whenever you are ready." No line to copy and no approval code appears here or anywhere on the page.
 3. **Details (optional)**: one collapsed block (`<details>`) under this heading. A host that does not collapse it shows it expanded. For a create round it holds these technical subsections, in this order:
     - **What you are approving**: one bullet per approval class in the hashed page, in the page's order, each with its validated bound.
     - **Phases**: one table row per phase (open tasks, model tier, effort), the whole-run setting, the phases to switch up for, and how the time estimate is computed.

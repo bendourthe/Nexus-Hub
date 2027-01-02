@@ -1,9 +1,9 @@
 # Known Gaps - v4.17
 
 **Project**: Nexus-Hub
-**Status**: in-progress
-**Last updated**: 2026-12-31
-**Open items**: 41
+**Status**: retired 2026-12-31 by the owner's choice of 2026-12-29; v4.17.0 to v4.17.3 are released. Not archived: native minor completion is blocked (`check-minor v4.17` prints `BLOCKED: approval-not-covered (v4.17.0)`) by BG-5 and BG-6, and three tasks name protected paths (v4.17.1 T010 and T028, v4.17.2 T019; DF-4, QG-1, QG-2). The open items below pass to v4.18 as its starting backlog. v4.17.4 is a patch after the retirement, released 2027-01-02; its items are in the `## v4.17.4` section.
+**Last updated**: 2027-01-01
+**Open items**: 54
 
 Release-scoped gaps for the v4.17 minor. The first entry is a follow-up acceptance measure recorded by the v4.13.6 final phase, not a defect: it names what the first real minor-scope run must show.
 
@@ -33,6 +33,8 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 - **Owner**: catalog maintainer, at the v4.17 minor-scope run.
 - **Suggested next step**: before that run, normalize the older ledgers (v4.13.6 WN-2) so the gap scope parses; record the three observations above in this entry, then mark it RESOLVED or open a BG item for each miss.
 - **Observations so far (2026-12-28)**: the run started from one approval, but it needed further decisions: two user-edit-guard baseline decisions, an approval-mode switch to Manual, and a typed withdrawal approval caused by BG-2 and BG-3 below. The "exactly one approval" measure is therefore missed; BG-2 and BG-3 record the causes.
+- **Final observations (2026-12-31)**: the measure is missed. The run did not reach `MINOR COMPLETE`; `check-minor v4.17` prints `BLOCKED: approval-not-covered (v4.17.0)`. After v4.17.0, the gap-migration answer round could not be captured (BG-5, BG-6), so on 2026-12-29 the owner chose to publish v4.17.1 to v4.17.3 under the recorded approval, outside native member admission. Further decisions after the first observations: a standing rule for worker files, the guard registration (register after merge, then approve-once first; DF-4), retrying macOS runner cancellations, and proceeding under the approval. No branch, worktree or file removed by a cleanup pass had to be restored. The owner did not ask what an approval page meant, but replied to the gap round three times without the reply being captured.
+- **Suggested next step (revised)**: fix BG-5 and BG-6, then measure again on the first v4.18 minor run.
 
 #### DF-2: `git lfs install` and `git lfs update` fail beside the pre-push guard
 
@@ -390,3 +392,130 @@ v4.16 was retired on 2026-12-28 without being archived (DF-253). Its 368 open it
 
 | ID | Title | Resolved in | Notes |
 |---|---|---|---|
+
+## v4.17.4
+
+A patch after the retirement: it removes every time limit from git guard approvals and approval rounds on Claude Code, and fixes the hook launcher crash that made hooks fail open on some characters. It opens the items below and closes none of the earlier ones; DF-16 was opened and fixed within it.
+
+### Summary
+
+| Category | Open | Resolved |
+|---|---|---|
+| Not implemented (NI) | 0 | 0 |
+| Deferred (DF) | 5 | 1 |
+| Bugs / regressions (BG) | 3 | 0 |
+| Warnings (WN) | 2 | 0 |
+| Missing tests / coverage gaps (MT) | 3 | 0 |
+| Quality-gate gaps (QG) | 0 | 0 |
+
+### Open Items
+
+#### DF-17: Disabled hooks skip approval cleanup
+
+- **Source phase**: v4.17.4 Phase 1
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (sub-tasks 1.4 rule e and 1.6)
+- **Reason**: with `implementation-state` disabled an unused approval does not end at the turn end; with `session-start` or `session-summary` disabled no session cleanup runs.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: have `guard` drop entries from another session id at the next block.
+
+#### DF-18: Codex approval rounds still need the next message
+
+- **Source phase**: v4.17.4 Phase 2
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (sub-task 2.1)
+- **Reason**: the transcript path (`_consume_transcript`) still requires exactly one user message after the render; this plan's proof covers Claude Code only.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: apply the display rule to the transcript path, with a Codex real-client proof.
+
+#### DF-19: A nested `claude --continue` launched from a tool call can reach the prompt hook
+
+- **Source phase**: v4.17.4 plan review (security lens)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (Out of scope; parked in the review record)
+- **Reason**: a child session started by the agent with `--continue` shares the session id, so its prompt could answer a waiting command. Blocking such launches is outside this plan.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: block `claude --continue` and `--resume` inside tool calls, or bind grants to the prompt source.
+
+#### DF-21: A stale reply can answer an approval round after quiet turns
+
+- **Source phase**: v4.17.4 Phase 3 (adversarial pass, not probed)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (Definition of Done 9)
+- **Reason**: a shown round stays answerable across turns that ask nothing, as DoD 9 requires, so a later "ok" or "great, thanks" meant as an acknowledgment can approve it. The git guard no longer allows this (a plain approval needs the last closing message to show the command); rounds keep the DoD 9 rule.
+- **Owner**: maintainer (policy choice).
+- **Suggested next step**: decide whether a round needs an explicit approval word once a later turn has ended without showing it.
+
+#### DF-20: After an interrupted turn, a second approving reply keeps an unused git approval
+
+- **Source phase**: v4.17.4 Phase 3 (Goal review and adversarial pass)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (Definition of Done 6)
+- **Reason**: an unused approval ends at the `Stop` event. A turn stopped by an interrupt or an API error may end without one, and a following "yes, continue" keeps the approval into the next turn, because a second yes deliberately keeps an approval so a reply sent twice never costs a new request. Phase 3 narrowed it: the turn end now runs even when the display record fails, and an unused approval is never carried into a grant for another command.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: record the turn a grant belongs to and end it at the next prompt when that turn has no recorded end, while still accepting a duplicate reply sent within the same turn.
+
+#### BG-9: The SessionEnd hook is cancelled when a headless session exits
+
+- **Source phase**: v4.17.4 Phase 3
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (sub-task 1.6; replaces the Phase 1 item "SessionEnd cleanup within the host's time limit is unverified")
+- **Reason**: in the Phase 3 smoke run, Claude Code 2.1.355 printed `SessionEnd hook [...session-summary.ps1] failed: Hook cancelled` when the print-mode process exited, so `forget` did not run. A spent `used-` marker stayed in `~/.nexus-hub/runs/git-grants/`; resume cleanup still removes the session's entries.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: run `forget` before the slower session-summary work, or prune another session's leftovers at the next block.
+
+#### BG-10: A message for a replaced round can name the older round
+
+- **Source phase**: v4.17.4 Phase 2
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (sub-task 2.1)
+- **Reason**: when the newer render is paste-only and belongs to another record, the reply names the older round.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: name the newest pending round across records.
+
+#### BG-11: An uppercase `GIT` command bypasses the git guard
+
+- **Source phase**: v4.17.4 Phase 3 (adversarial pass; older than this plan)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (Out of scope: which commands the guard blocks)
+- **Reason**: both `git-guardrails.sh` and `.ps1` allow `GIT reset --hard` and `GIT.EXE reset --hard` (exit 0), and Git for Windows runs them, because the pattern match is case-sensitive. `_DISCARDS` in `git_guard_grant.py` is case-sensitive too.
+- **Owner**: catalog maintainer. Priority: next patch.
+- **Suggested next step**: match the git command name without regard to case in both guards and in `_DISCARDS`, with a parity test.
+
+#### WN-13: Minor-record detail tests depend on machine speed
+
+- **Source phase**: v4.17.4 Phase 2 (older than this plan)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (sub-task 2.4)
+- **Reason**: the `detail` forced-verdict tests in `tests/validators/test_completion_minor_record.py` give the checker a 3-second wall-clock budget and fail intermittently on this workstation, including on unchanged develop code (2 of 5 failed on one run, 0 on the next).
+- **Owner**: catalog maintainer.
+- **Suggested next step**: drive the budget with a fake clock instead of wall time.
+
+#### WN-14: A deeply nested hook payload makes the launcher exit 1
+
+- **Source phase**: v4.17.4 Phase 3 (adversarial pass; older code)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (sub-task 1.5, launcher fix)
+- **Reason**: JSON nested 100,000 levels deep raises `RecursionError` in `cursor-hook-compat.py` `_load_payload`, and exit 1 is treated as allow. The host builds the payload, so an agent cannot nest a Bash command's payload this way.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: catch `RecursionError` in `_load_payload` and relay the child's block.
+
+#### MT-6: The real-client proof used streaming input and a scratch home
+
+- **Source phase**: v4.17.4 Phase 3
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (Definition of Done 11)
+- **Reason**: the proof ran real Claude Code sessions in print mode with `--input-format stream-json`, project-only settings and a scratch `USERPROFILE` for the hooks, so the owner's installed hooks stayed untouched. The interactive VS Code and terminal paths were not exercised, and no plan or release approval round was answered in a real client: untimed rounds are proven at the capture core only.
+- **Owner**: maintainer.
+- **Suggested next step**: after installing v4.17.4, approve one blocked command and one approval round after a long pause in VS Code (human tests in the v4.17.4 evidence file).
+
+#### MT-7: The guard tests do not run the shared reply corpus
+
+- **Source phase**: v4.17.4 Phase 3 (independent Goal review)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (Definition of Done 2)
+- **Reason**: `test_git_guard_approve_once.py` uses its own list of 20 approving phrasings and a few declines, not `tests/fixtures/approval_replies.json`. A one-off run of the whole corpus through the guard helper behaved correctly (135 of 135 approve, 35 of 35 decline, 86 of 86 neither), but no test repeats it.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: add one data-driven test that runs the corpus through the in-process guard helper.
+
+#### MT-8: Resume cleanup is tested only with the session digest off
+
+- **Source phase**: v4.17.4 Phase 3 (independent Goal review)
+- **Plan reference**: `docs/releases/v4/v4.17/plans/v4.17.4-approvals-without-time-limits.md` (Definition of Done 8)
+- **Reason**: the `session-start` resume cleanup test sets `NEXUS_SESSION_DIGEST=off`, so the default digest path is not exercised.
+- **Owner**: catalog maintainer.
+- **Suggested next step**: run the resume cleanup case once with the digest on.
+
+### Resolved
+
+| ID | Title | Resolved in | Notes |
+|---|---|---|---|
+| DF-16 | A quiet exchange left a waiting git command answerable | v4.17.4 Phase 3 | a plain approval now needs the last closing message to show the command (adversarial pass rows 1 and 2) |

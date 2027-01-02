@@ -714,7 +714,7 @@ def project_owner_rounds(*, record_path: Path, scope_label: str, rounds: list[di
             'prerequisites': ['Review the exact native scope shown in this required-action section.',
                               'Stay in the conversation where this reviewed page was shown.'],
             'steps': ['Ask for this decision to be shown again: its summary, then the choice box.',
-                      'Answer in the choice box. When a typed answer is still needed, approve in your next message, in any words you like (for example Approve or yes, go ahead).'],
+                      'Answer in the choice box. When a typed answer is still needed, approve with a reply, in any words you like (for example Approve or yes, go ahead).'],
             'expected_result': 'The host captures your answer, then the controller completes the exact native owner operation.',
             'acknowledgment': 'Your answer is the acknowledgment. Do not send it a second time.',
             # A round sealed with a summary shows that summary; an older round shows its whole page.
@@ -725,7 +725,7 @@ def project_owner_rounds(*, record_path: Path, scope_label: str, rounds: list[di
                 {'option': 'Decline', 'effect': 'Leave that action unapproved.'}],
             reply='Choose Approve or Decline. A UI choice grants no native permission until its required capture completes.')
         decision['steps'] = ['Choose Approve or Decline using the displayed choices.',
-            'If you choose Approve and a typed answer is still required, approve in your next message, in any words you like (for example Approve or yes, go ahead), right after the decision is shown again.']
+            'If you choose Approve and a typed answer is still required, approve with a reply, in any words you like (for example Approve or yes, go ahead), after the decision is shown again.']
         answer = pending.get('decision_answer') if approval_binding.question_decision_valid(record_path.parent, pending) else None
         if answer is None and owner_session == pending.get('session'):
             # An authenticated prior UI answer can inform presentation of the
